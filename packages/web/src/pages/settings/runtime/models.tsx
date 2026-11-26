@@ -1,10 +1,11 @@
 import { useRef, useState } from 'react'
 import { Boxes, MoreHorizontal, Pencil, Plus, Trash2 } from 'lucide-react'
-import type { ModelConfig, ModelInfo, RuntimeTestResult } from '@taktflow/core'
+import type { ModelConfig, ModelInfo, RuntimeConfig, RuntimeTestResult } from '@taktflow/core'
+import { useRuntimeDraft } from './use-runtime-draft'
+import { optionalNumber, invalidNumber } from './numeric'
 import { EmptyState, ErrorState, Menu, ReasonDialog, Segmented, SkeletonRows, toast, useFlashRows, useStagger } from '../../../components/ui'
 import { ModelsTable } from '../models-table'
 import { useAccess } from '../access'
-import { invalidNumber, optionalNumber } from './numeric'
 import { EditorDrawer, Field, TestButton, TestOutcome, type RuntimeApi } from './shared'
 
 interface Draft {
@@ -27,7 +28,7 @@ const PRICE_ERR = '价格必须是非负有限数值；不能填写 Infinity 或
 
 function ModelDrawer({ rt, editing, open, onClose }: { rt: RuntimeApi; editing?: string; open: boolean; onClose: () => void }) {
   const cfg = rt.cfg!
-  const init = (): Draft => {
+  const init = (cfg: RuntimeConfig): Draft => {
     const m = editing ? cfg.models[editing] : undefined
     return {
       alias: editing ?? '',
@@ -40,13 +41,8 @@ function ModelDrawer({ rt, editing, open, onClose }: { rt: RuntimeApi; editing?:
       priceOut: m?.price?.output?.toString() ?? '',
     }
   }
-  const [d, setD] = useState<Draft>(init)
-  // 每次打开按当前值重填（抽屉常驻，关闭时保留退出动画）
-  const [openKey, setOpenKey] = useState(open)
-  if (open !== openKey) {
-    setOpenKey(open)
-    if (open) setD(init())
-  }
+  const form = useRuntimeDraft(open, cfg, editing ?? '', init)
+  const { d, setD } = form
   const set = (p: Partial<Draft>) => setD((x) => ({ ...x, ...p }))
   const aliasBad = !editing && (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(d.alias) || Boolean(cfg.models[d.alias]))
   const priced = d.priceIn.trim() !== '' || d.priceOut.trim() !== ''
@@ -58,7 +54,7 @@ function ModelDrawer({ rt, editing, open, onClose }: { rt: RuntimeApi; editing?:
     !cfg.providers[d.provider] && 'Provider',
     !d.id.trim() && '厂商模型 ID',
     dimBad && '向量维度',
-    ctxBad && '上下文窗口',
+    d.kind !== 'embedding' && ctxBad && '上下文窗口',
     (numBad(d.priceIn) || numBad(d.priceOut)) && '价格',
   ].filter((x): x is string => Boolean(x))
   const canSave = missing.length === 0
@@ -67,18 +63,20 @@ function ModelDrawer({ rt, editing, open, onClose }: { rt: RuntimeApi; editing?:
   const save = async (reason: string) => {
     const old = editing ? cfg.models[editing] : undefined
     const next: ModelConfig = {
+      ...old,
       provider: d.provider,
       id: d.id.trim(),
-      ...(d.kind === 'embedding' ? { kind: 'embedding', dimensions: Number(d.dimensions) } : {}),
-      ...(num(d.contextWindow) ? { contextWindow: num(d.contextWindow) } : {}),
-      ...(priced ? { price: { input: num(d.priceIn) ?? 0, output: num(d.priceOut) ?? 0, ...(old?.price?.cachedInput !== undefined ? { cachedInput: old.price.cachedInput } : {}) } } : {}),
+      kind: d.kind === 'embedding' ? 'embedding' : undefined,
+      dimensions: d.kind === 'embedding' ? Number(d.dimensions) : undefined,
+      contextWindow: num(d.contextWindow),
+      price: priced ? { input: num(d.priceIn) ?? 0, output: num(d.priceOut) ?? 0, ...(old?.price?.cachedInput !== undefined ? { cachedInput: old.price.cachedInput } : {}) } : undefined,
     }
-    await rt.patch({ models: { [d.alias]: next } }, reason)
+    await rt.patch({ models: { [d.alias]: next } }, reason, form.revision)
     toast(editing ? `模型 ${d.alias} 已更新` : `已添加模型 ${d.alias}`, { body: '角色和节点里用别名引用它。' })
   }
 
   return (
-    <EditorDrawer open={open} onClose={onClose} title={editing ? `编辑模型 ${editing}` : '添加模型'} description="模型别名 = provider + 厂商模型 ID。角色、节点、Lead 和管家都用别名引用。" canSave={canSave} onSave={save} onReload={rt.reload}>
+    <EditorDrawer open={open} onClose={onClose} title={editing ? `编辑模型 ${editing}` : '添加模型'} description="模型别名 = provider + 厂商模型 ID。角色、节点、Lead 和管家都用别名引用。" canSave={canSave} dirty={form.dirty} onSave={save} onReload={async () => form.reset(await rt.reload())}>
       <Field label="别名" req hint={editing ? '改名请删掉重加' : '短一点，角色里要写它'}>
         <input className={`input mono${aliasBad && d.alias ? ' is-bad' : ''}`} value={d.alias} disabled={Boolean(editing)} placeholder="deepseek-v4" onChange={(e) => set({ alias: e.target.value.trim() })} />
         {aliasBad && d.alias && <span className="rt-field-err">{cfg.models[d.alias] ? `已经有 ${d.alias} 了` : '只能用字母、数字、. - _'}</span>}
@@ -112,16 +110,17 @@ function ModelDrawer({ rt, editing, open, onClose }: { rt: RuntimeApi; editing?:
           ]}
         />
       </Field>
-      {d.kind === 'embedding' && (
+      {d.kind === 'embedding' ? (
         <Field label="向量维度" req>
           <input className={`input mono num${dimBad ? ' is-bad' : ''}`} aria-invalid={dimBad} inputMode="numeric" value={d.dimensions} placeholder="1536" onChange={(e) => set({ dimensions: e.target.value })} />
           {dimBad && <span className="rt-field-err">{DIM_ERR}</span>}
         </Field>
+      ) : (
+        <Field label="上下文窗口" hint="token 数，用于上下文曲线与压缩提示">
+          <input className={`input mono num${ctxBad ? ' is-bad' : ''}`} aria-invalid={ctxBad} inputMode="numeric" value={d.contextWindow} placeholder="128000" onChange={(e) => set({ contextWindow: e.target.value })} />
+          {ctxBad && <span className="rt-field-err">{CONTEXT_ERR}</span>}
+        </Field>
       )}
-      <Field label="上下文窗口" hint="token 数，用于上下文曲线与压缩提示">
-        <input className={`input mono num${ctxBad ? ' is-bad' : ''}`} aria-invalid={ctxBad} inputMode="numeric" value={d.contextWindow} placeholder="128000" onChange={(e) => set({ contextWindow: e.target.value })} />
-        {ctxBad && <span className="rt-field-err">{CONTEXT_ERR}</span>}
-      </Field>
       <Field label="价格" hint="$ / 1M token；不填则成本记为未定价">
         <div className="rt-pair">
           <input className={`input mono num${numBad(d.priceIn) ? ' is-bad' : ''}`} inputMode="decimal" value={d.priceIn} placeholder="输入" aria-label="输入价格" onChange={(e) => set({ priceIn: e.target.value })} />

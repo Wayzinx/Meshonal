@@ -33,4 +33,30 @@ it('注册评测与样本路由，缺陷录入后重新读取；非法路径和�
   expect((await fetch(`${base}/api/eval/cases?target=bad`)).status).toBe(400)
   expect((await fetch(`${base}/api/eval/runs/missing`)).status).toBe(404)
   expect((await fetch(`${base}/api/requirements/REQ-001/defects/D-1/confirm`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).status).toBe(400)
+
+  // 验证统一基准套件、Trace 回流与评委校准接口（docs/design/34）
+  await stores.runs.create(
+    { runId: 'run-trace-1', workflowId: 'delivery', workflowVersion: '1', requirementId: 'REQ-001', status: 'failed', startedAt: new Date().toISOString(), nodes: {}, args: {}, expansions: [] },
+    { id: 'delivery', title: '交付', version: '1', stages: [], nodes: [] },
+  )
+  const exported = await fetch(`${base}/api/eval/traces/export-case`, {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ runId: 'run-trace-1', suiteId: 'wf-reg', title: '失败轨迹回归' }),
+  })
+  expect(exported.status).toBe(200)
+  expect(await exported.json()).toMatchObject({ suiteId: 'wf-reg', evalCase: { title: '失败轨迹回归' } })
+  const suites = await (await fetch(`${base}/api/eval/suites`)).json()
+  expect(suites).toMatchObject([{ suiteId: 'wf-reg', caseCount: 1 }])
+
+  const cal = await fetch(`${base}/api/eval/calibrate`, {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      samples: [
+        ...Array.from({ length: 5 }, (_, i) => ({ id: `p${i}`, split: 'holdout', humanOutcome: 'pass', judgeOutcome: 'pass' })),
+        ...Array.from({ length: 5 }, (_, i) => ({ id: `f${i}`, split: 'holdout', humanOutcome: 'fail', judgeOutcome: 'fail' })),
+      ],
+    }),
+  })
+  expect(cal.status).toBe(200)
+  expect(await cal.json()).toMatchObject({ ready: true })
 })

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { History, Inbox, UserRound } from 'lucide-react'
 import type { AttentionItem, SpaceMember } from '@taktflow/core'
 import { useAsync } from '../api'
@@ -50,6 +50,17 @@ export function AttentionPage() {
   const flash = useFlashRows(allIds)
   const groupCount = q.data ? new Set((q.data.items ?? []).map((a) => a.requirementId)).size : 0
   const st = useStagger(groupCount)
+  // 有活跃待办或刚提交推进时，每 6 秒轻量同步，避免运行继续后产生的新卡点/状态看不见
+  const reloadRef = useRef(q.reload)
+  reloadRef.current = q.reload
+  const hasActiveReq = Boolean(q.data?.reqs.some((r) => r.status === 'active'))
+  useEffect(() => {
+    if (!hasActiveReq) return
+    const timer = setInterval(() => {
+      if (!document.hidden) reloadRef.current()
+    }, 6000)
+    return () => clearInterval(timer)
+  }, [hasActiveReq])
   if (q.error && !q.data) return <ErrorState error={q.error} onRetry={q.reload} />
 
   const setScope = (s: Scope) => (setScopeState(s), writePref(SCOPE_KEY, s))

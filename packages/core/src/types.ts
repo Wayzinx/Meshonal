@@ -55,8 +55,12 @@ export interface Requirement {
   id: RequirementId
   title: string
   status: RequirementStatus
-  /** 当前所处阶段（StageDef.id），由最近一次运行推导。 */
+  /** 当前所处阶段（StageDef.id），由主流程运行推导。 */
   stage?: string
+  /** 主 workflow ID：一个需求唯一的主交付流水线，正常结束即代表需求结束。 */
+  primaryWorkflowId?: string
+  /** 显式绑定的主运行 ID；不设时自动取匹配主 workflow 的最近一次运行。 */
+  primaryRunId?: RunId
   owner?: string
   members?: string[]
   links: ExternalLink[]
@@ -113,6 +117,16 @@ export interface ArtifactVersion {
   producedBy?: { runId: RunId; nodeId: NodeId; invocationId?: string }
 }
 
+/** 产物「最终版」定稿标记：锁定到具体版本号与槽位（缺省为产物 kind），供下游节点上下文优先消费。 */
+export interface ArtifactFinalMark {
+  version: number
+  /** 同槽位互斥：同一需求同一 slot 同时只能有一份最终版（缺省取 ArtifactRecord.kind）。 */
+  slot?: string
+  markedAt: Timestamp
+  markedBy: Actor
+  reason?: string
+}
+
 export interface ArtifactRecord {
   /** 相对公共存放区根目录的路径，例如 `spec/spec.md`。 */
   path: string
@@ -120,6 +134,8 @@ export interface ArtifactRecord {
   title?: string
   mediaType: string
   tags: string[]
+  /** 最终版定稿指针：打上最终版 tag 后，后续节点上下文默认锁定使用该版本。 */
+  final?: ArtifactFinalMark
   /** 内容里出现的追溯 ID（REQ-/AC-/TC- 等），用于构建追溯图。 */
   traceIds: string[]
   versions: ArtifactVersion[]
@@ -150,6 +166,18 @@ export interface InputSpec {
   path: string
   kind?: ArtifactKind
   required?: boolean
+  /** 按标签消费（如 'final'）：仅消费已打该标签的文档；与 final 搭配时锁定其最终版版本号。 */
+  tag?: 'final' | string
+  /** 按最终版槽位（如 'spec' / 'test-plan' / 'case' / 'report'）消费，不绑死路径。 */
+  slot?: string
+  /** 默认 true：若匹配产物已标记最终版，自动读取最终版而非未定稿草稿；设为 false 时强制读最新。 */
+  preferFinal?: boolean
+  /**
+   * 默认 true：内容内联进节点的起始上下文。设为 false 时只给路径和体积，由 agent 按需读取其中用得到的部分。
+   * 用于体积大但每次只用一小部分的产物（整份用例矩阵、执行日志）：起始上下文在会话里的每一次模型请求都会重发，
+   * 内联一份 6 万 token 的矩阵、跑 60 步，就是 360 万 token 花在重复携带上。版本冻结、追溯和失效传播不受影响。
+   */
+  inline?: boolean
 }
 
 /** 节点声明要产出的产物：节点结束后引擎按这里收集、记版本、写溯源；缺失必需产物即节点失败。 */
@@ -159,6 +187,8 @@ export interface OutputSpec {
   required?: boolean
   /** 产物契约：JSON Schema（仅对 .json 产物生效）。 */
   schema?: Record<string, unknown>
+  /** 节点产出收集后自动标为最终版；true 使用 kind 作为槽位，或传入自定义槽位名。 */
+  finalize?: boolean | string
 }
 
 /** 选哪个 harness 和模型；fallback 按顺序尝试。 */
@@ -444,6 +474,8 @@ export interface ReviewNodeDef extends BaseNodeDef {
   arbiter?: ReviewerSpec
   /** 比较依据（存放区 glob，docs/design/21 §1）：与被评审对象一起物化进只读快照，例如系分评审带 PRD。 */
   references?: string[]
+  /** 评审通过后自动把目标产物当前版本标为最终版；true 使用各自 kind，或传自定义槽位名。 */
+  finalizeOnApprove?: boolean | string
 }
 
 export type ReviewVerdict = 'approve' | 'request_changes' | 'reject'
@@ -787,6 +819,11 @@ export interface RunState {
   expansions: Expansion[]
   /** workflow：流水线运行；task：Lead 派发的临时任务。 */
   kind?: 'workflow' | 'task'
+  /** 运行角色：primary 主流程 / subflow 子流程（辅助运行）/ btw 临时会话（Lead 回合或临时任务）。 */
+  role?: 'primary' | 'subflow' | 'btw'
+  /** 子流程或临时任务挂载的父运行与父节点（可选）。 */
+  parentRunId?: RunId
+  parentNodeId?: NodeId
   /**
    * 临时任务的来源。hops：派发链的跳数（人发起为 0，任务的产出再派任务 +1，docs/design/26 §4）；
    * chain：上游任务运行 id，从最早到最近。
@@ -822,7 +859,7 @@ export interface EventPayloads {
   /** 到交还时限、按假设作答（只限 form answer 且有 assumption）。 */
   'human.handed_back': { requestId: string; assumption: string }
   /** boundTo：回答 / 审批时看到的产物版本；之后产物有新版本，这次确认即过期。 */
-  'human.answered': { requestId: string; decision?: string; answer?: string; boundTo?: ArtifactRef[] }
+  'human.answered': { requestId: string; decision?: string; answer?: string; note?: string; boundTo?: ArtifactRef[] }
   /** model 为 harness 回报的实际模型；contextWindow 来自模型配置（上下文曲线的上限）；skills 为 harness 能证明已加载的技能。 */
   'harness.started': { harness: string; model?: string; sessionId?: string; contextWindow?: number; skills?: string[] }
   'harness.message': { role: 'assistant' | 'user' | 'system'; text: string }
@@ -1371,10 +1408,12 @@ export interface Lesson {
     /** 错误签名（正则源码）：在打回意见 / 上次失败原因里命中即触发。 */
     signatures?: string[]
     categories?: VerdictCategory[]
+    /** 预防性经验：首轮无错误反馈时也可按角色与路径召回，防止重犯已知卡点。 */
+    preventive?: boolean
   }
   /** tentative：试用（参与对照组）；active：启用；retired：退役（文件保留，不再召回）。 */
   status: 'tentative' | 'active' | 'retired'
-  source: { kind: 'judge' | 'review' | 'human'; runId?: RunId; nodeId?: NodeId; ref?: string }
+  source: { kind: 'judge' | 'review' | 'human' | 'bottleneck'; runId?: RunId; nodeId?: NodeId; ref?: string }
   /** 人明确写下的经验：直接启用，不进对照组。 */
   userStated?: boolean
   stats: { recalled: number; helped: number; hurt: number }
@@ -1583,8 +1622,11 @@ export interface TaktConfig {
   route?: { harness?: HarnessSelector; defaultWorkflow?: string }
   /** 默认预算（workflow 与启动参数可覆盖）。 */
   budget?: RunBudget
-  /** 同一失败指纹在输入不变时允许出现的次数（默认 2，达到即停止重试）。 */
-  retry?: { maxSameFailure?: number }
+  /**
+   * maxSameFailure：同一失败指纹在输入不变时允许出现的次数（默认 2，达到即停止重试）。
+   * transientBackoffMs：限流 / 服务暂不可用 / 连接中断时，整条 harness 链都没接住后按这些间隔依次等待再重试（缺省不等待，直接失败）。
+   */
+  retry?: { maxSameFailure?: number; transientBackoffMs?: number[] }
   /** 结构化输出（docs/design/31 §5）：校验不过时追问修正的次数，缺省 2，0 为不追问；跑完缺必需产物时追问补交也用这个次数。 */
   output?: { repairs?: number }
   /** 经验库。 */

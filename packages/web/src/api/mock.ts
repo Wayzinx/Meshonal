@@ -129,11 +129,33 @@ export function createProjectMock(db: MockDb): ProjectSource {
   }
   const isInterrupted = (run: MockRun) => (run.state.status === 'running' && interrupted.has(run.state.runId) ? { interrupted: true as const } : {})
 
+  function primaryOf(reqId: string) {
+    const req = db.requirements.find((r) => r.id === reqId)
+    const runs = runsOf(reqId)
+    const pipelines = [...runs].reverse().filter((r) => r.state.kind !== 'task' && r.state.workflowId !== 'lead' && !r.state.workflowId.startsWith('task:') && r.state.workflowId !== 'task')
+    const primaryWorkflowId = req?.primaryWorkflowId ?? pipelines[0]?.state.workflowId
+    const primaryRun = req?.primaryRunId
+      ? pipelines.find((r) => r.state.runId === req.primaryRunId)
+      : primaryWorkflowId
+        ? pipelines.filter((r) => r.state.workflowId === primaryWorkflowId).at(-1)
+        : undefined
+    const latestSubflowRun = pipelines.filter((r) => r.state.runId !== primaryRun?.state.runId && r.state.workflowId !== primaryWorkflowId).at(-1)
+    return { primaryWorkflowId, primaryRun, latestSubflowRun }
+  }
+
   function runSummary(run: MockRun): RunSummary {
     const ns = run.graph.nodes
+    const { primaryWorkflowId, primaryRun } = primaryOf(run.state.requirementId)
+    const isBtw = run.state.kind === 'task' || run.state.workflowId === 'lead' || run.state.workflowId.startsWith('task:') || run.state.workflowId === 'task'
+    const role: RunSummary['role'] = isBtw
+      ? 'btw'
+      : (primaryRun && run.state.runId === primaryRun.state.runId) || (!primaryWorkflowId || run.state.workflowId === primaryWorkflowId)
+        ? 'primary'
+        : 'subflow'
     return {
       runId: run.state.runId,
       workflowId: run.state.workflowId,
+      workflowTitle: run.workflow.title,
       requirementId: run.state.requirementId,
       status: run.state.status,
       startedAt: run.state.startedAt,
@@ -145,6 +167,9 @@ export function createProjectMock(db: MockDb): ProjectSource {
       },
       usage: runUsage(run),
       kind: run.state.kind,
+      role,
+      parentRunId: run.state.parentRunId,
+      parentNodeId: run.state.parentNodeId,
       origin: run.state.origin,
       tier: run.state.route?.tier,
       ...isInterrupted(run),
@@ -154,21 +179,24 @@ export function createProjectMock(db: MockDb): ProjectSource {
   function summary(id: string): RequirementSummary {
     const req = db.requirements.find((r) => r.id === id)!
     const runs = runsOf(id)
-    // 临时任务也是运行，但阶段条按需求的主流水线算
-    const latest = runs.find((r) => r.state.workflowId !== 'task')
-    const stages = stageProgress(latest)
+    const { primaryWorkflowId, primaryRun, latestSubflowRun } = primaryOf(id)
+    const stages = stageProgress(primaryRun)
     const current = stages.find((s) => s.status !== 'done')?.id ?? stages[stages.length - 1]?.id
     // 当前节点：运行中的优先，其次等人的、被拦下的（与 server 读模型同一顺序）
-    const pick = latest && (['running', 'waiting_human', 'blocked', 'failed'] as const).map((st) => latest.graph.nodes.find((n) => n.status === st && n.kind !== 'loop' && n.kind !== 'planner')).find(Boolean)
+    const pick = primaryRun && (['running', 'waiting_human', 'blocked', 'failed'] as const).map((st) => primaryRun.graph.nodes.find((n) => n.status === st && n.kind !== 'loop' && n.kind !== 'planner')).find(Boolean)
     return {
       ...req,
-      stage: latest ? current : undefined,
+      stage: primaryRun ? current : undefined,
       stages,
-      latestRunId: latest?.state.runId,
+      latestRunId: primaryRun?.state.runId,
+      primaryWorkflowId,
+      primaryWorkflowTitle: primaryRun?.workflow.title,
+      primaryRunId: primaryRun?.state.runId,
+      latestSubflowRunId: latestSubflowRun?.state.runId,
       pendingAttention: db.attention.filter((a) => a.requirementId === id && !a.answeredAt).length,
       usage: runs.reduce<Usage>((acc, r) => addUsage(acc, runUsage(r)), ZERO),
-      current: latest && pick ? { runId: latest.state.runId, nodeId: pick.id, title: pick.title, status: pick.status } : undefined,
-      tier: latest?.state.route?.tier,
+      current: primaryRun && pick ? { runId: primaryRun.state.runId, nodeId: pick.id, title: pick.title, status: pick.status } : undefined,
+      tier: primaryRun?.state.route?.tier,
       quality: runs.length ? sumQuality(runs.map(qualityOf)) : undefined,
       recentRuns: [
         ...mockHistory(id),
@@ -265,6 +293,29 @@ export function createProjectMock(db: MockDb): ProjectSource {
       }
       return delay({ version, staleNodes }, 200)
     },
+    setArtifactFinal(id, path, body) {
+      const list = db.artifacts.get(id) ?? []
+      const rec = list.find((a) => a.path === path)
+      if (!rec) return fail(`产物 ${path} 不存在`)
+      const demoted: Array<{ path: string; previousVersion: number }> = []
+      if (body.version === null) {
+        delete rec.final
+        rec.tags = rec.tags.filter((t) => t !== 'final')
+      } else {
+        if (!rec.versions.some((v) => v.version === body.version)) return fail(`版本 v${body.version} 不存在`)
+        const slot = body.slot?.trim() || rec.kind
+        for (const other of list) {
+          if (other.path !== path && other.final && (other.final.slot ?? other.kind) === slot) {
+            demoted.push({ path: other.path, previousVersion: other.final.version })
+            delete other.final
+            other.tags = other.tags.filter((t) => t !== 'final')
+          }
+        }
+        rec.final = { version: body.version, slot, markedAt: new Date().toISOString(), markedBy: { type: 'human', id: 'web' }, reason: body.reason }
+        if (!rec.tags.includes('final')) rec.tags = ['final', ...rec.tags]
+      }
+      return delay({ record: rec, demoted, staleNodes: [] }, 120)
+    },
     comments: (id, path) => delay(db.comments.filter((c) => (path ? c.path === path : true) && (db.artifacts.get(id) ?? []).some((a) => a.path === c.path))),
     addComment(_id, body) {
       const c = { id: `c${db.comments.length + 1}`, path: body.path, version: body.version, author: { type: 'human' as const, id: 'web' }, body: body.body, createdAt: new Date().toISOString() }
@@ -330,6 +381,45 @@ export function createProjectMock(db: MockDb): ProjectSource {
       const run = getRun(runId)
       return run ? delay(mockTimeline(run), 140) : fail(`运行 ${runId} 不存在`)
     },
+    runTrace(runId) {
+      const run = getRun(runId)
+      if (!run) return fail(`运行 ${runId} 不存在`)
+      const startMs = Date.parse(run.state.startedAt)
+      const endMs = run.state.endedAt ? Date.parse(run.state.endedAt) : Date.now()
+      const nodes = run.graph.nodes.map((n) => {
+        const st = run.state.nodes[n.id]
+        const s = st?.startedAt ? Date.parse(st.startedAt) : startMs
+        const e = st?.endedAt ? Date.parse(st.endedAt) : endMs
+        const dur = Math.max(0, e - s)
+        const waitMs = n.status === 'waiting_human' || n.kind === 'human' ? dur : 0
+        const activeMs = Math.max(0, dur - waitMs)
+        const tokens = (n.usage?.inputTokens ?? 0) + (n.usage?.outputTokens ?? 0)
+        return {
+          nodeId: n.id, title: n.title, kind: n.kind, stage: n.stage, role: n.role, status: n.status,
+          startedAt: st?.startedAt, endedAt: st?.endedAt, totalMs: dur, activeMs, waitMs, tokens,
+          fallbackCount: 0, toolCallCount: 0, longStepCount: 0, summary: n.summary, error: st?.error,
+          outputs: (st?.outputs ?? []).map((o) => ({ path: o.path, version: o.version })),
+          attempts: st ? [{ attempt: Math.max(1, st.attempts), startedAt: st.startedAt, endedAt: st.endedAt, durationMs: dur, status: n.status, error: st.error, invocations: [], signals: [] }] : [],
+          bottlenecks: n.status === 'failed' || n.status === 'blocked' ? [{ nodeId: n.id, nodeTitle: n.title, kind: 'node_failed' as const, severity: 'critical' as const, summary: st?.error ?? '节点失败' }] : [],
+        }
+      })
+      const bottlenecks = nodes.flatMap((n) => n.bottlenecks)
+      return delay({
+        runId: run.state.runId, requirementId: run.state.requirementId, workflowId: run.state.workflowId,
+        workflowTitle: run.workflow.title, status: run.state.status, startedAt: run.state.startedAt, endedAt: run.state.endedAt,
+        totalMs: Math.max(0, endMs - startMs), activeMs: nodes.reduce((a, n) => a + n.activeMs, 0),
+        waitMs: nodes.reduce((a, n) => a + n.waitMs, 0), idleGapMs: 0,
+        totalTokens: nodes.reduce((a, n) => a + n.tokens, 0), fallbackCount: 0, toolCallCount: 0,
+        primaryBottleneck: bottlenecks[0], bottlenecks,
+        handoffs: run.graph.edges.map((e) => ({
+          fromNodeId: e.from, fromTitle: nodes.find((n) => n.nodeId === e.from)?.title ?? e.from,
+          toNodeId: e.to, toTitle: nodes.find((n) => n.nodeId === e.to)?.title ?? e.to,
+          kind: e.kind === 'route' ? 'route' as const : 'dep' as const, label: e.label,
+          artifacts: [], artifactCount: 0, status: 'passed' as const,
+        })),
+        nodes, idleGaps: [],
+      }, 120)
+    },
     runDelivery() {
       return delay(null)
     },
@@ -364,6 +454,44 @@ export function createProjectMock(db: MockDb): ProjectSource {
       return f ? delay(f, 60) : fail(`快照里没有 ${path}`)
     },
     ...quality,
+    rsiReport() {
+      const allRuns = [...db.runs.values()]
+      const snap = {
+        generatedAt: new Date().toISOString(),
+        runsAnalyzed: allRuns.length,
+        healthScore: 84,
+        metrics: {
+          totalRuns: allRuns.length, failedRuns: allRuns.filter((r) => r.state.status === 'failed').length, interruptedRuns: 0,
+          avgActiveMs: 420_000, avgWaitMs: 900_000, waitRatio: 0.68, fallbackTotal: 2, hollowRuns: 0, repeatedFailures: 1,
+          guardViolations: 0, humanInterventions: db.attention.length, skillCount: 2, knowledgeDocCount: 1,
+          lessonsActive: 1, lessonsTentative: 2, lessonsRetired: 0, regressedNodes: 0,
+        },
+        harnessHealth: [],
+        findings: [],
+        history: [],
+      }
+      return delay(snap, 120)
+    },
+    runRsiAction(kind) {
+      const record = {
+        id: `evo-mock-${Date.now()}`, at: new Date().toISOString(), category: 'framework' as const, kind,
+        title: `演示执行：${kind}`, status: 'applied' as const, summary: '演示模式已记录进化动作。',
+        appliedBy: { type: 'human' as const, id: 'demo-owner' }, beforeScore: 84,
+      }
+      return delay({
+        record,
+        snapshot: {
+          generatedAt: new Date().toISOString(), runsAnalyzed: db.runs.size, healthScore: 88,
+          metrics: {
+            totalRuns: db.runs.size, failedRuns: 0, interruptedRuns: 0, avgActiveMs: 420_000, avgWaitMs: 900_000,
+            waitRatio: 0.68, fallbackTotal: 0, hollowRuns: 0, repeatedFailures: 0, guardViolations: 0,
+            humanInterventions: db.attention.length, skillCount: 2, knowledgeDocCount: 2,
+            lessonsActive: 2, lessonsTentative: 1, lessonsRetired: 0, regressedNodes: 0,
+          },
+          harnessHealth: [], findings: [], history: [record],
+        },
+      }, 150)
+    },
     audit(runId) {
       const run = getRun(runId)
       if (!run) return fail(`运行 ${runId} 不存在`)
@@ -381,7 +509,7 @@ export function createProjectMock(db: MockDb): ProjectSource {
         const rec = db.artifacts.get(r.workspace)?.find((a) => a.path === r.path)
         return { ...r, version: rec?.versions[rec.versions.length - 1]?.version ?? r.version }
       })
-      Object.assign(item, { answeredAt: new Date().toISOString(), answeredBy: { type: 'human', id: 'web' }, decision: body.decision, answer: body.answer, boundTo })
+      Object.assign(item, { answeredAt: new Date().toISOString(), answeredBy: { type: 'human', id: 'web' }, decision: body.decision, answer: body.answer, ...(body.note ? { note: body.note } : {}), boundTo })
       const run = getRun(item.runId)
       if (run && item.kind === 'assumption') {
         // 待确认假设：确认 = 回答与假设相同；改答让这个节点过期（真实后端还会沿依赖传播）

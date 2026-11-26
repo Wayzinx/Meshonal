@@ -12,7 +12,7 @@ import type { Described } from './event-timeline'
 const d = <T extends keyof EventPayloads>(e: EventEnvelope, _t: T) => e.data as EventPayloads[T]
 
 const LESSON_STATUS = { tentative: '试用', active: '启用', retired: '退役' } as const
-const LESSON_SOURCE = { judge: '判决', review: '评审', human: '人工' } as const
+const LESSON_SOURCE = { judge: '判决', review: '评审', human: '人工', bottleneck: '卡点提炼' } as const
 const DISPOSITION = { open: '重新打开', resolved: '已解决', dismissed: '驳回' } as const
 const ARBITER_VERDICT = { approve: '通过', request_changes: '要求修改', reject: '否决' } as const
 const CHECKPOINT_STATUS = { done: '检查完成', error: '检查出错', skipped: '检查跳过' } as const

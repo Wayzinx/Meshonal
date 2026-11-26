@@ -14,6 +14,10 @@ import type {
   RewindPreview,
   RewindRequest,
   RewindResult,
+  RsiEvolutionRecord,
+  RsiQuickActionKind,
+  RsiSnapshot,
+  RunExecutionTrace,
   RunTimeline,
   SnapshotManifest,
   StewardDelegation,
@@ -37,6 +41,7 @@ export class RevisionConflictError extends Error {
 export interface M5Source {
   // ---- 运行透明与回退
   timeline(runId: string): Promise<RunTimeline>
+  runTrace(runId: string): Promise<RunExecutionTrace>
   nodeChanges(runId: string, nodeId: string): Promise<NodeChanges>
   /** 运行做出来的东西：集成分支、是否已合进默认分支、能直接打开的网页；没有集成工作树时为 null。 */
   runDelivery(runId: string): Promise<RunDelivery | null>
@@ -64,4 +69,6 @@ export interface M5Source {
   qualityStatus(): Promise<QualityStatus>
   syncQuality(body: { runId?: string; reason: string }): Promise<QualityStatus>
   repairQuality(reason: string): Promise<QualityStatus>
+  rsiReport(): Promise<RsiSnapshot>
+  runRsiAction(kind: RsiQuickActionKind): Promise<{ record: RsiEvolutionRecord; snapshot: RsiSnapshot }>
 }

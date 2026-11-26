@@ -9,7 +9,7 @@ import { answerLead } from '../lead.js'
 import { loadRuntime, openStores } from '../project.js'
 import { resumeWorkflow } from './run.js'
 
-export function validateAnswer(item: AttentionItem, input: { decision?: string; answer?: string }): void {
+export function validateAnswer(item: AttentionItem, input: { decision?: string; answer?: string; note?: string }): void {
   try { validateCoreAnswer(item, input) } catch (error) {
     throw new UsageError(error instanceof Error ? error.message : String(error))
   }

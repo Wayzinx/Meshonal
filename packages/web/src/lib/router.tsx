@@ -1,6 +1,7 @@
 import { createContext, useContext, useSyncExternalStore, type AnchorHTMLAttributes, type MouseEvent } from 'react'
 import { flushSync } from 'react-dom'
 import { splitSpace, spacePath } from './space'
+import { allowNavigation } from './navigation-guard'
 
 /**
  * 极简路由：history.pushState + useSyncExternalStore。mock / theme 两个全局查询参数在跳转时自动保留。
@@ -49,6 +50,12 @@ function canonicalLocation() {
 }
 canonicalLocation()
 
+const INDEX = '__taktNavigationIndex'
+let index = typeof history.state?.[INDEX] === 'number' ? history.state[INDEX] as number : 0
+const stateAt = (i: number) => ({ ...(history.state && typeof history.state === 'object' ? history.state : {}), [INDEX]: i })
+history.replaceState(stateAt(index), '', location.pathname + location.search + location.hash)
+let current = location.pathname + location.search + location.hash
+let restoring = false
 let lastPath = location.pathname
 function notifyRoute() {
   const changed = location.pathname !== lastPath
@@ -63,6 +70,18 @@ function notifyRoute() {
 // reduced-motion 下仍然走 View Transitions：motion.css 把它改成纯淡入淡出
 window.addEventListener('popstate', () => {
   canonicalLocation()
+  const target = location.pathname + location.search + location.hash
+  const next = history.state?.[INDEX] as number | undefined
+  if (!restoring && target !== current && !allowNavigation(location.pathname + location.search)) {
+    if (typeof next === 'number' && next !== index) {
+      restoring = true
+      history.go(index - next)
+    } else history.replaceState(stateAt(index), '', current)
+    return
+  }
+  restoring = false
+  index = typeof next === 'number' ? next : index
+  current = target
   notifyRoute()
 })
 
@@ -89,8 +108,11 @@ export function href(to: string): string {
 
 export function navigate(to: string, opts: { replace?: boolean } = {}) {
   const target = withSticky(to)
-  if (target === location.pathname + location.search) return
-  history[opts.replace ? 'replaceState' : 'pushState'](null, '', target)
+  if (target === location.pathname + location.search + location.hash) return
+  if (!allowNavigation(target.split('#')[0]!)) return
+  if (!opts.replace) index++
+  history[opts.replace ? 'replaceState' : 'pushState'](stateAt(index), '', target)
+  current = target
   notifyRoute()
   if (!opts.replace) scrollToTop()
 }
@@ -110,8 +132,12 @@ export function setQuery(patch: Record<string, string | undefined>, opts: { repl
     else params.set(k, v)
   }
   const qs = params.toString()
-  const target = location.pathname + (qs ? `?${qs}` : '')
-  history[opts.replace === false ? 'pushState' : 'replaceState'](null, '', target)
+  const target = location.pathname + (qs ? `?${qs}` : '') + location.hash
+  if (target === current) return
+  if (!allowNavigation(target.split('#')[0]!)) return
+  if (opts.replace === false) index++
+  history[opts.replace === false ? 'pushState' : 'replaceState'](stateAt(index), '', target)
+  current = target
   lastPath = location.pathname
   notify()
 }

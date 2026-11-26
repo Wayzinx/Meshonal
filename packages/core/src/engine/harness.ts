@@ -22,10 +22,13 @@ import { harnessSelectors, resolveHarnessSelector, selectHarness } from './selec
 import { intersectWriteScopes, unwritableMessage, unwritableOutputs } from './scope.js'
 import { completionPrompt, completionSchema, checkCompletion, completionErrors, resultSummary } from './completion.js'
 import { FailureError } from './fingerprint.js'
-import { harnessEnvFailure, withEnvHint } from './harness-failure.js'
+import { setTimeout as sleep } from 'node:timers/promises'
+import { harnessEnvFailure, isTransientEnvFailure, withEnvHint } from './harness-failure.js'
+import { checkHarnessCircuit, recordHarnessFailure, recordHarnessSuccess } from './harness-circuit.js'
 import { extractJsonBlock } from '../util/json-block.js'
 import { listFiles, matchGlob } from '../util/glob.js'
 import { workingDirectory, sandboxCall, cwdGuard, saveWorktreeDiff } from './execution.js'
+import { withAttentionStaleness } from '../insights/attention.js'
 
 export class BlockedError extends Error {}
 export type Emit = <T extends EventType>(type: T, data: EventPayloads[T], nodeId?: string, actor?: Actor) => Promise<void>
@@ -106,8 +109,14 @@ export async function callHarness(host: HarnessHost, node: AgentNodeDef, ctx: No
     const lessonText = recalled && !recalled.holdout && recalled.text ? `经验：\n${recalled.text}` : ''
     if (lessonText) add('lesson', '经验', lessonText)
     if (recalled?.lessons.length) await host.emit('lesson.recalled', { ids: recalled.lessons.map((lesson) => lesson.id), holdout: recalled.holdout, tokens: recalled.tokens }, node.id)
-    const inputs: Array<{ path: string; version?: number; text: string }> = []
-    for (const input of identity.snapshot ? [] : ns.inputs ?? []) inputs.push({ path: input.path, version: input.version, text: (await stores.workspaces.readArtifact(input))?.toString() ?? '' })
+    const artifactRecords = identity.snapshot ? [] : await stores.workspaces.listArtifacts(ctx.requirementId)
+    const finalByPath = new Map(artifactRecords.filter((rec) => rec.final).map((rec) => [rec.path, rec.final!]))
+    const inputs: Array<{ path: string; version?: number; text: string; isFinal: boolean; finalSlot?: string }> = []
+    for (const input of identity.snapshot ? [] : ns.inputs ?? []) {
+      const mark = finalByPath.get(input.path)
+      const isFinal = Boolean(mark && input.version === mark.version)
+      inputs.push({ path: input.path, version: input.version, text: (await stores.workspaces.readArtifact(input))?.toString() ?? '', isFinal, finalSlot: isFinal ? mark?.slot : undefined })
+    }
     const schema = completionSchema(node.resultSchema, node.completion)
     const completion = completionPrompt(node.completion)
     add('prompt', node.title, [task, completion, retryNote].filter(Boolean).join('\n'))
@@ -115,17 +124,42 @@ export async function callHarness(host: HarnessHost, node: AgentNodeDef, ctx: No
     // 输入按声明顺序内联，放不下的只给路径让 agent 自己读：全文硬塞会让整个提示超出 harness 的上下文窗口。
     // 只用一半预算：另一半留给 harness 自带的系统提示与工具、运行中读的文件
     let room = Math.floor(budgetTokens / 2) - items.reduce((sum, item) => sum + item.tokens, 0)
-    const artifacts: string[] = [], deferred: string[] = []
+    const artifacts: string[] = [], deferred: string[] = [], onDemand: string[] = []
+    const byReference = (node.inputs ?? []).filter((spec) => spec.inline === false)
+    const hasFinalInputs = inputs.some((input) => input.isFinal)
+    if (hasFinalInputs) artifacts.push('以下标有 [最终版] 的文档已定稿，请严格以此最终版作为上下文真源，忽略同目录下未定稿的历史草稿。')
     for (const input of inputs) {
-      const tokens = estimateTokens(input.text), included = tokens <= room
-      items.push({ id: `artifact-${items.length}`, source: 'artifact', title: input.path, ref: input.path, tokens, included, ...(included ? {} : { reason: '超出上下文预算，只给路径' }) })
-      if (included) { room -= tokens; artifacts.push(`${input.path}@${input.version ?? 'latest'}：\n${input.text}`) } else deferred.push(input.path)
+      const tokens = estimateTokens(input.text)
+      if (byReference.some((spec) => matchGlob(spec.path, input.path))) {
+        items.push({ id: `artifact-${items.length}`, source: 'artifact', title: input.isFinal ? `${input.path}（最终版 v${input.version}）` : input.path, ref: input.path, tokens, included: false, reason: '声明为按需读取，只给路径' })
+        onDemand.push(`${input.isFinal ? `${input.path}@v${input.version} [最终版]` : input.path}（约 ${tokens} token）`)
+        continue
+      }
+      const included = tokens <= room
+      const label = input.isFinal ? `${input.path}（最终版 v${input.version}）` : input.path
+      const header = input.isFinal ? `${input.path}@v${input.version} [最终版${input.finalSlot ? `·${input.finalSlot}` : ''}]` : `${input.path}@${input.version ?? 'latest'}`
+      items.push({ id: `artifact-${items.length}`, source: 'artifact', title: label, ref: input.path, tokens, included, ...(included ? {} : { reason: '超出上下文预算，只给路径' }) })
+      if (included) { room -= tokens; artifacts.push(`${header}：\n${input.text}`) } else deferred.push(input.isFinal ? `${input.path}@v${input.version} [最终版]` : input.path)
     }
     if (deferred.length) artifacts.push(`以下输入超出上下文预算没有内联，需要时从公共存放区读取：${deferred.join(', ')}`)
+    if (onDemand.length) artifacts.push(`以下输入没有内联，在公共存放区里按需读取：只取本次任务用得到的条目或片段（jq、grep、按行读），不要整份读进上下文：${onDemand.join(', ')}`)
+    const confirmedNodes = new Set(Object.values(host.state.nodes)
+      .filter((item) => item.status === 'succeeded' && host.graph?.get(item.id)?.def.kind === 'human').map((item) => item.id))
+    const decisions = new Map(confirmedNodes.size ? (await stores.attention.list({ requirementId: ctx.requirementId }))
+      .filter((item) => item.runId === ctx.runId && confirmedNodes.has(item.nodeId) && (!item.kind || item.kind === 'node'))
+      .map((item) => [item.nodeId, item]) : [])
+    const humanDecisions = (await withAttentionStaleness(stores, [...decisions.values()]))
+      .filter((item) => item.answeredAt && item.answeredBy?.type === 'human' && !item.handedBack && item.decision !== 'cancelled' && item.decision !== 'reject')
+      .map(({ nodeId, requestId, ask, decision, answer, note, answeredBy, answeredAt, boundTo, stale }) => ({
+        nodeId, requestId, ask, decision, answer, note, answeredBy, answeredAt, boundTo, stale,
+        ...(answeredBy?.type === 'human' && answeredBy.id === 'auto-approve' ? { simulated: true } : {}),
+      }))
+    const decisionsText = humanDecisions.length ? `本运行已确认的人工决策（平台审计记录，优先于历史草稿；仅适用于对应节点和输入版本。stale 或 simulated 不代表真实当前授权）：\n${JSON.stringify(humanDecisions)}` : ''
+    if (decisionsText) add('prompt', '已确认的人工决策', decisionsText)
     const context = { nodeId: node.id, at: host.timestamp(), budgetTokens, totalTokens: items.filter((item) => item.included).reduce((sum, item) => sum + item.tokens, 0), items }
     await stores.runs.saveContext(host.state.runId, context)
     await host.emit('context.assembled', context, node.id)
-    const prompt = [skills, ...summaries, lessonText, ...artifacts,
+    const prompt = [skills, ...summaries, lessonText, ...artifacts, decisionsText,
       identity.snapshot ? snapshotPrompt(stores.taktDir, identity.snapshot) : `公共存放区：${ctx.workspaceDir}，需要读的文件：${(ns.inputs ?? []).map((i) => i.path).join(', ')}，需要产出的文件：${(node.outputs ?? []).map((o) => o.path).join(', ')}，写权限：角色 ${JSON.stringify(profile.writeScope)} 与节点 ${JSON.stringify(node.writeScope ?? profile.writeScope)} 的交集；运行脚本、测试生成的文件也算你的写入，写到范围外会判越界。`,
       task, knowledgeTools, completion,
     ].filter(Boolean).join('\n\n')
@@ -136,12 +170,64 @@ export async function callHarness(host: HarnessHost, node: AgentNodeDef, ctx: No
     // 整条链都没接住时把每一环的原因都报出来：只报最后一个"不可用"会盖住真正的根因（例如首选登录过期）。
     const skipped: string[] = []
     delete ns.usage
-    for (const [index, selector] of chain.entries()) {
+    const checkCircuits = () => Promise.all(chain.map((selector) =>
+      checkHarnessCircuit(stores.taktDir, { harness: selector.harness, provider: selector.provider, model: selector.model })))
+    let circuitChecks = await checkCircuits()
+    let hasHealthyCandidate = circuitChecks.some((check) => !check.open)
+    // 限流、服务暂不可用、连接中断过一会儿自己会好：整条链都没接住时按配置的间隔等一等再从头试，
+    // 不把这类失败直接变成节点失败交给人点"再试一次"。等待期间占着并发名额，正好给被限流的账号降压。
+    const backoff = stores.config.retry?.transientBackoffMs ?? []
+    let waits = 0
+    let transient: string | undefined
+    const waitAndRestart = async (): Promise<boolean> => {
+      if (!transient || waits >= backoff.length || host.signal.aborted) return false
+      const ms = backoff[waits++]!
+      await host.emit('log', { level: 'warn', message: `${transient}，${Math.ceil(ms / 1000)} 秒后重试（第 ${waits}/${backoff.length} 次）：${skipped.join('；')}` }, node.id)
+      await sleep(ms, undefined, { signal: host.signal })
+      previous = ''
+      skipped.length = 0
+      transient = undefined
+      circuitChecks = await checkCircuits()
+      hasHealthyCandidate = circuitChecks.some((check) => !check.open)
+      return true
+    }
+    for (let index = 0; index < chain.length; index++) {
+      const selector = chain[index]!
       host.signal.throwIfAborted()
-      if (index) await host.emit('log', { level: 'warn', message: `切换 harness → ${selector.harness}：${previous}` }, node.id)
-      const { harness, model, provider, modelConfig, pairing } = resolveHarnessSelector(selector, stores.config, harnesses, host.deps.bridge)
+      const circuit = circuitChecks[index]!
+      const circuitTarget = { harness: selector.harness, provider: selector.provider, model: selector.model }
+      if (circuit.open && hasHealthyCandidate && index < chain.length - 1) {
+        const mins = Math.max(1, Math.ceil(circuit.remainingMs / 60_000))
+        previous = `${selector.harness} 处于熔断冷却（${circuit.entry?.lastKind ?? '环境不可用'}，剩余约 ${mins} 分钟）`
+        skipped.push(previous)
+        await host.emit('log', { level: 'warn', message: `熔断跳过 ${selector.harness}：${previous}` }, node.id)
+        continue
+      }
+      if (index && previous) await host.emit('log', { level: 'warn', message: `切换 harness → ${selector.harness}：${previous}` }, node.id)
+      let resolved: ReturnType<typeof resolveHarnessSelector>
+      try {
+        resolved = resolveHarnessSelector(selector, stores.config, harnesses, host.deps.bridge)
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error)
+        const kind = harnessEnvFailure(message)
+        if (!kind) throw error
+        await recordHarnessFailure(stores.taktDir, circuitTarget, kind, message)
+        if (isTransientEnvFailure(kind)) transient ??= kind
+        previous = `${selector.harness} ${kind}：${message}`
+        skipped.push(previous)
+        if (index < chain.length - 1) continue
+        if (await waitAndRestart()) { index = -1; continue }
+        throw new Error(withEnvHint(skipped.join('；'), kind))
+      }
+      const { harness, model, provider, modelConfig, pairing } = resolved
+      const resolvedTarget = { harness: harness.id, provider: provider?.id ?? selector.provider, model: model ?? selector.model }
       const available = await harness.available().catch((error: unknown) => ({ ok: false, reason: String(error) }))
-      if (!available.ok) { previous = available.reason ?? `${selector.harness} unavailable`; skipped.push(previous); continue }
+      if (!available.ok) {
+        previous = available.reason ?? `${selector.harness} unavailable`
+        skipped.push(previous)
+        if (index === chain.length - 1 && await waitAndRestart()) index = -1
+        continue
+      }
       const resume = node.session === 'resume' && harness.capabilities?.resume
       const history = node.session === 'resume' && !resume
         ? `该 harness 不支持续聊，本次使用新会话。上一轮产物清单：\n${priorOutputs.length ? priorOutputs.map((ref) => `${ref.workspace}/${ref.path} (version ${ref.version ?? 'latest'})`).join('\n') : '（无已登记产物）'}` : ''
@@ -341,6 +427,7 @@ export async function callHarness(host: HarnessHost, node: AgentNodeDef, ctx: No
         }
       }
       try {
+        const invokeStartedAt = Date.now()
         const result = schema ? await runStructured(harness, request, schema, {
           repairs: stores.config.output?.repairs,
           invoke: invokeOnce,
@@ -348,6 +435,10 @@ export async function callHarness(host: HarnessHost, node: AgentNodeDef, ctx: No
           onInvalid: event => host.emit('output.invalid', event, node.id, actor),
           onRepaired: event => host.emit('output.repaired', event, node.id, actor),
         }) : await invokeOnce(request)
+        await recordHarnessSuccess(stores.taktDir, circuitTarget, Date.now() - invokeStartedAt)
+        if (resolvedTarget.provider !== circuitTarget.provider || resolvedTarget.model !== circuitTarget.model) {
+          await recordHarnessSuccess(stores.taktDir, resolvedTarget, Date.now() - invokeStartedAt)
+        }
         if (producesOutputs) await requireOutputs(result)
         const data = schema ? result.structured : result.structured ?? result.finalText
         ns.summary = resultSummary(typeof data === 'string' ? extractJsonBlock(result.finalText) ?? data : data, result.finalText)
@@ -363,9 +454,15 @@ export async function callHarness(host: HarnessHost, node: AgentNodeDef, ctx: No
         // 只有调用期的环境类失败（登录、额度、服务、进程）才换 harness；完成标准、越界、修正后的结构失败照常算节点失败。
         const kind = error === callFailure && !host.signal.aborted && !repairStarted && !(error instanceof FailureError) && !(error instanceof BlockedError) ? harnessEnvFailure(message) : undefined
         if (!kind) throw error
+        await recordHarnessFailure(stores.taktDir, circuitTarget, kind, message)
+        if (resolvedTarget.provider !== circuitTarget.provider || resolvedTarget.model !== circuitTarget.model) {
+          await recordHarnessFailure(stores.taktDir, resolvedTarget, kind, message)
+        }
+        if (isTransientEnvFailure(kind)) transient ??= kind
         previous = `${harness.id} ${kind}：${message}`
         skipped.push(previous)
         if (index < chain.length - 1) continue
+        if (await waitAndRestart()) { index = -1; continue }
         throw new Error(withEnvHint(skipped.join('；'), kind))
       }
     }

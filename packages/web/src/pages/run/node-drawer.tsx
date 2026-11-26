@@ -146,7 +146,7 @@ export function NodeDrawer({ runId, requirementId, nodeId, graphNode, expansions
             {tab === 'overview' && <OverviewTab d={d} runId={runId} requirementId={requirementId} />}
             {tab === 'completion' && <CompletionTab d={d} runId={runId} requirementId={requirementId} />}
             {tab === 'io' && <IoTab d={d} requirementId={requirementId} />}
-            {tab === 'trace' && <TraceTab d={d} at={query.get('at') ?? undefined} />}
+            {tab === 'trace' && <TraceTab d={d} runId={runId} at={query.get('at') ?? undefined} />}
             {tab === 'context' && <ContextTab d={d} />}
             {tab === 'judge' && <JudgeTab d={d} runId={runId} requirementId={requirementId} />}
             {tab === 'gate' && <GateTab d={d} />}

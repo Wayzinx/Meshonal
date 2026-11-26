@@ -1,5 +1,5 @@
-import { canonicalJson, mergeConfigPatch, patchedConfig, sha256, StewardError, type Actor, type ProjectStores } from '@taktflow/core'
-import { changeConfig, members, patchConfig, repoBinding } from './space.js'
+import { canonicalJson, mergeConfigPatch, patchedConfig, sha256, StewardError, systemWrite, type Actor, type ProjectStores } from '@taktflow/core'
+import { changeConfig, CONFIG_WRITE_PATHS, members, patchConfig, repoBinding } from './space.js'
 import { text } from './http.js'
 
 /** 管家提案的基线与写入必须在同一把配置锁内核对，避免检查后队友保存成员时被覆盖。 */
@@ -18,7 +18,7 @@ export async function stewardConfigPatch(stores: ProjectStores, input: Record<st
     }
   }
   checkKeys(patch)
-  await changeConfig(stores, by, reason, 'config.patch', (config) => {
+  await systemWrite(stores.projectDir, CONFIG_WRITE_PATHS, () => changeConfig(stores, by, reason, 'config.patch', (config) => {
     if (sha256(canonicalJson(patchedConfig(config, patch))) !== input.baseHash)
       throw new StewardError(409, '空间配置已被修改，请基于最新配置重新生成提案')
     const next = mergeConfigPatch(config, patch) as ProjectStores['config']
@@ -32,6 +32,6 @@ export async function stewardConfigPatch(stores: ProjectStores, input: Record<st
     }
     for (const key of Object.keys(config)) delete (config as unknown as Record<string, unknown>)[key]
     Object.assign(config, next)
-  })
+  }))
   return stores.config
 }

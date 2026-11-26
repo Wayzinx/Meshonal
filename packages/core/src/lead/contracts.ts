@@ -23,10 +23,17 @@ export interface LeadRuntimeOptions {
   route?: (input: RouteInput) => Promise<RouteDecision>
   routeModel?: RouteInput['model']
   onPresence?: (requirementId: string, presence: LeadPresence) => void | Promise<void>
+  /** 人工回答 Lead 发起的待办后自动触发下一轮 Lead 推进回合（默认 false，serve 真实模型环境开启）。 */
+  autoContinueOnAttention?: boolean
+  /** 非 Lead 运行收尾时回调，供 GoalDriver 持续推进与 RSI 卡点挖掘挂接。 */
+  onRunSettled?: (state: RunState) => void | Promise<void>
 }
 
 export type TaskRunState = RunState & Pick<RunSummary, 'kind' | 'origin'>
 export interface LeadTurnResult { run: TaskRunState; results: LeadActionResult[] }
 export const errorText = (error: unknown): string => error instanceof Error ? error.message : String(error)
 /** Lead 回合失败，原因已经发到群里：调用方看到 reported 就不要再写一条失败消息。 */
-export class LeadTurnError extends Error { readonly reported = true }
+export class LeadTurnError extends Error {
+  readonly reported = true
+  constructor(message: string, readonly envKind?: string) { super(message) }
+}

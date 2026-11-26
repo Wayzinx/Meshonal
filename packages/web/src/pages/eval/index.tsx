@@ -1,4 +1,4 @@
-import { BarChart3, Crosshair, FlaskConical, Plus, TrendingDown } from 'lucide-react'
+import { BarChart3, Crosshair, FlaskConical, Gauge, Plus, Sparkles, TrendingDown } from 'lucide-react'
 import type { NodeScorecard } from '@taktflow/core'
 import { useAsync, type ScorecardBy } from '../../api'
 import { useCrumbs } from '../../components/layout'
@@ -12,6 +12,8 @@ import { Samples } from './samples'
 import { ScorecardDetail } from './scorecard-detail'
 import { findCard, shortId } from './labels'
 import { ScorecardTable } from './scorecard-table'
+import { RsiTab } from './rsi-tab'
+import { SuitesTab } from './suites-tab'
 import './eval.css'
 import './eval-runs.css'
 
@@ -82,7 +84,8 @@ function Runs() {
 /** /eval：空间级评测页（docs/design/20 §6）——成绩单与评测运行（含 A/B 对比）。 */
 export function EvalPage() {
   const { query } = useLocation()
-  const tab = query.get('tab') === 'runs' || query.get('tab') === 'cases' ? query.get('tab')! : 'scorecards'
+  const rawTab = query.get('tab')
+  const tab = rawTab === 'runs' || rawTab === 'cases' || rawTab === 'rsi' || rawTab === 'suites' ? rawTab : 'scorecards'
   const suggestions = useStewardSuggestions('eval')
   const regressed = useAsync((ds) => ds.scorecards('node').then((cs) => cs.filter((c) => c.regression?.suspected).length).catch(() => 0), [])
   useCrumbs([{ label: '评测', to: tab === 'runs' && query.get('run') ? '/eval?tab=runs' : undefined }, ...(query.get('run') ? [{ label: <span className="mono">{shortId(query.get('run')!)}</span> }] : [])], [tab, query.get('run')])
@@ -108,13 +111,15 @@ export function EvalPage() {
         onChange={(t) => setQuery({ tab: t === 'scorecards' ? undefined : t, run: undefined, card: undefined, node: undefined, by: undefined, new: undefined, regressed: undefined })}
         tabs={[
           { id: 'scorecards', label: '成绩单', icon: BarChart3 },
+          { id: 'suites', label: '基准套件', icon: Gauge },
+          { id: 'rsi', label: '自我进化 (RSI)', icon: Sparkles },
           { id: 'runs', label: '评测运行', icon: FlaskConical },
           { id: 'cases', label: '样本', icon: Crosshair },
         ]}
       />
       <TabPanel key={tab} className="eval-body">
         <QualityAlert what="成绩单的逃逸与检出率、样本和评测结论" />
-        {tab === 'runs' ? <Runs /> : tab === 'cases' ? <Samples /> : <Scorecards />}
+        {tab === 'runs' ? <Runs /> : tab === 'cases' ? <Samples /> : tab === 'rsi' ? <RsiTab /> : tab === 'suites' ? <SuitesTab /> : <Scorecards />}
       </TabPanel>
     </div>
   )

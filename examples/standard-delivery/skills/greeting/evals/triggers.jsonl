@@ -1,0 +1,4 @@
+{"id":"trig-pos-1","query":"请按 greeting 技能规范实现问候语空名字兜底","shouldTrigger":true,"tags":["positive"]}
+{"id":"trig-pos-2","query":"修改问候语模板，增加空名字和空白字符处理","shouldTrigger":true,"tags":["positive"]}
+{"id":"trig-neg-1","query":"帮我排查数据库慢查询索引优化问题","shouldTrigger":false,"tags":["negative"]}
+{"id":"trig-neg-2","query":"配置飞书群机器人 webhook 通知","shouldTrigger":false,"tags":["negative"]}

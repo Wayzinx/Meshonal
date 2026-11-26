@@ -1,9 +1,11 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import type { IncomingMessage, ServerResponse } from 'node:http'
+import { Readable } from 'node:stream'
 import { afterEach, expect, it } from 'vitest'
 import {
-  createEngine, initProject, snapshotWorkflow, withdrawArtifact,
+  createEngine, initProject, snapshotWorkflow, withdrawArtifact, updateGoal,
   type Actor, type ApiError, type ArtifactComment, type ArtifactContent, type ArtifactEditResponse,
   type ArtifactRecord, type AttentionItem, type EventEnvelope, type HarnessAdapter, type HarnessInfo,
   type HarnessRequest, type ModelInfo, type NodeContext,
@@ -12,6 +14,7 @@ import {
   type TraceGraph, type WorkflowDefinition,
 } from '@taktflow/core'
 import { createServer, type ServerOptions } from './index.js'
+import { routes } from './routes.js'
 
 type Cleanup = () => Promise<void>
 const cleanups: Cleanup[] = []
@@ -43,6 +46,28 @@ async function getJson<T>(url: string, headers?: Record<string, string>): Promis
   const body = (await res.json()) as T
   return { status: res.status, body }
 }
+
+it('历史成功运行不覆盖 pending 目标；无目标的旧需求仍显示已交付', async () => {
+  const fixture = await makeFixture()
+  const wakes: string[] = []
+  const router = routes(new Set(), undefined, { onGoalDriveWake: (_, id) => { wakes.push(id) } })
+  const call = async (method: string, pathname: string, input?: object) => {
+    const match = router.match(method, pathname)!
+    const request = Object.assign(Readable.from(input ? [Buffer.from(JSON.stringify(input))] : []), { headers: { 'x-takt-user': 'tester' } }) as unknown as IncomingMessage
+    return match.handler({ stores: fixture.stores, request, params: match.params, response: {} as ServerResponse, url: new URL(pathname, 'http://localhost') })
+  }
+  const path = `/api/requirements/${fixture.requirementId}`
+  expect(await call('GET', path)).toMatchObject({ status: 'delivered' })
+  await updateGoal(fixture.stores, fixture.requirementId, { objective: '真实验收', criteria: [{ id: 'AC-1', text: '运行非零用例' }] }, { type: 'human', id: 'tester' })
+  await fixture.stores.workspaces.updateRequirement(fixture.requirementId, { status: 'delivered' })
+  expect(await call('GET', path)).toMatchObject({ status: 'active', goal: { completion: { met: 0, total: 1 } } })
+  expect(await call('GET', `${path}/goal`)).toMatchObject({ status: 'active', criteria: [{ id: 'AC-1', status: 'pending' }], goal: { objective: '真实验收' } })
+  expect(await call('GET', '/api/project')).toMatchObject({ totals: { delivered: 0 } })
+  expect(await call('PATCH', `${path}/goal/drive`, { action: 'pause' })).toMatchObject({ drive: { enabled: false, phase: 'paused' } })
+  expect(await call('POST', `${path}/goal/drive`, { enabled: true })).toMatchObject({ enabled: true, phase: 'scheduled' })
+  expect(await call('GET', '/api/goals/drive')).toMatchObject([{ requirementId: fixture.requirementId, enabled: true }])
+  expect(wakes).toEqual([fixture.requirementId, fixture.requirementId])
+})
 
 it('撤回产物不在当前列表中，HTTP 指定历史版本仍能读取', async () => {
   const f = await makeFixture()
@@ -720,6 +745,15 @@ it('回答按表单校验；重复和并发回答返回 409，回调仅执行一
   for (const id of ['choice', 'att-1', 'answer']) {
     expect((await stores.attention.list()).find((item) => item.requestId === id)!.answeredAt).toBeUndefined()
   }
+  // 备注只跟选项回答走，空备注和挂在文本回答上的备注都拒绝。
+  expect((await post('choice', { decision: 'choice', answer: 'a', note: ' ' })).status).toBe(400)
+  expect((await post('answer', { answer: 'text', note: '补充' })).status).toBe(400)
+  await stores.attention.create({ requestId: 'noted', runId, requirementId, nodeId: 'verify', ask: '修好了吗', form: 'choice', choices: ['a', 'b'] })
+  const noted = await post('noted', { decision: 'choice', answer: 'a', note: '修复 MR !123 已部署' })
+  expect(noted.status).toBe(200)
+  expect(await noted.json()).toMatchObject({ decision: 'choice', answer: 'a', note: '修复 MR !123 已部署' })
+  expect((await stores.attention.list()).find((item) => item.requestId === 'noted')).toMatchObject({ answer: 'a', note: '修复 MR !123 已部署' })
+  callbacks = 0
   const responses = await Promise.all([post('choice', { decision: 'choice', answer: 'a' }), post('choice', { decision: 'choice', answer: 'b' })])
   expect(responses.map((response) => response.status).sort()).toEqual([200, 409])
   expect(callbacks).toBe(1)

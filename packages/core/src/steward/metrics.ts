@@ -16,6 +16,10 @@ export interface MetricRow {
   reason?: string
   edited?: boolean
   commands?: string[]
+  totalMs?: number
+  inputTokens?: number
+  outputTokens?: number
+  recipeKey?: string
   detail?: Record<string, unknown>
 }
 export function citationCoverage(text: string): number {
@@ -42,6 +46,9 @@ export async function recordAnswer(
     feature: 'steward.answer',
     type: 'answer',
     ms: latencyMs,
+    ...(message.durationMs !== undefined ? { totalMs: message.durationMs } : {}),
+    ...(message.usage ? { inputTokens: message.usage.inputTokens, outputTokens: message.usage.outputTokens } : {}),
+    ...(message.recipeKey ? { recipeKey: message.recipeKey } : {}),
     tools: message.tools?.length ?? 0,
     errors: message.tools?.filter((tool) => !tool.ok).length ?? 0,
     coverage: citationCoverage(message.text),

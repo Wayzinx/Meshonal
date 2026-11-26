@@ -27,13 +27,14 @@ import { routes, STREAMING } from './routes.js'
 import { createPreviewServer } from './preview.js'
 import { attachLessons } from './commands.js'
 import type { M3Callbacks } from './m3-routes.js'
+import type { GoalCallbacks } from './goal-routes.js'
 import { staticFile } from './static.js'
 import { TEAM_WORKER_PATH, teamWorkerApi } from './team-hub-http.js'
 import { TeamAdmissions } from './team-admissions.js'
 export { runTeamWorker } from './team-workflow.js'
 export { enqueueTeamJob, teamJobs, teamNodes } from './team-hub.js'
 
-export interface ServerOptions extends CatalogCallbacks, M3Callbacks, RuntimeCallbacks {
+export interface ServerOptions extends CatalogCallbacks, M3Callbacks, RuntimeCallbacks, GoalCallbacks {
   onSpaceLoad?: (stores: import('@taktflow/core').ProjectStores) => Promise<void>
   onSpaceUnload?: (projectDir: string) => Promise<void>
   githubFetch?: typeof fetch

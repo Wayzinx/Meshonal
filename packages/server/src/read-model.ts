@@ -1,5 +1,6 @@
-import { runLiveness, nodeQuality, nodeChanges, recipeOf, currentNode, withAttentionStaleness, reviewDetail, addUsage, deriveRequirementState, loadRunGraph, buildRunGraph, createInsights, runDigest, stageProgress, summarizeRun, type NodeDetail, type DailyActivity, type ProjectOverview, type ProjectStores, type Requirement, type RequirementSummary, type RunSpark, type RunState, type SnapshotNode, type Usage, type EventPayloads, type WorkflowSnapshot } from '@taktflow/core'
+import { runLiveness, nodeQuality, nodeChanges, recipeOf, currentNode, enrichAttentionItems, reviewDetail, addUsage, deriveRequirementState, loadRunGraph, buildRunGraph, createInsights, runDigest, stageProgress, summarizeRun, classifyRunRole, isBtwRun, resolvePrimaryLifecycleStatus, resolvePrimaryWorkflow, type NodeDetail, type DailyActivity, type ProjectOverview, type ProjectStores, type Requirement, type RequirementSummary, type RunSpark, type RunState, type SnapshotNode, type Usage, type EventPayloads, type WorkflowSnapshot } from '@taktflow/core'
 import { HttpError, relativePath, runId as validRunId, safeId } from './http.js'
+import { readGoalView, type RequirementSummaryWithGoal } from '@taktflow/core'
 
 export async function requirement(stores: ProjectStores, id: string): Promise<Requirement> {
   const value = await stores.workspaces.getRequirement(safeId(id))
@@ -25,22 +26,44 @@ export async function summary(stores: ProjectStores, item: Requirement): Promise
 
 /** 需求摘要，外加它全部运行与每次运行的用量（总览算每日活动用，避免再读一遍事件）。 */
 async function summaryWithRuns(stores: ProjectStores, item: Requirement) {
-  const [runs, attention, metrics] = await Promise.all([
+  const [runs, attention, metrics, goal] = await Promise.all([
     stores.runs.list({ requirementId: item.id }),
     stores.attention.list({ pending: true, requirementId: item.id }),
     createInsights(stores).metrics(item.id),
+    readGoalView(stores, item),
   ])
-  const latest = runs.filter((run) => !isTaskRun(run)).sort(byStart).at(-1)
-  const snapshot = latest ? await workflow(stores, latest.runId) : undefined
-  const records = latest ? await loadRunGraph(stores, latest.runId) : []
-  const graph = latest && snapshot ? buildRunGraph(snapshot, latest, records) : undefined
-  const derived = latest && snapshot && item.status !== 'archived' ? deriveRequirementState(snapshot, latest) : {}
-  const value: RequirementSummary = { ...item, ...derived, stages: latest && snapshot ? stageProgress(snapshot, latest, records) : [], latestRunId: latest?.runId, pendingAttention: attention.length, usage: metrics.usage, quality: metrics.quality, tier: latest?.route?.tier, current: latest && graph ? currentNode(latest, graph) : undefined, recentRuns: recentRuns(runs, metrics.runUsage ?? {}) }
+  const { primaryWorkflowId, primaryRun, latestSubflowRun } = resolvePrimaryWorkflow(item, runs, goal.primaryWorkflow?.workflowId)
+  const snapshot = primaryRun ? await workflow(stores, primaryRun.runId) : undefined
+  const records = primaryRun ? await loadRunGraph(stores, primaryRun.runId) : []
+  const graph = primaryRun && snapshot ? buildRunGraph(snapshot, primaryRun, records) : undefined
+  const derived = primaryRun && snapshot && item.status !== 'archived' ? deriveRequirementState(snapshot, primaryRun) : undefined
+  const baseStatus = derived?.status ?? item.status
+  const status = resolvePrimaryLifecycleStatus(item.status, baseStatus, goal, primaryRun)
+  const stages = primaryRun && snapshot ? stageProgress(snapshot, primaryRun, records) : []
+  const value: RequirementSummaryWithGoal = {
+    ...item,
+    ...derived,
+    status,
+    goal,
+    stages,
+    recentWorkflowStages: stages,
+    latestRunId: primaryRun?.runId,
+    primaryWorkflowId,
+    primaryWorkflowTitle: snapshot?.title,
+    primaryRunId: primaryRun?.runId,
+    latestSubflowRunId: latestSubflowRun?.runId,
+    pendingAttention: attention.length,
+    usage: metrics.usage,
+    quality: metrics.quality,
+    tier: primaryRun?.route?.tier,
+    current: primaryRun && graph ? currentNode(primaryRun, graph) : undefined,
+    recentRuns: recentRuns(runs, metrics.runUsage ?? {}),
+  }
   return { summary: value, runs, runUsage: metrics.runUsage ?? {} }
 }
 
-/** Lead 自己的运行与它派发的任务不算流水线运行。 */
-const isTaskRun = (run: RunState) => run.kind === 'task' || run.workflowId === 'lead' || run.workflowId.startsWith('task:')
+/** Lead 自己的运行与它派发的任务归为 BTW，不算流水线主运行。 */
+const isTaskRun = (run: RunState) => isBtwRun(run)
 const tokensOf = (usage?: Usage) => (usage ? usage.inputTokens + usage.outputTokens : 0)
 const byStart = (a: RunState, b: RunState) => Date.parse(a.startedAt) - Date.parse(b.startedAt) || a.runId.localeCompare(b.runId)
 
@@ -81,7 +104,7 @@ export async function overview(stores: ProjectStores): Promise<ProjectOverview> 
     for (const key of Object.keys(sum.interceptedBy) as Array<keyof typeof sum.interceptedBy>) sum.interceptedBy[key] += item.quality?.interceptedBy[key] ?? 0
     return sum
   }, { verified: 0, intercepted: 0, interceptedBy: { gate: 0, review: 0, judge: 0, completion: 0, fingerprint: 0 } })
-  return { ...stores.config.project, requirements, attention: await withAttentionStaleness(stores, attention.filter((item) => requirements.some((req) => req.id === item.requirementId))), totals: { requirements: requirements.length, active: requirements.filter((r) => r.status === 'active').length, delivered: requirements.filter((r) => r.status === 'delivered').length, blocked: requirements.filter((r) => r.status === 'blocked').length, runs: runs.length, usage, ...quality, daily } }
+  return { ...stores.config.project, requirements, attention: await enrichAttentionItems(stores, attention.filter((item) => requirements.some((req) => req.id === item.requirementId))), totals: { requirements: requirements.length, active: requirements.filter((r) => r.status === 'active').length, delivered: requirements.filter((r) => r.status === 'delivered').length, blocked: requirements.filter((r) => r.status === 'blocked').length, runs: runs.length, usage, ...quality, daily } }
 }
 
 function definitions(nodes: SnapshotNode[], prefix = ''): Map<string, SnapshotNode> {
@@ -141,18 +164,53 @@ export async function nodeDetail(stores: ProjectStores, runId: string, nodeId: s
   return { ...quality, changes, state: node, recipe: recipeOf(events, nodeId), goal: snapshots.get(nodeId)?.goal, summary: node.summary, completion: snapshots.get(nodeId)?.completion, completionChecks: node.checks, failures: node.failures, kind: graphNode.kind, title: graphNode.title, stage: graphNode.stage, role: graphNode.role, checks: snapshots.get(nodeId)?.checks, prompt, inputs: (node.inputs ?? []).map(({ path, version }) => ({ path, version })), outputs, context, review: await reviewDetail(stores, runId, nodeId), ...(verdicts.length ? { verdicts } : {}), ...(gate ? { gate } : {}), events }
 }
 
-export async function runSummaries(stores: ProjectStores, states: RunState[]) {
+export async function runSummaries(
+  stores: ProjectStores,
+  states: RunState[],
+  primaryByReq?: Record<string, { primaryWorkflowId?: string; primaryRunId?: string }>,
+) {
+  const resolvedPrimary = new Map<string, { primaryWorkflowId?: string; primaryRunId?: string }>(Object.entries(primaryByReq ?? {}))
+  const missingReqIds = [...new Set(states.map((state) => state.requirementId).filter((id) => !resolvedPrimary.has(id)))]
+  await Promise.all(missingReqIds.map(async (reqId) => {
+    const reqItem = await stores.workspaces.getRequirement(reqId)
+    const [reqRuns, goal] = await Promise.all([
+      stores.runs.list({ requirementId: reqId }),
+      reqItem ? readGoalView(stores, reqItem) : Promise.resolve(undefined),
+    ])
+    const resolved = resolvePrimaryWorkflow(reqItem, reqRuns, goal?.primaryWorkflow?.workflowId)
+    resolvedPrimary.set(reqId, { primaryWorkflowId: resolved.primaryWorkflowId, primaryRunId: resolved.primaryRun?.runId })
+  }))
+  const messagesByReq = new Map<string, Awaited<ReturnType<ProjectStores['chat']['list']>>>()
+  await Promise.all([...new Set(states.map((state) => state.requirementId))].map(async (reqId) => {
+    messagesByReq.set(reqId, await stores.chat.list(reqId))
+  }))
   return Promise.all(states.map(async (state) => {
     // 摘要只用到结束事件里的用量和派发事件，按事件文件与运行状态缓存，不必每次轮询都整份解析事件日志
-    const { summary, dispatch } = await runDigest(stores, state, 'run-summary', (events) => ({
-      summary: summarizeRun(state, events),
-      dispatch: events.find((event) => event.type === 'task.dispatched' && (event.data as EventPayloads['task.dispatched']).taskRunId === state.runId)?.data as EventPayloads['task.dispatched'] | undefined,
-    }))
+    const [{ summary, dispatch }, snapshot] = await Promise.all([
+      runDigest(stores, state, 'run-summary', (events) => ({
+        summary: summarizeRun(state, events),
+        dispatch: events.find((event) => event.type === 'task.dispatched' && (event.data as EventPayloads['task.dispatched']).taskRunId === state.runId)?.data as EventPayloads['task.dispatched'] | undefined,
+      })),
+      stores.runs.getWorkflow(state.runId).catch(() => undefined),
+    ])
     const explicit = state as RunState & Pick<import('@taktflow/core').RunSummary, 'kind' | 'origin'>
-    const messages = await stores.chat.list(state.requirementId)
+    const messages = messagesByReq.get(state.requirementId) ?? []
     const taskMessage = messages.find((message) => message.refs?.taskRunId === state.runId && message.replyTo)
     const trigger = messages.find((message) => message.id === taskMessage?.replyTo)
     const origin = explicit.origin ?? (trigger ? { kind: 'chat' as const, messageId: trigger.id, by: trigger.author, title: dispatch?.title ?? taskMessage!.text } : undefined)
-    return { ...summary, ...(await runLiveness(stores, state.runId, state) === 'interrupted' ? { interrupted: true as const } : {}), tier: state.route?.tier, kind: explicit.kind ?? (state.workflowId.startsWith('task:') || taskMessage || dispatch ? 'task' as const : 'workflow' as const), ...(origin ? { origin } : {}) }
+    const kind = explicit.kind ?? (state.workflowId.startsWith('task:') || taskMessage || dispatch ? 'task' as const : 'workflow' as const)
+    const primary = resolvedPrimary.get(state.requirementId)
+    const role = classifyRunRole({ ...state, kind }, primary?.primaryWorkflowId, primary?.primaryRunId)
+    return {
+      ...summary,
+      ...(snapshot?.title ? { workflowTitle: snapshot.title } : {}),
+      ...(await runLiveness(stores, state.runId, state) === 'interrupted' ? { interrupted: true as const } : {}),
+      tier: state.route?.tier,
+      kind,
+      role,
+      ...(state.parentRunId ? { parentRunId: state.parentRunId } : {}),
+      ...(state.parentNodeId ? { parentNodeId: state.parentNodeId } : {}),
+      ...(origin ? { origin } : {}),
+    }
   }))
 }

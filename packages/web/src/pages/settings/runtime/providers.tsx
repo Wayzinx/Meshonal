@@ -1,7 +1,7 @@
-import { useMemo, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { Cable, ChevronDown, MoreHorizontal, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react'
-import type { CatalogList, ProviderConfig, RuntimeTestResult } from '@taktflow/core'
-import { invalidate, useSource } from '../../../api'
+import type { CatalogList, ProviderConfig, RuntimeConfig, RuntimeTestResult } from '@taktflow/core'
+import { invalidate, RuntimeConflictError, useSource } from '../../../api'
 import { useRuntimeCatalog } from '../../../components/harness-picker/use-catalog'
 import { fmtRelative } from '../../../lib/format'
 import { EmptyState, Menu, ReasonDialog, Segmented, Skeleton, toast, useFlashRows, useStagger } from '../../../components/ui'
@@ -9,6 +9,8 @@ import { protocolColor } from '../../../lib/capabilities'
 import { useAccess } from '../access'
 import { baseUrlError } from '../rules'
 import { EditorDrawer, Field, KeySource, SECRET, TestButton, TestOutcome, type RuntimeApi } from './shared'
+import { useRuntimeDraft } from './use-runtime-draft'
+import { saveProviderUpdate } from './provider-save'
 
 const PROTOCOLS = ['openai-chat', 'openai-responses', 'anthropic-messages', 'gemini'] as const
 const ENV_NAME = /^[A-Z_][A-Z0-9_]*$/
@@ -27,18 +29,21 @@ interface Draft {
 function ProviderDrawer({ rt, editing, open, onClose }: { rt: RuntimeApi; editing?: string; open: boolean; onClose: () => void }) {
   const ds = useSource()
   const cfg = rt.cfg!
-  const init = (): Draft => {
+  const init = (cfg: RuntimeConfig): Draft => {
     const p = editing ? cfg.providers[editing] : undefined
     const src = p?.apiKeyEnv ? cfg.keys[p.apiKeyEnv] : undefined
     return { id: editing ?? '', preset: p?.preset ?? '', protocol: p?.protocol ?? 'openai-chat', baseURL: p?.baseURL ?? '', apiKeyEnv: p?.apiKeyEnv ?? '', keyMode: src === 'local' ? 'local' : 'env', secret: '' }
   }
-  const [d, setD] = useState<Draft>(init)
-  const [openKey, setOpenKey] = useState(open)
-  if (open !== openKey) {
-    setOpenKey(open)
-    if (open) setD(init())
+  const form = useRuntimeDraft(open, cfg, editing ?? '', init)
+  const { d, setD } = form
+  const [secretSaved, setSecretSaved] = useState<string>()
+  const [showSecret, setShowSecret] = useState(false)
+  useEffect(() => { setSecretSaved(undefined); setShowSecret(false) }, [open, editing])
+  const set = (p: Partial<Draft>) => {
+    if (secretSaved && ('secret' in p || 'apiKeyEnv' in p || 'keyMode' in p || 'preset' in p)) return
+    if ('secret' in p || 'apiKeyEnv' in p || 'keyMode' in p) setShowSecret(false)
+    setD((x) => ({ ...x, ...p }))
   }
-  const set = (p: Partial<Draft>) => setD((x) => ({ ...x, ...p }))
   const preset = cfg.presets.providers.find((p) => p.id === d.preset)
   const pickPreset = (id: string) => {
     const p = cfg.presets.providers.find((x) => x.id === id)
@@ -48,29 +53,35 @@ function ProviderDrawer({ rt, editing, open, onClose }: { rt: RuntimeApi; editin
   const src = d.apiKeyEnv ? cfg.keys[d.apiKeyEnv] : undefined
   const idBad = !editing && (!/^[a-z0-9][a-z0-9_-]*$/.test(d.id) || Boolean(cfg.providers[d.id]))
   const envBad = Boolean(d.apiKeyEnv) && !ENV_NAME.test(d.apiKeyEnv)
-  const needSecret = d.keyMode === 'local' && Boolean(d.apiKeyEnv) && src !== 'local' && src !== 'env' && !d.secret
+  const needSecret = d.keyMode === 'local' && Boolean(d.apiKeyEnv) && src !== 'local' && src !== 'env' && !d.secret && secretSaved !== d.apiKeyEnv
   const urlError = !d.baseURL.trim() && !preset?.baseURL ? '请填写完整的 http:// 或 https:// 地址' : baseUrlError(d.baseURL)
   const canSave = Boolean(d.id) && !idBad && !envBad && !urlError && Boolean(d.protocol) && (Boolean(preset?.baseURL) || Boolean(d.baseURL.trim())) && !needSecret
 
   const save = async (reason: string) => {
-    if (d.keyMode === 'local' && d.apiKeyEnv && d.secret) await ds.putSecret(d.apiKeyEnv, d.secret, reason)
     const next: ProviderConfig = {
+      ...(editing ? cfg.providers[editing] : {}),
       protocol: d.protocol,
-      ...(d.preset ? { preset: d.preset } : {}),
-      ...(d.baseURL.trim() ? { baseURL: d.baseURL.trim() } : {}),
-      ...(d.apiKeyEnv ? { apiKeyEnv: d.apiKeyEnv } : {}),
-      ...(editing && cfg.providers[editing]?.headers ? { headers: cfg.providers[editing]!.headers } : {}),
+      preset: d.preset || undefined,
+      baseURL: d.baseURL.trim() || undefined,
+      apiKeyEnv: d.apiKeyEnv || undefined,
     }
-    await rt.patch({ providers: { [d.id]: next } }, reason)
+    await saveProviderUpdate({
+      preflight: async () => { if ((await ds.runtimeConfig()).revision !== form.revision) throw new RuntimeConflictError() },
+      keyName: secretSaved ?? d.apiKeyEnv,
+      secretSaved: Boolean(secretSaved),
+      writeSecret: d.keyMode === 'local' && d.apiKeyEnv && d.secret ? () => ds.putSecret(d.apiKeyEnv, d.secret, reason) : undefined,
+      saveConfig: () => rt.patch({ providers: { [d.id]: next } }, reason, form.revision),
+      onSecretSaved: () => { setSecretSaved(d.apiKeyEnv); setD((x) => ({ ...x, secret: '' })); setShowSecret(false) },
+    })
     toast(editing ? `provider ${d.id} 已更新` : `已添加 provider ${d.id}`, { body: '新开的节点、Lead 和管家马上用新配置；正在跑的节点不受影响。' })
   }
 
   return (
-    <EditorDrawer open={open} onClose={onClose} title={editing ? `编辑 provider ${editing}` : '添加 provider'} description="provider 是一个模型 API 的入口：地址、协议、密钥。模型别名挂在 provider 下面。" canSave={canSave} onSave={save} onReload={rt.reload}>
+    <EditorDrawer open={open} onClose={onClose} title={editing ? `编辑 provider ${editing}` : '添加 provider'} description="provider 是一个模型 API 的入口：地址、协议、密钥。模型别名挂在 provider 下面。" canSave={canSave} dirty={form.dirty} onSave={save} onReload={async () => { form.reset(await rt.reload()); setSecretSaved(undefined); setShowSecret(false) }}>
       <Field label="预设" hint="选了自动填地址、协议和建议的环境变量名">
         <div className="rt-presets" role="radiogroup" aria-label="provider 预设">
           {cfg.presets.providers.map((p) => (
-            <button key={p.id} type="button" role="radio" aria-checked={d.preset === p.id} className={`rt-preset${d.preset === p.id ? ' on' : ''}`} onClick={() => pickPreset(d.preset === p.id ? '' : p.id)}>
+            <button key={p.id} type="button" disabled={Boolean(secretSaved)} role="radio" aria-checked={d.preset === p.id} className={`rt-preset${d.preset === p.id ? ' on' : ''}`} onClick={() => pickPreset(d.preset === p.id ? '' : p.id)}>
               {p.displayName}
             </button>
           ))}
@@ -88,7 +99,7 @@ function ProviderDrawer({ rt, editing, open, onClose }: { rt: RuntimeApi; editin
         {urlError && <span className="rt-field-err">{urlError}</span>}
       </Field>
       <Field label="密钥环境变量名" hint="只记名字；本地模型（Ollama 等）可以留空">
-        <input className={`input mono${envBad ? ' is-bad' : ''}`} value={d.apiKeyEnv} placeholder={preset?.apiKeyEnv ?? 'DEEPSEEK_API_KEY'} onChange={(e) => set({ apiKeyEnv: e.target.value.trim().toUpperCase() })} />
+        <input className={`input mono${envBad ? ' is-bad' : ''}`} value={d.apiKeyEnv} disabled={Boolean(secretSaved)} placeholder={preset?.apiKeyEnv ?? 'DEEPSEEK_API_KEY'} onChange={(e) => set({ apiKeyEnv: e.target.value.trim().toUpperCase() })} />
         {envBad && <span className="rt-field-err">只能用大写字母、数字和下划线，且不能以数字开头</span>}
         {d.apiKeyEnv && !envBad && (
           <span className="rt-key-now">
@@ -104,8 +115,8 @@ function ProviderDrawer({ rt, editing, open, onClose }: { rt: RuntimeApi; editin
             size="sm"
             ariaLabel="密钥来源"
             options={[
-              { value: 'env', label: SECRET.env.label },
-              { value: 'local', label: SECRET.local.label },
+              { value: 'env', label: SECRET.env.label, disabled: Boolean(secretSaved) },
+              { value: 'local', label: SECRET.local.label, disabled: Boolean(secretSaved) },
             ]}
           />
           {d.keyMode === 'env' ? (
@@ -114,12 +125,17 @@ function ProviderDrawer({ rt, editing, open, onClose }: { rt: RuntimeApi; editin
             <>
               <input
                 className="input mono"
-                type="password"
+                type={showSecret ? 'text' : 'password'}
+                onBlur={() => setShowSecret(false)}
+                aria-label="Provider 密钥"
                 autoComplete="off"
                 value={d.secret}
+                disabled={Boolean(secretSaved)}
                 placeholder={src === 'local' ? '已存在本机：留空不改' : src === 'env' ? '环境变量里已有，存本机只作后备' : '粘贴密钥'}
                 onChange={(e) => set({ secret: e.target.value })}
               />
+              <button type="button" className="btn btn-sm btn-ghost" aria-pressed={showSecret} onBlur={() => setShowSecret(false)} disabled={!d.secret} onClick={() => setShowSecret((x) => !x)}>{showSecret ? '隐藏密钥' : '显示密钥（仅当前输入）'}</button>
+              {secretSaved && <span className="rt-note" role="status">密钥 {secretSaved} 已写入本机，配置还未确认成功；当前密钥输入已锁定，请重载核对后再改密钥，相同草稿重试不会重复写入。</span>}
               <span className="rt-note">只存这台机器的本机密钥库（文件权限 0600），不进空间目录与 git；保存后任何接口都不会再显示它。</span>
             </>
           )}

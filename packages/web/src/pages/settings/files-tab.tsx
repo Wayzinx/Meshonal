@@ -11,6 +11,7 @@ import { selectorText } from './runtime/shared'
 import { setQuery, useLocation } from '../../lib/router'
 import { ReadOnlyNote, useAccess } from './access'
 import { NewFileButton } from './new-file'
+import { useUnsavedChanges } from '../../lib/use-unsaved-changes'
 import './space-files.css'
 
 interface Entry {
@@ -120,6 +121,7 @@ const NO_ROLES: AsyncState<AgentRoleView[]> = { loading: false, reload: () => {}
 export function FilesTab({ kind, space, roles: rolesQuery, onChanged }: { kind: SpaceFileKind; space?: SpaceDetail; roles?: AsyncState<AgentRoleView[]>; onChanged?: () => void }) {
   const { query } = useLocation()
   const [dirty, setDirty] = useState(false)
+  useUnsavedChanges(dirty, kind === 'skill' ? '技能' : '角色')
   const [mode, setMode] = useState<'form' | 'source'>('form')
   const isSkill = kind === 'skill'
   // 结构化接口不可用（老版本服务端）时取不到 data：退回空间详情里的列表，只有源码编辑
@@ -168,7 +170,6 @@ export function FilesTab({ kind, space, roles: rolesQuery, onChanged }: { kind: 
           <li key={e.name} {...st(i)}>
             <button className={`file-item${e.name === selected.name ? ' on' : ''}${isSkill ? '' : ' has-mark'}`} aria-current={e.name === selected.name ? 'true' : undefined} onClick={() => {
                 if (e.name === selected.name) return
-                if (dirty && !window.confirm(`${selected.title} 有未保存的修改，切换后会丢失。继续？`)) return
                 setQuery({ name: e.name })
               }}>
               {!isSkill && <AgentMark state="idle" role={e.name} size={28} className="file-item-mark" />}

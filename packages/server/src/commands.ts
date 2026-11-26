@@ -35,7 +35,7 @@ export function projectCommands(stores: ProjectStores, handlers: CommandHandlers
   })
 }
 
-export function answerAttention(stores: ProjectStores, input: { requestId: string; decision?: string; answer?: string }, by: import('@taktflow/core').Actor) {
+export function answerAttention(stores: ProjectStores, input: { requestId: string; decision?: string; answer?: string; note?: string }, by: import('@taktflow/core').Actor) {
   return serialize(stores.projectDir, async () => {
     const current = (await stores.attention.list()).find((item) => item.requestId === input.requestId)
     if (!current) throw new Error('待办不存在')

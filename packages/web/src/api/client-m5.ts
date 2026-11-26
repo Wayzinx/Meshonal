@@ -22,6 +22,7 @@ function on409<T>(p: Promise<T>, err: (message: string) => Error): Promise<T> {
 export function createM5Http({ req, get }: Http): M5Source {
   return {
     timeline: (runId) => get(`/runs/${enc(runId)}/timeline`),
+    runTrace: (runId) => get(`/runs/${enc(runId)}/trace`),
     nodeChanges: (runId, nodeId) => get(`${NODE(runId, nodeId)}/changes`),
     runDelivery: (runId) => get(`/runs/${enc(runId)}/delivery`),
     nodeDiff: (runId, nodeId, path) => get(`${NODE(runId, nodeId)}/diff${qs({ path })}`),
@@ -42,5 +43,7 @@ export function createM5Http({ req, get }: Http): M5Source {
     qualityStatus: () => get('/quality/status'),
     syncQuality: (body) => req('POST', '/quality/sync', body),
     repairQuality: (reason) => req('POST', '/quality/repair', { reason }),
+    rsiReport: () => get('/rsi/report'),
+    runRsiAction: (kind) => req('POST', '/rsi/actions', { kind }),
   }
 }

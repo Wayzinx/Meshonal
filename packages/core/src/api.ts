@@ -9,6 +9,7 @@
  * | GET  | /api/requirements/:id/artifacts                | ArtifactRecord[] |
  * | GET  | /api/requirements/:id/artifact?path=&version=  | ArtifactContent |
  * | PUT  | /api/requirements/:id/artifact?path=           | 请求体 ArtifactEditRequest → ArtifactEditResponse |
+ * | PUT  | /api/requirements/:id/artifact/final?path=     | 请求体 ArtifactFinalRequest → ArtifactFinalResponse（设为/取消最终版，同槽位互斥） |
  * | GET  | /api/requirements/:id/comments?path=           | ArtifactComment[] |
  * | POST | /api/requirements/:id/comments                 | 请求体 { path, version, body } → ArtifactComment |
  * | GET  | /api/requirements/:id/trace                    | TraceGraph |
@@ -315,6 +316,7 @@ import type {
   Effort,
   ProviderProtocol,
   ArtifactRecord,
+  ArtifactRef,
   CompactionRecord,
   ContextSnapshot,
   EventEnvelope,
@@ -349,11 +351,17 @@ export interface StageProgress extends StageDef {
 export interface RequirementSummary extends Requirement {
   stages: StageProgress[]
   latestRunId?: string
+  /** 需求主流程的 workflow ID / 标题 / 主运行 ID（不被子流程或 BTW 临时会话覆盖）。 */
+  primaryWorkflowId?: string
+  primaryWorkflowTitle?: string
+  primaryRunId?: string
+  /** 最近一次子流程（非主流程的辅助流水线）运行 ID。 */
+  latestSubflowRunId?: string
   pendingAttention: number
   usage: Usage
-  /** 最近一次流水线运行的当前节点（运行中或等人的那个）。 */
+  /** 主流程运行的当前节点（运行中或等人的那个）。 */
   current?: { runId: string; nodeId: string; title: string; status: NodeStatus }
-  /** 最近一次流水线运行的档位。 */
+  /** 主流程运行的档位。 */
   tier?: Tier
   quality?: QualityMetrics
   /** 最近 12 次运行（含 Lead 派发的任务），按开始时间升序；需求行的迷你柱用（docs/design/25 §3）。 */
@@ -425,9 +433,27 @@ export interface ArtifactEditResponse {
   staleNodes: Array<{ runId: string; nodeId: string }>
 }
 
+export interface ArtifactFinalRequest {
+  /** 要标记为最终版的版本号；传 null 表示取消最终版标记。 */
+  version: number | null
+  /** 最终版槽位（同槽位同时仅保留一份最终版；缺省用产物 kind）。 */
+  slot?: string
+  /** 变更原因（进审计日志）。 */
+  reason?: string
+}
+
+export interface ArtifactFinalResponse {
+  record: ArtifactRecord
+  /** 同槽位下自动取消最终版的旧文档。 */
+  demoted: Array<{ path: string; previousVersion: number }>
+  /** 因最终版变更被标记为 stale 的下游节点。 */
+  staleNodes: Array<{ runId: string; nodeId: string }>
+}
+
 export interface RunSummary {
   runId: string
   workflowId: string
+  workflowTitle?: string
   requirementId: string
   status: RunState['status']
   startedAt: string
@@ -435,6 +461,10 @@ export interface RunSummary {
   progress: { done: number; total: number; failed: number }
   usage: Usage
   kind?: RunState['kind']
+  /** primary：主流程；subflow：子流程 / 辅助运行；btw：Lead 回合或临时任务。 */
+  role?: 'primary' | 'subflow' | 'btw'
+  parentRunId?: string
+  parentNodeId?: string
   origin?: RunState['origin']
   tier?: Tier
   /** 状态还是 running，但没有任何进程在执行它（serve 重启或崩溃留下的）；可用 run.resume 续跑。 */
@@ -463,6 +493,289 @@ export interface GraphNode {
   summary?: string
   /** 运行中在干什么（docs/design/26 §1）：server 从最近的 harness 事件推导；web 按 since 计时、按工具名归动词。 */
   activity?: NodeActivity
+  /** 执行耗时与卡点摘要（由事件读模型聚合，供 DAG 画布直出瓶颈）。 */
+  startedAt?: string
+  endedAt?: string
+  activeMs?: number
+  waitMs?: number
+  fallbackCount?: number
+  toolCallCount?: number
+  longStepCount?: number
+  error?: string
+  bottleneck?: { kind: BottleneckKind; label: string; severity: 'warn' | 'critical' }
+}
+
+export type BottleneckKind =
+  | 'human_wait'
+  | 'repeated_failure'
+  | 'harness_fallback'
+  | 'guard_violation'
+  | 'review_churn'
+  | 'output_repair'
+  | 'long_step'
+  | 'context_pressure'
+  | 'hollow_execution'
+  | 'node_failed'
+
+export interface TraceBottleneck {
+  nodeId: string
+  nodeTitle: string
+  kind: BottleneckKind
+  severity: 'info' | 'warn' | 'critical'
+  summary: string
+  detail?: string
+  durationMs?: number
+  count?: number
+  tokens?: number
+}
+
+export interface TraceToolSpan {
+  callId?: string
+  seqStart: number
+  seqEnd?: number
+  tool: string
+  input: string
+  output?: string
+  ok?: boolean
+  startedAt: string
+  endedAt?: string
+  durationMs?: number
+  long?: boolean
+}
+
+export interface TraceSignal {
+  seq: number
+  ts: string
+  kind: 'review' | 'gate' | 'judge' | 'guard' | 'human' | 'retry' | 'fallback' | 'output_repair' | 'compaction' | 'knowledge' | 'error' | 'lesson'
+  tone: 'ok' | 'warn' | 'error' | 'info'
+  title: string
+  detail?: string
+}
+
+export interface TraceInvocation {
+  id: string
+  attempt: number
+  fallbackIndex: number
+  role: string
+  agentRole?: string
+  checkpointId?: string
+  round?: number
+  harness: string
+  provider?: string
+  model?: string
+  startedAt: string
+  endedAt?: string
+  durationMs?: number
+  outcome?: InvocationEnd['outcome']
+  error?: string
+  repair?: number
+  tokens?: { input: number; output: number; cached?: number; costUsd?: number }
+  contextPeak?: number
+  contextWindow?: number
+  promptTokens?: number
+  promptItemCount?: number
+  promptPreview?: string
+  promptSeq?: number
+  toolSpans: TraceToolSpan[]
+  assistantSummary?: string
+  messages: Array<{ seq: number; ts: string; role: 'assistant' | 'system'; text: string }>
+  signals: TraceSignal[]
+}
+
+export interface TraceAttempt {
+  attempt: number
+  startedAt?: string
+  endedAt?: string
+  durationMs?: number
+  status: NodeStatus | 'running'
+  error?: string
+  invocations: TraceInvocation[]
+  signals: TraceSignal[]
+}
+
+export interface TraceHandoff {
+  fromNodeId: string
+  fromTitle: string
+  fromRole?: string
+  toNodeId: string
+  toTitle: string
+  toRole?: string
+  kind: 'dep' | 'route' | 'rework'
+  label?: string
+  artifacts: Array<{ path: string; version?: number; kind?: string }>
+  artifactCount: number
+  status: 'passed' | 'blocked' | 'waiting' | 'rework' | 'pending'
+}
+
+export interface TraceNode {
+  nodeId: string
+  title: string
+  kind: NodeKind
+  stage?: string
+  role?: string
+  status: NodeStatus
+  startedAt?: string
+  endedAt?: string
+  totalMs: number
+  activeMs: number
+  waitMs: number
+  tokens: number
+  fallbackCount: number
+  toolCallCount: number
+  longStepCount: number
+  reviewRounds?: number
+  summary?: string
+  error?: string
+  outputs: Array<{ path: string; version?: number; kind?: string }>
+  attempts: TraceAttempt[]
+  bottlenecks: TraceBottleneck[]
+}
+
+export interface TimelineIdleGap {
+  start: string
+  end: string
+  durationMs: number
+  reason: 'human_wait' | 'idle'
+  nodeId?: string
+}
+
+export interface RunExecutionTrace {
+  runId: string
+  requirementId: string
+  workflowId: string
+  workflowTitle: string
+  status: RunState['status']
+  startedAt: string
+  endedAt?: string
+  totalMs: number
+  activeMs: number
+  waitMs: number
+  idleGapMs: number
+  totalTokens: number
+  fallbackCount: number
+  toolCallCount: number
+  primaryBottleneck?: TraceBottleneck
+  bottlenecks: TraceBottleneck[]
+  handoffs: TraceHandoff[]
+  nodes: TraceNode[]
+  idleGaps: TimelineIdleGap[]
+}
+
+export interface AttentionTraceStep {
+  nodeId: string
+  title: string
+  kind: NodeKind
+  role?: string
+  harness?: string
+  status: NodeStatus
+  activeMs?: number
+  waitMs?: number
+  tokens?: number
+  fallbackCount?: number
+  reviewRounds?: number
+  summary?: string
+  error?: string
+  current?: boolean
+}
+
+export interface AttentionTraceContext {
+  workflowTitle?: string
+  runStatus?: RunState['status']
+  activeMs: number
+  waitMs: number
+  totalTokens: number
+  fallbackCount: number
+  bottleneck?: TraceBottleneck
+  chain: AttentionTraceStep[]
+  nextNodes: Array<{ nodeId: string; title: string; role?: string }>
+  boundSummary?: {
+    total: number
+    groups: Array<{ dir: string; count: number; samples: ArtifactRef[] }>
+  }
+}
+
+/** RSI（自我优化进化）目标维度与诊断快照。 */
+export type RsiTargetCategory = 'framework' | 'routing' | 'workflow' | 'skill' | 'knowledge' | 'guardrail'
+
+export type RsiQuickActionKind =
+  | 'harvest_lessons'
+  | 'seed_kb_from_decisions'
+  | 'reset_harness_circuits'
+  | 'enable_goal_drive'
+
+export interface RsiQuickAction {
+  kind: RsiQuickActionKind
+  label: string
+  params?: Record<string, string>
+}
+
+export interface RsiFinding {
+  id: string
+  category: RsiTargetCategory
+  severity: 'critical' | 'warn' | 'info'
+  title: string
+  evidence: string
+  metric?: string
+  affectedRuns: string[]
+  affectedNodes: string[]
+  recommendation: string
+  stewardPrompt: string
+  action?: RsiQuickAction
+}
+
+export interface RsiEvolutionRecord {
+  id: string
+  at: string
+  category: RsiTargetCategory
+  kind: RsiQuickActionKind | 'proposal'
+  title: string
+  status: 'applied' | 'proposed' | 'rolled_back'
+  summary: string
+  appliedBy: Actor
+  beforeScore?: number
+  details?: Record<string, unknown>
+}
+
+export interface RsiHarnessStatus {
+  key: string
+  harness: string
+  provider?: string
+  model?: string
+  state: 'closed' | 'open'
+  consecutiveFailures: number
+  totalFailures: number
+  totalSuccesses: number
+  lastKind?: string
+  lastError?: string
+  openUntil?: string
+}
+
+export interface RsiSnapshot {
+  generatedAt: string
+  runsAnalyzed: number
+  healthScore: number
+  metrics: {
+    totalRuns: number
+    failedRuns: number
+    interruptedRuns: number
+    avgActiveMs: number
+    avgWaitMs: number
+    waitRatio: number
+    fallbackTotal: number
+    hollowRuns: number
+    repeatedFailures: number
+    guardViolations: number
+    humanInterventions: number
+    skillCount: number
+    knowledgeDocCount: number
+    lessonsActive: number
+    lessonsTentative: number
+    lessonsRetired: number
+    regressedNodes: number
+  }
+  harnessHealth: RsiHarnessStatus[]
+  findings: RsiFinding[]
+  history: RsiEvolutionRecord[]
 }
 
 export interface NodeActivity {
@@ -556,6 +869,11 @@ export interface CheckpointDetail extends Checkpoint {
 export interface RunTimeline {
   start: string
   end?: string
+  /** 有效执行时长与人工等待时长（毫秒），便于一眼对比等待占比。 */
+  activeMs?: number
+  waitMs?: number
+  /** 长于 2 分钟的纯等待/空闲区间，前端时间线默认可折叠展示。 */
+  idleGaps?: TimelineIdleGap[]
   lanes: Array<{
     nodeId: string
     title: string
@@ -575,8 +893,8 @@ export interface RunTimeline {
       /** ≥ 15 秒的工具步骤。 */
       long?: boolean
     }>
-    /** Agent 节点的调用（fallback 换 harness 时能看见）。 */
-    invocations?: Array<{ id: string; harness: string; model?: string; start: string; end?: string; outcome?: InvocationEnd['outcome']; attempt?: number; fallbackIndex?: number }>
+    /** Agent 节点的调用（fallback 换 harness 时能看见，含评审/作者角色与轮次）。 */
+    invocations?: Array<{ id: string; harness: string; model?: string; start: string; end?: string; outcome?: InvocationEnd['outcome']; attempt?: number; fallbackIndex?: number; role?: string; agentRole?: string; round?: number; checkpointId?: string }>
   }>
   /** 上下文曲线：每轮输入 token（含缓存）。 */
   context: Array<{ nodeId: string; window?: number; points: Array<{ at: string; tokens: number }>; compactions: Array<{ at: string; before: number; after: number }> }>
@@ -1379,6 +1697,10 @@ export interface RequirementUpdateRequest {
   links?: ExternalLink[]
   /** null 清除。 */
   dueAt?: string | null
+  /** 主 workflow ID；null 清除显式绑定。 */
+  primaryWorkflowId?: string | null
+  /** 主运行 ID；null 清除显式绑定。 */
+  primaryRunId?: string | null
   reason: string
 }
 
@@ -1547,6 +1869,14 @@ export interface StewardMessage {
   offline?: boolean
   /** 可视化块（生成式界面，docs/design/24）：显示在正文之后；正文只留结论与解释。 */
   blocks?: StewardBlock[]
+  /** 真实模型用量（docs/design/34）：由 chat/runtime 上报汇总，离线回复缺省。 */
+  usage?: Usage
+  /** 端到端总耗时（毫秒）。 */
+  durationMs?: number
+  /** 本轮管家执行的配方指纹（提示词 + 工具清单 + 模型/运行时）。 */
+  recipeKey?: string
+  /** 对应统一执行轨迹 id（traces/<messageId>.json）。 */
+  traceId?: string
 }
 
 /** 管家回答里的状态语气：与界面状态色一一对应。 */

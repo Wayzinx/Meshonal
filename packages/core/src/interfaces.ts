@@ -138,6 +138,11 @@ export interface AttentionItem {
   decision?: string
   answer?: string
   /**
+   * 选项待办的备注（如"修复已随哪个 MR 部署"）。选项原文要留给 workflow 的条件做精确比较，不能把说明拼进 answer，
+   * 所以单独放；会随人工决策一起进下游节点的上下文。
+   */
+  note?: string
+  /**
    * 待办类别：缺省为节点的审批 / 回答；其余由引擎在预算、重复失败、路由改档时产生。
    * assumption：无人回答时按假设推进了，等人确认或改答（docs/design/26 §3）；不阻塞运行。
    */
@@ -155,13 +160,15 @@ export interface AttentionItem {
   handedBack?: boolean
   /** kind 为 assumption 时：被按假设作答的原待办。 */
   assumedFor?: string
+  /** 读模型补齐的上游 Agent 接力轨迹、卡点诊断与分组后的产物摘要（仅展示用，不落盘）。 */
+  traceContext?: import('./api.js').AttentionTraceContext
 }
 
 export interface AttentionStore {
   list(filter?: { pending?: boolean; requirementId?: RequirementId }): Promise<AttentionItem[]>
   create(item: Omit<AttentionItem, 'createdAt'>): Promise<AttentionItem>
   /** boundTo：回答时看到的产物版本（审批绑定版本，docs/design/19）。 */
-  answer(requestId: string, input: { decision?: string; answer?: string; by: Actor; boundTo?: ArtifactRef[] }): Promise<AttentionItem>
+  answer(requestId: string, input: { decision?: string; answer?: string; note?: string; by: Actor; boundTo?: ArtifactRef[] }): Promise<AttentionItem>
 }
 
 /** 一个项目的全部存储。 */

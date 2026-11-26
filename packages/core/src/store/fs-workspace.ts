@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdir, readdir, rm } from 'node:fs/promises'
 import path from 'node:path'
 import type { ChatStore, ProjectStores, WorkspaceStore } from '../interfaces.js'
-import type { ArtifactComment, ArtifactRecord, ArtifactRef, ArtifactVersion, Requirement } from '../types.js'
+import type { Actor, ArtifactComment, ArtifactRecord, ArtifactRef, ArtifactVersion, Requirement } from '../types.js'
 import { sha256 } from '../util/hash.js'
 import { listFiles } from '../util/glob.js'
 import { nextRequirementId } from '../util/ids.js'
@@ -21,6 +21,20 @@ import {
 
 type WriteArtifactInput = Parameters<WorkspaceStore['writeArtifact']>[0]
 type WithdrawArtifactInput = Pick<WriteArtifactInput, 'ref' | 'author' | 'producedBy' | 'derivedFrom'> & { reason: string; onlyIfMissing?: boolean }
+export interface SetArtifactFinalInput {
+  workspace: string
+  path: string
+  /** 要标记为最终版的版本号；传 null 表示取消最终版标记。 */
+  version: number | null
+  /** 槽位（同槽位互斥；缺省使用产物 kind）。 */
+  slot?: string
+  actor: Actor
+  reason?: string
+}
+export interface SetArtifactFinalResult {
+  record: ArtifactRecord
+  demoted: Array<{ path: string; previousVersion: number }>
+}
 type AddCommentInput = Parameters<WorkspaceStore['addComment']>[1]
 type CreateRequirementInput = Parameters<WorkspaceStore['createRequirement']>[0] & Pick<Requirement, 'description' | 'members' | 'dueAt'>
 
@@ -224,7 +238,10 @@ export class FsWorkspaceStore implements WorkspaceStore {
         record.mediaType = mediaTypeFor(artifactPath)
         record.traceIds = traceIds
         if (input.title !== undefined) record.title = input.title
-        if (input.tags !== undefined) record.tags = [...input.tags]
+        if (input.tags !== undefined) {
+          const nextTags = input.tags.filter((tag) => tag !== 'final')
+          record.tags = record.final ? ['final', ...nextTags] : nextTags
+        }
         record.versions.push(version)
       } else {
         manifest.artifacts.push({
@@ -265,9 +282,53 @@ export class FsWorkspaceStore implements WorkspaceStore {
       const version: ArtifactVersion = { version: latest.version + 1, sha256: '', size: 0, createdAt: new Date().toISOString(),
         author: input.author, reason: input.reason, producedBy: input.producedBy, derivedFrom: input.derivedFrom ?? [] }
       record.versions.push(version)
+      if (record.final) {
+        delete record.final
+        record.tags = record.tags.filter((tag) => tag !== 'final')
+      }
       await rm(file, { force: true })
       await writeFileAtomic(this.metadata(id, 'manifest.json'), toJsonText(manifest))
       return { workspace: id, path: artifactPath, version: version.version }
+    })
+  }
+
+  /** 将某产物的指定版本设为（或取消）最终版；同一槽位下只保留唯一一份最终版。 */
+  async setArtifactFinal(input: SetArtifactFinalInput): Promise<SetArtifactFinalResult> {
+    const id = assertRequirementId(input.workspace)
+    const artifactPath = assertArtifactPath(input.path)
+    const dir = this.dir(id)
+    return withLock(dir, async () => {
+      const manifest = await this.readManifest(id)
+      const record = manifest.artifacts.find((item) => item.path === artifactPath)
+      if (!record) throw new Error(`产物不存在：${id}/${artifactPath}`)
+      const demoted: Array<{ path: string; previousVersion: number }> = []
+      if (input.version === null) {
+        delete record.final
+        record.tags = record.tags.filter((tag) => tag !== 'final')
+      } else {
+        if (!Number.isSafeInteger(input.version) || input.version < 1) throw new Error(`最终版版本号不合法：${input.version}`)
+        const target = record.versions.find((item) => item.version === input.version)
+        if (!target || target.sha256 === '') throw new Error(`产物版本不存在或已撤回：${artifactPath} v${input.version}`)
+        const slot = input.slot?.trim() || record.kind
+        for (const other of manifest.artifacts) {
+          if (other.path === artifactPath || !other.final) continue
+          if ((other.final.slot ?? other.kind) === slot) {
+            demoted.push({ path: other.path, previousVersion: other.final.version })
+            delete other.final
+            other.tags = other.tags.filter((tag) => tag !== 'final')
+          }
+        }
+        record.final = {
+          version: input.version,
+          slot,
+          markedAt: new Date().toISOString(),
+          markedBy: input.actor,
+          ...(input.reason?.trim() ? { reason: input.reason.trim() } : {}),
+        }
+        if (!record.tags.includes('final')) record.tags = ['final', ...record.tags]
+      }
+      await writeFileAtomic(this.metadata(id, 'manifest.json'), toJsonText(manifest))
+      return { record: structuredClone(record), demoted }
     })
   }
 
@@ -335,4 +396,8 @@ export function withdrawArtifact(stores: ProjectStores, input: WithdrawArtifactI
 
 export function listArtifactHistory(stores: ProjectStores, id: string): Promise<ArtifactRecord[]> {
   return new FsWorkspaceStore(stores.taktDir, stores.paths.requirements, stores.chat).listArtifacts(id, true)
+}
+
+export function setArtifactFinal(stores: ProjectStores, input: SetArtifactFinalInput): Promise<SetArtifactFinalResult> {
+  return new FsWorkspaceStore(stores.taktDir, stores.paths.requirements, stores.chat).setArtifactFinal(input)
 }

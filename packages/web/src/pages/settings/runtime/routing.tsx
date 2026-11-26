@@ -2,7 +2,8 @@ import { useMemo, useState } from 'react'
 import { useAsync } from '../../../api'
 import { Link } from '../../../lib/router'
 import { ArrowDown, Crown, GraduationCap, Pencil, Plus, Signpost, Trash2, X, type LucideIcon } from 'lucide-react'
-import type { HarnessInfo, HarnessSelector, RuntimeSystemRole } from '@taktflow/core'
+import type { HarnessInfo, HarnessSelector, RuntimeConfig, RuntimeSystemRole } from '@taktflow/core'
+import { useRuntimeDraft } from './use-runtime-draft'
 import { EmptyState, ReasonDialog, Segmented, toast, useFlashRows, useStagger } from '../../../components/ui'
 import { EditorDrawer, EFFORTS, Field, selectorText, type RuntimeApi } from './shared'
 import { BeeGlyph } from '../../../components/identity'
@@ -90,16 +91,12 @@ export function SelectorFields({ value, onChange, harnesses, compact }: { value:
 
 function RouteDrawer({ rt, harnesses, target, open, onClose }: { rt: RuntimeApi; harnesses: HarnessInfo[]; target?: Target; open: boolean; onClose: () => void }) {
   const cfg = rt.cfg!
-  const init = (): { role: string; sel: HarnessSelector } => {
+  const init = (cfg: RuntimeConfig): { role: string; sel: HarnessSelector } => {
     const cur = target?.kind === 'role' ? cfg.roles[target.id] : target?.kind === 'system' ? cfg.system[target.id] : undefined
     return { role: target?.kind === 'role' && !target.isNew ? target.id : '', sel: structuredClone(cur ?? { harness: harnesses.find((h) => h.available && !h.override?.disabled)?.id ?? 'native' }) }
   }
-  const [d, setD] = useState(init)
-  const [openKey, setOpenKey] = useState(open)
-  if (open !== openKey) {
-    setOpenKey(open)
-    if (open) setD(init())
-  }
+  const form = useRuntimeDraft(open, cfg, `${target?.kind ?? ''}:${target?.id ?? ''}`, init)
+  const { d, setD } = form
   const models = Object.keys(cfg.models).filter((m) => cfg.models[m]!.kind !== 'embedding').sort()
   const isNew = target?.kind === 'role' && target.isNew
   const roleBad = isNew && (!/^[a-z][a-z0-9-]*$/.test(d.role) || Boolean(cfg.roles[d.role]))
@@ -109,8 +106,8 @@ function RouteDrawer({ rt, harnesses, target, open, onClose }: { rt: RuntimeApi;
   const picked = harnesses.find((h) => h.id === d.sel.harness)
 
   const save = async (reason: string) => {
-    if (target?.kind === 'system') await rt.patch({ system: { [target.id]: d.sel } }, reason)
-    else await rt.patch({ roles: { [d.role]: d.sel } }, reason)
+    if (target?.kind === 'system') await rt.patch({ system: { [target.id]: d.sel } }, reason, form.revision)
+    else await rt.patch({ roles: { [d.role]: d.sel } }, reason, form.revision)
     toast(`${sys ? sys.label : `角色 ${d.role}`} 的${sys ? '路由' : '默认路由'}已更新`, { body: '新开的节点马上用新路由；正在跑的节点不受影响。' })
   }
 
@@ -121,8 +118,9 @@ function RouteDrawer({ rt, harnesses, target, open, onClose }: { rt: RuntimeApi;
       title={sys ? `系统角色：${sys.label}` : isNew ? '添加默认路由' : `默认路由：${d.role}`}
       description={sys ? sys.hint : '角色档案里没写 harness 时，这个角色的节点用哪个 harness、哪个模型。优先级：节点 > 角色档案 > 默认路由 > 内置默认。'}
       canSave={Boolean(d.sel.harness) && !roleBad && (!isNew || Boolean(d.role))}
+      dirty={form.dirty}
       onSave={save}
-      onReload={rt.reload}
+      onReload={async () => form.reset(await rt.reload())}
       width={520}
     >
       {isNew && (

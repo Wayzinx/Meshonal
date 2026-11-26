@@ -250,6 +250,14 @@ describe('runProcess', () => {
     expect(stderr).toMatchObject({ ok: false, error: expect.stringMatching(/timeout/i) })
   })
 
+  it('有事件解析器且进程超时时，不从 stdout 工具输出里误扫 401 / sign in', async () => {
+    const code = 'console.log(JSON.stringify({type:"tool_result",content:"HTTP 401 sign in required; rate limit 429"})); setTimeout(() => {}, 10_000)'
+    const result = await run(code, { timeoutMs: 120 }, { onLine: () => {} })
+    expect(result.ok).toBe(false)
+    expect(result.error).toContain('Process timeout after 120ms')
+    expect(result.error).not.toMatch(/sign in|401|429/i)
+  })
+
   it('不把外层 Claude Code 会话的标记和消息令牌传给子进程；请求显式给的照传', async () => {
     vi.stubEnv('CLAUDE_CODE_SESSION_ID', 'host-session'); vi.stubEnv('CLAUDE_CODE_MESSAGING_TOKEN', 'host-token'); vi.stubEnv('CLAUDECODE', '1')
     vi.stubEnv('TAKT_KEEP', 'kept')

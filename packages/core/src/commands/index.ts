@@ -4,7 +4,9 @@ import { validateSchema } from '../engine/schema.js'
 import type { CommandContext, CommandDeps, CommandInputs, CommandRegistry, CommandSpec } from './contracts.js'
 import { createRequirementFull, crudCommandSpecs, requirementCreateReason } from './crud-commands.js'
 import { knowledgeCommandSpecs } from './knowledge-commands.js'
-import { commandSchemas } from './schema.js'
+import { commandSchemas, objectSchema } from './schema.js'
+import { goalContext, recordGoalProgress } from '../goals/service.js'
+import type { GoalProgressInput } from '../goals/types.js'
 export type * from './contracts.js'
 
 import { requireRole } from './permissions.js'
@@ -33,6 +35,19 @@ export function createCommandRegistry(deps: CommandDeps): CommandRegistry {
     define('task.dispatch', '派发任务', 'write', invoke('dispatchTask')),
     define('review.dispose', '处置评审问题', 'write', invoke('disposeReview')),
     define('lesson.status', '修改经验状态', 'write', invoke('setLessonStatus'), 'maintainer'),
+    { id: 'goal.read', title: '读取需求目标', risk: 'read', kind: 'query', minRole: 'viewer',
+      input: objectSchema({ requirementId: { type: 'string', minLength: 1 } }, ['requirementId']),
+      handler: (input: Record<string, unknown>) => goalContext(stores, input.requirementId as string) } satisfies CommandSpec,
+    { id: 'goal.progress', title: '登记目标进展', risk: 'write', kind: 'command', minRole: 'member',
+      input: { ...objectSchema({ requirementId: { type: 'string', minLength: 1 }, criterionId: { type: 'string' }, path: { type: 'string' },
+        version: { type: 'integer', minimum: 1 }, runId: { type: 'string' }, note: { type: 'string' }, nextAction: { type: ['string', 'null'] },
+        complete: { type: 'boolean' }, expectedVersion: { type: 'integer', minimum: 1 } }, ['requirementId']), additionalProperties: false },
+      handler: (input: Record<string, unknown>, context: CommandContext) => {
+        if (context.actor.type !== 'human' && (context.actor.type !== 'agent' || context.actor.role !== 'lead' || context.requirementScope !== input.requirementId)) {
+          throw new Error('Agent 只能通过当前需求的 Lead 回合登记进展')
+        }
+        return recordGoalProgress(stores, input.requirementId as string, input as unknown as GoalProgressInput, context.actor)
+      } } satisfies CommandSpec,
     ...crudCommandSpecs(deps),
     ...knowledgeCommandSpecs(stores),
     ...(deps.extensions ?? []),

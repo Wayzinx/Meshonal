@@ -7,6 +7,7 @@ import { Avatar, EmptyState, ReasonDialog, SkeletonRows, toast, useFlashRows, us
 import { COMMON_DUTIES, DutiesEditor } from './duties-editor'
 import { ReadOnlyNote, useAccess } from './access'
 import { MEMBER_ID_RULE, memberIdError } from './rules'
+import { useUnsavedChanges } from '../../lib/use-unsaved-changes'
 
 const ROLES: Array<{ id: SpaceMember['role']; label: string; can: string }> = [
   { id: 'owner', label: 'owner', can: '全部权限，含成员与绑定仓库' },
@@ -26,6 +27,7 @@ export function MembersTab({ space, onSaved }: { space?: SpaceDetail; onSaved: (
   const base = JSON.stringify(space?.members ?? [])
   useEffect(() => setDraft(space?.members ?? []), [base])
   const dirty = JSON.stringify(draft) !== base
+  useUnsavedChanges(dirty || Boolean(newId.trim()), '成员设置')
   const st = useStagger(draft.length)
   const flash = useFlashRows(draft.map((m) => m.id))
   const access = useAccess('owner', '改成员、角色和职责')

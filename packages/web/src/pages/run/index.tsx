@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { Background, BackgroundVariant, Controls, MiniMap, Panel, ReactFlow, type ReactFlowInstance } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
-import { Crosshair, Fingerprint, GanttChartSquare, History, Map as MapIcon, Maximize2, OctagonX, Play, RotateCw, Settings2, Square, Unplug, Workflow } from 'lucide-react'
+import { Crosshair, Fingerprint, GanttChartSquare, History, ListTree, Map as MapIcon, Maximize2, OctagonX, Play, RotateCw, Settings2, Square, Unplug, Workflow } from 'lucide-react'
 import type { RunDetail, RunSummary } from '@taktflow/core'
 import { supersededBy } from './run-context'
 import { useAsync, useSource } from '../../api'
@@ -22,6 +22,7 @@ import { NodeDrawer } from './node-drawer'
 import { isEnvFailure } from './recovery'
 import { RunCounters } from './run-counters'
 import { TimeView } from './time/time-view'
+import { RunTraceView } from './trace-view'
 import './run.css'
 import './run-motion.css'
 import { onTabReturn } from '../../lib/visible'
@@ -51,9 +52,9 @@ function useMiniMapPref(): [boolean, (v: boolean) => void] {
   return [on, set]
 }
 
-type RunView = 'canvas' | 'time'
+type RunView = 'canvas' | 'trace' | 'time'
 
-/** 画布 / 时间切换（docs/design/26 §2）：两个视图在同一位置放同一个开关，写进 URL 的 view。 */
+/** 画布 / 轨迹 / 时间切换：三个视图在同一位置放同一个开关，写进 URL 的 view。 */
 function ViewSwitch({ value }: { value: RunView }) {
   return (
     <Segmented<RunView>
@@ -63,6 +64,7 @@ function ViewSwitch({ value }: { value: RunView }) {
       onChange={(v) => setQuery({ view: v === 'canvas' ? undefined : v })}
       options={[
         { value: 'canvas', label: '画布', icon: Workflow },
+        { value: 'trace', label: '轨迹', icon: ListTree },
         { value: 'time', label: '时间', icon: GanttChartSquare },
       ]}
     />
@@ -102,7 +104,8 @@ export function RunPage({ runId }: { runId: string }) {
   const { query } = useLocation()
   const selected = query.get('node') ?? undefined
   const stageFocus = query.get('stage') ?? undefined
-  const view: RunView = query.get('view') === 'time' ? 'time' : 'canvas'
+  const viewParam = query.get('view')
+  const view: RunView = viewParam === 'time' ? 'time' : viewParam === 'trace' ? 'trace' : 'canvas'
   const suggestions = useStewardSuggestions('run', runId)
   const q = useAsync((s) => s.run(runId), [runId])
   const audit = useAsync((s) => s.audit(runId), [runId])
@@ -173,8 +176,12 @@ export function RunPage({ runId }: { runId: string }) {
 
   const counts = d
     ? {
-        progress: summary?.progress,
-        usage: summary?.usage,
+        progress: summary?.progress ?? {
+          done: d.graph.nodes.filter((n) => n.status === 'succeeded' || n.status === 'skipped').length,
+          total: d.graph.nodes.length,
+          failed: d.graph.nodes.filter((n) => n.status === 'failed' || n.status === 'blocked').length,
+        },
+        usage: summary?.usage ?? d.usage,
       }
     : undefined
   const newer = d && runs.data ? supersededBy(runs.data.runs, d.run) : undefined
@@ -239,6 +246,10 @@ export function RunPage({ runId }: { runId: string }) {
         ) : view === 'time' ? (
           <div key="time" className="run-view">
             <TimeView runId={runId} detail={d} liveTick={liveTick} selected={selected} toolbar={<ViewSwitch value="time" />} />
+          </div>
+        ) : view === 'trace' ? (
+          <div key="trace" className="run-view">
+            <RunTraceView runId={runId} liveTick={liveTick} selected={selected} toolbar={<ViewSwitch value="trace" />} />
           </div>
         ) : (
           <div key="canvas" className="run-view">
@@ -391,7 +402,7 @@ function RunCanvas({ detail, selected, stageFocus }: { detail: RunDetail; select
   const pulses = useCompletionPulses(detail.graph.nodes)
   const replay = useReplay(detail)
   const focus = hover ?? selected
-  const view = useMemo(() => decorate(layout, focus, pulses, replay), [layout, focus, pulses, replay])
+  const view = useMemo(() => decorate(layout, focus, pulses, replay, Boolean(selected && !hover)), [layout, focus, pulses, replay, selected, hover])
 
   function focusStage(instance: ReactFlowInstance<FlowNode>, animate: boolean, pick?: string) {
     const sel = selected ? detail.graph.nodes.find((n) => n.id === selected) : undefined
@@ -430,7 +441,12 @@ function RunCanvas({ detail, selected, stageFocus }: { detail: RunDetail; select
         colorMode={dark ? 'dark' : 'light'}
         onInit={(i) => {
           rf.current = i
-          focusStage(i, false, stageFocus)
+          // 中小型流水线初始默认展示完整画布，避免一进来被裁到最右侧；带明确阶段/节点聚焦或超大图才局部聚焦
+          if (!stageFocus && !selected && detail.graph.nodes.length <= 16) {
+            void i.fitView({ padding: { top: `${PANEL_CLEARANCE}px`, bottom: '24px', left: '24px', right: drawerOpen ? '600px' : '24px' }, duration: 0 })
+          } else {
+            focusStage(i, false, stageFocus)
+          }
         }}
         onNodeClick={(_, n) => {
           if (n.type === 'lane') return

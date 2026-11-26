@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { ArrowDown, ArrowUpRight, MoreHorizontal, OctagonAlert, Plus, RotateCw, Save, Trash2, X } from 'lucide-react'
+import { ArrowDown, ArrowUpRight, Copy, MoreHorizontal, OctagonAlert, Plus, RotateCw, Save, Trash2, X } from 'lucide-react'
 import type { AgentRoleView, AgentRoleWrite, HarnessSelector, SpaceDetail } from '@taktflow/core'
 import { RoleConflictError, useAsync, useSource } from '../../api'
 import { AgentMark } from '../../components/agent-mark'
@@ -287,6 +287,7 @@ export function RoleForm({ role, space, onDirty, onSaved }: { role: string; spac
               允许执行 bash<span className="faint">只对内置 Harness 生效；外部 Harness 按它自己的权限设置</span>
             </span>
           </label>
+          {d.allowBash && <p className="rf-note" role="status">保存后，内置执行器可在该角色的工作区运行 bash 命令；节点写范围仍会收窄权限。外部执行器的权限由其自身设置控制。</p>}
         </div>
       </Sec>
 
@@ -317,7 +318,14 @@ export function RoleForm({ role, space, onDirty, onSaved }: { role: string; spac
         {conflict ? (
           <span className="rf-conflict" role="alert">
             角色档案已被其他人修改。
-            <button type="button" className="btn btn-sm btn-ghost" onClick={() => (setSaved(undefined), q.reload())}>
+            <button type="button" className="btn btn-sm btn-ghost" onClick={async () => {
+              try { await navigator.clipboard.writeText(JSON.stringify(d, null, 2)); toast('角色草稿已复制', { body: '没有写入配置；可先保留，再重新载入。' }) }
+              catch { toast('未能复制草稿', { tone: 'failed', body: '浏览器未授予剪贴板权限，请先手动保留修改内容。' }) }
+            }}><Copy aria-hidden />复制我的草稿</button>
+            <button type="button" className="btn btn-sm btn-ghost" onClick={() => {
+              if (!window.confirm('重新载入会放弃当前修改，请先复制草稿。继续？')) return
+              setSaved(undefined); q.reload()
+            }}>
               <RotateCw aria-hidden /> 重新载入（放弃我的修改）
             </button>
           </span>

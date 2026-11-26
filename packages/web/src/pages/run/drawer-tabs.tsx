@@ -7,9 +7,10 @@ import { EmptyState, Meter, Segmented, Skeleton, StatusBadge, toast } from '../.
 import { JsonView } from '../../lib/json-view'
 import { Markdown } from '../../lib/markdown'
 import { durationBetween, fmtCost, fmtDate, fmtDuration, fmtTime, fmtTokens } from '../../lib/format'
-import { Link } from '../../lib/router'
+import { Link, setQuery } from '../../lib/router'
 import { TimeboxBar } from '../../components/timebox'
 import { ChangesCard } from './changes/changes-card'
+import { StructuredNodeTrace } from './trace-view'
 import { ARTIFACT_KIND, CONTEXT_SOURCE, NODE_KIND, NODE_STATUS, VERDICT } from '../../lib/status'
 
 const eventsOf = <T extends keyof EventPayloads>(d: NodeDetail, type: T) => d.events.filter((e) => e.type === type) as Array<EventEnvelope<T>>
@@ -293,9 +294,14 @@ export function IoTab({ d, requirementId }: { d: NodeDetail; requirementId: stri
 
 // ================================================================ Trace
 
-type TraceFilter = 'all' | 'talk' | 'tool' | 'engine'
-export function TraceTab({ d, at }: { d: NodeDetail; at?: string }) {
-  const [f, setF] = useState<TraceFilter>(at ? 'tool' : 'all')
+type TraceViewMode = 'structured' | 'issues' | 'raw'
+type RawFilter = 'all' | 'talk' | 'tool' | 'engine'
+export function TraceTab({ d, runId, at }: { d: NodeDetail; runId?: string; at?: string }) {
+  const [mode, setMode] = useState<TraceViewMode>(at ? 'raw' : 'structured')
+  const [f, setF] = useState<RawFilter>(at ? 'tool' : 'all')
+  const traceQ = useAsync((s) => (runId ? s.runTrace(runId) : Promise.resolve(undefined)), [runId ?? '', d.state.id, d.events.length])
+  const nodeTrace = useMemo(() => traceQ.data?.nodes.find((n) => n.nodeId === d.state.id), [traceQ.data, d.state.id])
+
   // 从时间视图点进来：定位到最接近那一刻的工具步骤
   const focus = useMemo(() => {
     if (!at) return undefined
@@ -308,19 +314,53 @@ export function TraceTab({ d, at }: { d: NodeDetail; at?: string }) {
   )
   return (
     <div className="dpad">
-      <div className="d-toolbar">
-        <Segmented<TraceFilter>
-          value={f}
-          onChange={setF}
+      <div className="d-toolbar" style={{ flexWrap: 'wrap', gap: 8 }}>
+        <Segmented<TraceViewMode>
+          size="sm"
+          value={mode}
+          onChange={setMode}
           options={[
-            { value: 'all', label: `全部 ${d.events.length}` },
-            { value: 'talk', label: '消息' },
-            { value: 'tool', label: '工具调用' },
-            { value: 'engine', label: '引擎 / 门禁 / 守卫' },
+            { value: 'structured', label: '结构化轨迹' },
+            { value: 'issues', label: `卡点与异常${nodeTrace?.bottlenecks.length ? ` (${nodeTrace.bottlenecks.length})` : ''}` },
+            { value: 'raw', label: `原始事件 (${d.events.length})` },
           ]}
         />
+        {mode === 'raw' && (
+          <Segmented<RawFilter>
+            size="sm"
+            value={f}
+            onChange={setF}
+            options={[
+              { value: 'all', label: '全部' },
+              { value: 'talk', label: '消息' },
+              { value: 'tool', label: '工具' },
+              { value: 'engine', label: '引擎 / 门禁' },
+            ]}
+          />
+        )}
       </div>
-      {events.length ? <EventTimeline events={events} focusSeq={focus} /> : <EmptyState compact icon={FileText} title="没有事件" />}
+      {mode !== 'raw' ? (
+        nodeTrace ? (
+          <StructuredNodeTrace
+            node={nodeTrace}
+            filter={mode === 'issues' ? 'issues' : 'all'}
+            onOpenPrompt={d.prompt ? () => setQuery({ dtab: 'prompt' }) : undefined}
+          />
+        ) : traceQ.loading ? (
+          <div style={{ display: 'grid', gap: 10 }}>
+            <Skeleton h={38} />
+            <Skeleton h={64} />
+          </div>
+        ) : events.length ? (
+          <EventTimeline events={events} focusSeq={focus} />
+        ) : (
+          <EmptyState compact icon={FileText} title="没有事件" />
+        )
+      ) : events.length ? (
+        <EventTimeline events={events} focusSeq={focus} />
+      ) : (
+        <EmptyState compact icon={FileText} title="没有事件" />
+      )}
     </div>
   )
 }

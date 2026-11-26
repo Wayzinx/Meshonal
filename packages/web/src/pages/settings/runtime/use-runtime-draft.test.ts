@@ -1,0 +1,33 @@
+import { beforeEach, expect, it, vi } from 'vitest'
+import type { RuntimeConfig } from '@taktflow/core'
+const store = vi.hoisted(() => ({ value: undefined as unknown }))
+vi.mock('react', () => ({ useState: (init: () => unknown) => { if (store.value === undefined) store.value = init(); return [store.value, (next: unknown) => { store.value = typeof next === 'function' ? (next as (x: unknown) => unknown)(store.value) : next }] } }))
+import { useRuntimeDraft } from './use-runtime-draft'
+const cfg = (revision: string, address: string): RuntimeConfig => ({ revision, providers: { qa: { protocol: 'openai-chat', baseURL: address } }, models: {}, roles: {}, system: {}, harnesses: [], harnessOverrides: {}, keys: {}, presets: { providers: [], acp: [] } })
+const init = (c: RuntimeConfig) => ({ address: c.providers.qa!.baseURL ?? '' })
+beforeEach(() => { store.value = undefined })
+it('服务器刷新不改变旧草稿及baseRevision，显式重载才能更新', () => {
+  let form = useRuntimeDraft(true, cfg('a', 'old'), 'qa', init)
+  form.setD({ address: 'mine' })
+  form = useRuntimeDraft(true, cfg('b', 'theirs'), 'qa', init)
+  expect(form.d.address).toBe('mine')
+  expect(form.revision).toBe('a')
+  expect(form.dirty).toBe(true)
+  form.reset(cfg('b', 'theirs'))
+  form = useRuntimeDraft(true, cfg('b', 'theirs'), 'qa', init)
+  expect(form.d.address).toBe('theirs')
+  expect(form.revision).toBe('b')
+  expect(form.dirty).toBe(false)
+})
+it('关闭再打开或换对象时使用最新数据，不串用之前草稿', () => {
+  let form = useRuntimeDraft(true, cfg('a', 'old'), 'qa', init)
+  form.setD((d) => ({ ...d, address: 'mine' }))
+  useRuntimeDraft(false, cfg('b', 'latest'), 'qa', init)
+  useRuntimeDraft(true, cfg('b', 'latest'), 'qa', init)
+  form = useRuntimeDraft(true, cfg('b', 'latest'), 'qa', init)
+  expect(form.d.address).toBe('latest')
+  useRuntimeDraft(true, cfg('c', 'other'), 'other', init)
+  form = useRuntimeDraft(true, cfg('c', 'other'), 'other', init)
+  expect(form.d.address).toBe('other')
+  expect(form.revision).toBe('c')
+})

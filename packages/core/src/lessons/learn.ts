@@ -85,6 +85,7 @@ export async function learnFromRun(options: {
     }
   }
   await reviewCandidates(stores, run, nodes, candidates)
+  bottleneckCandidates(events, run, nodes, profiles, candidates)
   const internalIds = [...nodes.values()].filter(node => node.kind === 'gate' || node.kind === 'human').flatMap(node => [node.id, ...(node.checks ?? []).map(check => check.id)])
   for (const event of events) if (event.type === 'human.requested') internalIds.push((event.data as EventPayloads['human.requested']).requestId)
   return withFileLock(join(stores.paths.knowledge, 'lessons-learning'), async () => {
@@ -116,8 +117,55 @@ async function reviewCandidates(stores: ProjectStores, run: RunState, nodes: Map
       if (rounds.size < 2 && !round.continuity?.some(item => item.groupKey === group && item.regressed)) continue
       const location = issue.location?.replace(/(?::\d+(?::\d+)?(?:-\d+)?|#L\d+(?:-L?\d+)?)$/, '')
       candidates.push({ title: issue.title ?? issue.description.slice(0, 40), body: [issue.description, issue.suggestion].filter(Boolean).join('\n'),
-        trigger: { roles: [role], paths: location ? [location] : undefined, signatures: [signature(issue.description)] },
+        trigger: { roles: [role], paths: location ? [location] : undefined, signatures: [signature(issue.description)], preventive: true },
         source: { kind: 'review', runId: run.runId, nodeId } })
+    }
+  }
+}
+
+/** 从结构化输出修正、写权限守卫拦截、重复缺失产物等真实运行卡点自动提炼预防性经验。 */
+function bottleneckCandidates(
+  events: EventEnvelope[],
+  run: RunState,
+  nodes: Map<string, SnapshotNode>,
+  profiles: Record<string, { writeScope?: string[] }>,
+  candidates: Candidate[],
+): void {
+  for (const event of events) {
+    if (!event.nodeId) continue
+    const node = nodes.get(event.nodeId)
+    const role = node?.role
+    if (!role) continue
+    const scope = node?.writeScope ?? profiles[role]?.writeScope
+    if (event.type === 'output.invalid') {
+      const data = event.data as EventPayloads['output.invalid']
+      const repairedAfter = events.some((e) => e.seq > event.seq && e.nodeId === event.nodeId && e.type === 'output.repaired')
+      if (!repairedAfter || !data.errors.length) continue
+      const firstErr = data.errors[0]!
+      candidates.push({
+        title: `结构化输出规范（${role}）`,
+        body: `此前输出未通过校验：${data.errors.slice(0, 3).join('；')}。结束前务必逐项核对必需字段与类型，避免额外修正追问。`,
+        trigger: { roles: [role], paths: scope, signatures: [signature(firstErr)], preventive: true },
+        source: { kind: 'bottleneck', runId: run.runId, nodeId: event.nodeId },
+      })
+    } else if (event.type === 'guard.violation') {
+      const data = event.data as EventPayloads['guard.violation']
+      if (!data.paths.length) continue
+      candidates.push({
+        title: `写权限边界提醒（${role}）`,
+        body: `此前在范围外写入了 ${data.paths.slice(0, 4).join(', ')} 触发守卫（${data.rule}）。所有生成文件与临时产物必须严格落在允许写目录内。`,
+        trigger: { roles: [role], paths: scope, signatures: [signature(`${data.rule} ${data.paths[0]}`)], preventive: true },
+        source: { kind: 'bottleneck', runId: run.runId, nodeId: event.nodeId },
+      })
+    } else if (event.type === 'retry.suppressed') {
+      const data = event.data as EventPayloads['retry.suppressed']
+      if (!data.reason.includes('缺少必需产物')) continue
+      candidates.push({
+        title: `交付必需产物检查（${role}）`,
+        body: `此前因「${data.reason.slice(0, 140)}」触发重复失败阻塞。结束前必须核对声明的所有必需产物已落盘且路径一致。`,
+        trigger: { roles: [role], paths: scope, signatures: [signature(data.reason)], preventive: true },
+        source: { kind: 'bottleneck', runId: run.runId, nodeId: event.nodeId },
+      })
     }
   }
 }

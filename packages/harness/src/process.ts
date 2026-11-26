@@ -70,6 +70,7 @@ export async function runProcess(
 
   let writes = Promise.resolve()
   let transcriptFailed = false
+  let timedOut = false
   let timeout: ReturnType<typeof setTimeout> | undefined
   let escalation: ReturnType<typeof setTimeout> | undefined
   let onAbort: (() => void) | undefined
@@ -164,7 +165,10 @@ export async function runProcess(
         })
         onAbort = () => stop('Process cancelled')
         req.signal?.addEventListener('abort', onAbort, { once: true })
-        timeout = setTimeout(() => stop(`Process timeout after ${req.timeoutMs ?? 30 * 60_000}ms`), req.timeoutMs ?? 30 * 60_000)
+        timeout = setTimeout(() => {
+          timedOut = true
+          stop(`Process timeout after ${req.timeoutMs ?? 30 * 60_000}ms`)
+        }, req.timeoutMs ?? 30 * 60_000)
         if (req.signal?.aborted) onAbort()
         if (child.stdin) {
           child.stdin.on('error', error => stop(`Stdin failed: ${errorText(error)}`))
@@ -188,11 +192,11 @@ export async function runProcess(
 
   result.stdout = redact(rawStdout)
   result.stderr = redact(rawStderr)
-  // 有事件解析器时 stdout 是 agent 的正文和工具输出（读到的文件里可能就有 timeout / rate limit 字样），
-  // 错误由解析器从事件里取；进程成功就只看 stderr。纯文本输出没有事件，仍然两边都看。
+  // 有事件解析器时 stdout 是 agent 的正文和工具输出（读到的文件里可能就有 timeout / rate limit / 401 字样），
+  // 错误由解析器从事件里取；进程成功或已明确进程超时时只看 stderr，避免把工具输出里的 401/sign in 误扫成登录失败。
   const failed = result.exitCode !== 0 || Boolean(result.error)
   const parsed = Boolean(options.onLine ?? options.onJsonLine)
-  addError(fallbackErrors(failed || !parsed ? `${result.stdout}\n${result.stderr}` : result.stderr, failed) ?? '')
+  addError(fallbackErrors((!parsed || (failed && !timedOut)) ? `${result.stdout}\n${result.stderr}` : result.stderr, failed) ?? '')
   if (result.exitCode !== 0 || result.error) addError(result.stderr.trim())
   if (result.error !== undefined) result.error = redact(result.error)
   result.ok = result.exitCode === 0 && !result.error

@@ -1,4 +1,4 @@
-import { nodeChanges, nodeDiff, previewRewind, rewind, runTimeline, type InvocationStart } from '@taktflow/core'
+import { buildExecutionTrace, loadRunGraph, nodeChanges, nodeDiff, previewRewind, rewind, runTimeline, type InvocationStart } from '@taktflow/core'
 import { actor, artifactPath, body, relativePath, text } from './http.js'
 import { nodeDetail, run, workflow } from './read-model.js'
 import type { Handler } from './routes.js'
@@ -6,6 +6,15 @@ import { qualityHandler } from './quality-routes.js'
 
 export function runInsightRoutes(register: (method: string, path: string, handler: Handler) => void): void {
   const add: typeof register = (method, path, handler) => register(method, path, qualityHandler(handler))
+  add('GET', '/api/runs/:runId/trace', async ({ stores, params }) => {
+    const state = await run(stores, params.runId!)
+    const [events, snap, records] = await Promise.all([
+      stores.events.read(state.runId),
+      workflow(stores, state.runId),
+      loadRunGraph(stores, state.runId),
+    ])
+    return buildExecutionTrace(state, events, snap, records)
+  })
   add('GET', '/api/runs/:runId/timeline', async ({ stores, params }) => {
     const state = await run(stores, params.runId!)
     const events = await stores.events.read(state.runId)

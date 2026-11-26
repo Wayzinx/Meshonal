@@ -3,7 +3,7 @@ import { Handle, Position, type NodeProps, type Node } from '@xyflow/react'
 import { Network } from 'lucide-react'
 import { ActivityLine, useSteadyActivity } from '../../components/activity-line'
 import { KindIcon } from '../../components/ui'
-import { fmtTokens, totalTokens } from '../../lib/format'
+import { fmtDuration, fmtTokens, totalTokens } from '../../lib/format'
 import { NODE_KIND, NODE_STATUS, STAGE_STATUS, toneSoftVar, toneVar } from '../../lib/status'
 import type { DagNodeData, GroupData, LaneData } from './dag-layout'
 import { ReviewBadges, ReworkTargetBadge } from './review/dag-review'
@@ -29,12 +29,17 @@ export function DagNodeView({ data }: NodeProps<Node<DagNodeData, 'dag'>>) {
   const sub = data.label.sub ? `${data.label.sub}${n.role ? ` · ${role}` : ''}` : role
   const showIteration = n.iteration !== undefined && !data.hideIteration
   const activity = useSteadyActivity(n.status === 'running' ? n.activity : undefined)
+  const bottleneckShort = n.bottleneck?.kind === 'hollow_execution' ? '疑似空转'
+    : n.bottleneck?.kind === 'repeated_failure' ? '重复失败'
+    : n.bottleneck?.kind === 'guard_violation' ? '守卫拦截'
+    : n.bottleneck?.kind === 'node_failed' ? '执行失败'
+    : undefined
   return (
     <div
       data-steward-anchor={n.id}
       className={`dag-node st-${n.status} tone-${meta.tone}${data.selected ? ' selected' : ''}`}
       style={{ '--tone': toneVar(meta.tone), '--tone-soft': toneSoftVar(meta.tone) } as CSSProperties}
-      title={`${data.label.title}\n${n.id} · ${meta.label}`}
+      title={`${data.label.title}\n${n.id} · ${meta.label}${n.error ? `\n错误：${n.error}` : ''}${n.bottleneck ? `\n卡点：${n.bottleneck.label}` : ''}`}
     >
       <Handles />
       <div className="dag-row">
@@ -48,12 +53,15 @@ export function DagNodeView({ data }: NodeProps<Node<DagNodeData, 'dag'>>) {
       <div className="dag-row dag-sub">
         {activity ? <ActivityLine activity={activity} /> : <span className="mono truncate">{sub}</span>}
         <span style={{ flex: 1 }} />
+        {!activity && (n.activeMs ?? 0) >= 1000 && <span className="mono num dag-tok">{fmtDuration(n.activeMs!)}</span>}
         {tokens > 0 && !activity && <span className="mono num dag-tok">{fmtTokens(tokens)}</span>}
       </div>
       <span className="dag-badges">
         {showIteration && <span className="dag-badge">第 {n.iteration} 轮</span>}
         <ReviewBadges node={n} />
         <ReworkTargetBadge node={n} />
+        {(n.fallbackCount ?? 0) > 0 && <span className="dag-badge warn" title={`发生 ${n.fallbackCount} 次 Harness 切换`}>换×{n.fallbackCount}</span>}
+        {bottleneckShort && <span className="dag-badge warn" title={n.bottleneck?.label}>{bottleneckShort}</span>}
         {n.attempts > 1 && <span className="dag-badge warn">×{n.attempts}</span>}
       </span>
     </div>

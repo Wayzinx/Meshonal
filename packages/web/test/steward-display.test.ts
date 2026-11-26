@@ -6,7 +6,8 @@ import { PrefsForm } from '../src/pages/steward/prefs-form'
 import { pageKeyOf } from '../src/components/steward/context'
 
 vi.hoisted(() => {
-  vi.stubGlobal('location', { href: 'http://localhost/solo' })
+  vi.stubGlobal('location', new URL('http://localhost/solo'))
+  vi.stubGlobal('history', { state: null, replaceState: vi.fn() })
   vi.stubGlobal('window', { addEventListener: vi.fn() })
 })
 vi.mock('../src/components/ui', () => ({ Chips: () => null, Segmented: () => null, toast: vi.fn() }))

@@ -1,8 +1,8 @@
 import { processBridge } from '../bridge.js'
 import { loadRuntimeProfiles } from '../runtime-profiles.js'
 import { access } from 'node:fs/promises'
-import { discoverSpaces, createServer, type LeadMention, type ServerOptions } from '@taktflow/server'
-import { resumeInBackground, RuntimeConfigError, validateHarnessSelector, type AttentionItem, type ProjectStores, type TaktConfig } from '@taktflow/core'
+import { discoverSpaces, createServer, spaceId, type LeadMention, type ServerOptions } from '@taktflow/server'
+import { createGoalDriver, learnFromRun, resetHarnessCircuit, resumeInBackground, RuntimeConfigError, validateHarnessSelector, type AttentionItem, type ProjectStores, type TaktConfig } from '@taktflow/core'
 import { createHarnesses } from '@taktflow/harness'
 import { createPrinter } from '../output.js'
 import { engineDependencies, loadRuntime, webDir, type ProjectContext } from '../project.js'
@@ -13,6 +13,7 @@ import { createRuntimeCatalog } from '../catalog.js'
 import { createProjectLead, watchLeadEvents, type ProjectLead } from '../lead.js'
 import { validateRuntime } from '../runtime-validation.js'
 import { normalizeConfig, runtimeProviders, redactConfigError } from '../runtime-config.js'
+import { goalDriveAllowlist } from '../goal-drive-scope.js'
 
 export interface ServeOptions {
   project?: string
@@ -85,20 +86,45 @@ export function liveRuntime(initial: ProjectContext) {
 }
 
 export async function createLiveProject(initial: ProjectContext,
-  onPresence: Parameters<typeof createProjectLead>[1], invalidate: (projectDir: string) => void) {
+  onPresence: Parameters<typeof createProjectLead>[1], invalidate: (projectDir: string) => void,
+  allowlist = goalDriveAllowlist(process.env.TAKT_GOAL_DRIVE_ALLOWLIST)) {
   const runtime = liveRuntime(initial)
   const { context } = runtime
   validateRuntime(context, console.warn)
-  let lead = await createProjectLead(context, onPresence)
+  let lead: ProjectLead
+  const driver = createGoalDriver({ stores: context.stores, getLead: () => lead,
+    requirementIds: allowlist && (allowlist.get(spaceId(context.stores)) ?? new Set<string>()),
+    onError: (id, error) => console.warn(`目标持续推进失败 (${id})：${redactConfigError(context.stores.config, error)}`) })
+  const onAttentionHandled = (item: AttentionItem) => driver.wake(item.requirementId)
+  const onRunSettled = (state: import('@taktflow/core').RunState) => {
+    driver.wake(state.requirementId)
+    if (state.workflowId !== 'lead' && state.status !== 'running' && state.status !== 'waiting_human') {
+      void learnFromRun({ stores: context.stores, runId: state.runId }).catch(() => undefined)
+    }
+  }
+  lead = await createProjectLead(context, onPresence, { onAttentionHandled, onRunSettled })
   // 只保留一个事件观察者；旧 Lead 的在途工作继续完成，新消息交给更新后的 Lead。
   const stop = await watchLeadEvents(context, { ...lead,
     onRunEvent: (runId, event) => lead.onRunEvent(runId, event),
     drain: () => lead.drain(),
   })
   const retired = new Set<Promise<void>>()
+  const retiredLeads = new Set<ProjectLead>()
+  const handleRetiredAttention = async (item: AttentionItem): Promise<boolean> => {
+    for (const old of retiredLeads) {
+      if (old.hasActiveRun(item.runId) && await old.onAttention(item)) return true
+    }
+    return false
+  }
+  const wrapLead = (instance: ProjectLead) => ({
+    ...instance,
+    onAttention: async (item: AttentionItem) => (await handleRetiredAttention(item)) || instance.onAttention(item),
+  })
+  driver.start()
   return {
     context,
-    get lead() { return lead },
+    goalDrive: driver,
+    get lead() { return wrapLead(lead) },
     async resolveRuntime(stores: ProjectStores) {
       runtime.syncNonRuntime(stores.config)
       await runtime.refreshProfiles()
@@ -112,19 +138,22 @@ export async function createLiveProject(initial: ProjectContext,
     async prepareRuntime(config: TaktConfig) {
       try {
         const prepared = runtime.prepare(config)
-        const nextLead = await createProjectLead(prepared.context, onPresence)
+        const nextLead = await createProjectLead(prepared.context, onPresence, { onBeforeAttention: handleRetiredAttention, onAttentionHandled, onRunSettled })
         return () => {
           const old = lead
           prepared.activate()
           lead = nextLead
+          driver.wake()
           invalidate(context.stores.projectDir)
-          const draining = old.drain().catch(error => { console.warn(redactConfigError(config, error)) }).finally(() => { retired.delete(draining) })
+          void resetHarnessCircuit(context.stores.taktDir).catch(() => undefined)
+          retiredLeads.add(old)
+          const draining = old.drain().catch(error => { console.warn(redactConfigError(config, error)) }).finally(() => { retired.delete(draining); retiredLeads.delete(old) })
           retired.add(draining)
         }
       } catch (error) { throw new RuntimeConfigError(400, `${redactConfigError(config, error)}；请修正运行时配置后重试`) }
     },
     async stop() {
-      try { await stop() }
+      try { await driver.stop(); await stop() }
       finally { await Promise.all(retired) }
     },
   }
@@ -133,6 +162,7 @@ export async function createLiveProject(initial: ProjectContext,
 export function liveProjects(initial: ProjectContext[],
   onPresence: (dir: string, id: string, presence: import('@taktflow/core').LeadPresence) => void,
   invalidate: (dir: string) => void) {
+  const allowlist = goalDriveAllowlist(process.env.TAKT_GOAL_DRIVE_ALLOWLIST)
   const runtimes = new Map<string, Awaited<ReturnType<typeof createLiveProject>>>()
   const loading = new Map<string, Promise<Awaited<ReturnType<typeof createLiveProject>>>>()
   const seeds = new Map(initial.map(context => [context.stores.projectDir, context]))
@@ -143,7 +173,7 @@ export function liveProjects(initial: ProjectContext[],
     if (!pending) {
       pending = (async () => {
         const context = seeds.get(dir) ?? await loadRuntime(dir, { warn: console.warn })
-        const runtime = await createLiveProject(context, (id, presence) => onPresence(dir, id, presence), invalidate)
+        const runtime = await createLiveProject(context, (id, presence) => onPresence(dir, id, presence), invalidate, allowlist)
         runtimes.set(dir, runtime)
         seeds.delete(dir)
         return runtime
@@ -195,8 +225,10 @@ export async function runServe(options: ServeOptions): Promise<void> {
     ...(dir === undefined ? {} : { webDir: dir }),
     onSpaceAnswer: async (dir, item) => {
       const runtime = runtimes.get(dir)!
-      await resumeAfterAnswer(runtime.context, item, runtime.lead)
+      try { await resumeAfterAnswer(runtime.context, item, runtime.lead) }
+      finally { runtime.goalDrive.wake(item.requirementId) }
     },
+    onGoalDriveWake: (dir, id) => { runtimes.get(dir)?.goalDrive.wake(id) },
     prepareRuntime: async (stores, config) => {
       const runtime = runtimes.get(stores.projectDir)!
       if (!runtime) throw new RuntimeConfigError(400, '空间运行时未加载；请重新启动 serve 后重试')

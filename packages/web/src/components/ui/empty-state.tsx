@@ -77,14 +77,14 @@ export function ErrorState({ error, onRetry, title, contact, compact }: ErrorSta
   const forbidden = status === 401 || status === 403
   const offline = !status && /fetch|network|Failed to fetch/i.test(error.message)
   const head = title ?? (forbidden ? '没有权限查看' : offline ? '连不上服务' : '加载失败')
-  const why = forbidden ? `需要更高的空间角色${contact ? `，请联系 ${contact}` : '，请联系空间 owner'}。` : offline ? '检查网络或服务是否在运行，然后重试。' : undefined
+  const why = forbidden ? `需要更高的空间角色${contact ? `，请联系 ${contact}` : '，请联系空间 owner'}。` : offline ? '检查网络或服务是否在运行，然后重试。' : status === 409 ? '内容已被其他人修改，请重新载入最新版本后再试。' : status && status >= 500 ? '服务暂时不可用，请稍后重试；若持续出现，请联系维护者。' : '请重试；若持续失败，请查看技术详情并联系维护者。'
   return (
     <div className={`empty-state error-state${compact ? ' compact' : ''}`} role="alert">
       <Bee className="empty-bee" state={forbidden || offline ? 'ask' : 'failed'} size={compact ? 48 : 76} calm={compact} interactive />
       <div className="empty-title">{head}</div>
       <div className="empty-hint">
         {why && <div>{why}</div>}
-        <span className="mono error-detail">{error.message}</span>
+        <details><summary>技术详情</summary><span className="mono error-detail">{error.message}</span></details>
       </div>
       {onRetry && (
         <div className="empty-action">

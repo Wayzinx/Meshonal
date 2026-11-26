@@ -606,3 +606,36 @@
     opacity: 0;
   }
 }
+
+/* 非线性压缩等待空窗视觉带 */
+.tv-gap-tag {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  color: var(--st-waiting);
+  background: color-mix(in srgb, var(--st-waiting) 12%, var(--surface));
+  border: 1px dashed color-mix(in srgb, var(--st-waiting) 40%, transparent);
+  border-radius: 4px;
+  overflow: hidden;
+  white-space: nowrap;
+  z-index: 2;
+}
+.tv-gap-band {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  pointer-events: none;
+  background: repeating-linear-gradient(
+    -45deg,
+    color-mix(in srgb, var(--st-waiting) 8%, transparent),
+    color-mix(in srgb, var(--st-waiting) 8%, transparent) 4px,
+    transparent 4px,
+    transparent 9px
+  );
+  border-left: 1px dashed color-mix(in srgb, var(--st-waiting) 32%, transparent);
+  border-right: 1px dashed color-mix(in srgb, var(--st-waiting) 32%, transparent);
+}

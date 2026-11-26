@@ -8,6 +8,7 @@ import { qualityMetrics } from './quality.js'
 import { runDigest } from './run-digest.js'
 import { buildRunGraph, stageProgress } from './graph.js'
 import { deriveRequirementState } from './requirement.js'
+import { resolvePrimaryWorkflow } from './primary-workflow.js'
 
 /** 质量计数用到的事件类型：摘要里只留这些，不把整份事件放进缓存。 */
 const QUALITY_TYPES = new Set<EventType>(['gate.result', 'review.round', 'judge.verdict', 'node.checks', 'retry.suppressed'])
@@ -70,9 +71,9 @@ export class FsInsights implements Insights {
     metrics.quality = await qualityMetrics(batches.flatMap(batch => batch.quality), { store: this.stores.workspaces, requirementId },
       new Set(batches.filter(batch => batch.hasEvents).map(batch => batch.runId)))
     if (total > 0) metrics.firstPassRate = passed / total
-    const latest = runs.filter(isPipelineRun).sort((a, b) => a.startedAt.localeCompare(b.startedAt) || a.runId.localeCompare(b.runId)).at(-1)
-    const snapshot = batches.find((batch) => batch.runId === latest?.runId)?.snapshot
-    const at = latest && snapshot && requirement ? deliveredAt(snapshot, latest) : undefined
+    const { primaryRun } = resolvePrimaryWorkflow(requirement, runs)
+    const snapshot = batches.find((batch) => batch.runId === primaryRun?.runId)?.snapshot
+    const at = primaryRun && snapshot && requirement ? deliveredAt(snapshot, primaryRun) : undefined
     if (at) metrics.leadTimeHours = Math.max(0, Date.parse(at) - Date.parse(requirement!.createdAt)) / 3600000
     return metrics
   }

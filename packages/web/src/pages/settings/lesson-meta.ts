@@ -12,7 +12,7 @@ export const LESSON_STATUS: Record<LessonStatus, StatusMeta & { hint: string }> 
 
 export const LESSON_ORDER: LessonStatus[] = ['active', 'tentative', 'retired']
 
-export const SOURCE_LABEL: Record<Lesson['source']['kind'], string> = { judge: '判决', review: '评审', human: '人工' }
+export const SOURCE_LABEL: Record<Lesson['source']['kind'], string> = { judge: '判决', review: '评审', human: '人工', bottleneck: '卡点提炼' }
 
 /** 每个状态可以转去哪里，以及按钮文案。 */
 export const TRANSITIONS: Record<LessonStatus, Array<{ to: LessonStatus; label: string }>> = {

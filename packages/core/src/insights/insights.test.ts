@@ -310,6 +310,15 @@ describe('AC coverage and traceGraph', () => {
     await expect(new FsInsights(stores({ artifacts: records, contents: missing })).metrics(requirement.id)).rejects.toThrow('产物内容缺失')
   })
 
+  it('cases/ 下的汇总矩阵（无 id、带 cases 数组）不算单条用例，也不让读模型报错', async () => {
+    const matrix = { ...records.find((record) => record.path === 'cases/TC-ONE.json')!, path: 'cases/case-matrix.json' }
+    const insights = new FsInsights(stores({ artifacts: [...records, matrix], contents: { ...contents, 'cases/case-matrix.json': '{"matrix_kind":"openapi","cases":[{"title":"S01"}]}' } }))
+    const baseline = await new FsInsights(stores({ artifacts: records, contents })).metrics(requirement.id)
+    expect((await insights.metrics(requirement.id)).acCoverage).toEqual(baseline.acCoverage)
+    // 单条用例缺 id 仍然要报错
+    await expect(new FsInsights(stores({ artifacts: [...records, matrix], contents: { ...contents, 'cases/case-matrix.json': '{"title":"缺 id 的用例"}' } })).metrics(requirement.id)).rejects.toThrow('用例产物')
+  })
+
   it.each([
     ['cases/TC-ONE.json', '{', '无法解析产物'],
     ['cases/TC-ONE.json', '{"id":"TC-ONE","covers":1}', '用例产物'],

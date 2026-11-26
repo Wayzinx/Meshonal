@@ -23,7 +23,7 @@ export function NodeBrief({ d, graphNode, runId, requirementId, title, liveTick 
   if (!nodeId) return null
 
   const tellLead = () => {
-    const text = `关于「${title}」（${nodeId}）：`
+    const text = `@lead 关于「${title}」（${nodeId}）：`
     navigate(`/req/${encodeURIComponent(requirementId)}?tab=chat&compose=${encodeURIComponent(text)}`)
   }
 

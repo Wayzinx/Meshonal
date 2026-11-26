@@ -24,6 +24,7 @@ import {
 import { withFileLock } from '../store/file-lock.js'
 import { threadMetadata } from './thread-metadata.js'
 import { stewardId, StewardError } from './contracts.js'
+import type { AgentTrace } from '../eval/trace.js'
 
 const scope = new AsyncLocalStorage<Map<string, { active: boolean }>>()
 /** 会话标题：第一句话的前 20 个字，截断时带省略号，换行折成空格。 */
@@ -250,6 +251,12 @@ export class StewardStore {
         digestTimes: ['09:30', '18:00'],
       }
     )
+  }
+  saveTrace(messageId: string, trace: AgentTrace): Promise<void> {
+    return this.write(`traces/${stewardId(messageId)}.json`, trace)
+  }
+  trace(messageId: string): Promise<AgentTrace | undefined> {
+    return this.read<AgentTrace>(`traces/${stewardId(messageId)}.json`)
   }
   emit(thread: string, event: StewardStreamEvent): void {
     this.bus.emit(`thread:${thread}`, event)

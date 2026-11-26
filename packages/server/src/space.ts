@@ -191,6 +191,8 @@ export function projectCommands(stores: ProjectStores, handlers: CommandHandlers
   attachCrudServices(stores)
   return baseProjectCommands(stores, handlers, runtime)
 }
+/** 改空间配置时要向写权限守卫登记的路径：配置文件本身（含临时文件与锁）和空间审计日志。 */
+export const CONFIG_WRITE_PATHS = ['takt.config.json*', '.takt/space-events.jsonl*']
 export async function patchConfig(stores: ProjectStores, patch: Record<string, unknown>, author: Actor, reason: string): Promise<Config> {
   const allowed = new Set(['project', 'members', 'repos', 'roles', 'models', 'providers', 'budget', 'lead', 'route', 'retry', 'lessons', 'steward', 'knowledgeDefaults', 'contextBudgetTokens', 'sandbox'])
   if (Object.keys(patch).some((key) => !allowed.has(key))) throw new HttpError(400, '配置包含不允许修改的键')
@@ -205,7 +207,8 @@ export async function patchConfig(stores: ProjectStores, patch: Record<string, u
     }
     return result
   }
-  await changeConfig(stores, author, reason, 'config.patch', (config) => {
+  // 配置修改登记为受控写入：否则节点执行期间改配置，会被写权限守卫算到正在执行的 agent 头上。
+  await systemWrite(stores.projectDir, CONFIG_WRITE_PATHS, () => changeConfig(stores, author, reason, 'config.patch', (config) => {
     const next = merge(config, patch) as Config
     text(next.project?.name, 'project.name')
     for (const key of ['description', 'color'] as const) if (next.project[key] !== undefined) text(next.project[key], `project.${key}`, true)
@@ -219,6 +222,6 @@ export async function patchConfig(stores: ProjectStores, patch: Record<string, u
     }
     for (const key of Object.keys(config)) delete (config as unknown as Record<string, unknown>)[key]
     Object.assign(config, next)
-  })
+  }))
   return stores.config
 }

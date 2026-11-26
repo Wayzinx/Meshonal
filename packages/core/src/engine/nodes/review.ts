@@ -16,6 +16,7 @@ import { scheduleCheckpoint, finishCheckpoint, type CaptureContext } from '../ch
 import { createSnapshot, artifactMaterials, codeMaterials, snapshotPrompt, snapshotMaterials, type SnapshotMaterial } from '../snapshots.js'
 import { replayIssues, recordIssues, recordResponses, issuePrompt } from '../issues.js'
 import { assertArtifactPath } from '../../store/paths.js'
+import { setArtifactFinal } from '../../store/fs-workspace.js'
 
 export interface ReviewProgress {
   issues?: ReviewIssueEntry[]
@@ -46,7 +47,7 @@ async function persist(host: Runtime, node: ReviewNodeDef, progress: ReviewProgr
   const round = progress.rounds.at(-1)
   ns.result = { passed: progress.phase === 'done', rounds: progress.rounds.length }
   if (round) await saveArtifact(host, node, `reviews/${node.id}/r${round.revision ?? 1}-round-${round.round}.json`, JSON.stringify(round, null, 2), round.records.flatMap((record) => record.artifacts))
-  const lines = [`# ${node.title}`, '', `状态：${progress.phase === 'done' ? '通过' : progress.phase === 'revise' ? '作者修改中' : '评审中 / 未通过'}`, '']
+  const lines = [`# ${node.title}`, '', `状态：${summaryStatus(progress)}`, '']
   for (const item of [...(progress.history ?? []), ...progress.rounds]) {
     lines.push(`## 修订 ${item.revision ?? 1} · 第 ${item.round} 轮（序号 ${item.seq ?? item.round}）：${item.passed ? '通过' : '未通过'}`)
     for (const record of item.records) {
@@ -60,8 +61,24 @@ async function persist(host: Runtime, node: ReviewNodeDef, progress: ReviewProgr
     }
     if (item.revised.length) lines.push(`修改后版本：${item.revised.map((ref) => `${ref.path} v${ref.version}`).join('、')}`)
   }
-  await saveArtifact(host, node, `reviews/${node.id}/summary.md`, lines.join('\n'), ns.inputs ?? [])
+  // 评审者只读快照，声明的 Markdown 评审报告由引擎复用同一份真实摘要落盘，避免声明 outputs 后误报缺少必需产物。
+  const paths = new Set([`reviews/${node.id}/summary.md`, ...(node.outputs ?? [])
+    .filter((output) => output.kind === 'review' && /\.(md|markdown)$/i.test(output.path) && !/[*?{[!(]/.test(output.path))
+    .map((output) => output.path)])
+  const summary = lines.join('\n')
+  for (const path of paths) await saveArtifact(host, node, path, summary, ns.inputs ?? [])
   await host.persistGraph()
+}
+
+function summaryStatus(progress: ReviewProgress): string {
+  switch (progress.phase) {
+    case 'done': return progress.rounds.at(-1)?.passed === false ? '人工放行（带遗留问题）' : '通过'
+    case 'signoff': return '评审通过，待人工确认'
+    case 'decision': return '评审未通过，待人工裁决'
+    case 'exhausted': return '评审未通过，已耗尽轮次或提前停止'
+    case 'revise': return '作者修改中'
+    case 'review': return '评审中 / 未通过'
+  }
 }
 
 async function invoke(host: Runtime, node: ReviewNodeDef, ctx: NodeContext, role: string, harness: AgentNodeDef['harness'], prompt: string, schema: Record<string, unknown>, writeScope?: string[], capture?: CaptureContext, validateOutput?: (data: unknown) => string[]): ReturnType<typeof callHarness> {
@@ -95,7 +112,29 @@ export async function run(host: Runtime, entry: Entry, ctx: NodeContext): Promis
   for (;;) {
     host.signal.throwIfAborted()
     if (ns.status === 'stale') return
-    if (progress.phase === 'done') { await persist(host, node, progress); return }
+    if (progress.phase === 'done') {
+      await persist(host, node, progress)
+      if (node.finalizeOnApprove && Array.isArray(node.target)) {
+        const lastRound = progress.rounds.at(-1)
+        const targets = lastRound?.records[0]?.artifacts ?? []
+        if (lastRound?.passed && targets.length) {
+          await host.guard.system(host.workspacePaths(['manifest.json']), async () => {
+            for (const ref of targets) {
+              if (!ref.version) continue
+              await setArtifactFinal(host.deps.stores, {
+                workspace: ctx.requirementId,
+                path: ref.path,
+                version: ref.version,
+                slot: typeof node.finalizeOnApprove === 'string' ? node.finalizeOnApprove : undefined,
+                actor: system,
+                reason: `评审「${node.title}」通过并自动定稿`,
+              })
+            }
+          })
+        }
+      }
+      return
+    }
     if (progress.phase === 'review') {
       let artifacts: ArtifactRef[]
       try {
@@ -272,7 +311,7 @@ export async function run(host: Runtime, entry: Entry, ctx: NodeContext): Promis
         }
       }
       progress.phase = 'decision'
-      await host.persistGraph()
+      await persist(host, node, progress)
       await host.request(entry, exhaustedAsk(node, progress), 'choice', ['放行', '打回', '终止'])
       return
     } else return

@@ -3,6 +3,8 @@ import type {
   ArtifactContent,
   ArtifactEditRequest,
   ArtifactEditResponse,
+  ArtifactFinalRequest,
+  ArtifactFinalResponse,
   ArtifactRecord,
   AttentionItem,
   ChatPostRequest,
@@ -51,6 +53,12 @@ import type {
   EvalCollectRequest,
   EvalRun,
   EvalRunRequest,
+  EvalSuiteCase,
+  EvalSuiteComparison,
+  EvalSuiteKind,
+  EvalSuiteRun,
+  JudgeCalibrationReport,
+  JudgeCalibrationSample,
   NodeScorecard,
   Viewer,
 } from '@taktflow/core'
@@ -102,6 +110,17 @@ export interface EvalOutputSnapshot {
   files: Array<{ path: string; content: string }>
 }
 
+/** GET /api/eval/suites 单条套件摘要（docs/design/34）。 */
+export interface EvalSuiteOverview {
+  suiteId: string
+  suiteTitle: string
+  kind: EvalSuiteKind
+  caseCount: number
+  runCount: number
+  latestRun?: EvalSuiteRun
+  runs: EvalSuiteRun[]
+}
+
 /** Web 用到的全部数据接口：真实 HTTP 客户端和演示数据实现同一份。 */
 export interface DataSource extends CrudSource, StewardSource, KnowledgeSource, M5Source, M6Source, M8Source, FeishuSource {
   readonly mock: boolean
@@ -115,6 +134,7 @@ export interface DataSource extends CrudSource, StewardSource, KnowledgeSource, 
   artifacts(id: string): Promise<ArtifactRecord[]>
   artifact(id: string, path: string, version?: number): Promise<ArtifactContent>
   editArtifact(id: string, path: string, body: ArtifactEditRequest): Promise<ArtifactEditResponse>
+  setArtifactFinal(id: string, path: string, body: ArtifactFinalRequest): Promise<ArtifactFinalResponse>
   comments(id: string, path?: string): Promise<ArtifactComment[]>
   addComment(id: string, body: { path: string; version: number; body: string }): Promise<ArtifactComment>
   trace(id: string): Promise<TraceGraph>
@@ -126,7 +146,7 @@ export interface DataSource extends CrudSource, StewardSource, KnowledgeSource, 
   node(runId: string, nodeId: string): Promise<NodeDetail>
   audit(runId: string): Promise<{ ok: boolean; brokenAt?: number }>
   attention(pending?: boolean): Promise<AttentionItem[]>
-  answer(requestId: string, body: { decision?: string; answer?: string }): Promise<AttentionItem>
+  answer(requestId: string, body: { decision?: string; answer?: string; note?: string }): Promise<AttentionItem>
   harnesses(): Promise<HarnessInfo[]>
   models(): Promise<ModelInfo[]>
   /** 订阅运行之后的新事件（不回放历史，界面只当"有变化"信号用）；返回取消订阅函数。 */
@@ -197,6 +217,12 @@ export interface DataSource extends CrudSource, StewardSource, KnowledgeSource, 
   /** 预检 + 归因 Agent（后台执行，返回 attributing: true，轮询 defects 看结果）。 */
   attributeDefect(requirementId: string, defectId: string): Promise<DefectDetail>
   confirmDefect(requirementId: string, defectId: string, body: DefectConfirmRequest): Promise<DefectDetail>
+
+  // ---- 统一基准套件、Trace 回流与评委校准（docs/design/34）
+  evalSuites(): Promise<EvalSuiteOverview[]>
+  compareEvalSuites(body: { suiteId: string; baselineRunId: string; candidateRunId: string }): Promise<EvalSuiteComparison>
+  exportTraceToSuiteCase(body: { runId: string; suiteId?: string; caseId?: string; title?: string; note?: string }): Promise<{ suiteId: string; evalCase: EvalSuiteCase }>
+  calibrateEvalJudge(body: { samples: JudgeCalibrationSample[]; judgeModel?: string }): Promise<JudgeCalibrationReport>
 
   // ---- workflow 协同编辑（docs/design/16），作用于当前空间
   workflows(): Promise<WorkflowSummary[]>

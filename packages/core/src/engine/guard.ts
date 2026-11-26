@@ -57,10 +57,11 @@ const allowed = (scope: Scope, file: string) => scope.profile.some((p) => matchG
 function metadata(file: string, requirements: string): boolean {
   const relative = file.startsWith(`${requirements}/`) ? file.slice(requirements.length + 1) : ''
   if (/^[^/]+\/(manifest\.json|requirement\.json|comments\.jsonl)(?:\.[\da-f]+\.tmp|\.lock)?$/.test(relative)) return true
-  // 质量日志与运行事件同属存储元数据；实时同步不归因给正在执行的模型。候选包和快照不豁免。
+  // 质量日志、缓存、渠道投递、目标驱动与 RSI 运行态同属平台元数据；实时同步不归因给正在执行的模型。候选包和快照不豁免。
   return /^\.takt\/quality\/(?:log\.jsonl|anchor\.json|cursors\.json|views\/[^/]+\.json|eval-mutations|defect-projections)(?:\.[\da-f]+\.tmp|\.lock)?$/.test(file) ||
-    /^\.takt\/(runs|objects|chat)\//.test(file) ||
-    /^\.takt\/(?:agent-edit|automations\/start)\.lock$/.test(file) ||
+    // space-steward：管家的会话、提案、撤销记录和动态。人在节点执行期间和管家对话、批准提案是常态，不能算到 agent 头上。
+    /^\.takt\/(runs|objects|chat|cache|channels|goals|rsi|space-steward)\//.test(file) ||
+    /^\.takt\/(?:agent-edit|automations\/start|system-write)\.lock$/.test(file) ||
     /^\.takt\/attention\.jsonl(?:\.[\da-f]+\.tmp|\.lock)?$/.test(file) ||
     // 空间审计日志：serve 里配置、经验、知识库、命令等几十处都会追加，带哈希链，篡改由 verify 发现
     /^\.takt\/space-events\.jsonl(?:\.[\da-f]+\.tmp|\.lock)?$/.test(file) ||
@@ -165,12 +166,16 @@ export class WriteGuard {
   }
 
   async begin(scope: Scope): Promise<() => Promise<{ paths: string[]; action: 'flagged'; ambiguous: boolean }>> {
-    const window: Window = { scope, start: ++this.clock, end: Infinity }
-    this.windows.push(window)
-    let before: Map<string, string>
-    let humans: Map<string, string>
-    try { [before, humans] = await Promise.all([snapshot(this.root, this.requirements, this.worktreeHashes), humanVersions(this.root, this.requirements)]) } catch (error) { this.close(window); throw error }
-    return async () => {
+    const window: Window = { scope, start: 0, end: Infinity }
+    // 初始快照与系统写共用同一把根锁：快照期间不会有受控写入插进来，窗口从快照后的状态开始，
+    // 后续受控窗口的 before/after 才能和这份基线一致。
+    const { before, humans } = await withLock(join(this.root, '.takt/system-write'), async () => {
+      const [baseline, versions] = await Promise.all([snapshot(this.root, this.requirements, this.worktreeHashes), humanVersions(this.root, this.requirements)])
+      window.start = ++this.clock
+      this.windows.push(window)
+      return { before: baseline, humans: versions }
+    })
+    return async () => withLock(join(this.root, '.takt/system-write'), async () => {
       try {
         await Promise.all(this.windows.filter(w => w.change && w.end === Infinity).map(w => w.change!.done))
         const [after, latestHumans] = await Promise.all([snapshot(this.root, this.requirements, this.worktreeHashes), humanVersions(this.root, this.requirements)])
@@ -196,7 +201,7 @@ export class WriteGuard {
         return { paths, action: 'flagged', ambiguous: peers.some((peer) => peer !== window && peer.uncertain) ||
           paths.some((file) => latestHumans.has(file) && latestHumans.get(file) !== humans.get(file)) }
       } finally { this.close(window) }
-    }
+    })
   }
 }
 

@@ -1,0 +1,166 @@
+/* 基准套件、帕累托前沿与评委校准（docs/design/34） */
+
+.st-wrap {
+  display: grid;
+  gap: var(--sp-4);
+}
+.st-hero,
+.st-runs,
+.st-cal {
+  padding: 16px;
+  display: grid;
+  gap: 14px;
+}
+.st-cal.is-ok {
+  border-color: color-mix(in srgb, var(--st-succeeded) 40%, var(--border));
+}
+.st-cal.is-warn {
+  border-color: color-mix(in srgb, var(--st-waiting) 45%, var(--border));
+}
+.st-sec-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.st-sec-head h4 {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.st-sec-head h4 svg {
+  width: 15px;
+  height: 15px;
+}
+.st-kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 12px;
+}
+.st-kpi {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-2);
+  display: grid;
+  gap: 3px;
+}
+.st-kpi b {
+  font-size: 20px;
+  line-height: 1.2;
+}
+.st-kpi b.is-ok {
+  color: var(--st-succeeded);
+}
+.st-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.st-tag-pill {
+  font-size: 11px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg-2);
+  color: var(--text-2);
+}
+.st-pareto {
+  display: grid;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+.st-hint {
+  font-size: 12px;
+}
+.st-svg {
+  width: 100%;
+  max-width: 640px;
+  height: auto;
+  overflow: visible;
+}
+.st-grid {
+  stroke: var(--border);
+  stroke-dasharray: 3 3;
+}
+.st-axis {
+  stroke: var(--text-3);
+  stroke-width: 1;
+}
+.st-axis-txt {
+  fill: var(--text-3);
+  font-size: 10px;
+  font-family: var(--font-mono);
+}
+.st-frontier-line {
+  stroke: var(--st-succeeded);
+  stroke-width: 1.8;
+  stroke-dasharray: 4 3;
+}
+.st-pt {
+  fill: var(--text-3);
+  stroke: var(--bg);
+  stroke-width: 1.5;
+}
+.st-pt.is-front {
+  fill: var(--st-succeeded);
+}
+.st-pt.is-sel {
+  stroke: var(--text);
+  stroke-width: 2;
+}
+.st-pt-lbl {
+  fill: var(--text-2);
+  font-size: 10px;
+}
+.st-compare-pick {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.st-compare-pick label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+.st-compare-pick select {
+  height: 28px;
+  font-size: 12px;
+  padding: 0 8px;
+}
+.st-diff {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  align-items: center;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg-2);
+  font-size: 12px;
+}
+.st-diff.is-better {
+  border-color: color-mix(in srgb, var(--st-succeeded) 45%, var(--border));
+}
+.st-diff.is-worse {
+  border-color: color-mix(in srgb, var(--st-failed) 45%, var(--border));
+}
+.st-table tr.is-cand {
+  background: color-mix(in srgb, var(--st-succeeded) 6%, transparent);
+}
+.st-table tr.is-base {
+  background: color-mix(in srgb, var(--text-3) 6%, transparent);
+}
+.st-warn-list {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 12px;
+  color: var(--st-waiting);
+}

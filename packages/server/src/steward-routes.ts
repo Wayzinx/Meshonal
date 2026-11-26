@@ -27,6 +27,7 @@ import {
   requireRole,
   openProject,
   stewardUndoCommands,
+  exportOtelSpans,
   type CommandRegistry,
   type ProjectStores,
   type ProviderBridge,
@@ -496,6 +497,11 @@ export function registerStewardRoutes(
       url.searchParams.get('id') ?? undefined,
     ),
   )
+  route('GET', '/messages/:id/trace', async ({ params, url }, { agent }) => {
+    const trace = await agent.getTrace(stewardId(params.id!))
+    if (!trace) throw new HttpError(404, `消息轨迹不存在：${params.id}`)
+    return url.searchParams.get('format') === 'otel' ? { traceId: trace.traceId, spans: exportOtelSpans(trace) } : trace
+  })
   route('GET', '/metrics', async (_, { agent, store }) => productMetrics(agent.deps, store))
   route('POST', '/events', async ({ request, response }, { agent, store }) => {
     await recordProductEvent(agent.deps, store, (await body(request)) as unknown as ProductEvent)

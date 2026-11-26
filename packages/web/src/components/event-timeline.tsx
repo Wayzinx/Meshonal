@@ -145,7 +145,22 @@ export function describe(e: EventEnvelope): Described {
     }
     case 'harness.message': {
       const x = d(e, 'harness.message')
-      return { icon: MessageSquare, tone: 'neutral', title: <span className="ev-msg">{x.text}</span> }
+      if (x.role === 'user') {
+        const preview = summaryLine(x.text, 90)
+        return {
+          icon: MessageSquare,
+          tone: 'neutral',
+          title: <>输入 Prompt <span className="faint">· {preview}</span> <span className="faint mono">（{x.text.length} 字）</span></>,
+          detail: <pre className="ev-pre">{x.text}</pre>,
+        }
+      }
+      const short = x.text.length > 240
+      return {
+        icon: MessageSquare,
+        tone: 'neutral',
+        title: <span className="ev-msg">{short ? `${summaryLine(x.text, 220)}` : x.text}</span>,
+        detail: short ? <pre className="ev-pre">{x.text}</pre> : undefined,
+      }
     }
     case 'harness.tool_call': {
       const x = d(e, 'harness.tool_call')
@@ -153,7 +168,13 @@ export function describe(e: EventEnvelope): Described {
       return {
         icon: actionIcon(a),
         tone: x.ok === false ? 'failed' : 'neutral',
-        title: <ActionText action={a} />,
+        title: (
+          <>
+            <ActionText action={a} />
+            {x.phase === 'start' && <span className="faint mono"> · 开始</span>}
+            {x.durationMs !== undefined && <span className="faint mono"> · {x.durationMs >= 1000 ? `${(x.durationMs / 1000).toFixed(1)}s` : `${x.durationMs}ms`}</span>}
+          </>
+        ),
         detail: (
           <>
             <div className="ev-tool-raw">
@@ -194,9 +215,10 @@ export function describe(e: EventEnvelope): Described {
       const model = x.model.reported ?? x.model.resolved ?? x.model.requested
       return {
         icon: Cpu,
-        tone: x.repair ? 'waiting' : 'neutral',
+        tone: x.fallbackIndex > 0 || x.repair ? 'waiting' : 'neutral',
         title: (
           <>
+            {x.fallbackIndex > 0 ? `备用切换 #${x.fallbackIndex} · ` : ''}
             {x.repair ? `修正追问第 ${x.repair} 次 · ` : ''}调起 <span className="mono">{x.harness}</span>
             {model && <span className="mono"> · {model}</span>}
             {x.provider && <> · {x.pairing?.mode === 'bridge' ? '桥接' : '直连'} <span className="mono">{x.provider}</span></>}
@@ -204,6 +226,46 @@ export function describe(e: EventEnvelope): Described {
         ),
         detail: x.pairing && x.pairing.mode !== 'builtin' ? <span className="faint">{pairingLine(x.harness, x.provider, x.pairing)}</span> : undefined,
       }
+    }
+    case 'invocation.finished': {
+      const x = d(e, 'invocation.finished')
+      const dur = x.durationMs >= 1000 ? `${(x.durationMs / 1000).toFixed(1)}s` : `${x.durationMs}ms`
+      return {
+        icon: x.outcome === 'ok' ? CheckCheck : FileWarning,
+        tone: x.outcome === 'ok' ? 'success' : x.outcome === 'cancelled' ? 'stale' : 'failed',
+        title: <>调用结束：{x.outcome === 'ok' ? '成功' : x.outcome === 'cancelled' ? '已取消' : '失败'} <span className="mono faint">· {dur}</span></>,
+        detail: x.error ? <pre className="ev-pre">{x.error}</pre> : undefined,
+      }
+    }
+    case 'review.result': {
+      const x = d(e, 'review.result')
+      return {
+        icon: ClipboardCheck,
+        tone: x.record.verdict === 'approve' ? 'success' : 'waiting',
+        title: <>评审结论（{x.record.reviewer} · 第 {x.round} 轮）：{x.record.verdict}{x.record.issues.length ? ` · ${x.record.issues.length} 个问题` : ''}</>,
+        detail: x.record.summary,
+      }
+    }
+    case 'snapshot.created': {
+      const x = d(e, 'snapshot.created')
+      return {
+        icon: Layers,
+        tone: 'neutral',
+        title: <>冻结只读快照 · {x.files.length} 个文件</>,
+        detail: <span className="mono faint">{x.files.slice(0, 12).map((f) => f.path).join(', ')}{x.files.length > 12 ? ` 等 ${x.files.length} 个` : ''}</span>,
+      }
+    }
+    case 'human.handed_back': {
+      const x = d(e, 'human.handed_back')
+      return { icon: Undo2, tone: 'waiting', title: <>等人超时，按假设交还继续</>, detail: x.assumption }
+    }
+    case 'human.reminded': {
+      const x = d(e, 'human.reminded')
+      return { icon: UserRound, tone: 'waiting', title: <>已发送第 {x.round} 次待办提醒</> }
+    }
+    case 'run.retried': {
+      const x = d(e, 'run.retried')
+      return { icon: RotateCw, tone: 'running', title: <>重试节点 <span className="mono">{x.nodeIds.join(', ')}</span></>, detail: x.reason }
     }
     case 'output.invalid': {
       const x = d(e, 'output.invalid')
@@ -329,7 +391,7 @@ export function EventTimeline({ events, showNode, showRun, showDate, focusSeq }:
 
 function EventRow({ e, showNode, showRun, showDate, focus }: { e: EventEnvelope; showNode?: boolean; showRun?: boolean; showDate?: boolean; focus?: boolean }) {
   const info = describe(e)
-  const collapsible = e.type === 'harness.tool_call' || e.type === 'harness.started' || e.type === 'rework.started' || e.type === 'worktree.bootstrapped'
+  const collapsible = e.type === 'harness.tool_call' || e.type === 'harness.started' || e.type === 'harness.message' || e.type === 'snapshot.created' || e.type === 'rework.started' || e.type === 'worktree.bootstrapped'
   const [open, setOpen] = useState(!collapsible || Boolean(focus))
   const ref = useRef<HTMLLIElement>(null)
   useEffect(() => {

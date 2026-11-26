@@ -96,15 +96,38 @@ const cls = (...xs: Array<string | false | undefined>) => xs.filter(Boolean).joi
 
 /**
  * 把悬停 / 选中、完成交接、回放三种动效状态叠到布局结果上：只加类名与 edge.data，不重算布局。
- * 悬停只亮一跳（直接上下游），不然线性流水线会整张图都亮。
+ * 悬停亮一跳（直接上下游）；选中节点时高亮完整上游因果链路 + 直接下游，便于追溯卡点来源。
  */
-export function decorate(layout: Layout, focus: string | undefined, pulses: Map<string, number>, replay: Replay): { nodes: FlowNode[]; edges: Edge[] } {
+export function decorate(layout: Layout, focus: string | undefined, pulses: Map<string, number>, replay: Replay, fullAncestry = false): { nodes: FlowNode[]; edges: Edge[] } {
   const near = new Set<string>()
+  const causalEdges = new Set<string>()
   if (focus) {
     near.add(focus)
-    for (const e of layout.edges) {
-      if (e.source === focus) near.add(e.target)
-      if (e.target === focus) near.add(e.source)
+    if (fullAncestry) {
+      const queue = [focus]
+      while (queue.length) {
+        const cur = queue.shift()!
+        for (const e of layout.edges) {
+          if (e.target === cur) {
+            causalEdges.add(e.id)
+            if (!near.has(e.source)) {
+              near.add(e.source)
+              queue.push(e.source)
+            }
+          }
+        }
+      }
+      for (const e of layout.edges) {
+        if (e.source === focus) {
+          near.add(e.target)
+          causalEdges.add(e.id)
+        }
+      }
+    } else {
+      for (const e of layout.edges) {
+        if (e.source === focus) { near.add(e.target); causalEdges.add(e.id) }
+        if (e.target === focus) { near.add(e.source); causalEdges.add(e.id) }
+      }
     }
   }
   const nodes = layout.nodes.map((n) => {
@@ -114,7 +137,7 @@ export function decorate(layout: Layout, focus: string | undefined, pulses: Map<
     return c === n.className ? n : { ...n, className: c }
   })
   const edges = layout.edges.map((e) => {
-    const hl = Boolean(focus) && (e.source === focus || e.target === focus)
+    const hl = Boolean(focus) && causalEdges.has(e.id)
     const arrived = replay.playing ? replay.arrivedAt(e.target) : undefined
     const pulse = replay.playing ? arrived : pulses.get(e.source)
     if (!hl && pulse === undefined && !replay.playing) return e

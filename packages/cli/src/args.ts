@@ -103,7 +103,7 @@ export const HELP = `用法：takt <命令> [选项]
     [--budget-tokens N --budget-minutes N]
   retry <runId> [--node <id>]... [--reason <text>]
   resume <runId> [--auto-approve] [--harness <id>] [--mock <file>]
-  answer <requestId> (--approve | --reject | --answer "<text>" | --choice <c>) [--no-resume]
+  answer <requestId> (--approve | --reject | --answer "<text>" | --choice <c> [--note "<备注>"]) [--no-resume]
   status [--req <REQ>]
   trace <REQ>
   audit verify <runId>
@@ -312,10 +312,11 @@ export function parseRunArgs(values: string[]): Record<string, unknown> {
 export interface AnswerInput {
   decision?: string
   answer?: string
+  note?: string
 }
 
 /** answer 的四个取值互斥，且必须选一个。 */
-export function parseAnswerOptions(options: Pick<CliOptions, 'approve' | 'reject' | 'answer' | 'choice'>): AnswerInput {
+export function parseAnswerOptions(options: Pick<CliOptions, 'approve' | 'reject' | 'answer' | 'choice' | 'note'>): AnswerInput {
   const selected = [
     options.approve ? '--approve' : undefined,
     options.reject ? '--reject' : undefined,
@@ -324,8 +325,10 @@ export function parseAnswerOptions(options: Pick<CliOptions, 'approve' | 'reject
   ].filter((value): value is string => value !== undefined)
   if (selected.length === 0) throw new UsageError('answer 需要 --approve、--reject、--answer 或 --choice 之一')
   if (selected.length > 1) throw new UsageError(`answer 的选项互斥：${selected.join(', ')}`)
+  // 选项原文要留给 workflow 的条件做精确比较，说明只能走 --note；其余三种回答没有这个限制。
+  if (options.note !== undefined && options.choice === undefined) throw new UsageError('--note 只能和 --choice 一起用')
   if (options.approve) return { decision: 'approve' }
   if (options.reject) return { decision: 'reject' }
-  if (options.choice !== undefined) return { decision: 'choice', answer: options.choice }
+  if (options.choice !== undefined) return { decision: 'choice', answer: options.choice, ...(options.note === undefined ? {} : { note: options.note }) }
   return { answer: options.answer }
 }

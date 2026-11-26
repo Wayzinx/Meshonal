@@ -12,6 +12,7 @@ import { routeRequirement } from '../route/index.js'
 import { snapshotWorkflow } from '../store/snapshot.js'
 import { actionSchemas } from './schema.js'
 import { recordTaskImpact } from './task-impact.js'
+import { findRepeatedAsk, repeatedAskMessage } from './repeat-ask.js'
 import type { AttentionItem, Engine } from '../interfaces.js'
 import type { Actor, AgentProfile, EventEnvelope, EventPayloads, LeadActionResult, LeadTurn, RoomMessage, RunState, WorkflowDefinition } from '../types.js'
 import { stageProgress } from '../insights/graph.js'
@@ -27,6 +28,11 @@ import { errorText, LeadTurnError, type LeadRuntimeOptions, type LeadTurnResult,
 import { briefError } from '../util/brief.js'
 import { runEndText } from '../engine/chat-events.js'
 import { envFailureOf } from '../engine/harness-failure.js'
+import { goalContext, goalDefinitionHash } from '../goals/service.js'
+import { driveView, readGoalDrive } from '../goals/drive.js'
+import type { GoalDriverTickInput, GoalDriverTickResult } from '../goals/driver.js'
+import { recordRunFinished } from '../goals/follow-up.js'
+import { goalTurnBlocker, startsWork } from './goal-turn.js'
 
 export type { LeadRuntimeOptions, LeadTurnResult, TaskRunState, LeadWorkflowAccess } from './contracts.js'
 export { taskWorkflow } from './task.js'
@@ -49,7 +55,13 @@ export function createLeadRuntime(options: LeadRuntimeOptions) {
     writeScope: [], allowBash: false } satisfies AgentProfile }
   const queues = new Map<string, Promise<unknown>>()
   const jobs = new Set<Promise<unknown>>()
+  const activeJobs = new Map<string, Promise<unknown>>()
   const engines = new Map<string, Engine>()
+  const waitSettled = async (runId: string, timeoutMs = 5000): Promise<void> => {
+    const pending = activeJobs.get(runId)
+    if (!pending) return
+    await Promise.race([pending.catch(() => undefined), new Promise<void>((resolve) => setTimeout(resolve, timeoutMs))])
+  }
   const presence = new Map<string, LeadPresence>()
   const thinking = new Set<string>()
   // 最近一回合失败的原因：空闲时挂在 presence.detail 上，下一回合成功后清掉。
@@ -146,6 +158,7 @@ export function createLeadRuntime(options: LeadRuntimeOptions) {
     const engine = instrument(message, workflow.title, scopedProfiles, async (state) => {
       launchedRunId = state.runId
       engines.set(state.runId, engine)
+      activeJobs.set(state.runId, job)
       const taskMessage = workflow.id.startsWith('task:') ? await post(requirementId, { author, kind: 'task', text: `${workflow.title}：已派发`, mentions: resend ? message.mentions : undefined,
         receipt: { status: 'sent', hops: state.origin?.hops, chain: state.origin?.chain, ...(resend ? { note: resend.reason } : {}) }, replyTo: message.id, refs: { taskRunId: state.runId, runId: state.runId } }) : undefined
       if (parentRunId && taskMessage) await stores.events.append(parentRunId, { type: 'task.dispatched', actor: author,
@@ -153,13 +166,21 @@ export function createLeadRuntime(options: LeadRuntimeOptions) {
           ...(resend ? { resendOf: resend.resendOf, reason: resend.reason } : {}) } })
       resolveCreated({ runId: state.runId, taskMessage })
     }, workflow.id.startsWith('task:') ? 'task' : 'workflow', resend?.origin)
-    const job = engine.start({ workflow, requirementId, args, ...start }).then(async (state) => {
+    const goal = await goalContext(stores, requirementId)
+    const job: Promise<void> = engine.start({ workflow, requirementId, args: { ...args, __goal: goal }, ...start }).then(async (state) => {
       if (state.kind === 'task') await recordTaskImpact(stores, state)
       await refreshPresence(requirementId)
+      if (options.onRunSettled) await Promise.resolve(options.onRunSettled(state)).catch(() => undefined)
     }).catch(async (error: unknown) => {
       rejectCreated(error)
       await post(requirementId, { author: system, kind: 'system', text: `运行失败：${errorText(error)}`, replyTo: message.id })
-    }).finally(() => { jobs.delete(job); if (launchedRunId) engines.delete(launchedRunId) })
+    }).finally(() => {
+      jobs.delete(job)
+      if (launchedRunId) {
+        if (engines.get(launchedRunId) === engine) engines.delete(launchedRunId)
+        if (activeJobs.get(launchedRunId) === job) activeJobs.delete(launchedRunId)
+      }
+    })
     jobs.add(job)
     void job.catch(() => undefined)
     return ready
@@ -219,6 +240,11 @@ export function createLeadRuntime(options: LeadRuntimeOptions) {
           const room = await stores.chat.getRoom(requirementId)
           if (!value.ask.trim() || !room?.members.some((member) => member.id === value.to && member.kind === 'human') && !stores.config.members?.some((member) => member.id === value.to)) throw new Error('待办接收人必须存在且问题不能为空')
           if (value.form === 'choice' && (!value.choices?.length || new Set(value.choices).size !== value.choices.length)) throw new Error('choice 待办必须有不重复的 choices')
+          // 同一个问题问过就不再问：拒绝理由带着上次的答复回给 Lead，让它按答复推进而不是让人再等一轮。
+          if (value.form !== 'approve') {
+            const repeated = findRepeatedAsk(value.ask, await stores.attention.list({ requirementId }))
+            if (repeated) throw new Error(repeatedAskMessage(repeated))
+          }
           return await request(runId!, index, requirementId, value.ask, value.form, value.to, value.choices, value.assumption, value.timebox)
         }
         case 'propose_workflow_change': {
@@ -273,12 +299,20 @@ export function createLeadRuntime(options: LeadRuntimeOptions) {
       const commands = options.commands ?? local
       const context = { actor: message.author, reason: current.type === 'cancel_run' ? current.reason : `Lead 响应消息 ${message.id}：${message.text}` }
       if (current.type === 'command') {
-        if (commands.list().find((command) => command.id === (current as Extract<LeadAction, { type: 'command' }>).id)?.risk !== 'read') throw new Error('command 动作只允许 read 命令')
+        const progress = current.id === 'goal.progress'
+        if (!progress && commands.list().find((command) => command.id === (current as Extract<LeadAction, { type: 'command' }>).id)?.risk !== 'read') throw new Error('command 动作只允许 read 命令或 goal.progress')
         const input = { ...current.input }
-        if (input.requirementId && input.requirementId !== requirementId) throw new Error('命令不能查询其他需求')
+        if (input.requirementId !== undefined && input.requirementId !== requirementId) throw new Error('命令不能操作其他需求')
         if (input.runId) await requireRun(String(input.runId), requirementId)
-        if (['requirement.status', 'attention.list'].includes(current.id)) input.requirementId = requirementId
-        const result = await commands.run(current.id, input, { actor: author })
+        if (['requirement.status', 'attention.list', 'goal.read', 'goal.progress', 'artifact.read'].includes(current.id)) input.requirementId = requirementId
+        if (progress) {
+          const goal = (await stores.runs.get(runId))?.args.__goal as Awaited<ReturnType<typeof goalContext>> | undefined
+          if (!goal || goal.legacy) throw new Error('目标尚未由人建立')
+          if (input.expectedVersion !== undefined && input.expectedVersion !== goal.version) throw new Error('目标版本与本回合快照不符')
+          input.expectedVersion = goal.version
+        }
+        const result = await (progress ? local : commands).run(current.id, input, { actor: author,
+          ...(progress ? { reason: context.reason, requirementScope: requirementId } : {}) })
         return { action: current.type, ok: result.ok, message: result.ok ? JSON.stringify(result.result ?? result.message) : result.message }
       }
       if (current.type === 'start_run' && current.workflowId === 'auto') {
@@ -317,15 +351,19 @@ export function createLeadRuntime(options: LeadRuntimeOptions) {
     return { action: 'request_human', ok: true, message: ask, refs: { requestId: item.requestId, runId } }
   }
 
-  async function turn(requirementId: string, message: RoomMessage): Promise<LeadTurnResult> {
-    await post(requirementId, { author, kind: 'system', text: 'Lead 已接手', replyTo: message.id, receipt: { status: 'taken' } })
-    const prompt = await leadContext(stores, requirementId, message, { instructions: profiles.lead!.instructions, commands: options.commands?.list() ?? createCommandRegistry({ stores, audit: async () => {} }).list() })
+  async function turn(requirementId: string, message: RoomMessage, driveInput?: GoalDriverTickInput): Promise<LeadTurnResult> {
+    if (!driveInput) await post(requirementId, { author, kind: 'system', text: 'Lead 已接手', replyTo: message.id, receipt: { status: 'taken' } })
+    const goal = await goalContext(stores, requirementId)
+    const drive = driveInput?.drive
+    const prompt = await leadContext(stores, requirementId, message, { instructions: profiles.lead!.instructions, goal,
+      drive: drive && { ...drive, reason: driveInput?.reason ?? drive.reason }, commands: options.commands?.list() ?? createCommandRegistry({ stores, audit: async () => {} }).list() })
     const workflow: WorkflowDefinition = { id: 'lead', title: 'Lead 回合', version: '1', stages: [], nodes: [{
-      id: 'lead', kind: 'agent', title: 'Lead 回合', role: 'lead', harness: selector, prompt, resultSchema: LEAD_TURN_SCHEMA, writeScope: [], session: 'fresh',
+      id: 'lead', kind: 'agent', title: 'Lead 回合', role: 'lead', harness: selector, prompt, resultSchema: LEAD_TURN_SCHEMA, writeScope: [], session: 'fresh', ...(drive ? { timeoutMs: 5 * 60_000 } : {}),
     }] }
     const engine = instrument(message, 'Lead 回合', profiles, async (state) => { engines.set(state.runId, engine) })
-    const state = await engine.start({ workflow, requirementId }) as TaskRunState
+    const state = await engine.start({ workflow, requirementId, args: { __goal: goal, ...(drive ? { __goalDrive: drive } : {}) } }) as TaskRunState
     engines.delete(state.runId)
+    if (drive) await recordRunFinished(stores, state, { autoContinue: false })
     if (state.status !== 'succeeded') {
       const error = state.nodes.lead?.error ?? state.status
       const env = envFailureOf(error)
@@ -333,14 +371,19 @@ export function createLeadRuntime(options: LeadRuntimeOptions) {
       await post(requirementId, { author: system, kind: 'system', replyTo: message.id, refs: { runId: state.runId },
         text: env.kind ? `Lead 回合失败：${env.kind}。${env.hint}。\n原因：${briefError(env.cause)}` : `Lead 回合失败：${briefError(error)}` })
       // 调用方（server）可能把 message 再写一条到群里：只放中文摘要，原文已由上面那条说明带上。
-      throw new LeadTurnError(`Lead 回合失败：${env.kind ?? briefError(env.cause, 160)}`)
+      throw new LeadTurnError(`Lead 回合失败：${env.kind ?? briefError(env.cause, 160)}`, env.kind)
     }
     failures.delete(requirementId)
     const result = state.nodes.lead!.result as LeadTurn
     await post(requirementId, { author, kind: 'text', text: result.reply, receipt: { status: 'replied' }, replyTo: message.id, refs: { runId: state.runId } })
     const results: LeadActionResult[] = []
+    let startedWork = false
     for (const [index, value] of result.actions.entries()) {
-      const executed = await action(value, requirementId, message, state.runId, index)
+      const work = value && startsWork(value)
+      const protectedAction = value && (value.type === 'command' ? value.id === 'goal.progress' : !['reply', 'update_notes'].includes(value.type))
+      const blocked = driveInput && protectedAction && (work && startedWork ? '本轮已经派发一项工作' : await goalTurnBlocker(stores, requirementId, driveInput, value))
+      const executed: LeadActionResult = blocked ? { action: value.type, ok: false, message: blocked } : await action(value, requirementId, message, state.runId, index)
+      if (work && executed.ok) startedWork = true
       if (value.type === 'propose_workflow_change') executed.action = value.type
       results.push(executed)
       await audit(state.runId, { kind: 'lead.action-result', result: executed, onBehalfOf: message.author })
@@ -348,6 +391,21 @@ export function createLeadRuntime(options: LeadRuntimeOptions) {
         text: executed.ok ? `${executed.action}：成功；${executed.message}` : `Lead ${ACTION_LABEL[executed.action] ?? `动作 ${executed.action} `}失败：${executed.message}` })
     }
     return { run: state, results }
+  }
+
+  function goalTick(requirementId: string, input: GoalDriverTickInput = {}): Promise<GoalDriverTickResult> {
+    return serial(requirementId, async () => {
+      const drive = input.drive ?? driveView(await readGoalDrive(stores, requirementId))
+      const scoped = { ...input, drive, definitionHash: input.definitionHash ?? goalDefinitionHash(await goalContext(stores, requirementId)) }
+      const skipped = await goalTurnBlocker(stores, requirementId, scoped)
+      if (skipped) return { results: [], skipped }
+      thinking.add(requirementId)
+      try {
+        await setPresence(requirementId, 'thinking')
+        const message = await post(requirementId, { author: system, kind: 'system', text: `持续目标推进：${input.reason ?? '核对目标并继续下一步'}` })
+        return await turn(requirementId, message, scoped)
+      } finally { thinking.delete(requirementId); await refreshPresence(requirementId) }
+    })
   }
 
   async function resendTask(requirementId: string, message: RoomMessage, reason: string): Promise<RoomMessage> {
@@ -383,29 +441,40 @@ export function createLeadRuntime(options: LeadRuntimeOptions) {
 
   async function resume(state: RunState, workflow: WorkflowDefinition, engine: Engine, message: RoomMessage, retry?: { nodeIds?: string[]; reason?: string }): Promise<void> {
     let started = false
+    let settleDone!: () => void
+    const settlePromise = new Promise<void>((resolve) => { settleDone = resolve })
     const report = async (error: unknown) => {
       await post(state.requirementId, { author: system, kind: 'system', text: `运行失败：${errorText(error)}`, replyTo: message.id, refs: { runId: state.runId } })
     }
-    await resumeInBackground(onStarted => {
-      const opts = { ...retry, onStarted: () => {
-        started = true
-        engines.set(state.runId, engine)
-        onStarted()
-      } }
-      return retry ? engine.retry(state.runId, workflow, opts) : engine.resume(state.runId, workflow, opts)
-    }, {
-      jobs, onError: report,
-      onSettled: async result => {
-        try {
-          // 节点异常会被引擎收敛为 failed 状态，不一定表现为 Promise rejection。
-          if (result?.status === 'failed') await report(Object.values(result.nodes).find(node => node.error)?.error ?? '节点执行失败')
-          if (result?.kind === 'task') await recordTaskImpact(stores, result)
-        } finally {
-          if (started && engines.get(state.runId) === engine) engines.delete(state.runId)
-          await refreshPresence(state.requirementId)
-        }
-      },
-    })
+    try {
+      await resumeInBackground(onStarted => {
+        const opts = { ...retry, onStarted: () => {
+          started = true
+          engines.set(state.runId, engine)
+          activeJobs.set(state.runId, settlePromise)
+          onStarted()
+        } }
+        return retry ? engine.retry(state.runId, workflow, opts) : engine.resume(state.runId, workflow, opts)
+      }, {
+        jobs, onError: report,
+        onSettled: async result => {
+          try {
+            // 节点异常会被引擎收敛为 failed 状态，不一定表现为 Promise rejection。
+            if (result?.status === 'failed') await report(Object.values(result.nodes).find(node => node.error)?.error ?? '节点执行失败')
+            if (result?.kind === 'task') await recordTaskImpact(stores, result)
+            if (result && options.onRunSettled) await Promise.resolve(options.onRunSettled(result)).catch(() => undefined)
+          } finally {
+            if (started && engines.get(state.runId) === engine) engines.delete(state.runId)
+            if (activeJobs.get(state.runId) === settlePromise) activeJobs.delete(state.runId)
+            settleDone()
+            await refreshPresence(state.requirementId)
+          }
+        },
+      })
+    } catch (error) {
+      if (!started) settleDone()
+      throw error
+    }
   }
 
   async function resumeTask(runId: string, options: { foreground?: boolean; retry?: { nodeIds?: string[]; reason?: string }; message?: RoomMessage } = {}): Promise<RunState> {
@@ -429,18 +498,33 @@ export function createLeadRuntime(options: LeadRuntimeOptions) {
   }
 
   async function onAttention(input: AttentionItem): Promise<boolean> {
-    if (input.kind === 'assumption') { await reconcileAssumptions(stores); return true }
+    if (input.kind === 'assumption') {
+      await reconcileAssumptions(stores)
+      // 人类改答了假设：节点及下游已标为 stale；若运行未在执行则交由调用方自动续跑，避免再手工去运行页点恢复。
+      if (input.answer !== input.assumption) {
+        const current = await stores.runs.get(input.runId)
+        if (current && current.workflowId !== 'lead' && current.status !== 'running' && !engines.has(input.runId)) {
+          if (current.workflowId.startsWith('task:')) { await resumeTask(current.runId); return true }
+          return false
+        }
+      }
+      return true
+    }
     const state = await stores.runs.get(input.runId)
-    if (state?.workflowId.startsWith('task:')) { await resumeTask(state.runId); return true }
-    // 运行还在本进程跑（别的分支没完）：回答直接送进调度，不走 resume（那会因"运行仍在执行"失败，回答落了盘却没人接）
+    // 先尝试直接唤醒本进程仍在运行的引擎（包含并发 task 分支）；避免直接走 resume/resumeTask 碰撞租约。
     if (state && state.workflowId !== 'lead' && engines.get(input.runId)?.notifyAnswered?.(input.runId)) return true
+    // 若运行恰好处于 runtime.closed → 释放租约的收尾竞态窗口，等待其平滑落盘释放后再续跑。
+    if (state && state.workflowId !== 'lead' && (engines.has(input.runId) || activeJobs.has(input.runId))) {
+      await waitSettled(input.runId)
+    }
+    if (state?.workflowId.startsWith('task:')) { await resumeTask(state.runId); return true }
     if (state?.workflowId !== 'lead') return false
-    return serial(state.requirementId, () => withFileLock(join(stores.taktDir, 'runs', input.runId, 'lead-approval'), async () => {
+    const handled = await serial(state.requirementId, () => withFileLock(join(stores.taktDir, 'runs', input.runId, 'lead-approval'), async () => {
       const item = (await stores.attention.list()).find((item) => item.requestId === input.requestId)
       if (!item?.answeredAt || (item.answeredBy?.type !== 'human' && !(item.form === 'answer' && item.handedBack && item.answeredBy?.type === 'system'))) throw new Error('必须由人先回答待办')
       const events = await stores.events.read(item.runId, { types: ['log'] })
       const logs = events.map((event) => { try { return JSON.parse((event.data as { message: string }).message) } catch { return {} } })
-      if (logs.some((log) => log.kind === 'lead.approval-result' && log.requestId === item.requestId)) return true
+      if (logs.some((log) => log.kind === 'lead.approval-result' && log.requestId === item.requestId)) return { fresh: false, item }
       const proposal = logs.find((log) => log.kind === 'workflow.proposal' && log.proposal.requestId === item.requestId)?.proposal as Proposal | undefined
       await stores.events.append(item.runId, { type: 'human.answered', actor: item.answeredBy, nodeId: 'lead', data: { requestId: item.requestId, decision: item.decision, answer: item.answer } })
       let text = `人工已处理：${item.ask}`
@@ -457,13 +541,40 @@ export function createLeadRuntime(options: LeadRuntimeOptions) {
         text = `workflow 修改已应用：${proposal.description}`
       } else if (proposal) text = `workflow 修改已拒绝：${proposal.description}`
       await audit(item.runId, { kind: 'lead.approval-result', requestId: item.requestId, onBehalfOf: item.answeredBy, decision: item.decision })
-      await post(item.requirementId, { author, kind: 'system', text, refs: { runId: item.runId, requestId: item.requestId } })
-      return true
+      const posted = await post(item.requirementId, { author, kind: 'system', text, refs: { runId: item.runId, requestId: item.requestId } })
+      return { fresh: true, item, posted }
     }))
+    const drive = handled.fresh ? await readGoalDrive(stores, handled.item.requirementId) : undefined
+    if (handled.fresh && !drive && options.autoContinueOnAttention && handled.item.decision !== 'cancelled' && handled.item.decision !== 'reject') {
+      const followUpActor: Actor = handled.item.answeredBy?.type === 'human' ? handled.item.answeredBy : { type: 'human', id: 'owner' }
+      const decisionLine = [handled.item.decision, handled.item.answer].filter(Boolean).join('：') || '已确认'
+      const trigger: RoomMessage = {
+        id: `auto-continue-${handled.item.requestId}`,
+        seq: handled.posted?.seq ?? 0,
+        roomId: handled.item.requirementId,
+        at: new Date().toISOString(),
+        author: followUpActor,
+        kind: 'text',
+        mentions: ['lead'],
+        text: `@lead 人工已完成待办处理（问题：${handled.item.ask.slice(0, 160)}；决定：${decisionLine}）。请基于该决定立即继续推进本需求，不要空转等待。`,
+        refs: { runId: handled.item.runId, requestId: handled.item.requestId },
+      }
+      const next = serial(handled.item.requirementId, async () => {
+        thinking.add(handled.item.requirementId)
+        try { await setPresence(handled.item.requirementId, 'thinking'); await turn(handled.item.requirementId, trigger) }
+        catch { /* 回合失败已由 turn 写入群消息和 presence.detail */ }
+        finally { thinking.delete(handled.item.requirementId); await refreshPresence(handled.item.requirementId) }
+      }).finally(() => { jobs.delete(next) })
+      jobs.add(next)
+      void next.catch(() => undefined)
+    }
+    return true
   }
 
   return {
-    executeAction, resendTask,
+    executeAction, resendTask, goalTick, selectorIdentity: () => sha256(JSON.stringify(selector)),
+    hasActiveRun: (runId: string): boolean => engines.has(runId) || activeJobs.has(runId),
+    notifyActive: (runId: string): boolean => Boolean(engines.get(runId)?.notifyAnswered?.(runId)),
     onMessage(requirementId: string, message: RoomMessage, input: { private?: boolean } = {}): Promise<LeadTurnResult | undefined> {
       if (!['human', 'agent'].includes(message.author.type) || message.author.type === 'agent' && message.author.role === 'lead' || !(input.private || message.mentions?.includes('lead') || /(^|\s)@lead\b/i.test(message.text))) return Promise.resolve(undefined)
       if (message.roomId !== requirementId) return Promise.reject(new Error('消息不属于当前需求'))

@@ -95,6 +95,33 @@ it('业务失败与完成标准不满足不换 harness', async () => {
   expect(unmet.calls).toEqual(['claude-code'])
 })
 
+it('限流时按配置的间隔原地等待后重试整条链，恢复后节点照常成功', async () => {
+  const limited = '{"type":"error","message":"Reconnecting... 5/5 (stream disconnected before completion: Concurrency limit exceeded for user, please retry later)"}'
+  let codexCalls = 0
+  const f = await fixture(async () => ({ ok: false, finalText: '', error: expired }),
+    async () => ++codexCalls < 3 ? { ok: false, finalText: '', error: limited } : { ok: true, finalText: '恢复后完成' })
+  f.stores.config.retry = { transientBackoffMs: [1, 1] }
+  const state = await createEngine(f.deps).start({ requirementId: f.requirementId, workflow: workflow([agent({ id: 'spec', title: '', role: 'pm', prompt: '' })]) })
+  expect(state.status).toBe('succeeded')
+  expect(codexCalls).toBe(3)
+  expect(state.nodes.spec!.attempts).toBe(1)
+  const logs = (await f.stores.events.read(state.runId, { types: ['log'] })).map((event) => (event.data as EventPayloads['log']).message)
+  expect(logs.filter((message) => message.startsWith('额度用完或被限流，1 秒后重试'))).toHaveLength(2)
+})
+
+it('等待次数用完仍被限流才判节点失败；没配间隔时不等待', async () => {
+  const limited = async () => ({ ok: false as const, finalText: '', error: 'HTTP 429 rate_limit' })
+  const waited = await fixture(async () => ({ ok: false, finalText: '', error: expired }), limited)
+  waited.stores.config.retry = { transientBackoffMs: [1] }
+  const failed = await createEngine(waited.deps).start({ requirementId: waited.requirementId, workflow: workflow([agent({ id: 'spec', title: '', role: 'pm', prompt: '' })]) })
+  expect(failed.nodes.spec).toMatchObject({ status: 'failed', error: expect.stringContaining('codex 额度用完或被限流：HTTP 429 rate_limit') })
+  expect(waited.calls.filter((id) => id === 'codex')).toHaveLength(2)
+
+  const immediate = await fixture(async () => ({ ok: false, finalText: '', error: expired }), limited)
+  await createEngine(immediate.deps).start({ requirementId: immediate.requirementId, workflow: workflow([agent({ id: 'spec', title: '', role: 'pm', prompt: '' })]) })
+  expect(immediate.calls.filter((id) => id === 'codex')).toHaveLength(1)
+})
+
 it('整条链都是环境问题时报出每一环的原因和处理建议', async () => {
   const f = await fixture(async () => ({ ok: false, finalText: '', error: expired }), async () => ({ ok: false, finalText: '', error: 'HTTP 429 rate_limit' }))
   const state = await createEngine(f.deps).start({ requirementId: f.requirementId, workflow: workflow([agent({ id: 'spec', title: '', role: 'pm', prompt: '' })]) })
@@ -105,7 +132,9 @@ it('整条链都是环境问题时报出每一环的原因和处理建议', asyn
 
 it.each([
   [expired, '登录或认证失败'], ['HTTP 401 ACCOUNT_SIGN_IN_REQUIRED Sign in', '登录或认证失败'], ['Claude Code provider missing API key environment variable: KEY', '登录或认证失败'],
-  ['HTTP 429 rate_limit', '额度用完或被限流'], ['503 unavailable', '服务暂不可用'], ['Process error: spawn codex EACCES', '进程启动失败'], ['Process timeout after 1000ms', '调用超时'],
+  ['HTTP 429 rate_limit', '额度用完或被限流'], ['503 unavailable', '服务暂不可用'],
+  ['{"type":"error","message":"Reconnecting... 5/5 (stream disconnected before completion: Concurrency limit exceeded for user, please retry later)"}', '额度用完或被限流'],
+  ['stream disconnected before completion: error sending request', '服务连接中断'], ['Process error: spawn codex EACCES', '进程启动失败'], ['Process timeout after 1000ms', '调用超时'],
   ['用例 TC-1 未通过\nProcess exited with code 1', undefined], ['assign in order failed', undefined], ['写权限越界：src/a.ts', undefined],
 ])('环境类失败识别：%s', (message, kind) => {
   expect(harnessEnvFailure(message)).toBe(kind)

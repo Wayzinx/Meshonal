@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Check, ChevronDown, ChevronRight, Copy, FileCode2, FileJson, FileText, FolderOpen, GitCommitHorizontal, Image as ImageIcon, MessageSquare, Pencil, Send, Star, TriangleAlert, X } from 'lucide-react'
-import type { ArtifactEditResponse, ArtifactKind, ArtifactRecord, ArtifactVersion, RequirementDetail, RunDetail } from '@taktflow/core'
+import { BadgeCheck, Check, ChevronDown, ChevronRight, Copy, FileCode2, FileJson, FileText, FolderOpen, GitCommitHorizontal, Image as ImageIcon, MessageSquare, Pencil, Send, Star, TriangleAlert, X } from 'lucide-react'
+import type { ArtifactEditResponse, ArtifactFinalResponse, ArtifactKind, ArtifactRecord, ArtifactVersion, RequirementDetail, RunDetail } from '@taktflow/core'
 import { invalidate, useAsync, useSource } from '../../api'
 import { Avatar, EmptyState, ErrorState, GlideMark, Segmented, Skeleton, SkeletonRows, toast, useGlide } from '../../components/ui'
 import { AgentMark } from '../../components/agent-mark'
@@ -63,18 +63,36 @@ function currentStagePaths(detail: RequirementDetail, run?: RunDetail): Set<stri
   return new Set(detail.artifacts.filter((r) => r.versions.some((v) => v.producedBy?.runId === runId && nodes.has(v.producedBy.nodeId))).map((r) => r.path))
 }
 
-export function ArtifactsTab({ id, detail, run }: { id: string; detail?: RequirementDetail; run?: RunDetail }) {
+function slotLabel(slot: string | undefined, kind: ArtifactKind): string {
+  const key = (slot ?? kind) as ArtifactKind
+  return ARTIFACT_KIND[key] ?? slot ?? ARTIFACT_KIND[kind]
+}
+
+export function ArtifactsTab({ id, detail, run, onChanged }: { id: string; detail?: RequirementDetail; run?: RunDetail; onChanged?: () => void }) {
   const { query } = useLocation()
-  const onlyCurrent = query.get('scope') === 'stage'
+  const scope = (query.get('scope') === 'stage' ? 'stage' : query.get('scope') === 'final' ? 'final' : 'all') as 'all' | 'final' | 'stage'
   const all = detail?.artifacts
   const stagePaths = useMemo(() => (detail ? currentStagePaths(detail, run) : undefined), [detail, run])
   const stageTitle = detail?.stages.find((s) => s.id === detail.stage)?.title
-  const records = onlyCurrent && all && stagePaths ? all.filter((r) => stagePaths.has(r.path)) : all
-  const selectedPath = query.get('path') ?? records?.find((r) => r.kind === 'spec')?.path ?? records?.[0]?.path
-  const core = useMemo(() => (records ?? []).filter((r) => CORE_KINDS.includes(r.kind)).sort((a, b) => CORE_KINDS.indexOf(a.kind) - CORE_KINDS.indexOf(b.kind) || a.path.localeCompare(b.path)), [records])
+  const allFinalized = useMemo(() => (all ?? []).filter((r) => Boolean(r.final)), [all])
+  const records = useMemo(() => {
+    if (!all) return undefined
+    if (scope === 'stage' && stagePaths) return all.filter((r) => stagePaths.has(r.path))
+    if (scope === 'final') return all.filter((r) => Boolean(r.final))
+    return all
+  }, [all, scope, stagePaths])
+  const finalized = useMemo(
+    () => (records ?? []).filter((r) => Boolean(r.final)).sort((a, b) => kindRank(a.kind) - kindRank(b.kind) || a.path.localeCompare(b.path)),
+    [records],
+  )
+  const selectedPath = query.get('path') ?? finalized[0]?.path ?? records?.find((r) => r.kind === 'spec')?.path ?? records?.[0]?.path
+  const core = useMemo(
+    () => (records ?? []).filter((r) => !r.final && CORE_KINDS.includes(r.kind)).sort((a, b) => CORE_KINDS.indexOf(a.kind) - CORE_KINDS.indexOf(b.kind) || a.path.localeCompare(b.path)),
+    [records],
+  )
   const groups = useMemo(() => {
     if (!records) return []
-    const rest = records.filter((r) => !CORE_KINDS.includes(r.kind))
+    const rest = records.filter((r) => !r.final && !CORE_KINDS.includes(r.kind))
     return SPEC_GROUPS.map((g) => {
       const items = rest.filter((r) => inGroup(g, r.kind))
       const kinds = [...new Set(items.map((r) => r.kind))].sort((a, b) => kindRank(a) - kindRank(b))
@@ -93,22 +111,24 @@ export function ArtifactsTab({ id, detail, run }: { id: string; detail?: Require
   const [listRef, glide] = useGlide<HTMLElement>('.art-item.active')
   // 窄屏上列表和预览上下堆叠：点了产物把预览滚进视野，不然看起来像没反应
   const layoutRef = useRef<HTMLDivElement>(null)
-  const pick = (path: string) => {
-    setQuery({ path, v: undefined })
+  const pick = (path: string, version?: number) => {
+    setQuery({ path, v: version ? String(version) : undefined })
     if (!window.matchMedia('(max-width: 720px)').matches) return
     requestAnimationFrame(() => layoutRef.current?.querySelector('.art-preview')?.scrollIntoView({ block: 'start', behavior: prefersReducedMotion() ? 'auto' : 'smooth' }))
   }
-  const scopeSwitch = stagePaths && (
+  const scopeOptions: Array<{ value: 'all' | 'final' | 'stage'; label: string }> = [
+    { value: 'all', label: `全部 ${all?.length ?? 0}` },
+    { value: 'final', label: `最终版 ${allFinalized.length}` },
+    ...(stagePaths ? [{ value: 'stage' as const, label: `当前阶段 ${stagePaths.size}` }] : []),
+  ]
+  const scopeSwitch = all && (
     <div className="art-scope">
-      <Segmented<'all' | 'stage'>
-        value={onlyCurrent ? 'stage' : 'all'}
-        onChange={(v) => setQuery({ scope: v === 'stage' ? 'stage' : undefined, path: undefined, v: undefined })}
-        options={[
-          { value: 'all', label: `全部 ${all?.length ?? 0}` },
-          { value: 'stage', label: `当前阶段 ${stagePaths.size}` },
-        ]}
+      <Segmented<'all' | 'final' | 'stage'>
+        value={scope === 'stage' && !stagePaths ? 'all' : scope}
+        onChange={(v) => setQuery({ scope: v === 'all' ? undefined : v, path: undefined, v: undefined })}
+        options={scopeOptions}
       />
-      {stageTitle && <span className="art-scope-stage faint truncate">{stageTitle}</span>}
+      {scope === 'stage' && stageTitle && <span className="art-scope-stage faint truncate">{stageTitle}</span>}
     </div>
   )
 
@@ -126,7 +146,7 @@ export function ArtifactsTab({ id, detail, run }: { id: string; detail?: Require
         </div>
       </div>
     )
-  if (records.length === 0 && onlyCurrent)
+  if (records.length === 0 && scope === 'stage')
     return (
       <div className="art-layout">
         <nav className="card art-list" aria-label="产物列表">
@@ -134,6 +154,22 @@ export function ArtifactsTab({ id, detail, run }: { id: string; detail?: Require
         </nav>
         <div className="card">
           <EmptyState icon={FolderOpen} title="当前阶段还没有产物" body={<>{stageTitle ?? '当前阶段'}的节点产出后会出现在这里；切回"全部"可以看之前阶段的产物。</>} />
+        </div>
+      </div>
+    )
+  if (records.length === 0 && scope === 'final')
+    return (
+      <div className="art-layout">
+        <nav className="card art-list" aria-label="产物列表">
+          {scopeSwitch}
+        </nav>
+        <div className="card">
+          <EmptyState
+            icon={BadgeCheck}
+            title="还没有标记最终版文档"
+            body="切回「全部」选中任意文档后点右上角「设为最终版」，后续节点上下文就会自动锁定消费这一版，不再被历史草稿干扰。"
+            action={<button type="button" className="btn btn-sm btn-primary" onClick={() => setQuery({ scope: undefined })}>去全部产物里挑选</button>}
+          />
         </div>
       </div>
     )
@@ -156,8 +192,42 @@ export function ArtifactsTab({ id, detail, run }: { id: string; detail?: Require
       <nav ref={listRef} className={`card art-list${glide ? ' has-glide' : ''}`} aria-label="产物列表">
         <GlideMark glide={glide} className="art-glide" />
         {scopeSwitch}
+        {finalized.length > 0 ? (
+          <div className="art-final-group" aria-label="最终版文档">
+            <div className="art-group-head art-final-head">
+              <span>
+                <BadgeCheck aria-hidden />
+                最终版 · 下游上下文
+              </span>
+              <span className="num">{finalized.length}</span>
+            </div>
+            {finalized.map((r) => {
+              const Icon = fileIcon(r)
+              const fv = r.final!.version
+              return (
+                <button key={r.path} className={`art-item art-final-item${r.path === selected.path ? ' active' : ''}`} onClick={() => pick(r.path, fv)}>
+                  <Icon className="art-item-icon" />
+                  <span className="art-item-text">
+                    <span className="art-item-title truncate">{coreName(r)}</span>
+                    <span className="art-item-path truncate mono">
+                      {slotLabel(r.final?.slot, r.kind)} · {r.path}
+                    </span>
+                  </span>
+                  <span className="art-ver art-ver-final mono">v{fv}</span>
+                </button>
+              )
+            })}
+          </div>
+        ) : (
+          scope === 'all' && (
+            <div className="art-final-hint">
+              <BadgeCheck aria-hidden />
+              <span>尚未指定最终版：选中文档点「设为最终版」，后续节点上下文将自动锁定消费该版。</span>
+            </div>
+          )
+        )}
         {core.length > 0 && (
-          <div className="art-core-group" aria-label="核心文档">
+          <div className="art-core-group" aria-label="核心文档草稿">
             <div className="art-group-head art-core-head">
               <span>
                 <Star aria-hidden />
@@ -217,7 +287,7 @@ export function ArtifactsTab({ id, detail, run }: { id: string; detail?: Require
           </div>
         ))}
       </nav>
-      <ArtifactPreview key={selected.path} reqId={id} record={selected} />
+      <ArtifactPreview key={selected.path} reqId={id} record={selected} onChanged={onChanged} />
     </div>
   )
 }
@@ -232,12 +302,13 @@ function VersionMenu({ record, version, onPick }: { record: ArtifactRecord; vers
     return () => document.removeEventListener('mousedown', close)
   }, [open])
   const isLatest = version === latest(record).version
+  const isFinal = record.final?.version === version
   return (
     <div className="ver-menu" ref={ref}>
       <button className="btn btn-sm" onClick={() => setOpen((o) => !o)}>
         <GitCommitHorizontal />
         <span className="mono">v{version}</span>
-        <span className="faint">{isLatest ? '最新' : `共 ${record.versions.length} 版`}</span>
+        <span className="faint">{isFinal ? '最终版' : isLatest ? '最新' : `共 ${record.versions.length} 版`}</span>
         <ChevronDown />
       </button>
       {open && (
@@ -249,6 +320,7 @@ function VersionMenu({ record, version, onPick }: { record: ArtifactRecord; vers
               <span className="ver-row-body">
                 <span className="ver-row-top">
                   <span className={`ver-author ${v.author.type}`}>{authorLabel(v)}</span>
+                  {record.final?.version === v.version && <span className="chip art-final-chip-sm">最终版</span>}
                   <span className="faint">{fmtDate(v.createdAt)}</span>
                 </span>
                 <span className="ver-row-reason">{v.reason ?? '—'}</span>
@@ -267,18 +339,20 @@ function VersionMenu({ record, version, onPick }: { record: ArtifactRecord; vers
  * 产物预览。默认用地址里的 ?v= / ?path= 选版本、跳溯源；放在别处（Solo 焦点面板）时由调用方接管：
  * version 为当前版本（缺省最新），onVersion 换版本，onOpen 打开溯源里的另一个产物。
  */
-export function ArtifactPreview({ reqId, record, version: chosen, onVersion, onOpen }: {
+export function ArtifactPreview({ reqId, record, version: chosen, onVersion, onOpen, onChanged }: {
   reqId: string
   record: ArtifactRecord
   version?: number
   onVersion?: (v: number | undefined) => void
   onOpen?: (path: string, version?: number) => void
+  onChanged?: () => void
 }) {
   const ds = useSource()
   const { query } = useLocation()
   const pickVersion = onVersion ?? ((v: number | undefined) => setQuery({ v: v === undefined ? undefined : String(v) }))
   const open = onOpen ?? ((path: string, v?: number) => setQuery({ path, v: v ? String(v) : undefined }))
-  const version = (onVersion ? chosen : Number(query.get('v'))) || latest(record).version
+  const requestedVersion = onVersion ? chosen : Number(query.get('v'))
+  const version = requestedVersion || record.final?.version || latest(record).version
   const ver = record.versions.find((v) => v.version === version) ?? latest(record)
   const content = useAsync((s) => s.artifact(reqId, record.path, ver.version), [reqId, record.path, ver.version])
   const [editing, setEditing] = useState(false)
@@ -286,8 +360,13 @@ export function ArtifactPreview({ reqId, record, version: chosen, onVersion, onO
   const [reason, setReason] = useState('')
   const [impact, setImpact] = useState<'semantic' | 'cosmetic'>('semantic')
   const [saving, setSaving] = useState(false)
+  const [markingFinal, setMarkingFinal] = useState(false)
   const [result, setResult] = useState<ArtifactEditResponse | null>(null)
+  const [finalResult, setFinalResult] = useState<ArtifactFinalResponse | null>(null)
   const image = record.mediaType.startsWith('image/')
+  const isViewingFinal = record.final?.version === ver.version
+  const finalSlotText = slotLabel(record.final?.slot, record.kind)
+  const visibleTags = record.tags.filter((t) => t !== 'final')
 
   function startEdit() {
     setDraft(content.data?.content ?? '')
@@ -302,13 +381,48 @@ export function ArtifactPreview({ reqId, record, version: chosen, onVersion, onO
       const res = await ds.editArtifact(reqId, record.path, { content: draft, reason: reason.trim(), impact })
       setResult(res)
       setEditing(false)
-      pickVersion(undefined)
-      toast(`已保存为 v${res.version}`, { body: res.staleNodes.length ? `${res.staleNodes.length} 个节点因此过期，需要重跑。` : '没有节点读过这个产物。', tone: res.staleNodes.length ? 'stale' : 'success' })
+      pickVersion(res.version)
+      onChanged?.()
+      toast(`已保存为 v${res.version}`, {
+        body: record.final
+          ? `已生成草稿 v${res.version}；下游节点仍在使用最终版 v${record.final.version}，确认后点「设为最终版」生效。`
+          : res.staleNodes.length ? `${res.staleNodes.length} 个节点因此过期，需要重跑。` : '没有节点读过这个产物。',
+        tone: res.staleNodes.length ? 'stale' : 'success',
+      })
       invalidate()
     } catch (e) {
       toast('保存失败', { body: (e as Error).message, tone: 'failed' })
     } finally {
       setSaving(false)
+    }
+  }
+  async function markFinal(targetVersion: number | null) {
+    if (markingFinal) return
+    setMarkingFinal(true)
+    try {
+      const res = await ds.setArtifactFinal(reqId, record.path, {
+        version: targetVersion,
+        slot: record.final?.slot ?? record.kind,
+        reason: targetVersion === null ? `取消 ${record.path} 的最终版标记` : `将 ${record.path} v${targetVersion} 设为「${finalSlotText}」最终版`,
+      })
+      setFinalResult(res)
+      if (targetVersion !== null) pickVersion(targetVersion)
+      onChanged?.()
+      invalidate()
+      if (targetVersion === null) {
+        toast('已取消最终版标记', { body: `${record.path} 恢复为普通产物` })
+      } else {
+        const demotedText = res.demoted.length ? `；已自动取消同槽位旧最终版 ${res.demoted.map((d) => `${d.path}@v${d.previousVersion}`).join('、')}` : ''
+        const staleText = res.staleNodes.length ? `；${res.staleNodes.length} 个下游节点已标为过期` : ''
+        toast(`已将 v${targetVersion} 设为最终版`, {
+          body: `后续节点上下文将锁定消费「${finalSlotText}」最终版 v${targetVersion}${demotedText}${staleText}`,
+          tone: res.staleNodes.length ? 'stale' : 'success',
+        })
+      }
+    } catch (e) {
+      toast('更新最终版失败', { body: (e as Error).message, tone: 'failed' })
+    } finally {
+      setMarkingFinal(false)
     }
   }
 
@@ -319,7 +433,16 @@ export function ArtifactPreview({ reqId, record, version: chosen, onVersion, onO
           <div className="art-head-title">
             <span className="truncate">{record.title ?? record.path}</span>
             <span className="chip">{ARTIFACT_KIND[record.kind]}</span>
-            {record.tags.map((t) => (
+            {isViewingFinal && (
+              <span
+                className="chip art-final-badge"
+                title={`已锁定为「${finalSlotText}」最终版（v${ver.version}），由 ${actorName(record.final!.markedBy)} 于 ${fmtDate(record.final!.markedAt)} 标记；后续节点上下文优先消费此版本`}
+              >
+                <BadgeCheck aria-hidden />
+                最终版 · v{ver.version}
+              </span>
+            )}
+            {visibleTags.map((t) => (
               <span key={t} className="chip art-tag">
                 {t}
               </span>
@@ -331,7 +454,19 @@ export function ArtifactPreview({ reqId, record, version: chosen, onVersion, onO
           </button>
         </div>
         <div className="art-head-actions">
-          <VersionMenu record={record} version={ver.version} onPick={(v) => pickVersion(v === latest(record).version ? undefined : v)} />
+          <VersionMenu record={record} version={ver.version} onPick={(v) => pickVersion(v === latest(record).version && !record.final ? undefined : v)} />
+          {!editing && (
+            isViewingFinal ? (
+              <button type="button" className="btn btn-sm" disabled={markingFinal} onClick={() => void markFinal(null)} title="取消最终版标记，后续节点将回退到读取最新版本">
+                取消最终版
+              </button>
+            ) : (
+              <button type="button" className="btn btn-sm btn-final" disabled={markingFinal} onClick={() => void markFinal(ver.version)} title={`将 v${ver.version} 设为「${finalSlotText}」最终版，供后续节点上下文锁定消费`}>
+                <BadgeCheck />
+                设为最终版
+              </button>
+            )
+          )}
           {!image && !editing && (
             <button className="btn btn-sm" onClick={startEdit} disabled={!content.data}>
               <Pencil />
@@ -362,6 +497,22 @@ export function ArtifactPreview({ reqId, record, version: chosen, onVersion, onO
         </span>
         <span className="art-meta-item mono faint">{ver.size < 1024 ? `${ver.size} B` : `${(ver.size / 1024).toFixed(1)} KB`}</span>
       </div>
+      {record.final && !isViewingFinal && (
+        <div className="art-final-banner" role="status">
+          <BadgeCheck aria-hidden />
+          <span>
+            当前查看的是 <b className="mono">v{ver.version}</b>（非最终版）；下游节点上下文当前锁定使用最终版 <b className="mono">v{record.final.version}</b>。
+          </span>
+          <span className="art-final-banner-actions">
+            <button type="button" className="btn btn-sm" onClick={() => pickVersion(record.final!.version)}>
+              查看最终版 v{record.final.version}
+            </button>
+            <button type="button" className="btn btn-sm btn-final" disabled={markingFinal} onClick={() => void markFinal(ver.version)}>
+              将 v{ver.version} 设为最终版
+            </button>
+          </span>
+        </div>
+      )}
       {ver.derivedFrom.length > 0 && (
         <div className="art-derived">
           <span className="faint">溯源</span>
@@ -374,25 +525,26 @@ export function ArtifactPreview({ reqId, record, version: chosen, onVersion, onO
         </div>
       )}
 
-      {result && (
-        <div className={`callout ${result.staleNodes.length ? 'stale' : 'ok'} fade-in`}>
-          {result.staleNodes.length ? <TriangleAlert /> : <Check />}
+      {(result || (finalResult && finalResult.staleNodes.length > 0)) && (
+        <div className={`callout ${(result?.staleNodes.length ?? finalResult?.staleNodes.length ?? 0) ? 'stale' : 'ok'} fade-in`}>
+          {(result?.staleNodes.length ?? finalResult?.staleNodes.length ?? 0) ? <TriangleAlert /> : <Check />}
           <div style={{ minWidth: 0, flex: 1 }}>
             <div className="callout-title">
-              已保存为 v{result.version}
-              {result.staleNodes.length ? ` · ${result.staleNodes.length} 个节点读过旧版本，已标记为过期` : ' · 没有节点受影响'}
+              {result
+                ? `已保存为 v${result.version}${record.final ? `（草稿；下游仍使用最终版 v${record.final.version}）` : result.staleNodes.length ? ` · ${result.staleNodes.length} 个节点读过旧版本，已标记为过期` : ' · 没有节点受影响'}`
+                : `最终版已更新 · ${finalResult!.staleNodes.length} 个下游节点读过旧版本，已标记为过期`}
             </div>
-            {result.staleNodes.length > 0 && (
+            {(result?.staleNodes.length || finalResult?.staleNodes.length) ? (
               <div className="callout-chips">
-                {result.staleNodes.map((n) => (
+                {(result?.staleNodes ?? finalResult?.staleNodes ?? []).map((n) => (
                   <Link key={`${n.runId}/${n.nodeId}`} to={`/run/${n.runId}?node=${encodeURIComponent(n.nodeId)}`} className="chip mono stale-chip">
                     {n.nodeId}
                   </Link>
                 ))}
               </div>
-            )}
+            ) : null}
           </div>
-          <button className="btn btn-ghost btn-sm btn-icon" onClick={() => setResult(null)} aria-label="关闭">
+          <button className="btn btn-ghost btn-sm btn-icon" onClick={() => (setResult(null), setFinalResult(null))} aria-label="关闭">
             <X />
           </button>
         </div>
@@ -420,7 +572,11 @@ export function ArtifactPreview({ reqId, record, version: chosen, onVersion, onO
               </button>
             </div>
             <div className="art-editor-hint faint">
-              {impact === 'semantic' ? '保存后，读过这个产物的节点及其下游会被标记为"过期"，由你决定是否重跑。' : '措辞调整只改表述、不改含义：下游节点不会过期，但已有审批会提示"审批对象已更新"。'}
+              {record.final
+                ? `当前已锁定最终版 v${record.final.version}：保存会创建草稿 v${latest(record).version + 1}，暂不影响下游；确认定稿后再点击「设为最终版」。`
+                : impact === 'semantic'
+                  ? '保存后，读过这个产物的节点及其下游会被标记为"过期"，由你决定是否重跑。'
+                  : '措辞调整只改表述、不改含义：下游节点不会过期，但已有审批会提示"审批对象已更新"。'}
             </div>
           </div>
         ) : content.error ? (

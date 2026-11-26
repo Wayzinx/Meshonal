@@ -17,6 +17,9 @@ import { matchGlob } from '../util/glob.js'
 import { createEngine } from '../engine/index.js'
 import type { AgentProfile, HarnessAdapter, HarnessRequest, LeadAction, LeadTurn, TaskSpec, WorkflowDefinition } from '../types.js'
 import { createLeadRuntime, taskWorkflow, type LeadWorkflowAccess, type TaskRunState } from './index.js'
+import { goalDefinitionHash, updateGoal } from '../goals/service.js'
+import { driveView, pauseGoalDrive, readGoalDrive } from '../goals/drive.js'
+import { readGoal } from '../goals/store.js'
 
 const roots: string[] = []
 afterEach(async () => { await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true }))) })
@@ -50,6 +53,47 @@ async function setup(turns: Array<LeadTurn | Record<string, unknown>>, hooks: { 
   return { root, stores, requirement, profiles, requests, lead, options, message, send }
 }
 const task = (overrides: Partial<TaskSpec> = {}): TaskSpec => ({ role: 'pm', title: '修改 AC-2', instructions: '修改 PRD AC-2', inputs: ['spec/prd.md'], outputs: [{ path: 'spec/prd.md', kind: 'spec' }], writeScope: ['requirements/**/spec/**'], ...overrides })
+
+it('Lead 只可登记当前需求进展，不得改变目标定义、接受交付或越过需求边界', async () => {
+  const command = (id: string, input: Record<string, unknown>): LeadAction => ({ type: 'command', id, input })
+  const actions: LeadAction[] = []
+  const { stores, requirement, send, requests } = await setup([{ reply: '目标核对', actions }])
+  const other = await stores.workspaces.createRequirement({ title: '其他需求' })
+  const actor = { type: 'human', id: 'alice' } as const
+  const goal = await updateGoal(stores, requirement.id, { objective: '真实测试', criteria: [{ text: 'AC-1 测试实际运行' }] }, actor)
+  const otherGoal = await updateGoal(stores, other.id, { objective: '不变' }, actor)
+  actions.push(command('goal.progress', { nextAction: '运行测试' }),
+    command('goal.progress', { requirementId: other.id, nextAction: '越界' }),
+    command('goal.progress', { objective: '伪造目标', nextAction: '越权' }),
+    command('goal.accept', { expectedVersion: goal.version }))
+  const turn = await send()
+  expect(turn?.results.map(({ ok }) => ok)).toEqual([true, false, false, false])
+  expect(turn?.results[1]?.message).toContain('不能操作其他需求')
+  expect(await readGoal(stores, requirement.id)).toMatchObject({ objective: goal.objective, criteria: goal.criteria, nextAction: '运行测试', status: 'active' })
+  expect(await readGoal(stores, other.id)).toEqual(otherGoal)
+  expect(requests[0]?.prompt).toContain('真实测试')
+})
+
+it('排队的 goalTick 复查控制版本；模型在途时改目标也不派发旧动作', async () => {
+  let release!: () => void
+  let entered!: () => void
+  const gate = new Promise<void>((resolve) => { release = resolve })
+  const started = new Promise<void>((resolve) => { entered = resolve })
+  const { stores, requirement, lead } = await setup([{ reply: '派发', actions: [{ type: 'dispatch_task', task: task({ inputs: [], outputs: [], review: false }) }] }], {
+    lead: async () => { entered(); await gate },
+  })
+  const actor = { type: 'human', id: 'alice' } as const
+  const goal = await updateGoal(stores, requirement.id, { objective: '初始目标' }, actor)
+  const drive = driveView(await readGoalDrive(stores, requirement.id))
+  const turn = lead.goalTick(requirement.id, { drive })
+  await started
+  const queued = lead.goalTick(requirement.id, { drive, definitionHash: goalDefinitionHash(goal) })
+  try { await updateGoal(stores, requirement.id, { objective: '更新目标' }, actor) } finally { release() }
+  expect((await turn).results[0]).toMatchObject({ ok: false, message: expect.stringContaining('目标定义已变化') })
+  await pauseGoalDrive(stores, requirement.id, {}, actor)
+  expect((await queued).skipped).toBeTruthy()
+  expect((await stores.runs.list({ requirementId: requirement.id })).map(({ workflowId }) => workflowId)).toEqual(['lead'])
+})
 
 it('前台 resumeTask 保留执行期 rejection，不把运行中状态当作成功返回', async () => {
   const { stores, lead, requirement, message, options } = await setup([])
@@ -229,6 +273,28 @@ it('request_human 建立待办和 attention 卡片，Lead 不能回答或代批'
   await expect(lead.onAttention(item)).rejects.toThrow('必须由人')
   const answered = await stores.attention.answer(item.requestId, { decision: 'approve', by: { type: 'human', id: 'alice' } })
   expect(await lead.onAttention(answered)).toBe(true)
+})
+
+it('Lead 把答过的问题换个说法再问会被拒，拒绝理由带着上次的答复；新问题和重新送审不受影响', async () => {
+  const first = '请回填北京 QA 负责人为 S01 确认同表夹具的脱敏链接或记录编号。（推荐：提供能关联部署、租户和唯一表标识的 QA 回执。）'
+  const again = '请直接粘贴北京 QA 负责人为 S01 确认的同表夹具脱敏链接或记录编号。（推荐：使用能关联部署、租户、唯一表标识的 QA 回执。）'
+  const { stores, requirement, send } = await setup([
+    { reply: '先问', actions: [{ type: 'request_human', to: 'alice', ask: first, form: 'answer' }] },
+    { reply: '没等到答复又问', actions: [{ type: 'request_human', to: 'alice', ask: again, form: 'answer' }] },
+    { reply: '答了还问', actions: [{ type: 'request_human', to: 'alice', ask: again, form: 'answer' },
+      { type: 'request_human', to: 'alice', ask: '回归范围只跑受影响的两个接口，可以吗？', form: 'answer' },
+      { type: 'request_human', to: 'alice', ask: first, form: 'approve' }] },
+  ])
+  const asked = (await send())!.results[0]!
+  expect(asked.ok).toBe(true)
+  const pending = (await send())!.results[0]!
+  expect(pending).toMatchObject({ ok: false, message: expect.stringContaining(`已有待办在等回答（${asked.refs!.requestId}）`) })
+  await stores.attention.answer(asked.refs!.requestId!, { answer: '按推荐来', by: { type: 'human', id: 'alice' } })
+  const results = (await send())!.results
+  expect(results[0]).toMatchObject({ ok: false, message: expect.stringContaining('已经问过并得到答复') })
+  expect(results[0]!.message).toContain('「按推荐来」')
+  expect(results.slice(1).map((result) => result.ok)).toEqual([true, true])
+  expect(await stores.attention.list({ requirementId: requirement.id })).toHaveLength(3)
 })
 
 it('workflow 修改持久化审批基线；重建运行时后批准才应用，记录 Lead 作者与审批人且幂等', async () => {

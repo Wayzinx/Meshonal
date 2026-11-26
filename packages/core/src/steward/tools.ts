@@ -8,6 +8,9 @@ import { createInsights } from '../insights/fs-insights.js'
 import { budgetStatus } from '../insights/budget.js'
 import { addUsage, summarizeUsage } from '../insights/usage.js'
 import { runDelivery } from '../insights/delivery.js'
+import { buildExecutionTrace } from '../insights/execution-trace.js'
+import { loadRunGraph } from '../store/run-graph.js'
+import { analyzeSpaceRsi } from '../rsi/index.js'
 import { scorecards } from '../eval/scorecards.js'
 import { sha256 } from '../util/hash.js'
 import { validateSchema } from '../engine/schema.js'
@@ -334,7 +337,9 @@ export class StewardTools {
         ['spaceId', 'workflowId'],
       ],
       ['get_config', '读取空间配置（已脱敏）：成员与角色（members）、代码仓库（repos）、模型与 harness 路由、预算、知识库绑定等。问「有几个成员 / 谁是什么角色」就用它', { spaceId: str }, ['spaceId']],
-      ['eval_scorecards', '查询成绩单与退化', { spaceId: str }, ['spaceId']],
+      ['eval_scorecards', '查询成绩单与退化，可按 node / recipe / skill 维度分组', { spaceId: str, by: { type: 'string', enum: ['node', 'recipe', 'skill'] } }, ['spaceId']],
+      ['run_trace', '查询单次运行的结构化 Agent 轨迹与卡点诊断（耗时拆解、工具步骤、Harness 切换、空转/失败根因）', { spaceId: str, runId: str }, ['spaceId', 'runId']],
+      ['rsi_report', '跨运行 RSI 卡点挖掘与自我优化诊断报告（框架、路由、流程、Skill、知识库、守卫六维发现与建议）', { spaceId: str }, ['spaceId']],
       ['list_commands', '列出可用命令及参数格式。给 spaceId 时同时返回该空间的命令和 scope=server 的空间管理命令（space.create / space.archive / space.restore / space.delete 等）', { spaceId: str }, []],
       [
         'read_file',
@@ -548,10 +553,39 @@ export class StewardTools {
         data = redactSecrets(space!.stores.config)
         cite('空间设置', links.settings(spaceId!, 'general'))
         break
-      case 'eval_scorecards':
-        data = await scorecards(space!.stores, { by: 'node' })
-        cite('成绩单', `${links.overview(spaceId!)}/eval`)
+      case 'eval_scorecards': {
+        const by = input.by === 'recipe' || input.by === 'skill' ? input.by : 'node'
+        data = await scorecards(space!.stores, { by })
+        cite('成绩单', `${links.overview(spaceId!)}/eval${by === 'node' ? '' : `?by=${by}`}`)
         break
+      }
+      case 'run_trace': {
+        const runId = String(input.runId)
+        const state = await space!.stores.runs.get(runId)
+        if (!state) throw new StewardError(404, `运行不存在：${runId}`)
+        const snap = await space!.stores.runs.getWorkflow(runId)
+        if (!snap) throw new StewardError(404, `运行缺少工作流快照：${runId}`)
+        const [events, records] = await Promise.all([space!.stores.events.read(runId), loadRunGraph(space!.stores, runId)])
+        const trace = buildExecutionTrace(state, events, snap, records)
+        data = {
+          runId: trace.runId, status: trace.status, workflowTitle: trace.workflowTitle,
+          totalMs: trace.totalMs, activeMs: trace.activeMs, waitMs: trace.waitMs,
+          totalTokens: trace.totalTokens, fallbackCount: trace.fallbackCount, toolCallCount: trace.toolCallCount,
+          primaryBottleneck: trace.primaryBottleneck, bottlenecks: trace.bottlenecks.slice(0, 12),
+          nodes: trace.nodes.map((n) => ({
+            nodeId: n.nodeId, title: n.title, role: n.role, status: n.status,
+            activeMs: n.activeMs, waitMs: n.waitMs, tokens: n.tokens, fallbackCount: n.fallbackCount,
+            toolCallCount: n.toolCallCount, summary: n.summary, error: n.error, bottlenecks: n.bottlenecks,
+          })),
+        }
+        cite(`运行轨迹 ${runId}`, `${links.run(spaceId!, runId)}?view=trace`)
+        break
+      }
+      case 'rsi_report': {
+        data = await analyzeSpaceRsi(space!.stores)
+        cite('自我进化报告', `${links.overview(spaceId!)}/eval?tab=rsi`)
+        break
+      }
       case 'list_commands': {
         // 空间管理命令（归档 / 删除空间）不在空间命令表里：一并列出并标 scope，否则管家会以为没有删除空间的办法
         const server = (this.deps.serverCommands?.list() ?? []).map((c) => ({ ...c, scope: 'server' as const }))

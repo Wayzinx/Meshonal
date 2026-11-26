@@ -60,6 +60,9 @@ export async function readArtifactData(store: WorkspaceStore, requirementId: str
   for (const [index, content] of contents.entries()) {
     const path = caseFiles[index]!.path
     if (content === undefined) throw new Error(`清单中的用例产物内容缺失：${requirementId}/${path}`)
+    // 汇总矩阵（自身没有 id、带 cases 数组）不是单条用例：不计入用例也不报错，否则一个矩阵文件会让整个需求页和空间总览 500。
+    // 单条用例缺 id 仍然报错，不静默缩小覆盖率分母。
+    if (isObject(content) && content.id === undefined && Array.isArray(content.cases)) continue
     if (!isObject(content) || typeof content.id !== 'string' || !content.id.trim()
       || (content.covers !== undefined && (!Array.isArray(content.covers) || !content.covers.every((ac) => typeof ac === 'string')))) {
       throw new Error(`用例产物 ${requirementId}/${path} 必须包含 id 和字符串数组 covers（可省略）`)

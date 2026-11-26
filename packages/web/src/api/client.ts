@@ -1,4 +1,4 @@
-import type { ApiError, LeadPresence, RoomMessage, WorkflowConflict } from '@taktflow/core'
+import type { LeadPresence, RoomMessage, WorkflowConflict } from '@taktflow/core'
 import { currentSpaceId, personalSteward } from '../lib/space'
 import { actingUserHeader } from '../lib/acting-user'
 import { whileVisible } from '../lib/visible'
@@ -16,17 +16,8 @@ const auditReason = (body: object, fallback: string): string => {
   return typeof r === 'string' && r.trim() ? r : fallback
 }
 
-export class ApiRequestError extends Error {
-  constructor(
-    readonly status: number,
-    message: string,
-    readonly detail?: unknown,
-    /** 原始响应体（例如知识库发布 409 的 KnowledgePublishResponse）。 */
-    readonly body?: unknown,
-  ) {
-    super(message)
-  }
-}
+import { ApiRequestError, readApiResponse } from './response'
+export { ApiRequestError } from './response'
 
 const enc = encodeURIComponent
 
@@ -79,12 +70,12 @@ export function createHttpSource(base = '/api', space?: string): DataSource {
       signal,
       ...(path === DEVICE_LINK_PATH ? { cache: 'no-store' } as const : {}),
     })
-    const text = await res.text()
-    const data = text ? (JSON.parse(text) as unknown) : undefined
-    if (path !== FEISHU_BINDING_PATH && res.status === 409 && (data as WorkflowConflict | undefined)?.error === 'conflict') throw new WorkflowConflictError(data as WorkflowConflict)
-    if (!res.ok) {
-      const err = data as ApiError | undefined
-      throw new ApiRequestError(res.status, err?.error ?? `${method} ${path} → ${res.status}`, err?.detail, data)
+    let data: unknown
+    try {
+      data = await readApiResponse(res, method, path)
+    } catch (e) {
+      if (path !== FEISHU_BINDING_PATH && e instanceof ApiRequestError && e.status === 409 && (e.body as WorkflowConflict | undefined)?.error === 'conflict') throw new WorkflowConflictError(e.body as WorkflowConflict)
+      throw e
     }
     return data as T
   }
@@ -110,6 +101,7 @@ export function createHttpSource(base = '/api', space?: string): DataSource {
     artifacts: (id) => get(`/requirements/${enc(id)}/artifacts`),
     artifact: (id, path, version) => get(`/requirements/${enc(id)}/artifact${qs({ path, version })}`),
     editArtifact: (id, path, body) => req('PUT', `/requirements/${enc(id)}/artifact${qs({ path })}`, body),
+    setArtifactFinal: (id, path, body) => req('PUT', `/requirements/${enc(id)}/artifact/final${qs({ path })}`, body),
     comments: (id, path) => get(`/requirements/${enc(id)}/comments${qs({ path })}`),
     addComment: (id, body) => req('POST', `/requirements/${enc(id)}/comments`, body),
     trace: (id) => get(`/requirements/${enc(id)}/trace`),
@@ -176,6 +168,10 @@ export function createHttpSource(base = '/api', space?: string): DataSource {
     attributeDefect: (id, defectId) => req('POST', `/requirements/${enc(id)}/defects/${enc(defectId)}/attribute`, { reason: `发起缺陷 ${defectId} 的归因` }),
     confirmDefect: (id, defectId, body) =>
       req('POST', `/requirements/${enc(id)}/defects/${enc(defectId)}/confirm`, { ...body, reason: auditReason(body, body.note?.trim() || `确认缺陷 ${defectId} 的归因${body.attribution ? '（含人工修改）' : ''}`) }),
+    evalSuites: () => get('/eval/suites'),
+    compareEvalSuites: (body) => req('POST', '/eval/suites/compare', body),
+    exportTraceToSuiteCase: (body) => req('POST', '/eval/traces/export-case', body),
+    calibrateEvalJudge: (body) => req('POST', '/eval/calibrate', body),
     workflows: () => get('/workflows'),
     workflow: (id) => get(`/workflows/${enc(id)}`),
     editWorkflow: (id, body) => req('PATCH', `/workflows/${enc(id)}`, body),

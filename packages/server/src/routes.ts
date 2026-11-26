@@ -6,11 +6,12 @@ import { automationRoutes, type AutomationCallbacks } from './automation-routes.
 import { agentRoutes } from './agent-routes.js'
 import { runtimeRoutes, type RuntimeCallbacks } from './runtime-routes.js'
 import { qualityRoutes } from './quality-routes.js'
+import { rsiRoutes } from './rsi-routes.js'
 import { runInsightRoutes } from './run-insight-routes.js'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { isUtf8 } from 'node:buffer'
 import path from 'node:path'
-import { runLiveness, nodeActivity, budgetStatus, qualityMetrics, summarizeUsage, runDelivery, withAttentionStaleness, loadRunGraph, markArtifactEdited, listArtifactHistory, buildRunGraph, stageProgress, createInsights, type ArtifactContent, type AttentionItem, type EventType, type ProjectStores } from '@taktflow/core'
+import { runLiveness, nodeActivity, budgetStatus, qualityMetrics, summarizeUsage, runDelivery, enrichAttentionItems, loadRunGraph, markArtifactEdited, listArtifactHistory, setArtifactFinal, buildRunGraph, stageProgress, createInsights, type ArtifactContent, type AttentionItem, type EventType, type ProjectStores } from '@taktflow/core'
 import { actor, artifactPath, body, HttpError, integer, relativePath, safeId, text } from './http.js'
 import { registerEvalRoutes } from './eval-routes.js'
 import { commandExecutor, m3Routes, type M3Callbacks } from './m3-routes.js'
@@ -32,6 +33,7 @@ import { enqueueTeamJob, teamJobs, teamNodes } from './team-hub.js'
 import { teamRoomRoutes } from './team-room.js'
 import type { TeamAdmissions } from './team-admissions.js'
 import { teamDeviceRoutes } from './team-device-routes.js'
+import { goalRoutes, type GoalCallbacks } from './goal-routes.js'
 
 export interface RequestContext {
   stores: ProjectStores
@@ -44,7 +46,7 @@ export interface RequestContext {
 export type Handler = (context: RequestContext) => Promise<unknown> | unknown
 export const STREAMING = Symbol('streaming')
 
-export function routes(connections: Set<() => void>, onAnswer?: (item: AttentionItem) => void | Promise<void>, catalog: CatalogCallbacks & M3Callbacks & RuntimeCallbacks & AutomationCallbacks & { preview?: PreviewServer; feishu?: { bindings: FeishuBindings; configured: boolean }; teamAdmissions?: TeamAdmissions } = {}, onLeadMention?: LeadMention) {
+export function routes(connections: Set<() => void>, onAnswer?: (item: AttentionItem) => void | Promise<void>, catalog: CatalogCallbacks & M3Callbacks & RuntimeCallbacks & AutomationCallbacks & GoalCallbacks & { preview?: PreviewServer; feishu?: { bindings: FeishuBindings; configured: boolean }; teamAdmissions?: TeamAdmissions } = {}, onLeadMention?: LeadMention) {
   const router = createRouter<Handler>()
   const add = router.add
   const { execute } = commandExecutor(catalog)
@@ -53,6 +55,8 @@ export function routes(connections: Set<() => void>, onAnswer?: (item: Attention
   agentRoutes(add, catalog)
   runtimeRoutes(add, catalog)
   qualityRoutes(add, catalog)
+  goalRoutes(add, catalog)
+  rsiRoutes(add)
   runInsightRoutes(add)
   registerKnowledgeRoutes(add, { connections })
   crudRoutes(add, catalog)
@@ -73,7 +77,7 @@ export function routes(connections: Set<() => void>, onAnswer?: (item: Attention
   add('GET', '/api/requirements/:id', async ({ stores, params }) => {
     const item = await requirement(stores, params.id!)
     const [info, artifacts, runs] = await Promise.all([summary(stores, item), stores.workspaces.listArtifacts(item.id), stores.runs.list({ requirementId: item.id })])
-    return { ...info, artifacts, runs: await runSummaries(stores, runs) }
+    return { ...info, artifacts, runs: await runSummaries(stores, runs, { [item.id]: { primaryWorkflowId: info.primaryWorkflowId, primaryRunId: info.primaryRunId } }) }
   })
   add('GET', '/api/requirements/:id/artifacts', async ({ stores, params }) => {
     await requirement(stores, params.id!)
@@ -102,8 +106,49 @@ export function routes(connections: Set<() => void>, onAnswer?: (item: Attention
       const record = (await listArtifactHistory(stores, params.id!)).find((item) => item.path === path)
       const author = actor(request, stores)
       const ref = await stores.workspaces.writeArtifact({ ref: { workspace: params.id!, path }, content, reason, author, kind: record?.kind ?? 'other', title: record?.title, tags: record?.tags })
-      const staleNodes = ref.version === record?.versions.at(-1)?.version ? [] : await markArtifactEdited(stores, ref, author, reason, input.impact as 'cosmetic' | 'semantic' | undefined)
+      // 已锁定最终版时，保存新草稿版本不立即让依赖最终版的下游节点过期；重新设为最终版时再触发下游更新。
+      const effectiveImpact = record?.final ? 'cosmetic' : (input.impact as 'cosmetic' | 'semantic' | undefined)
+      const staleNodes = ref.version === record?.versions.at(-1)?.version ? [] : await markArtifactEdited(stores, ref, author, reason, effectiveImpact)
       return { version: ref.version, staleNodes }
+    })
+  })
+  add('PUT', '/api/requirements/:id/artifact/final', async ({ stores, params, url, request }) => {
+    await requirement(stores, params.id!)
+    const path = artifactPath(url.searchParams.get('path'))
+    const input = await body(request)
+    const rawVersion = input.version
+    if (rawVersion !== null && (typeof rawVersion !== 'number' || !Number.isSafeInteger(rawVersion) || rawVersion < 1)) {
+      throw new HttpError(400, 'version 必须是正整数或 null')
+    }
+    if (input.slot !== undefined && (typeof input.slot !== 'string' || !input.slot.trim())) {
+      throw new HttpError(400, 'slot 必须是非空字符串')
+    }
+    if (input.reason !== undefined && typeof input.reason !== 'string') {
+      throw new HttpError(400, 'reason 必须是字符串')
+    }
+    return serialize(stores.projectDir, async () => {
+      const author = actor(request, stores)
+      const reason = typeof input.reason === 'string' && input.reason.trim()
+        ? input.reason.trim()
+        : rawVersion === null ? `取消 ${path} 的最终版标记` : `标记 ${path} v${rawVersion} 为最终版`
+      let result: Awaited<ReturnType<typeof setArtifactFinal>>
+      try {
+        result = await setArtifactFinal(stores, {
+          workspace: params.id!,
+          path,
+          version: rawVersion,
+          slot: typeof input.slot === 'string' ? input.slot.trim() : undefined,
+          actor: author,
+          reason,
+        })
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error)
+        throw new HttpError(message.includes('不存在') ? 404 : 400, message)
+      }
+      const staleNodes = rawVersion === null
+        ? []
+        : await markArtifactEdited(stores, { workspace: params.id!, path, version: rawVersion }, author, reason, 'semantic')
+      return { ...result, staleNodes }
     })
   })
   add('GET', '/api/requirements/:id/comments', async ({ stores, params, url }) => {
@@ -181,14 +226,15 @@ export function routes(connections: Set<() => void>, onAnswer?: (item: Attention
   add('GET', '/api/attention', async ({ stores, url }) => {
     const pending = url.searchParams.get('pending')
     if (pending !== null && pending !== '0' && pending !== '1') throw new HttpError(400, 'pending 必须是 0 或 1')
-    return withAttentionStaleness(stores, await stores.attention.list({ pending: pending === '1' }))
+    return enrichAttentionItems(stores, await stores.attention.list({ pending: pending === '1' }))
   })
   add('POST', '/api/attention/:requestId', async ({ stores, params, request }) => {
     const input = await body(request)
     const decision = input.decision === undefined ? undefined : text(input.decision, 'decision')
     const answer = input.answer === undefined ? undefined : text(input.answer, 'answer')
+    const note = input.note === undefined ? undefined : text(input.note, 'note')
     if (decision === undefined && answer === undefined) throw new HttpError(400, 'decision 或 answer 至少填写一项')
-    const item = await execute(stores, request, 'attention.answer', { requestId: params.requestId, decision, answer }, typeof input.reason === 'string' ? input.reason : '人工回答待办') as AttentionItem
+    const item = await execute(stores, request, 'attention.answer', { requestId: params.requestId, decision, answer, ...(note === undefined ? {} : { note }) }, typeof input.reason === 'string' ? input.reason : '人工回答待办') as AttentionItem
     // 接入运行时命令后，attention.answer 已负责续跑；回调只用于没有运行时的存储模式。
     if (!catalog.getCommands && item.kind !== 'assumption') await onAnswer?.(item)
     return item

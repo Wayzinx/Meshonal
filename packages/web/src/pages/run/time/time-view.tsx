@@ -10,7 +10,7 @@ import { fmtDuration, fmtTime, fmtTokens } from '../../../lib/format'
 import { prefersReducedMotion } from '../../../lib/motion'
 import { setQuery } from '../../../lib/router'
 import { NODE_STATUS, toneVar } from '../../../lib/status'
-import { clampPan, pct, tickLabel, ticks, zoomAround, type Window } from './scale'
+import { clampPan, createAxisMapper, tickLabel, ticks, zoomAround, type AxisMapper, type IdleGapRange, type Window } from './scale'
 import './time-view.css'
 
 /**
@@ -162,6 +162,12 @@ function TimeBody({ tl, detail, selected }: { tl: RunTimeline; detail: RunDetail
   const full: Window = [startMs - pad, endMs + pad * (live ? 1.5 : 1)]
   const [zoom, setZoom] = useState<Window | null>(null)
   const view = useTweenWindow(zoom ?? full)
+  const rawGaps = useMemo<IdleGapRange[]>(
+    () => (tl.idleGaps ?? []).map((g) => ({ start: Date.parse(g.start), end: Date.parse(g.end), durationMs: g.durationMs, reason: g.reason, nodeId: g.nodeId })),
+    [tl.idleGaps],
+  )
+  const [compressGaps, setCompressGaps] = useState(true)
+  const mapper = useMemo(() => createAxisMapper(view, rawGaps, compressGaps && !zoom), [view, rawGaps, compressGaps, zoom])
   const [open, setOpen] = useState<Set<string>>(() => new Set(tl.lanes.filter((l) => l.invocations?.some((v) => v.fallbackIndex)).map((l) => l.nodeId)))
   const rows = useMemo(() => buildRows(tl, detail, open, now), [tl, detail, open, now])
   const [hover, setHover] = useState<Hover | null>(null)
@@ -178,7 +184,8 @@ function TimeBody({ tl, detail, selected }: { tl: RunTimeline; detail: RunDetail
 
   const tAt = (clientX: number) => {
     const r = trackRef.current!.getBoundingClientRect()
-    return view[0] + ((clientX - r.left) / r.width) * (view[1] - view[0])
+    const p = ((clientX - r.left) / Math.max(1, r.width)) * 100
+    return mapper.fromPct(p)
   }
 
   // 滚轮：Shift / 横向手势平移，⌘ / Ctrl 缩放；普通纵向滚动交给浏览器（上下翻泳道）。React 的 wheel 是 passive，只能原生监听
@@ -263,9 +270,14 @@ function TimeBody({ tl, detail, selected }: { tl: RunTimeline; detail: RunDetail
 
   const first = Math.max(0, Math.floor(scroll.top / ROW) - OVERSCAN)
   const last = Math.min(rows.length, Math.ceil((scroll.top + scroll.h) / ROW) + OVERSCAN)
-  const { step, at: tickAt } = ticks(view, trackW)
-  const nowPct = live ? pct(now, view) : undefined
+  const { step, at: rawTicks } = ticks(view, trackW)
+  // 压缩空窗时，丢弃落在压缩槽内的冗余刻度，保证刻度清晰不重叠
+  const tickAt = mapper.compressed
+    ? rawTicks.filter((t) => !mapper.gaps.some((g) => t > g.start && t < g.end))
+    : rawTicks
+  const nowPct = live ? mapper.toPct(now) : undefined
   const hovered = hover?.lane.nodeId
+  const viewSpan = view[1] - view[0]
 
   return (
     <div className={`tv-main${entering ? ' is-enter' : ''}`} style={{ '--tv-label': `${LABEL_W}px`, '--tv-row': `${ROW}px` } as CSSProperties} onDoubleClick={() => setZoom(null)}>
@@ -277,13 +289,37 @@ function TimeBody({ tl, detail, selected }: { tl: RunTimeline; detail: RunDetail
               复位
             </button>
           ) : (
-            <span className="faint">整次运行 · {fmtDuration(endMs - startMs)}</span>
+            <span className="faint" title={`总跨度 ${fmtDuration(endMs - startMs)}`}>
+              {tl.activeMs ? `执行 ${fmtDuration(tl.activeMs)}` : fmtDuration(endMs - startMs)}
+              {tl.waitMs && tl.waitMs > 60_000 ? ` · 等 ${fmtDuration(tl.waitMs)}` : ''}
+            </span>
+          )}
+          {rawGaps.length > 0 && !zoom && (
+            <button
+              type="button"
+              className={`btn btn-xs${compressGaps ? ' btn-primary' : ''}`}
+              onClick={() => setCompressGaps((v) => !v)}
+              title="折叠超过 2 分钟的人工等待/空闲空窗，让真实 Agent 执行清晰展开"
+              style={{ marginLeft: 'auto' }}
+            >
+              {compressGaps ? '已压空窗' : '真实比例'}
+            </button>
           )}
         </div>
         <div className="tv-axis-track" ref={trackRef}>
           {tickAt.map((t) => (
-            <span key={t} className="tv-tick mono num" style={{ left: `${pct(t, view)}%` }}>
-              {tickLabel(t, step)}
+            <span key={t} className="tv-tick mono num" style={{ left: `${mapper.toPct(t)}%` }}>
+              {tickLabel(t, step, viewSpan)}
+            </span>
+          ))}
+          {mapper.gaps.map((g, idx) => (
+            <span
+              key={`gap-tag-${idx}`}
+              className="tv-gap-tag mono"
+              style={{ left: `${g.leftPct}%`, width: `${g.widthPct}%` }}
+              title={`${g.reason === 'human_wait' ? '人工等待' : '空闲空窗'} ${fmtDuration(g.durationMs)}（点击「已压空窗」切回真实墙钟比例）`}
+            >
+              ⋯ {fmtDuration(g.durationMs)}
             </span>
           ))}
           {nowPct !== undefined && nowPct >= 0 && nowPct <= 100 && (
@@ -297,7 +333,10 @@ function TimeBody({ tl, detail, selected }: { tl: RunTimeline; detail: RunDetail
         <div className="tv-rows" style={{ height: rows.length * ROW }} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerLeave={() => !drag.current && setHover(null)}>
           <div className="tv-grid" aria-hidden>
             {tickAt.map((t) => (
-              <i key={t} style={{ left: `${pct(t, view)}%` }} />
+              <i key={t} style={{ left: `${mapper.toPct(t)}%` }} />
+            ))}
+            {mapper.gaps.map((g, idx) => (
+              <span key={`gap-band-${idx}`} className="tv-gap-band" style={{ left: `${g.leftPct}%`, width: `${g.widthPct}%` }} />
             ))}
             {nowPct !== undefined && nowPct >= 0 && nowPct <= 100 && <b className="tv-now" style={{ left: `${nowPct}%` }} />}
             {brush && <span className="tv-brush" style={{ left: brush.a, width: brush.b - brush.a }} />}
@@ -310,6 +349,7 @@ function TimeBody({ tl, detail, selected }: { tl: RunTimeline; detail: RunDetail
                 row={row}
                 i={i}
                 view={view}
+                mapper={mapper}
                 now={now}
                 hovered={row.type !== 'stage' && row.lane.nodeId === hovered}
                 selected={row.type !== 'stage' && row.lane.nodeId === selected}
@@ -324,13 +364,13 @@ function TimeBody({ tl, detail, selected }: { tl: RunTimeline; detail: RunDetail
           })}
         </div>
       </div>
-      <ContextChart tl={tl} view={view} hovered={hovered} width={trackW} />
+      <ContextChart tl={tl} mapper={mapper} hovered={hovered} width={trackW} />
       {hover && <Tip hover={hover} now={now} />}
     </div>
   )
 }
 
-function RowView({ row, i, view, now, hovered, selected, onToggle }: { row: Row; i: number; view: Window; now: number; hovered: boolean; selected: boolean; onToggle: (id: string) => void }) {
+function RowView({ row, i, view, mapper, now, hovered, selected, onToggle }: { row: Row; i: number; view: Window; mapper: AxisMapper; now: number; hovered: boolean; selected: boolean; onToggle: (id: string) => void }) {
   const style = { top: i * ROW, '--row': Math.min(i, 14) } as CSSProperties
   if (row.type === 'stage') {
     return (
@@ -339,7 +379,7 @@ function RowView({ row, i, view, now, hovered, selected, onToggle }: { row: Row;
           <span className="tv-stage-idx mono">{String(row.index).padStart(2, '0')}</span>
           <span className="truncate">{row.title}</span>
         </div>
-        <div className="tv-track">{row.span && <span className="tv-stage-span" style={spanStyle(row.span[0], row.span[1], view)} />}</div>
+        <div className="tv-track">{row.span && <span className="tv-stage-span" style={spanStyle(row.span[0], row.span[1], mapper)} />}</div>
       </div>
     )
   }
@@ -365,24 +405,25 @@ function RowView({ row, i, view, now, hovered, selected, onToggle }: { row: Row;
             {row.expandable && (lane.invocations!.some((v) => v.fallbackIndex) ? <span className="tv-fb" title="这个节点中途换过 harness（fallback）">换 harness</span> : <span className="tv-calls" title="这个节点执行过多次（重试或循环的不同轮次）">×{lane.invocations!.length}</span>)}
           </>
         ) : (
-          <span className="tv-inv-label truncate">
+          <span className="tv-inv-label truncate" title={`${row.inv.role ?? ''}${row.inv.round ? ` 第 ${row.inv.round} 轮` : ''} · ${row.inv.harness}${row.inv.model ? ` · ${row.inv.model}` : ''}`}>
             <i style={{ background: harnessHue(row.inv.harness) }} />
-            {row.inv.fallbackIndex ? `fallback ${row.inv.fallbackIndex}` : `第 ${row.inv.attempt ?? row.n + 1} 次`} · <span className="mono">{row.inv.harness}</span>
+            {row.inv.role && row.inv.role !== 'producer' ? `${row.inv.role}${row.inv.round ? ` R${row.inv.round}` : ''} · ` : ''}
+            {row.inv.fallbackIndex ? `备用#${row.inv.fallbackIndex}` : `第${row.inv.attempt ?? row.n + 1}次`} · <span className="mono">{row.inv.harness}</span>
             {row.inv.outcome === 'error' && <b className="tv-inv-err">出错</b>}
           </span>
         )}
       </div>
       <div className="tv-track">
-        {row.type === 'inv' && <span className="tv-inv-span" style={{ ...spanStyle(Date.parse(row.inv.start), end(row.inv, now), view), '--inv': harnessHue(row.inv.harness) } as CSSProperties} />}
+        {row.type === 'inv' && <span className="tv-inv-span" style={{ ...spanStyle(Date.parse(row.inv.start), end(row.inv, now), mapper), '--inv': harnessHue(row.inv.harness) } as CSSProperties} />}
         {ordered.map(({ s, k }) => {
           const a = Date.parse(s.start)
           const b = end(s, now)
           if (b < view[0] || a > view[1]) return null
-          if (s.kind === 'compact') return <span key={k} data-seg={k} className="tv-seg tv-compact" style={{ left: `${pct(a, view)}%` }} />
-          return <span key={k} data-seg={k} className={`tv-seg tv-${s.kind}${s.long ? ' is-long' : ''}${s.ok === false ? ' is-fail' : ''}${!s.end ? ' is-live' : ''}${s.kind === 'run' && row.type === 'lane' && row.status === 'failed' ? ' is-failed' : ''}`} style={spanStyle(a, b, view)} />
+          if (s.kind === 'compact') return <span key={k} data-seg={k} className="tv-seg tv-compact" style={{ left: `${mapper.toPct(a)}%` }} />
+          return <span key={k} data-seg={k} className={`tv-seg tv-${s.kind}${s.long ? ' is-long' : ''}${s.ok === false ? ' is-fail' : ''}${!s.end ? ' is-live' : ''}${s.kind === 'run' && row.type === 'lane' && row.status === 'failed' ? ' is-failed' : ''}`} style={spanStyle(a, b, mapper)} />
         })}
         {row.type === 'lane' && !row.open && lane.invocations?.filter((v) => v.fallbackIndex).map((inv) => (
-          <span key={inv.id} className="tv-switch" style={{ left: `${pct(Date.parse(inv.start), view)}%` }} title={`换到 ${inv.harness}`}>
+          <span key={inv.id} className="tv-switch" style={{ left: `${mapper.toPct(Date.parse(inv.start))}%` }} title={`换到 ${inv.harness}`}>
             <b>{inv.harness}</b>
           </span>
         ))}
@@ -394,9 +435,9 @@ function RowView({ row, i, view, now, hovered, selected, onToggle }: { row: Row;
 const z = (s: Seg) => (s.kind === 'queue' ? 0 : s.kind === 'run' || s.kind === 'wait' ? 1 : s.kind === 'tool' ? 2 : 3)
 
 /** 段落位置用百分比；最小宽度 2px，免得一闪而过的工具步骤看不见。 */
-function spanStyle(a: number, b: number, view: Window): CSSProperties {
-  const l = Math.max(-1, pct(a, view))
-  const r = Math.min(101, pct(b, view))
+function spanStyle(a: number, b: number, mapper: AxisMapper): CSSProperties {
+  const l = Math.max(-1, mapper.toPct(a))
+  const r = Math.min(101, mapper.toPct(b))
   return { left: `${l}%`, width: `max(2px, ${Math.max(0, r - l)}%)` }
 }
 
@@ -451,7 +492,7 @@ function Tip({ hover, now }: { hover: Hover; now: number }) {
 
 // ---------------------------------------------------------------- 上下文曲线
 
-function ContextChart({ tl, view, hovered, width }: { tl: RunTimeline; view: Window; hovered?: string; width: number }) {
+function ContextChart({ tl, mapper, hovered, width }: { tl: RunTimeline; mapper: AxisMapper; hovered?: string; width: number }) {
   const lanes = useMemo(() => new Map(tl.lanes.map((l) => [l.nodeId, l])), [tl])
   const [pick, setPick] = useState<{ x: number; y: number; nodeId: string; at: number; tokens: number; window?: number } | null>(null)
   const ctx = tl.context.filter((c) => c.points.length > 1)
@@ -467,7 +508,7 @@ function ContextChart({ tl, view, hovered, width }: { tl: RunTimeline; view: Win
   const unknown = ctx.filter((c) => c.window === undefined).length
   const yMax = Math.max(...windows, ...ctx.flatMap((c) => c.points.map((p) => p.tokens))) * 1.08
   const H = CTX_H - 22
-  const x = (t: number) => ((t - view[0]) / (view[1] - view[0])) * width
+  const x = (t: number) => (mapper.toPct(t) / 100) * width
   const y = (v: number) => 6 + (1 - v / yMax) * (H - 6)
   const path = (pts: Array<{ at: string; tokens: number }>) => pts.map((p, i) => `${i ? 'L' : 'M'}${x(Date.parse(p.at)).toFixed(1)} ${y(p.tokens).toFixed(1)}`).join('')
   /** 超过窗口 80% 的折线段（相邻两点有一个超过就算）。 */

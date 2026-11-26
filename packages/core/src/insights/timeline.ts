@@ -1,10 +1,20 @@
 import type { RunTimeline } from '../api.js'
 import type { EventEnvelope, EventPayloads, RunState, WorkflowSnapshot } from '../types.js'
 import { buildRunGraph } from './graph.js'
+import { computeIdleGaps } from './execution-trace.js'
 
 type Segment = RunTimeline['lanes'][number]['segments'][number]
 export function runTimeline(state: RunState, events: EventEnvelope[], snapshot: WorkflowSnapshot, now = Date.now()): RunTimeline {
   const timeline: RunTimeline = { start: state.startedAt, end: state.endedAt, lanes: [], context: [] }
+  const checkpoints = new Map<string, { role: string; round?: number }>()
+  for (const event of events) {
+    if (event.type === 'checkpoint.scheduled') {
+      const data = event.data as EventPayloads['checkpoint.scheduled']
+      checkpoints.set(data.id, { role: data.role, round: data.round })
+    }
+  }
+  const activeIntervals: Array<[number, number]> = []
+  const waitIntervals: Array<{ start: number; end: number; nodeId?: string }> = []
   for (const node of buildRunGraph(snapshot, state).nodes) {
     const lane: RunTimeline['lanes'][number] = { nodeId: node.id, title: node.title, kind: node.kind, stage: node.stage, parent: node.parent, segments: [], invocations: [] }
     const context: RunTimeline['context'][number] = { nodeId: node.id, points: [], compactions: [] }
@@ -32,7 +42,12 @@ export function runTimeline(state: RunState, events: EventEnvelope[], snapshot: 
           const data = event.data as EventPayloads['invocation.started']
           invocationId = data.id
           if (active?.kind === 'run') open('run', event)
-          lane.invocations!.push({ id: data.id, harness: data.harness, model: data.model.reported, start: event.ts })
+          const cp = data.checkpointId ? checkpoints.get(data.checkpointId) : undefined
+          lane.invocations!.push({
+            id: data.id, harness: data.harness, model: data.model.reported, start: event.ts,
+            attempt: data.attempt, fallbackIndex: data.fallbackIndex,
+            role: cp?.role ?? data.role, agentRole: data.agentRole, round: cp?.round, checkpointId: data.checkpointId,
+          })
           break
         }
         case 'invocation.finished': {
@@ -72,10 +87,33 @@ export function runTimeline(state: RunState, events: EventEnvelope[], snapshot: 
         }
       }
     }
-    for (const segment of lane.segments) if (segment.kind === 'tool') segment.long = (segment.end ? Date.parse(segment.end) : now) - Date.parse(segment.start) >= 15_000
+    for (const segment of lane.segments) {
+      const s = Date.parse(segment.start)
+      const e = segment.end ? Date.parse(segment.end) : now
+      if (segment.kind === 'tool') segment.long = e - s >= 15_000
+      if (Number.isFinite(s) && Number.isFinite(e) && e > s) {
+        if (segment.kind === 'run' || segment.kind === 'tool' || segment.kind === 'compact') activeIntervals.push([s, e])
+        else if (segment.kind === 'wait') waitIntervals.push({ start: s, end: e, nodeId: node.id })
+      }
+    }
     if (!lane.invocations!.length) delete lane.invocations
     timeline.lanes.push(lane)
     if (context.points.length || context.compactions.length) timeline.context.push(context)
   }
+  const idleGaps = computeIdleGaps(state.startedAt, state.endedAt, activeIntervals, waitIntervals, now)
+  const mergeLen = (ranges: Array<[number, number]>) => {
+    const sorted = ranges.filter(([a, b]) => b > a).sort((a, b) => a[0] - b[0])
+    let total = 0; let cur: [number, number] | undefined
+    for (const [a, b] of sorted) {
+      if (!cur) cur = [a, b]
+      else if (a <= cur[1]) cur[1] = Math.max(cur[1], b)
+      else { total += cur[1] - cur[0]; cur = [a, b] }
+    }
+    if (cur) total += cur[1] - cur[0]
+    return total
+  }
+  timeline.activeMs = mergeLen(activeIntervals)
+  timeline.waitMs = mergeLen(waitIntervals.map((w) => [w.start, w.end]))
+  if (idleGaps.length) timeline.idleGaps = idleGaps
   return timeline
 }

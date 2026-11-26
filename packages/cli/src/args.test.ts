@@ -35,6 +35,8 @@ describe('CLI 参数', () => {
     expect(parseAnswerOptions({ ...options, reject: true })).toEqual({ decision: 'reject' })
     expect(parseAnswerOptions({ ...options, answer: 'text' })).toEqual({ answer: 'text' })
     expect(parseAnswerOptions({ ...options, choice: 'x' })).toEqual({ decision: 'choice', answer: 'x' })
+    expect(parseAnswerOptions({ ...options, choice: 'x', note: '修复 MR !1' })).toEqual({ decision: 'choice', answer: 'x', note: '修复 MR !1' })
+    expect(() => parseAnswerOptions({ ...options, approve: true, note: '同意' })).toThrow('--note 只能和 --choice 一起用')
   })
   it('按实际待办表单校验，拒绝非法 choice 和跨表单回答', () => {
     const item: AttentionItem = { requestId: 'q', runId: 'r', nodeId: 'n', requirementId: 'REQ-001', ask: '?', form: 'choice', choices: ['a', 'b'], createdAt: '' }

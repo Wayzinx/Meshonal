@@ -4,13 +4,36 @@
  */
 const SETTINGS = '「空间设置 › 模型与 Harness」'
 const KINDS: Array<[RegExp, string, string]> = [
+  [/Process timeout after \d+ms/i, '调用超时', '稍后重试，或调大节点的 timeoutMs'],
   [/failed to authenticate|authentication[_\s-]?(?:error|failed|required)|\boauth|unauthori[sz]ed|\b401\b|\bsign[\s-]?in\b|not logged in|log[\s-]?in required|invalid (?:api[\s_-]?key|x-api-key|credentials?)|missing api[\s_-]?key|api[\s_-]?key (?:is )?(?:missing|invalid|not set)|登录已?过期|未登录|请先?登录|认证失败|鉴权失败/i,
     '登录或认证失败', `在本机重新登录该 harness，或到${SETTINGS}检查密钥；也可以给角色配置 fallback 换一个 harness`],
-  [/\b429\b|rate[\s_-]?limit|quota|usage limit|额度|限流/i, '额度用完或被限流', `稍后重试，或到${SETTINGS}给角色换一个 harness / 模型`],
+  // 并发上限（Concurrency limit exceeded for user）是按账号限流：同一把密钥被别的会话占满时出现，稍后即可恢复。
+  [/\b429\b|rate[\s_-]?limit|concurren(?:cy|t)[\s_-]?(?:limit|requests?)|too many requests|quota|usage limit|额度|限流/i, '额度用完或被限流', `稍后重试，或到${SETTINGS}给角色换一个 harness / 模型`],
   [/\b5(?:02|03|29)\b|overloaded|service unavailable|bad gateway/i, '服务暂不可用', `稍后重试，或到${SETTINGS}给角色换一个 harness / 模型`],
+  [/incomplete codex stream|missing terminal turn\.completed|unexpected eof|stream (?:closed|ended|aborted|interrupted|disconnected)|econnreset|etimedout|socket hang up|fetch failed/i,
+    '服务连接中断', `稍后重试，或到${SETTINGS}给角色配置备用 harness / 模型`],
+  [/provider request failed|check address, credentials and request configuration|不支持 provider 协议/i,
+    'Provider 配置或服务不可用', `到${SETTINGS}核对 Provider 协议与地址，或切到其他可用 harness`],
   [/Process error:|Process setup failed|\bspawn\b.*\b(?:ENOENT|EACCES)\b|command not found/i, '进程启动失败', `检查该 harness 是否已安装、可执行，${SETTINGS}会标出不可用的 harness`],
   [/timeout|timed out/i, '调用超时', '稍后重试，或调大节点的 timeoutMs'],
 ]
+
+export interface HarnessCircuitPolicy {
+  threshold: number
+  cooldownMs: number
+}
+
+/** 认证/协议/进程缺失属于硬故障，首错即短熔断避免同一次运行反复撞墙；502/断流/限流允许连续失败 3 次后短熔断。 */
+export function circuitPolicyForKind(kind: string): HarnessCircuitPolicy {
+  if (kind === '登录或认证失败' || kind === '进程启动失败' || kind === 'Provider 配置或服务不可用') {
+    return { threshold: 1, cooldownMs: 15 * 60_000 }
+  }
+  return { threshold: 3, cooldownMs: 3 * 60_000 }
+}
+/** 过一会儿自己会恢复的环境失败：值得原地等待后重试；登录、配置、进程缺失等了也没用，超时重跑代价高，都不算。 */
+export function isTransientEnvFailure(kind: string): boolean {
+  return kind === '额度用完或被限流' || kind === '服务暂不可用' || kind === '服务连接中断'
+}
 const HINT = '\n处理建议：'
 
 /** 环境类失败的类别；不是环境问题（含业务失败）时返回 undefined。 */

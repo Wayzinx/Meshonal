@@ -41,6 +41,7 @@ export function RequirementHeader({ id, detail: r, status, onChanged }: { id: st
   const nameOf = (m?: string) => members.find((x) => x.id === m)?.name ?? m
   const longDesc = (r?.description?.split('\n').length ?? 0) > 3 || (r?.description?.length ?? 0) > 220
   const cancelled = r ? cancelledRunOf(r) : undefined
+  const mainRunId = r?.primaryRunId ?? (r?.latestRunId && (!r.primaryWorkflowId || r.runs.find((x) => x.runId === r.latestRunId)?.workflowId === r.primaryWorkflowId) ? r.latestRunId : undefined)
 
   return (
     <>
@@ -78,14 +79,14 @@ export function RequirementHeader({ id, detail: r, status, onChanged }: { id: st
         )}
         <span style={{ flex: 1 }} />
         {r?.members && <AvatarStack names={r.members} />}
-        <DeliveryButton runId={r?.latestRunId} />
-        {r?.latestRunId && (
-          <Link to={`/run/${r.latestRunId}`} className="btn btn-sm">
+        <DeliveryButton runId={mainRunId} />
+        {mainRunId && (
+          <Link to={`/run/${mainRunId}`} className="btn btn-sm">
             <Play />
-            最近运行
+            主流程运行
           </Link>
         )}
-        {r && !r.latestRunId && r.status !== 'archived' && r.status !== 'delivered' && <StartRunButton r={r} onChanged={onChanged} />}
+        {r && !mainRunId && r.status !== 'archived' && r.status !== 'delivered' && <StartRunButton r={r} onChanged={onChanged} label="启动主流程" />}
         {r && <RequirementActions r={r} onChanged={onChanged} />}
       </div>
       <h1 className="req-h1 rh-h1" style={{ viewTransitionName: vtName('req', id) }}>

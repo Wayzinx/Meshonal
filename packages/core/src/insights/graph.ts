@@ -2,6 +2,7 @@ import type { GraphEdge, GraphNode, RunDetail, StageProgress } from '../api.js'
 import type { EventEnvelope, RunState, SnapshotNode, WorkflowSnapshot } from '../types.js'
 import { nodeUsage } from './usage.js'
 import type { RunGraphNode } from '../store/run-graph.js'
+import { buildExecutionTrace } from './execution-trace.js'
 
 export function buildRunGraph(snapshot: WorkflowSnapshot, state: RunState, records: RunGraphNode[] = [], events?: EventEnvelope[]): RunDetail['graph'] {
   const usage = events === undefined ? undefined : nodeUsage(events, state.runId)
@@ -112,8 +113,32 @@ export function buildRunGraph(snapshot: WorkflowSnapshot, state: RunState, recor
   }
   for (const node of nodes.values()) {
     const runtime = state.nodes[node.id]
-    Object.assign(node, { revision: runtime?.revision, round: runtime?.round, reworks: runtime?.reworks,
-      goal: definitions.get(node.id)?.goal, summary: runtime?.summary })
+    Object.assign(node, {
+      revision: runtime?.revision,
+      round: runtime?.round,
+      reworks: runtime?.reworks,
+      goal: definitions.get(node.id)?.goal,
+      summary: runtime?.summary,
+      ...(runtime?.startedAt ? { startedAt: runtime.startedAt } : {}),
+      ...(runtime?.endedAt ? { endedAt: runtime.endedAt } : {}),
+      ...(runtime?.error ? { error: runtime.error } : {}),
+    })
+  }
+  if (events !== undefined) {
+    // 传入完整事件时附带耗时、工具调用数、fallback 次数与主瓶颈标签（buildExecutionTrace 内部不传 events，不会递归）。
+    const trace = buildExecutionTrace(state, events, snapshot, records)
+    for (const tn of trace.nodes) {
+      const node = nodes.get(tn.nodeId)
+      if (!node) continue
+      node.activeMs = tn.activeMs
+      node.waitMs = tn.waitMs
+      node.fallbackCount = tn.fallbackCount
+      node.toolCallCount = tn.toolCallCount
+      node.longStepCount = tn.longStepCount
+      if (!node.summary && tn.summary) node.summary = tn.summary
+      const top = tn.bottlenecks.find((b) => b.severity === 'critical' || b.severity === 'warn')
+      if (top) node.bottleneck = { kind: top.kind, label: top.summary, severity: top.severity as 'warn' | 'critical' }
+    }
   }
   return { nodes: [...nodes.values()], edges: [...edges.values()] }
 }

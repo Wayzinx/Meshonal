@@ -1,6 +1,7 @@
 import { captureRewindPoint, captureNodeChanges } from '../insights/changes.js'
 import { reconcileAssumptions } from '../attention/timebox.js'
 import { join, relative } from 'node:path'
+import { sha256 } from '../util/hash.js'
 import type { AttentionItem, EngineDeps } from '../interfaces.js'
 import type { Actor, AgentNodeDef, ArtifactRef, FailureRecord, EventPayloads, HumanNodeDef, NodeContext, NodeDef, NodeState, PlannedItem, RunState, WorkflowDefinition } from '../types.js'
 import { readJsonFile, writeFileAtomic } from '../store/fs-utils.js'
@@ -49,6 +50,7 @@ export class Runtime implements HarnessHost {
   private readonly retryFingerprints: Record<string, string> = {}
   private readonly failureHistory: Record<string, FailureRecord[]> = {}
   private readonly lessonRecalls = new Map<string, Awaited<ReturnType<NonNullable<EngineDeps['lessons']>['recall']>>>()
+  private readonly scoredLessons = new Map<string, Set<string>>()
   private saves = Promise.resolve()
   private readonly restarting = new Set<string>()
   private readonly attempts: Record<string, number> = {}
@@ -264,7 +266,7 @@ export class Runtime implements HarnessHost {
       return
     }
     if (entry.def.kind === 'review') { await answerReview(this, entry, item); await this.save(); return }
-    const answer = { decision: item.decision, answer: item.handedBack ? `未获回答，按假设：${item.answer}` : item.answer, ...(item.handedBack ? { handedBack: true } : {}) }
+    const answer = { decision: item.decision, answer: item.handedBack ? `未获回答，按假设：${item.answer}` : item.answer, ...(item.note ? { note: item.note } : {}), ...(item.handedBack ? { handedBack: true } : {}) }
     ns.result = entry.def.kind === 'judge' ? { ...ns.result as object, ...answer } : answer
     if (item.decision === 'cancelled') {
       ns.status = 'cancelled'
@@ -275,7 +277,45 @@ export class Runtime implements HarnessHost {
       ns.error = '人工拒绝'
       ns.endedAt = this.timestamp()
       await this.emit('node.failed', { error: ns.error, attempt: ns.attempts }, ns.id, actor)
-    } else await this.finish(entry, actor)
+    } else {
+      if (entry.def.kind === 'human') await this.persistHumanDecision(entry, item, actor)
+      await this.finish(entry, actor)
+    }
+  }
+  /** 人工确认 / 回答通过后自动物化为 decisions/human/<runId>/<nodeId>.json，避免下游依赖 decisions/** 报缺输入或读到旧 manifest。 */
+  private async persistHumanDecision(entry: Entry, item: AttentionItem, actor: Actor): Promise<void> {
+    const ns = this.state.nodes[entry.def.id]!
+    const safeNode = entry.def.id.replace(/[^a-zA-Z0-9._-]+/g, '__')
+    const path = `decisions/human/${this.state.runId}/${safeNode}.json`
+    const content = `${JSON.stringify({
+      schema: 'taktflow.human-decision',
+      version: 1,
+      requirementId: this.state.requirementId,
+      runId: this.state.runId,
+      nodeId: entry.def.id,
+      requestId: item.requestId,
+      form: item.form,
+      question: item.ask,
+      decision: item.decision,
+      answer: item.answer,
+      note: item.note,
+      handedBack: item.handedBack ?? false,
+      answeredBy: actor,
+      answeredAt: item.answeredAt ?? this.timestamp(),
+      boundTo: item.boundTo ?? ns.inputs ?? [],
+    }, null, 2)}\n`
+    const digest = sha256(content)
+    const ref = await this.guard.system(this.workspacePaths([path]), () => this.deps.stores.workspaces.writeArtifact({
+      ref: { workspace: this.state.requirementId, path },
+      content,
+      kind: 'decision',
+      author: actor,
+      reason: `人工节点 ${entry.def.id} 决策自动落盘（${item.decision ?? item.form}）`,
+      derivedFrom: item.boundTo ?? ns.inputs ?? [],
+      producedBy: { runId: this.state.runId, nodeId: entry.def.id },
+    }))
+    ns.outputs = [...ns.outputs.filter((output) => output.path !== path), ref]
+    await this.emit('artifact.written', { ref, kind: 'decision', sha256: digest }, entry.def.id, actor)
   }
   async retryNodes(nodeIds: string[], reason?: string): Promise<void> {
     const affected = new Set(nodeIds)
@@ -400,9 +440,15 @@ export class Runtime implements HarnessHost {
    * 由调度再进去跑后续子节点。有变化返回 true。
    */
   private async consumeAnswered(): Promise<boolean> {
+    let changed = false
+    // 并发分支在途期间回答了预算追加/停止：必须先恢复 budget 状态，否则 budget.paused 仍为 true 导致运行死锁在 waiting_human。
+    if (this.budget.paused) {
+      await this.budget.restore()
+      if (this.state.status === 'cancelled') this.controller.abort(new Error('人工停止运行'))
+      if (!this.budget.paused || this.state.status === 'cancelled') changed = true
+    }
     const attention = await this.deps.stores.attention.list({ requirementId: this.state.requirementId })
     const containers: NodeState[] = []
-    let changed = false
     for (const entry of this.graph.values()) {
       const ns = this.state.nodes[entry.def.id]!
       if (!(ns.status === 'waiting_human' || ns.status === 'blocked' && this.requests[ns.id])) continue
@@ -421,11 +467,12 @@ export class Runtime implements HarnessHost {
   async schedule(ids: string[], top = false): Promise<void> {
     const running = new Map<string, Promise<void>>()
     while (!this.signal.aborted) {
-      if (!await this.budget.check()) break
       if (top && this.answered) {
         this.answered = false
         await this.consumeAnswered()
+        if (this.signal.aborted) break
       }
+      if (!await this.budget.check()) break
       for (const id of ids) {
         const ns = this.state.nodes[id]!
         if (ns.status !== 'pending' || running.has(id)) continue
@@ -550,11 +597,26 @@ export class Runtime implements HarnessHost {
     if (recalled) this.lessonRecalls.set(nodeId, recalled)
   }
   private async recordLessonOutcome(entry: Entry, ns: NodeState): Promise<void> {
-    if (entry.def.kind !== 'agent' || ns.attempts !== 1 || !this.deps.lessons || !['succeeded', 'failed'].includes(ns.status)) return
+    if (entry.def.kind !== 'agent' || !this.deps.lessons || !['succeeded', 'failed'].includes(ns.status)) return
     const recalled = this.lessonRecalls.get(ns.id)
     if (!recalled?.lessons.length) return
     this.lessonRecalls.delete(ns.id)
-    const changes = await this.deps.lessons.record({ runId: this.state.runId, nodeId: ns.id, ids: recalled.lessons.map((lesson) => lesson.id),
+    const scored = this.scoredLessons.get(ns.id) ?? new Set<string>()
+    let ids: string[]
+    if (ns.attempts === 1) {
+      ids = recalled.lessons.map((lesson) => lesson.id)
+    } else if (ns.status === 'succeeded') {
+      // 重试/打回轮仅对之前未记账且带错误签名触发器的纠偏型经验记 helped，既不重复记首轮账，也允许纠偏型经验转正。
+      ids = recalled.lessons
+        .filter((lesson) => !scored.has(lesson.id) && !lesson.trigger?.preventive && Boolean(lesson.trigger?.signatures?.length))
+        .map((lesson) => lesson.id)
+    } else {
+      return
+    }
+    if (!ids.length) return
+    for (const id of ids) scored.add(id)
+    this.scoredLessons.set(ns.id, scored)
+    const changes = await this.deps.lessons.record({ runId: this.state.runId, nodeId: ns.id, ids,
       holdout: recalled.holdout, outcome: ns.status === 'succeeded' ? 'helped' : 'hurt' })
     for (const change of changes) await this.emit('lesson.updated', change, ns.id)
   }

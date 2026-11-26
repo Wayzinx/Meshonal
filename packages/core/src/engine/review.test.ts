@@ -172,6 +172,27 @@ it('嵌套 loop 的内层轮次独立初始化，外层下一轮完整重跑子 
   expect(iterations).toEqual([1, 1])
 })
 
+it('声明 inline: false 的输入即使放得下也只给路径和体积，版本照常冻结；其余输入照常内联', async () => {
+  const { stores, requirementId } = await fixture()
+  const author = { type: 'system' as const, id: 'fixture' }
+  await stores.workspaces.writeArtifact({ ref: { workspace: requirementId, path: 'spec.md' }, content: '规格要点', kind: 'input', author })
+  await stores.workspaces.writeArtifact({ ref: { workspace: requirementId, path: 'cases/case-matrix.json' }, content: JSON.stringify({ cases: ['矩阵里的一条用例'] }), kind: 'case', author })
+  let prompt = ''
+  const mock: HarnessAdapter = {
+    id: 'mock', displayName: 'mock', available: async () => ({ ok: true }),
+    run: async (req) => { prompt = req.prompt; return { ok: true, finalText: '完成' } },
+  }
+  const state = await createEngine({ stores, profiles: { dev: profile }, harnesses: { mock }, knowledge: [] })
+    .start({ requirementId, workflow: workflow([agent({ id: 'read', title: '读输入', role: 'dev', prompt: '执行用例', inputs: [{ path: 'cases/case-matrix.json', inline: false }, { path: 'spec.md' }] })]) })
+  expect(state.status).toBe('succeeded')
+  expect(prompt).toContain('规格要点')
+  expect(prompt).not.toContain('矩阵里的一条用例')
+  expect(prompt).toMatch(/以下输入没有内联，在公共存放区里按需读取：.*cases\/case-matrix\.json（约 \d+ token）/)
+  const [snapshot] = (await stores.runs.getContext(state.runId, 'read')).snapshots
+  expect(snapshot?.items.find((item) => item.ref === 'cases/case-matrix.json')).toMatchObject({ included: false, reason: '声明为按需读取，只给路径' })
+  expect(state.nodes.read!.inputs?.map((input) => [input.path, input.version])).toEqual([['cases/case-matrix.json', 1], ['spec.md', 1]])
+})
+
 it('输入超出上下文预算时按声明顺序内联，放不下的只给路径并在账本里标未注入', async () => {
   const { stores, requirementId } = await fixture()
   stores.config.contextBudgetTokens = 400

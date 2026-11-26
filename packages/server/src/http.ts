@@ -14,6 +14,8 @@ export function json(response: ServerResponse, value: unknown, status = 200): vo
 export function fail(response: ServerResponse, error: unknown): void {
   if (error instanceof QualityConflictError || error instanceof RewindConflictError) error = new HttpError(409, error.message)
   if (response.headersSent) { response.destroy(); return }
+  // 500 只回一句"服务器内部错误"，原因必须留在服务日志里，否则页面打不开时无从排查。
+  if (!(error instanceof HttpError)) console.error('请求处理失败：', error)
   json(response, { error: error instanceof HttpError ? error.message : '服务器内部错误' }, error instanceof HttpError ? error.status : 500)
 }
 
@@ -119,7 +121,7 @@ export function authorize(request: IncomingMessage, stores: ProjectStores, minRo
   try { requireRole(stores, by, minRole, what) } catch { throw roleDenied(stores, by, minRole, what) }
 }
 
-type RouteRole = 'maintainer' | 'owner'
+type RouteRole = 'member' | 'maintainer' | 'owner'
 const routeRoles = new WeakMap<object, { role: RouteRole; what: string }>()
 
 /**

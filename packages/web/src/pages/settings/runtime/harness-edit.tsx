@@ -1,6 +1,5 @@
-import { useState } from 'react'
 import { Plus, Power, X } from 'lucide-react'
-import type { AcpHarnessConfig, CliHarnessConfig, HarnessInfo, HarnessOverride } from '@taktflow/core'
+import type { AcpHarnessConfig, CliHarnessConfig, HarnessInfo, HarnessOverride, RuntimeConfig } from '@taktflow/core'
 import { Segmented, toast } from '../../../components/ui'
 import { EditorDrawer, Field, type RuntimeApi } from './shared'
 
@@ -19,14 +18,9 @@ const SECRETISH = /(?:API[_-]?KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|AUTHOR
 const secretRow = (r: EnvRow) => SECRETISH.test(r.k) && r.v !== MASK && r.v !== ''
 const envBad = (rows: EnvRow[]) => rows.some((r) => (r.k.trim() && !ENV_NAME.test(r.k.trim())) || secretRow(r))
 
-/** 'npx --no-install "@a/b c"' → ['npx', '--no-install', '@a/b c']：只认双引号 / 单引号，不做变量展开。 */
-export function splitCommand(s: string): string[] {
-  const out: string[] = []
-  const re = /"([^"]*)"|'([^']*)'|(\S+)/g
-  for (const m of s.matchAll(re)) out.push(m[1] ?? m[2] ?? m[3]!)
-  return out
-}
-export const joinCommand = (parts: string[]) => parts.map((p) => (/[\s"]/.test(p) ? `'${p}'` : p)).join(' ')
+import { commandInput, joinCommand } from './command-line'
+export { splitCommand, joinCommand } from './command-line'
+import { useRuntimeDraft } from './use-runtime-draft'
 
 function EnvEditor({ rows, onChange }: { rows: EnvRow[]; onChange: (rows: EnvRow[]) => void }) {
   return (
@@ -61,26 +55,22 @@ function EnvEditor({ rows, onChange }: { rows: EnvRow[]; onChange: (rows: EnvRow
 
 /** 内置 Harness：可执行文件路径、额外环境变量、在本空间停用。 */
 export function OverrideDrawer({ rt, h, open, onClose }: { rt: RuntimeApi; h?: HarnessInfo; open: boolean; onClose: () => void }) {
-  const init = () => {
-    const o = h ? rt.cfg?.harnessOverrides[h.id] : undefined
+  const init = (cfg: RuntimeConfig) => {
+    const o = h ? cfg.harnessOverrides[h.id] : undefined
     return { command: o?.command ?? '', env: toRows(o?.env), disabled: Boolean(o?.disabled) }
   }
-  const [d, setD] = useState(init)
-  const [openKey, setOpenKey] = useState(open)
-  if (open !== openKey) {
-    setOpenKey(open)
-    if (open) setD(init())
-  }
+  const form = useRuntimeDraft(open, rt.cfg!, h?.id ?? '', init)
+  const { d, setD } = form
   if (!h) return null
   const used = h.roles
   const save = async (reason: string) => {
     const o: HarnessOverride = { ...(d.command.trim() ? { command: d.command.trim() } : {}), ...(toEnv(d.env) ? { env: toEnv(d.env) } : {}), ...(d.disabled ? { disabled: true } : {}) }
-    await rt.patch({ harnessOverrides: { [h.id]: Object.keys(o).length ? o : null } }, reason)
+    await rt.patch({ harnessOverrides: { [h.id]: Object.keys(o).length ? o : null } }, reason, form.revision)
     toast(`${h.displayName} 的设置已更新`, { body: d.disabled ? '本空间里不会再路由到它。' : '新开的节点马上用新设置。' })
   }
   const defaultCmd = h.override?.command ? undefined : h.command?.[0]
   return (
-    <EditorDrawer open={open} onClose={onClose} title={`设置 ${h.displayName}`} description="只影响本空间；改完不用重启 serve，正在跑的节点不受影响。" canSave={!envBad(d.env) && !(d.disabled && used.length > 0)} onSave={save} onReload={rt.reload}>
+    <EditorDrawer open={open} onClose={onClose} title={`设置 ${h.displayName}`} description="只影响本空间；改完不用重启 serve，正在跑的节点不受影响。" canSave={!envBad(d.env) && !(d.disabled && used.length > 0)} dirty={form.dirty} onSave={save} onReload={async () => form.reset(await rt.reload())}>
       <Field label="可执行文件" hint={defaultCmd ? `留空用 PATH 里的 ${defaultCmd}` : '留空用 PATH 里的默认命令'}>
         <input className="input mono" value={d.command} placeholder={defaultCmd ? `/usr/local/bin/${defaultCmd}` : '/path/to/bin'} onChange={(e) => setD((x) => ({ ...x, command: e.target.value }))} />
         <span className="rt-note">装在非标准位置、或想固定某个版本时填绝对路径；相对路径按空间目录解析。</span>
@@ -106,7 +96,7 @@ type Kind = 'acp' | 'cli'
 export function CustomHarnessDrawer({ rt, editing, open, onClose }: { rt: RuntimeApi; editing?: string; open: boolean; onClose: () => void }) {
   const cfg = rt.cfg!
   const presets = cfg.presets.acp
-  const init = () => {
+  const init = (cfg: RuntimeConfig) => {
     const cur = editing ? cfg.harnesses.find((h) => h.id === editing) : undefined
     return {
       kind: (cur?.kind ?? 'acp') as Kind,
@@ -119,19 +109,16 @@ export function CustomHarnessDrawer({ rt, editing, open, onClose }: { rt: Runtim
       env: toRows(cur?.env),
     }
   }
-  const [d, setD] = useState(init)
-  const [openKey, setOpenKey] = useState(open)
-  if (open !== openKey) {
-    setOpenKey(open)
-    if (open) setD(init())
-  }
+  const form = useRuntimeDraft(open, cfg, editing ?? '', init)
+  const { d, setD } = form
   const set = (p: Partial<ReturnType<typeof init>>) => setD((x) => ({ ...x, ...p }))
   const cur = editing ? cfg.harnesses.find((h) => h.id === editing) : undefined
   const taken = (id: string) => !editing && (cfg.harnesses.some((h) => h.id === id) || BUILTIN_IDS.has(id))
   const idBad = !/^[a-z0-9][a-z0-9_-]*$/.test(d.id) || taken(d.id)
   const preset = presets.find((p) => p.id === d.preset)
-  const cmd = splitCommand(d.command)
-  const canSave = Boolean(d.id) && !idBad && !envBad(d.env) && (d.kind === 'acp' ? Boolean(preset) || cmd.length > 0 : cmd.length > 0)
+  const parsed = commandInput(d.command)
+  const cmd = parsed.args
+  const canSave = Boolean(d.id) && !idBad && !envBad(d.env) && !parsed.error && (d.kind === 'acp' ? Boolean(preset) || cmd.length > 0 : cmd.length > 0)
   const pick = (id: string) => {
     const p = presets.find((x) => x.id === id)
     set({ preset: id, id: d.id || (taken(id) || BUILTIN_IDS.has(id) ? `${id}-acp` : id), displayName: d.displayName || (p?.displayName ?? '') })
@@ -142,9 +129,9 @@ export function CustomHarnessDrawer({ rt, editing, open, onClose }: { rt: Runtim
     const base = { id: d.id, ...(d.displayName.trim() ? { displayName: d.displayName.trim() } : {}), ...(env ? { env } : {}) }
     const next: AcpHarnessConfig | CliHarnessConfig =
       d.kind === 'acp'
-        ? { ...base, kind: 'acp', ...(d.preset ? { preset: d.preset } : {}), ...(cmd.length ? { command: cmd } : {}), permissions: d.permissions }
-        : { ...(cur?.kind === 'cli' ? cur : {}), ...base, kind: 'cli', command: cmd, promptVia: d.promptVia, output: cur?.kind === 'cli' ? cur.output : { format: 'text' } }
-    await rt.patch({ harnesses: { [d.id]: next } }, reason)
+        ? { ...(cur?.kind === 'acp' ? cur : {}), ...base, env, kind: 'acp', preset: d.preset || undefined, command: cmd.length ? cmd : undefined, permissions: d.permissions }
+        : { ...(cur?.kind === 'cli' ? cur : {}), ...base, env, kind: 'cli', command: cmd, promptVia: d.promptVia, output: cur?.kind === 'cli' ? cur.output : { format: 'text' } }
+    await rt.patch({ harnesses: { [d.id]: next } }, reason, form.revision)
     toast(editing ? `${d.id} 已更新` : `已添加 Harness ${d.id}`, { body: '点卡片上的「测试」看它能不能跑起来。' })
   }
 
@@ -155,8 +142,9 @@ export function CustomHarnessDrawer({ rt, editing, open, onClose }: { rt: Runtim
       title={editing ? `编辑 ${editing}` : '添加 Harness'}
       description={d.kind === 'acp' ? 'ACP（Agent Client Protocol）是 agent 的开放协议：支持它的 agent 配一条启动命令就能接进来，工具调用、续会话按它声明的能力走。' : '声明式 CLI：任何能从命令行收 prompt、往 stdout 写结果的工具。只有纯文本输出，没有工具事件与用量。'}
       canSave={canSave}
+      dirty={form.dirty}
       onSave={save}
-      onReload={rt.reload}
+      onReload={async () => form.reset(await rt.reload())}
       width={540}
     >
       {!editing && (
@@ -194,10 +182,12 @@ export function CustomHarnessDrawer({ rt, editing, open, onClose }: { rt: Runtim
         <input className="input" value={d.displayName} placeholder={preset?.displayName ?? d.id} onChange={(e) => set({ displayName: e.target.value })} />
       </Field>
       <Field label="启动命令" req={d.kind === 'cli' || !preset} hint={d.kind === 'acp' ? (preset ? '留空用预设命令' : '让 agent 以 ACP 模式跑在 stdio 上') : '可用 {{prompt}} {{promptFile}} {{cwd}} {{model}}'}>
-        <input className="input mono" value={d.command} placeholder={preset ? joinCommand(preset.command) : d.kind === 'acp' ? 'my-agent --acp' : 'aider --message {{prompt}} --yes-always'} onChange={(e) => set({ command: e.target.value })} />
+        <input className={`input mono${parsed.error ? ' is-bad' : ''}`} aria-invalid={Boolean(parsed.error)} value={d.command} placeholder={preset ? joinCommand(preset.command) : d.kind === 'acp' ? 'my-agent --acp' : 'aider --message {{prompt}} --yes-always'} onChange={(e) => set({ command: e.target.value })} />
+        {parsed.error && <span className="rt-field-err" role="alert">{parsed.error}</span>}
+        <span className="rt-note">引号用于包住一个参数，反斜杠可转义；不展开环境变量，也不执行 shell 语法。</span>
       </Field>
       {d.kind === 'acp' ? (
-        <Field label="权限请求" hint="agent 要改文件、跑命令前会来问">
+        <Field label="权限请求" hint="由宿主按每次请求自动判断，不会弹出人工审批">
           <Segmented<'allow' | 'reject'>
             value={d.permissions}
             onChange={(permissions) => set({ permissions })}
@@ -208,7 +198,7 @@ export function CustomHarnessDrawer({ rt, editing, open, onClose }: { rt: Runtim
               { value: 'reject', label: '一律拒绝' },
             ]}
           />
-          <span className="rt-note">只读运行（评审、评测）里写类请求一律拒绝；每次请求都记进运行事件。</span>
+          <span className="rt-note">放行一次指每个目标在工作目录内的请求；目录外拒绝。只读运行（评审、评测）里写类请求一律拒绝；每次请求都记进运行事件。</span>
         </Field>
       ) : (
         <Field label="prompt 怎么传">

@@ -3,7 +3,8 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { toStrictSchema, dropNullOptionals } from '@taktflow/core'
 import type { HarnessCapabilities } from '@taktflow/core'
-import type { HarnessAdapter } from '@taktflow/core'
+import type { HarnessAdapter, HarnessEvent, HarnessResult } from '@taktflow/core'
+import { addUsage, describeCodexSessions, readCodexSessions } from './codex-subagents.js'
 import { ParseState, object, string, text, readUsage, promptWithInstructions, readProviderApiKey } from './parse.js'
 import type { EventSink, StreamParser } from './parse.js'
 import { finalizeResult, runProcess } from './process.js'
@@ -49,6 +50,28 @@ export function createCodexParser(onEvent: EventSink = () => {}): StreamParser {
   }, () => !completed && state.value.ok
     ? { ...state.value, ok: false, error: 'Incomplete Codex stream: missing terminal turn.completed event' }
     : { ...state.value })
+}
+
+/**
+ * 事件流只报主会话：把本轮分出的原生子 agent 补进轨迹和用量，并留一句上下文占用的说明。
+ * 用量事件按"每次一条、求和"消费，所以这里只补子 agent 的增量，结果里的用量是主会话加子 agent 的总和。
+ */
+async function accountSubagents(parsed: HarnessResult, home: string | undefined, since: number, onEvent: (event: HarnessEvent) => void): Promise<void> {
+  try {
+    const { main, subagents } = await readCodexSessions(parsed.sessionId!, { home, since })
+    for (const agent of subagents) {
+      onEvent({ type: 'tool_call', tool: 'spawn_agent', input: agent.path, ok: true, output: JSON.stringify({
+        requests: agent.requests, inputTokens: agent.usage.inputTokens, cachedTokens: agent.usage.cachedTokens ?? 0,
+        outputTokens: agent.usage.outputTokens, peakContextTokens: agent.peakContextTokens, depth: agent.depth }) })
+    }
+    const extra = addUsage(undefined, subagents.map((agent) => agent.usage))
+    if (extra) {
+      parsed.usage = addUsage(parsed.usage, [extra])
+      onEvent({ type: 'usage', usage: extra })
+    }
+    const summary = describeCodexSessions(main, subagents)
+    if (summary) onEvent({ type: 'message', role: 'system', text: summary })
+  } catch { /* 计量读的是 CLI 的本地记录，读不了就按没有子 agent 处理，不影响节点结果。 */ }
 }
 
 // TOML 的 basic string 与 JSON 转义兼容，但 DEL 也必须显式转义。
@@ -150,8 +173,10 @@ function createCodexFamilyHarness(id: string, displayName: string, command: stri
         if (req.sessionId) args.push('resume', req.sessionId)
         args.push('-')
         const parser = createCodexParser(onEvent)
+        const startedAt = Date.now()
         const proc = await runProcess(bin, args, req, { stdin: promptWithInstructions(req), onLine: parser.onLine })
         const parsed = parser.result()
+        if (id === 'codex' && parsed.sessionId) await accountSubagents(parsed, req.env?.CODEX_HOME, startedAt, onEvent)
         if (strictSchema && req.resultSchema) {
           try { parsed.structured = dropNullOptionals(JSON.parse(parsed.finalText), req.resultSchema) }
           catch { /* 格式错误留给统一校验与修正追问。 */ }

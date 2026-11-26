@@ -5,19 +5,25 @@ import { RuntimeConflictError, invalidate, useAsync, useSource } from '../../../
 import { Dialog, Drawer, ReasonField, reasonOk, toast } from '../../../components/ui'
 import { fmtTokens } from '../../../lib/format'
 import { pairingText } from '../../../lib/pairing'
+import { useUnsavedChanges } from '../../../lib/use-unsaved-changes'
+import { ProviderPartialSaveError } from './provider-save'
 
 /** 运行配置 + 带 baseRevision 的补丁：保存成功后让卡片、模型表一起刷新。 */
 export function useRuntime() {
   const ds = useSource()
   const q = useAsync((d) => d.runtimeConfig(), [])
-  const patch = async (p: Omit<RuntimeConfigPatch, 'baseRevision' | 'reason'>, reason: string) => {
-    const cfg = q.data
-    if (!cfg) throw new Error('运行配置还没载入')
-    const next = await ds.patchRuntime({ ...p, baseRevision: cfg.revision, reason })
+  const patch = async (p: Omit<RuntimeConfigPatch, 'baseRevision' | 'reason'>, reason: string, baseRevision = q.data?.revision) => {
+    if (!baseRevision) throw new Error('运行配置还没载入')
+    const next = await ds.patchRuntime({ ...p, baseRevision, reason })
     invalidate()
     return next
   }
-  return { cfg: q.data, error: q.error, reload: q.reload, patch }
+  const reload = async () => {
+    const cfg = await ds.runtimeConfig()
+    invalidate()
+    return cfg
+  }
+  return { cfg: q.data, error: q.error, reload, patch }
 }
 export type RuntimeApi = ReturnType<typeof useRuntime>
 
@@ -32,6 +38,7 @@ export function EditorDrawer({
   description,
   saveLabel = '保存',
   canSave = true,
+  dirty = false,
   onSave,
   onReload,
   children,
@@ -43,14 +50,29 @@ export function EditorDrawer({
   description?: ReactNode
   saveLabel?: string
   canSave?: boolean
+  dirty?: boolean
   onSave: (reason: string) => Promise<void>
-  onReload?: () => void
+  onReload?: () => Promise<void>
   children: ReactNode
   width?: number
 }) {
   const [reason, setReason] = useState('')
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<{ message: string; conflict: boolean }>()
+  const [error, setError] = useState<{ message: string; conflict: boolean; reload?: boolean }>()
+  const draftDirty = dirty || Boolean(reason.trim())
+  useUnsavedChanges(open && draftDirty, '配置表单')
+  const close = () => {
+    if (busy) return
+    if (draftDirty && !window.confirm('有未保存的配置，关闭后会丢失草稿。继续？')) return
+    onClose()
+  }
+  const reload = async () => {
+    if (!onReload || busy || !window.confirm('重新载入会放弃当前草稿，并使用最新配置。继续？')) return
+    setBusy(true)
+    try { await onReload(); setReason(''); setError(undefined) }
+    catch (e) { setError({ message: (e as Error).message, conflict: true }) }
+    finally { setBusy(false) }
+  }
   useEffect(() => {
     if (!open) return
     setReason('')
@@ -65,7 +87,7 @@ export function EditorDrawer({
       await onSave(reason.trim())
       onClose()
     } catch (e) {
-      setError({ message: (e as Error).message, conflict: e instanceof RuntimeConflictError })
+      setError({ message: (e as Error).message, conflict: e instanceof RuntimeConflictError || (e instanceof ProviderPartialSaveError && e.conflict), reload: e instanceof ProviderPartialSaveError })
     } finally {
       setBusy(false)
     }
@@ -73,7 +95,7 @@ export function EditorDrawer({
   return (
     <Drawer
       open={open}
-      onClose={onClose}
+      onClose={close}
       title={title}
       description={description}
       width={width}
@@ -83,14 +105,14 @@ export function EditorDrawer({
           {error && (
             <span className="ov-error rt-error" role="alert">
               {error.message}
-              {error.conflict && onReload && (
-                <button type="button" className="btn btn-sm btn-ghost" onClick={() => { onReload(); setError(undefined) }}>
-                  <RotateCw /> 重新载入
+              {(error.conflict || error.reload) && onReload && (
+                <button type="button" className="btn btn-sm btn-ghost" disabled={busy} onClick={() => void reload()}>
+                  <RotateCw /> 重新载入（放弃草稿）
                 </button>
               )}
             </span>
           )}
-          <button type="button" className="btn btn-sm" onClick={onClose}>
+          <button type="button" className="btn btn-sm" disabled={busy} onClick={close}>
             取消
           </button>
           <button type="button" className="btn btn-sm btn-primary" disabled={!canSave || !reasonOk(reason) || busy} onClick={submit}>

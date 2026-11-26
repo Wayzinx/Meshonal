@@ -128,6 +128,17 @@
   background: var(--surface-hover);
 }
 
+.tabs-wrap {
+  display: flex;
+  align-items: flex-end;
+  position: relative;
+  min-width: 0;
+  border-bottom: 1px solid var(--border);
+}
+.tabs-wrap > .tabs {
+  flex: 1;
+  border-bottom: none;
+}
 .tabs {
   display: flex;
   align-items: flex-end;

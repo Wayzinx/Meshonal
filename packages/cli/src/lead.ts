@@ -5,12 +5,27 @@ import { runtimeCommands } from './command-runtime.js'
 import { workflowStore, routingWorkflows } from '@taktflow/server'
 import { createRunEngine, loadRuntime, resolveWorkflow, templatesDir, type ProjectContext } from './project.js'
 
-export async function createProjectLead(context: ProjectContext, onPresence?: (id: string, presence: LeadPresence) => void | Promise<void>) {
+export async function createProjectLead(
+  context: ProjectContext,
+  onPresence?: (id: string, presence: LeadPresence) => void | Promise<void>,
+  extra?: {
+    onRunSettled?: (state: import('@taktflow/core').RunState) => void | Promise<void>
+    autoContinueOnAttention?: boolean
+    onBeforeAttention?: (item: AttentionItem) => Promise<boolean>
+    onAttentionHandled?: (item: AttentionItem) => void
+  },
+) {
   const source = workflowStore(context.stores)
   const instructions = context.profiles.lead?.instructions ?? await readFile(join(templatesDir, 'agents', 'lead.md'), 'utf8')
-  const commands = runtimeCommands(context, () => runtime)
+  const commands = runtimeCommands(context, () => ({
+    executeAction: runtime.executeAction,
+    onAttention: async (item) => (await extra?.onBeforeAttention?.(item)) || runtime.onAttention(item),
+  }), extra?.onAttentionHandled)
+  const selector = context.stores.config.lead?.harness ?? context.profiles.lead?.harness ?? context.stores.config.roles?.lead ?? { harness: 'mock' }
   const runtime = createLeadRuntime({
     commands, onPresence,
+    autoContinueOnAttention: extra?.autoContinueOnAttention ?? (selector.harness !== 'mock'),
+    onRunSettled: extra?.onRunSettled,
     stores: context.stores, harnesses: context.harnesses, profiles: context.profiles, instructions,
     engineFactory: (deps) => createRunEngine({ ...context, ...deps }),
     workflows: {

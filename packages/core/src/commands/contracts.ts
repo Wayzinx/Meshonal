@@ -2,13 +2,13 @@ import type { CommandInfo, CommandRunResponse } from '../api.js'
 import type { ProjectStores } from '../interfaces.js'
 import type { Actor, RouteDecision, RunBudget, TaskSpec, Tier } from '../types.js'
 
-export interface CommandContext { actor: Actor; reason?: string }
+export interface CommandContext { actor: Actor; reason?: string; requirementScope?: string }
 export interface CommandInputs {
   startRun: { requirementId: string; workflowId: string; args?: Record<string, unknown>; budget?: RunBudget; route?: RouteDecision }
   resumeRun: { runId: string }
   retryRun: { runId: string; nodeIds?: string[] }
   cancelRun: { runId: string }
-  answerAttention: { requestId: string; decision?: 'approve' | 'reject' | 'answer' | 'choice'; answer?: string }
+  answerAttention: { requestId: string; decision?: 'approve' | 'reject' | 'answer' | 'choice'; answer?: string; note?: string }
   dispatchTask: { requirementId: string; task: TaskSpec }
   disposeReview: { runId: string; nodeId: string; groupKey: string; state: 'open' | 'resolved' | 'dismissed' }
   setLessonStatus: { id: string; status: 'tentative' | 'active' | 'retired' }

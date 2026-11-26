@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { ChevronDown, type LucideIcon } from 'lucide-react'
 import type { NodeKind } from '@taktflow/core'
 import { NODE_KIND, toneSoftVar, toneVar, type StatusMeta, type Tone } from '../lib/status'
@@ -79,7 +79,10 @@ export interface TabDef {
 /** 最近一次点 Tab 的方向（往右 1 / 往左 -1）与时刻：随后挂载的 TabPanel 从那一侧滑入；不是点 Tab 引起的切换（链接、前进后退）只淡入。 */
 let tabMove = { dir: 0, at: 0 }
 
-export function Tabs({ tabs, value, onChange, size }: { tabs: TabDef[]; value: string; onChange: (id: string) => void; size?: 'sm' }) {
+export function Tabs({ tabs, value, onChange, size, idPrefix, ariaLabel = '内容分区' }: { tabs: TabDef[]; value: string; onChange: (id: string) => void; size?: 'sm'; idPrefix?: string; ariaLabel?: string }) {
+  const generated = useId()
+  const prefix = idPrefix ?? generated
+  const pendingFocus = useRef<string | undefined>(undefined)
   const root = useRef<HTMLDivElement>(null)
   const more = useRef<HTMLButtonElement>(null)
   const [ind, setInd] = useState<{ x: number; w: number } | null>(null)
@@ -92,7 +95,7 @@ export function Tabs({ tabs, value, onChange, size }: { tabs: TabDef[]; value: s
     if (!el) return
     const btns = [...el.querySelectorAll<HTMLElement>(':scope > .tab[data-tab]')]
     const widths = btns.map((b) => b.offsetWidth + 2)
-    const avail = el.clientWidth
+    const avail = el.parentElement?.clientWidth ?? el.clientWidth
     const total = widths.reduce((a, b) => a + b, 0)
     let next: string[] = []
     if (total > avail + 1) {
@@ -116,6 +119,10 @@ export function Tabs({ tabs, value, onChange, size }: { tabs: TabDef[]; value: s
   }
   useLayoutEffect(() => {
     fit()
+    if (pendingFocus.current === value) {
+      const focus = root.current?.querySelector<HTMLButtonElement>(`[id="${prefix}-tab-${value}"]`)
+      if (focus && !focus.classList.contains('tab-spill')) { focus.focus(); pendingFocus.current = undefined }
+    } else pendingFocus.current = undefined
     const el = root.current?.querySelector<HTMLElement>('.tab.active')
     if (!el) return setInd(null)
     // 与原来的 ::after 一致：左右各内缩 10px
@@ -138,18 +145,31 @@ export function Tabs({ tabs, value, onChange, size }: { tabs: TabDef[]; value: s
   }
   const spilled = shown.filter((t) => spill.includes(t.id))
   return (
-    <div ref={root} className={`tabs${size === 'sm' ? ' tabs-sm' : ''}${ind ? ' has-indicator' : ''}${spilled.length ? ' has-more' : ''}`} role="tablist">
+    <div className={`tabs-wrap${size === 'sm' ? ' tabs-sm' : ''}`}>
+    <div ref={root} className={`tabs${size === 'sm' ? ' tabs-sm' : ''}${ind ? ' has-indicator' : ''}${spilled.length ? ' has-more' : ''}`} role="tablist" aria-label={ariaLabel}>
       {shown.map((t) => {
         const Icon = t.icon
         const out = spill.includes(t.id)
         return (
           <button
             key={t.id}
+            id={`${prefix}-tab-${t.id}`}
+            type="button"
             data-tab={t.id}
             role="tab"
+            aria-controls={idPrefix && t.id === value ? `${prefix}-panel-${t.id}` : undefined}
             aria-selected={t.id === value}
             aria-hidden={out || undefined}
-            tabIndex={out ? -1 : undefined}
+            tabIndex={!out && t.id === value ? 0 : -1}
+            onKeyDown={(e) => {
+              const visible = shown.filter((x) => !spill.includes(x.id)).map((x) => x.id)
+              const at = visible.indexOf(t.id)
+              const next = e.key === 'ArrowRight' ? visible[(at + 1) % visible.length] : e.key === 'ArrowLeft' ? visible[(at - 1 + visible.length) % visible.length] : e.key === 'Home' ? visible[0] : e.key === 'End' ? visible.at(-1) : undefined
+              if (!next || e.altKey || e.metaKey || e.ctrlKey) return
+              e.preventDefault()
+              pendingFocus.current = next
+              go(next)
+            }}
             className={`tab${t.id === value ? ' active' : ''}${out ? ' tab-spill' : ''}`}
             onClick={() => go(t.id)}
           >
@@ -159,13 +179,14 @@ export function Tabs({ tabs, value, onChange, size }: { tabs: TabDef[]; value: s
           </button>
         )
       })}
+      {ind && <span className="tabs-indicator" aria-hidden style={{ '--tab-x': `${ind.x}px`, '--tab-s': ind.w } as CSSProperties} />}
+    </div>
       <button ref={more} type="button" className={`tab tab-more${spilled.length ? '' : ' tab-spill'}`} aria-haspopup="menu" aria-expanded={menu} tabIndex={spilled.length ? undefined : -1} aria-hidden={!spilled.length || undefined} onClick={() => setMenu(true)}>
         更多
         <span className="tab-count num">{spilled.length || ''}</span>
         <ChevronDown />
       </button>
-      <Menu open={menu} onClose={() => setMenu(false)} anchor={more} placement="bottom-end" ariaLabel="更多 Tab" items={spilled.map((t) => ({ id: t.id, label: t.label, icon: t.icon, hint: t.count, onSelect: () => go(t.id) }))} />
-      {ind && <span className="tabs-indicator" aria-hidden style={{ '--tab-x': `${ind.x}px`, '--tab-s': ind.w } as CSSProperties} />}
+      <Menu open={menu} onClose={() => setMenu(false)} anchor={more} placement="bottom-end" ariaLabel="更多 Tab" items={spilled.map((t) => ({ id: t.id, label: t.label, icon: t.icon, hint: t.count, onSelect: () => { pendingFocus.current = t.id; go(t.id) } }))} />
     </div>
   )
 }
@@ -174,10 +195,10 @@ export function Tabs({ tabs, value, onChange, size }: { tabs: TabDef[]; value: s
  * Tab 内容：换 key 时淡入（交叉淡化的"入"半段；旧内容立即卸载，避免两份布局叠加跳动）。
  * 刚点过 Tab 时顺着方向滑入 10px：往右点从右边进、往左点从左边进。
  */
-export function TabPanel({ children, className }: { children: ReactNode; className?: string }) {
+export function TabPanel({ children, className, id, labelledBy, ariaLabel = '当前分区内容' }: { children: ReactNode; className?: string; id?: string; labelledBy?: string; ariaLabel?: string }) {
   const [dir] = useState(() => (performance.now() - tabMove.at < 400 ? tabMove.dir : 0))
   return (
-    <div role="tabpanel" className={`tab-panel${dir > 0 ? ' from-right' : dir < 0 ? ' from-left' : ''}${className ? ` ${className}` : ''}`}>
+    <div id={id} role="tabpanel" aria-labelledby={labelledBy} aria-label={labelledBy ? undefined : ariaLabel} tabIndex={0} className={`tab-panel${dir > 0 ? ' from-right' : dir < 0 ? ' from-left' : ''}${className ? ` ${className}` : ''}`}>
       {children}
     </div>
   )

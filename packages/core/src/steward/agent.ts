@@ -1,7 +1,7 @@
 import { validateStewardRuntime } from './runtime.js'
 import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
-import type { ChatMessage } from '../types.js'
+import type { ChatMessage, Usage } from '../types.js'
 import type {
   Proposal,
   StewardCitation,
@@ -10,6 +10,11 @@ import type {
   StewardPostRequest,
   StewardToolCall,
 } from '../api.js'
+import { addUsage } from '../insights/usage.js'
+import { sha256 } from '../util/hash.js'
+import { fromStewardMessage, stewardRecipeKey, type AgentTrace, type StewardLlmTurnRecord } from '../eval/trace.js'
+import { traceToSuiteCase, type EvalCaseDifficulty, type EvalSuiteCase } from '../eval/suite.js'
+import type { HybridGraderSpec } from '../eval/graders.js'
 import {
   type StewardDeps,
   stewardId,
@@ -242,8 +247,21 @@ export class StewardAgent {
     request: StewardPostRequest,
   ): Promise<StewardMessage> {
     const start = Date.now(),
-      citations: StewardCitation[] = []
+      startedAt = timestamp(this.deps),
+      citations: StewardCitation[] = [],
+      llmTurns: StewardLlmTurnRecord[] = []
     let firstToken: number | undefined
+    let totalUsage: Usage = { inputTokens: 0, outputTokens: 0 }
+    let hasUsage = false
+    let resolvedModel: string | undefined
+    let resolvedHarness: string | undefined
+    let systemPromptHash = ''
+    let toolNames: string[] = []
+    const accumulateUsage = (usage?: Usage) => {
+      if (!usage) return
+      totalUsage = addUsage(totalUsage, usage)
+      if (usage.inputTokens > 0 || usage.outputTokens > 0) hasUsage = true
+    }
     const message: StewardMessage = {
       id: randomUUID(),
       threadId: user.threadId,
@@ -332,15 +350,22 @@ export class StewardAgent {
       const thread = await this.store.thread(user.threadId)
       const runtime = this.deps.resolveRuntime ? await this.deps.resolveRuntime(prefs, thread.runtime) : { chat: this.deps.chat, model: thread.runtime?.model ?? prefs.harness?.model }
       const chat = runtime.chat
+      resolvedModel = runtime.model
+      resolvedHarness = thread.runtime?.harness ?? prefs.harness?.harness ?? (runtime.run ? 'runtime' : chat ? 'chat' : 'offline')
       message.offline = !chat && !runtime.run
       if (!chat && !runtime.run) {
+        systemPromptHash = sha256('offline')
         message.text = await offlineAnswer(user.text, refs, prefs, call)
         delta(message.text)
       } else {
         const all = await this.store.messages(user.threadId)
         const history = all.slice(0, all.findIndex((m) => m.id === user.id) + 1)
+        const systemPrompt = await this.prompt(refs)
+        systemPromptHash = sha256(systemPrompt)
+        const specs = await this.tools.specs()
+        toolNames = specs.map((s) => s.name)
         const messages: ChatMessage[] = [
-          { role: 'system', content: await this.prompt(refs) },
+          { role: 'system', content: systemPrompt },
           ...(await Promise.all(
             history.map(async (m): Promise<ChatMessage> =>
               m.role === 'system'
@@ -358,13 +383,24 @@ export class StewardAgent {
         const externalTools = new Map<string, StewardToolCall>()
         let afterTool = false
         if (runtime.run) {
+          const turnStart = Date.now()
+          const turnStartedAt = timestamp(this.deps)
+          let runtimeUsage: Usage = { inputTokens: 0, outputTokens: 0 }
+          let runtimeHasUsage = false
           try {
-            message.text = await runtime.run({ threadId: thread.id, messages, specs: await this.tools.specs(), signal: abort.signal,
+            message.text = await runtime.run({ threadId: thread.id, messages, specs, signal: abort.signal,
               call: async (name, input) => {
                 const result = await call(name, input)
                 return { ...result, citations: result.citations.map((citation, i) => ({ ...citation, n: result.numbers[i] })) }
               },
               onEvent: event => {
+                if (event.type === 'started' && event.model) resolvedModel = event.model
+                if (event.type === 'usage') {
+                  runtimeUsage = addUsage(runtimeUsage, event.usage)
+                  runtimeHasUsage = true
+                  accumulateUsage(event.usage)
+                  return
+                }
                 if (event.type === 'message' && event.role === 'assistant') {
                   // 调过工具之后又开口：前面那段是过程说明，挪进思考摘要，正文只留最后的回答（和直连 API 的做法一致）
                   if (afterTool && message.text.trim()) {
@@ -390,6 +426,16 @@ export class StewardAgent {
               },
             })
           } finally {
+            llmTurns.push({
+              round: 1,
+              startedAt: turnStartedAt,
+              endedAt: timestamp(this.deps),
+              durationMs: Date.now() - turnStart,
+              model: resolvedModel,
+              harness: resolvedHarness,
+              ...(runtimeHasUsage ? { usage: runtimeUsage } : {}),
+              toolCalls: message.tools?.length ?? 0,
+            })
             for (const tool of externalTools.values())
               if (!message.tools!.some(existing => existing.tool === tool.tool && JSON.stringify(existing.input) === JSON.stringify(tool.input))) message.tools!.push(tool)
           }
@@ -407,13 +453,26 @@ export class StewardAgent {
           }
           for (let round = 0; round < maxToolRounds; round++) {
             let streamed = false
+            const turnStart = Date.now(), turnStartedAt = timestamp(this.deps)
             const response = await chat!(
-              { model: runtime.model ?? '', messages, tools: await this.tools.specs(), signal: abort.signal },
+              { model: runtime.model ?? '', messages, tools: specs, signal: abort.signal },
               (chunk) => {
                 streamed = true
                 delta(chunk)
               },
             )
+            accumulateUsage(response.usage)
+            llmTurns.push({
+              round: round + 1,
+              startedAt: turnStartedAt,
+              endedAt: timestamp(this.deps),
+              durationMs: Date.now() - turnStart,
+              model: resolvedModel,
+              harness: resolvedHarness,
+              ...(response.usage ? { usage: response.usage } : {}),
+              toolCalls: response.message.toolCalls?.length ?? 0,
+              stopReason: response.stopReason,
+            })
             messages.push(response.message)
             if (!response.message.toolCalls?.length) {
               if (response.stopReason === 'error') throw new Error('模型返回错误，请检查管家模型配置')
@@ -507,12 +566,54 @@ export class StewardAgent {
     } finally {
       if (this.replies.get(user.threadId) === abort) this.replies.delete(user.threadId)
     }
+    const endedAt = timestamp(this.deps)
+    const durationMs = Date.now() - start
+    const recipeKey = stewardRecipeKey({
+      systemPromptHash: systemPromptHash || sha256(fallbackPrompt),
+      toolNames,
+      model: resolvedModel,
+      harness: resolvedHarness,
+      offline: message.offline,
+    })
+    message.durationMs = durationMs
+    message.recipeKey = recipeKey
+    message.traceId = `steward-${message.id}`
+    if (hasUsage) message.usage = totalUsage
+    const linkedProposals = (await Promise.all(
+      (message.proposalIds ?? []).map((id) => this.store.proposal(id).catch(() => undefined)),
+    )).filter((p): p is Proposal => Boolean(p))
+    const trace = fromStewardMessage(message, {
+      userText: user.text,
+      userId: this.userId,
+      recipeKey,
+      model: resolvedModel,
+      harness: resolvedHarness,
+      startedAt,
+      endedAt,
+      durationMs,
+      firstTokenMs: firstToken ?? durationMs,
+      usage: hasUsage ? totalUsage : undefined,
+      llmTurns,
+      proposals: linkedProposals.length ? linkedProposals : undefined,
+    })
+    await this.store.saveTrace(message.id, trace)
     await this.store.saveMessage(message)
     await this.store.setStatus(user.threadId, message.status === 'error' ? 'error' : undefined, message.error)
-    await recordAnswer(this.deps, this.store, message, firstToken ?? Date.now() - start)
+    await recordAnswer(this.deps, this.store, message, firstToken ?? durationMs)
     this.store.emit(user.threadId, { type: 'message', message })
     this.store.emit(user.threadId, { type: 'done', messageId: message.id })
     return message
+  }
+  getTrace(messageId: string): Promise<AgentTrace | undefined> {
+    return this.store.trace(messageId)
+  }
+  async exportTraceCase(
+    messageId: string,
+    meta: { id: string; title: string; difficulty?: EvalCaseDifficulty; tags?: string[]; note?: string; grader?: HybridGraderSpec },
+  ): Promise<EvalSuiteCase> {
+    const trace = await this.store.trace(messageId)
+    if (!trace) throw new StewardError(404, `找不到消息轨迹：${messageId}`)
+    return traceToSuiteCase(trace, meta)
   }
   async feedback(id: string, rating: 'up' | 'down', reason?: string): Promise<StewardMessage> {
     if (!['up', 'down'].includes(rating))
@@ -523,10 +624,19 @@ export class StewardAgent {
           (item) => item.id === id && item.role === 'steward',
         )
         if (!message) continue
-        message.feedback = { rating, reason, at: timestamp(this.deps) }
+        const at = timestamp(this.deps)
+        message.feedback = { rating, reason, at }
         await this.store.saveMessage(message)
+        const existingTrace = await this.store.trace(id)
+        if (existingTrace) {
+          existingTrace.scores = [
+            ...(existingTrace.scores ?? []).filter((s) => s.name !== 'human_feedback'),
+            { name: 'human_feedback', value: rating === 'up' ? 1 : 0, pass: rating === 'up', layer: 'human', reason, at },
+          ]
+          await this.store.saveTrace(id, existingTrace)
+        }
         await this.store.append('metrics.jsonl', {
-          at: timestamp(this.deps),
+          at,
           feature: 'steward.answer',
           type: 'feedback',
           messageId: id,

@@ -415,3 +415,237 @@
   height: 13px;
   margin-top: 2px;
 }
+
+/* 结构化 Agent 接力轨迹、卡点条与分组产物抽屉 */
+.att-bound-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 7px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: var(--text-label);
+  cursor: pointer;
+}
+.att-bound-toggle:hover {
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+.att-bound-toggle svg {
+  width: 12px;
+  height: 12px;
+}
+.att-bound-drawer {
+  margin-top: var(--sp-2);
+  padding: var(--sp-2) var(--sp-3);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  display: grid;
+  gap: 8px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+.att-bound-group {
+  display: grid;
+  gap: 4px;
+}
+.att-bound-dir {
+  font-size: var(--text-label);
+  font-weight: 600;
+  color: var(--text-2);
+}
+.att-bound-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  font-size: var(--text-label);
+}
+.att-trace {
+  margin-top: var(--sp-2);
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  display: grid;
+  gap: 8px;
+}
+.att-trace-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  font-size: var(--text-label);
+}
+.att-trace-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 600;
+  color: var(--text);
+}
+.att-trace-title svg,
+.att-trace-stat svg,
+.att-trace-open svg,
+.att-bottleneck svg {
+  width: 12px;
+  height: 12px;
+  flex: none;
+}
+.att-trace-stat {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-2);
+}
+.att-trace-stat.is-warn {
+  color: var(--st-waiting);
+  font-weight: 600;
+}
+.att-trace-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  color: var(--accent-text);
+  font-size: var(--text-label);
+  font-weight: 500;
+  text-decoration: none;
+}
+.att-trace-open:hover {
+  text-decoration: underline;
+}
+.att-bottleneck {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 9px;
+  border-radius: var(--radius-xs);
+  font-size: var(--text-label);
+  line-height: 1.4;
+}
+.att-bottleneck.is-critical {
+  background: color-mix(in srgb, var(--st-failed) 12%, transparent);
+  color: var(--st-failed);
+  border: 1px solid color-mix(in srgb, var(--st-failed) 28%, transparent);
+}
+.att-bottleneck.is-warn {
+  background: color-mix(in srgb, var(--st-waiting) 12%, transparent);
+  color: var(--st-waiting);
+  border: 1px solid color-mix(in srgb, var(--st-waiting) 28%, transparent);
+}
+.att-bottleneck.is-info {
+  background: var(--surface);
+  color: var(--text-2);
+  border: 1px solid var(--border);
+}
+.att-bottleneck-node {
+  font-weight: 600;
+  flex: none;
+}
+.att-bottleneck-msg {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.att-chain {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 4px;
+}
+.att-chain-entry {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.att-chain-arrow {
+  width: 12px;
+  height: 12px;
+  color: var(--text-3);
+  flex: none;
+}
+.att-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: var(--text-label);
+  cursor: pointer;
+  transition: border-color var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease);
+}
+.att-step:hover {
+  border-color: var(--border-strong);
+}
+.att-step.is-current {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+  font-weight: 600;
+}
+.att-step.is-picked {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 30%, transparent);
+}
+.att-step.has-issue {
+  border-color: color-mix(in srgb, var(--st-waiting) 55%, var(--border));
+}
+.att-step-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: none;
+}
+.att-step-meta {
+  color: var(--text-3);
+  font-size: 11px;
+}
+.att-step-tag {
+  padding: 0 4px;
+  border-radius: 4px;
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: 10px;
+}
+.att-step-tag.is-warn {
+  background: color-mix(in srgb, var(--st-waiting) 15%, transparent);
+  color: var(--st-waiting);
+}
+.att-next-pill {
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px dashed var(--border-strong);
+  color: var(--text-2);
+  font-size: var(--text-label);
+}
+.att-step-detail {
+  padding: 8px 10px;
+  border-radius: var(--radius-xs);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  display: grid;
+  gap: 5px;
+  font-size: var(--text-meta);
+}
+.att-step-detail-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.att-step-err {
+  color: var(--st-failed);
+  font-family: var(--font-mono);
+  font-size: var(--text-label);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.att-step-summary {
+  color: var(--text-2);
+  line-height: 1.5;
+  white-space: pre-wrap;
+}

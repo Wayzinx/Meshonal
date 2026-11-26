@@ -25,7 +25,7 @@ export const commandSchemas = {
   'run.resume': objectSchema({ runId: text }, ['runId']),
   'run.retry': objectSchema({ runId: text, nodeIds: { type: 'array', items: text } }, ['runId']),
   'run.cancel': objectSchema({ runId: text }, ['runId']),
-  'attention.answer': objectSchema({ requestId: text, decision: { type: 'string', enum: ['approve', 'reject', 'answer', 'choice'] }, answer: text }, ['requestId']),
+  'attention.answer': objectSchema({ requestId: text, decision: { type: 'string', enum: ['approve', 'reject', 'answer', 'choice'] }, answer: text, note: text }, ['requestId']),
   'task.dispatch': objectSchema({ requirementId: text, task: taskSchema }, ['requirementId', 'task']),
   'review.dispose': objectSchema({ runId: text, nodeId: text, groupKey: text, state: { type: 'string', enum: ['open', 'resolved', 'dismissed'] } }, ['runId', 'nodeId', 'groupKey', 'state']),
   'lesson.status': objectSchema({ id: text, status: { type: 'string', enum: ['tentative', 'active', 'retired'] } }, ['id', 'status']),

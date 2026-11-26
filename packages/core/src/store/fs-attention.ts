@@ -48,6 +48,7 @@ export class FsAttentionStore implements AttentionStore {
       if (input.decision !== undefined) answered.decision = input.decision
       if (input.boundTo !== undefined) answered.boundTo = current.boundTo ?? input.boundTo
       if (input.answer !== undefined) answered.answer = input.answer
+      if (input.note !== undefined) answered.note = input.note
       await appendLine(file, JSON.stringify(answered))
       return answered
     })

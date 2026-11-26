@@ -1,13 +1,14 @@
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { createServer as tcpServer, type AddressInfo } from 'node:net'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import { afterEach, expect, it, vi } from 'vitest'
-import { initProject, parseRoleProfile, selectHarness, type TaktConfig, type WorkflowDefinition } from '@taktflow/core'
+import { driveFile, initProject, parseRoleProfile, selectHarness, updateGoal, type TaktConfig, type WorkflowDefinition } from '@taktflow/core'
 import { createHarnesses } from '@taktflow/harness'
-import { liveRuntime } from './serve.js'
+import { createLiveProject, liveRuntime } from './serve.js'
+import { goalDriveAllowlist } from '../goal-drive-scope.js'
 import { createRunEngine, type ProjectContext } from '../project.js'
 import { runtimeHarnesses, runtimeModels } from '../catalog.js'
 import { setLocalSecret } from '@taktflow/core'
@@ -23,6 +24,46 @@ async function fixture() {
     plugins: { names: [], providers: {}, harnesses: {}, workflows: [], roles: {}, knowledge: [] } }
   return { context, dir }
 }
+
+it('serve 白名单精确匹配空间及需求；同名需求在另一空间、同空间其他需求均不调度或写盘', async () => {
+  const { context: allowed } = await fixture()
+  const { context: excluded } = await fixture()
+  const id = 'dataleap-7358173628'
+  const other = `${id}-extra`
+  vi.stubEnv('TAKT_GOAL_DRIVE_ALLOWLIST', `dataleap/${id}`)
+  allowed.stores.config.space = { id: 'dataleap' }
+  excluded.stores.config.space = { id: 'ddt' }
+  const actor = { type: 'human', id: 'owner' } as const
+  for (const [context, requirementId] of [[allowed, id], [allowed, other], [excluded, id]] as const) {
+    await context.stores.workspaces.createRequirement({ id: requirementId, title: requirementId })
+    await updateGoal(context.stores, requirementId, { objective: '只执行离线回归' }, actor)
+  }
+  const denied = [driveFile(allowed.stores, other), driveFile(excluded.stores, id)]
+  const before = await Promise.all(denied.map((path) => readFile(path, 'utf8')))
+  const called = vi.fn(async () => ({ ok: true, finalText: '```json\n{"reply":"done","actions":[]}\n```' }))
+  const notCalled = vi.fn(called)
+  allowed.harnesses.mock!.run = called
+  excluded.harnesses.mock!.run = notCalled
+  const allowedRuntime = await createLiveProject(allowed, undefined, () => {})
+  const excludedRuntime = await createLiveProject(excluded, undefined, () => {})
+  try {
+    allowedRuntime.goalDrive.wake(other)
+    excludedRuntime.goalDrive.wake(id)
+    await Promise.all([allowedRuntime.goalDrive.tick(), excludedRuntime.goalDrive.tick()])
+    expect(called).toHaveBeenCalledTimes(1)
+    expect(notCalled).not.toHaveBeenCalled()
+    expect(await allowed.stores.runs.list({ requirementId: other })).toEqual([])
+    expect(await excluded.stores.runs.list({ requirementId: id })).toEqual([])
+    expect(await Promise.all(denied.map((path) => readFile(path, 'utf8')))).toEqual(before)
+  } finally { await Promise.all([allowedRuntime.stop(), excludedRuntime.stop()]) }
+})
+
+it('serve 白名单拒绝不完整、通配符、空条目、额外路径段；空值为未限制模式', () => {
+  expect(goalDriveAllowlist(' ')).toBeUndefined()
+  for (const raw of ['dataleap', 'dataleap/*', 'dataleap/', '/req', 'dataleap/req/', 'dataleap/req,']) {
+    expect(() => goalDriveAllowlist(raw)).toThrow('TAKT_GOAL_DRIVE_ALLOWLIST')
+  }
+})
 it('热更新后同一运行的新节点选新 harness，在途节点仍返回旧结果', async () => {
   const { context } = await fixture()
   let release!: () => void, started!: () => void

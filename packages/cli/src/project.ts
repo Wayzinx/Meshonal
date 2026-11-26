@@ -58,14 +58,17 @@ export interface ProjectContext {
 }
 
 /** 运行类命令才加载 workflow / harness / knowledge。 */
-export async function loadRuntime(project: string | undefined, options: { mock?: string; warn?: (message: string) => void } = {}): Promise<ProjectContext> {
+export async function loadRuntime(project: string | undefined, options: { mock?: string; warn?: (message: string) => void; skipWorkflows?: boolean } = {}): Promise<ProjectContext> {
   const stores = await openStores(project)
   try {
     stores.config = normalizeConfig(stores.config)
     attachLessons(stores)
     const plugins = await loadProjectPlugins(stores)
     const providers = runtimeProviders(stores.config, plugins.providers)
-    const [profiles, workflows] = await Promise.all([loadRuntimeProfiles(stores.paths.agents, plugins.roles, options.warn), loadWorkflows(stores)])
+    const [profiles, workflows] = await Promise.all([
+      loadRuntimeProfiles(stores.paths.agents, plugins.roles, options.warn),
+      options.skipWorkflows ? Promise.resolve([] as WorkflowDefinition[]) : loadWorkflows(stores),
+    ])
     for (const workflow of plugins.workflows) {
       if (workflows.some((item) => item.id === workflow.id)) throw new Error(`workflow 名称冲突：${workflow.id}`)
       workflows.push(workflow)

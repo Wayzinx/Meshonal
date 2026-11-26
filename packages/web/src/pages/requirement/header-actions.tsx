@@ -27,21 +27,25 @@ export function StartRunButton({ r, onChanged, label = '启动流程' }: { r: Re
 function StartRunDialog({ open, r, onClose, onChanged }: { open: boolean; r: RequirementDetail; onClose: () => void; onChanged: () => void }) {
   const ds = useSource()
   const [busy, setBusy] = useState(false)
-  const route = useAsync((s) => open ? Promise.all([s.routePreview(r.id, {}), s.workflows().catch(() => undefined)]) : Promise.resolve(undefined), [r.id, open])
+  const route = useAsync((s) => open ? Promise.all([r.primaryWorkflowId ? Promise.resolve(undefined) : s.routePreview(r.id, {}), s.workflows().catch(() => undefined)]) : Promise.resolve(undefined), [r.id, r.primaryWorkflowId, open])
   const [decision, workflows] = route.data ?? []
-  const title = decision && (workflows?.find((w) => w.id === decision.workflowId)?.title ?? decision.workflowId)
+  const workflowId = r.primaryWorkflowId ?? decision?.workflowId
+  const title = workflowId && (workflows?.find((w) => w.id === workflowId)?.title ?? r.primaryWorkflowTitle ?? workflowId)
   const start = async () => {
-    if (!decision || busy) return
+    if (!workflowId || busy) return
     setBusy(true)
     try {
-      const res = await ds.runCommand('run.start', { input: { requirementId: r.id, workflowId: decision.workflowId, route: decision }, reason: `在需求页启动 ${r.id} 的流程` })
+      const res = await ds.runCommand('run.start', {
+        input: { requirementId: r.id, workflowId, ...(decision && decision.workflowId === workflowId ? { route: decision } : {}) },
+        reason: `在需求页启动 ${r.id} 的主流程 ${workflowId}`,
+      })
       if (!res.ok) throw new Error(res.message)
       const out = res.result as { runId?: string; refs?: { runId?: string } } | undefined
       const runId = out?.runId ?? out?.refs?.runId
       onClose()
       onChanged()
       invalidate()
-      toast(`已启动 ${r.id}`, { tone: 'success', body: `流程：${title}${runId ? ` · 运行 ${runId}` : ''}`, action: runId ? { label: '去运行页', onClick: () => navigate(`/run/${runId}`) } : undefined })
+      toast(`已启动主流程 ${r.id}`, { tone: 'success', body: `主流程：${title}${runId ? ` · 运行 ${runId}` : ''}`, action: runId ? { label: '去运行页', onClick: () => navigate(`/run/${runId}`) } : undefined })
     } catch (e) {
       toast('没能启动', { tone: 'failed', body: (e as Error).message })
     } finally {
@@ -53,31 +57,39 @@ function StartRunDialog({ open, r, onClose, onChanged }: { open: boolean; r: Req
       open={open}
       onClose={() => { if (!busy) onClose() }}
       size="sm"
-      title={`启动 ${r.id} 的流程`}
-      description="和新建需求时的「创建并启动」一样，由服务端路由器按需求内容选流程。启动后各节点会调用 Agent，开始消耗 token。"
+      title={`启动 ${r.id} 的主流程`}
+      description={r.primaryWorkflowId ? '按当前绑定的需求主流程启动一次正式运行；主流程正常完成后需求即结束。启动后各节点会调用 Agent 并消耗 token。' : '和新建需求时的「创建并启动」一样，由服务端路由器按需求内容选流程。启动后各节点会调用 Agent，开始消耗 token。'}
       footer={
         <>
           <button type="button" className="btn" disabled={busy} onClick={onClose} data-autofocus>
             取消
           </button>
-          <button type="button" className="btn btn-primary" disabled={busy || !decision} onClick={() => void start()}>
+          <button type="button" className="btn btn-primary" disabled={busy || !workflowId} onClick={() => void start()}>
             <Play />
-            {busy ? '启动中…' : '启动'}
+            {busy ? '启动中…' : '启动主流程'}
           </button>
         </>
       }
     >
-      {route.error ? (
+      {route.error && !r.primaryWorkflowId ? (
         <ErrorState error={route.error} onRetry={route.reload} />
-      ) : !decision ? (
+      ) : !workflowId ? (
         <SkeletonRows rows={2} />
-      ) : (
+      ) : decision ? (
         <div className="rh-start-route">
           <TierGlyph tier={decision.tier} size={18} />
           <span>
             <b>{title}</b>
             <span className="faint"> · {TIER_LABEL[decision.tier].title}</span>
             <span className="rh-start-reason">{decision.reason}</span>
+          </span>
+        </div>
+      ) : (
+        <div className="rh-start-route">
+          <span>
+            <b>{title}</b>
+            <span className="faint mono"> · {workflowId}</span>
+            <span className="rh-start-reason">已绑定为该需求主流程；节点上下文将优先锁定已标记「最终版」的文档。</span>
           </span>
         </div>
       )}

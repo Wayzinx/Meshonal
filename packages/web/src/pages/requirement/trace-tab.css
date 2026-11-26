@@ -1,0 +1,633 @@
+/* 需求详情 · 追溯页（主链路蒸馏图 + 验证链 + 矩阵列表 + 侧栏血缘检查器） */
+
+.trace-tab {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* 无 AC 时的紧凑单行提示条，避免大片空卡片把追溯图挤出首屏 */
+.trace-ac-empty {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: var(--radius);
+  background: var(--surface);
+  border: 1px dashed var(--border-strong);
+  font-size: var(--text-meta);
+  color: var(--text-2);
+}
+.trace-ac-empty svg {
+  width: 15px;
+  height: 15px;
+  color: var(--text-3);
+  flex: none;
+}
+.trace-ac-empty strong {
+  color: var(--text-1);
+  font-weight: 600;
+}
+
+/* 顶栏工具条 */
+.trace-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-sm);
+}
+
+.trace-mode-switch {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-sunken);
+  border: 1px solid var(--border);
+}
+.trace-mode-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border: 0;
+  border-radius: calc(var(--radius-sm) - 2px);
+  background: transparent;
+  color: var(--text-2);
+  font-size: var(--text-meta);
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 140ms var(--ease), color 140ms var(--ease);
+}
+.trace-mode-btn:hover {
+  color: var(--text-1);
+}
+.trace-mode-btn.active {
+  background: var(--surface);
+  color: var(--text-1);
+  box-shadow: var(--shadow-xs, 0 1px 2px rgba(0, 0, 0, 0.06));
+}
+.trace-mode-btn svg {
+  width: 13px;
+  height: 13px;
+}
+.trace-pill-num {
+  padding: 0 5px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-sunken);
+  color: var(--text-3);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.trace-mode-btn.active .trace-pill-num {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--accent);
+}
+
+.trace-search {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-width: 180px;
+  flex: 1;
+  max-width: 280px;
+}
+.trace-search svg {
+  position: absolute;
+  left: 9px;
+  width: 13px;
+  height: 13px;
+  color: var(--text-3);
+  pointer-events: none;
+}
+.trace-search input {
+  width: 100%;
+  height: 28px;
+  padding: 0 26px 0 28px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--bg-sunken);
+  color: var(--text-1);
+  font-size: var(--text-meta);
+  outline: none;
+  transition: border-color 140ms var(--ease), background 140ms var(--ease);
+}
+.trace-search input:focus {
+  border-color: var(--accent);
+  background: var(--surface);
+}
+.trace-search-clear {
+  position: absolute;
+  right: 5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-3);
+  cursor: pointer;
+}
+.trace-search-clear:hover {
+  background: var(--surface-hover);
+  color: var(--text-1);
+}
+
+.trace-chip-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-2);
+  font-size: var(--text-meta);
+  cursor: pointer;
+  transition: all 140ms var(--ease);
+}
+.trace-chip-toggle:hover {
+  border-color: var(--border-strong);
+  color: var(--text-1);
+}
+.trace-chip-toggle.active {
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  color: var(--accent);
+}
+.trace-chip-toggle svg {
+  width: 13px;
+  height: 13px;
+}
+
+.trace-stats-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-label);
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+.trace-stats-pill b {
+  color: var(--text-2);
+  font-weight: 600;
+}
+.trace-stats-reduced {
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--st-success) 12%, transparent);
+  color: var(--st-success);
+  font-weight: 500;
+}
+
+/* 画布 + 侧栏主舞台 */
+.trace-stage {
+  display: flex;
+  gap: 12px;
+  align-items: stretch;
+  min-height: 540px;
+}
+
+.trace-stage .trace-canvas {
+  flex: 1;
+  min-width: 0;
+  height: 560px;
+}
+
+/* 新节点样式：支持单文件节点 + 目录分组堆叠态 */
+.trace-node-v2 {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 204px;
+  height: 40px;
+  padding: 0 9px 0 5px;
+  border-radius: var(--radius);
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-sm);
+  font-size: var(--text-meta);
+  cursor: pointer;
+  transition: border-color 140ms var(--ease), box-shadow 140ms var(--ease), transform 140ms var(--ease);
+}
+.trace-node-v2:hover {
+  border-color: var(--t-color);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+}
+.trace-node-v2.is-group {
+  border-style: solid;
+  box-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.05),
+    3px 3px 0 -1px var(--surface),
+    3px 3px 0 0 var(--border-strong);
+}
+.trace-node-v2.is-selected {
+  border-color: var(--accent);
+  border-width: 1.5px;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
+}
+.trace-node-v2.is-match {
+  border-color: var(--st-waiting);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--st-waiting) 25%, transparent);
+}
+.trace-node-v2 .react-flow__handle {
+  opacity: 0;
+  width: 6px;
+  height: 6px;
+}
+
+.trace-node-body {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+  line-height: 1.25;
+}
+.trace-node-title {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-1);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.trace-node-sub {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.trace-node-sub svg {
+  width: 11px;
+  height: 11px;
+  flex: none;
+}
+
+.trace-node-badge {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: var(--radius-pill);
+  font-size: 10.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--t-color);
+  background: color-mix(in srgb, var(--t-color) 12%, transparent);
+}
+.trace-node-match {
+  position: absolute;
+  top: -8px;
+  right: 8px;
+  padding: 0 6px;
+  border-radius: var(--radius-pill);
+  background: var(--st-waiting);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 16px;
+}
+
+/* 画布底部提示条 */
+.trace-canvas-hint {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  z-index: 6;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  border: 1px solid var(--border);
+  font-size: 11px;
+  color: var(--text-3);
+  pointer-events: none;
+  backdrop-filter: blur(4px);
+}
+
+/* 右侧血缘与目录包检查器 */
+.trace-inspector {
+  width: 348px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  max-height: 560px;
+  overflow: hidden;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-sm);
+}
+
+.trace-inspector-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--border);
+}
+.trace-inspector-title-wrap {
+  min-width: 0;
+  flex: 1;
+}
+.trace-inspector-title {
+  margin-top: 4px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-1);
+  word-break: break-all;
+  line-height: 1.35;
+}
+.trace-inspector-close {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-3);
+  cursor: pointer;
+}
+.trace-inspector-close:hover {
+  background: var(--surface-hover);
+  color: var(--text-1);
+}
+
+.trace-inspector-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-sunken);
+}
+.trace-action-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text-1);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  text-decoration: none;
+  transition: border-color 140ms var(--ease), background 140ms var(--ease);
+}
+.trace-action-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.trace-action-btn svg {
+  width: 13px;
+  height: 13px;
+}
+
+.trace-inspector-scroll {
+  flex: 1;
+  overflow-y: auto;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.trace-sec-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-3);
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  margin-bottom: 6px;
+}
+.trace-inline-toggle {
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  padding: 0;
+  text-transform: none;
+}
+.trace-inline-toggle:hover {
+  text-decoration: underline;
+}
+
+.trace-link-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.trace-link-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 5px 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--bg-sunken);
+  color: var(--text-1);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 120ms var(--ease), background 120ms var(--ease);
+}
+.trace-link-item:hover {
+  border-color: var(--accent);
+  background: var(--surface);
+}
+.trace-link-rel {
+  flex: none;
+  padding: 0 5px;
+  border-radius: var(--radius-xs);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+.trace-link-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.trace-link-weight {
+  flex: none;
+  font-size: 10.5px;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.trace-member-filter {
+  width: 100%;
+  height: 26px;
+  margin-bottom: 6px;
+  padding: 0 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--bg-sunken);
+  color: var(--text-1);
+  font-size: 12px;
+  outline: none;
+}
+.trace-member-filter:focus {
+  border-color: var(--accent);
+  background: var(--surface);
+}
+
+.trace-member-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.trace-member-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-2);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+  width: 100%;
+}
+.trace-member-row:hover {
+  background: var(--surface-hover);
+  border-color: var(--border);
+  color: var(--text-1);
+}
+.trace-member-row svg {
+  width: 12px;
+  height: 12px;
+  color: var(--text-3);
+  flex: none;
+}
+.trace-member-path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.trace-member-ver {
+  flex: none;
+  font-size: 10.5px;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+.trace-more-btn {
+  margin-top: 6px;
+  width: 100%;
+  padding: 5px 8px;
+  border-radius: var(--radius-sm);
+  border: 1px dashed var(--border-strong);
+  background: transparent;
+  color: var(--text-2);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.trace-more-btn:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+/* 矩阵列表视图 */
+.trace-matrix {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  flex: 1;
+  min-width: 0;
+}
+.trace-matrix-group {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+  box-shadow: var(--shadow-sm);
+}
+.trace-matrix-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 14px;
+  background: var(--bg-sunken);
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+.trace-matrix-rows {
+  display: flex;
+  flex-direction: column;
+}
+.trace-matrix-row {
+  display: grid;
+  grid-template-columns: 64px minmax(180px, 1.4fr) 110px 120px auto;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--border);
+  font-size: 12.5px;
+  cursor: pointer;
+  transition: background 120ms var(--ease);
+}
+.trace-matrix-row:last-child {
+  border-bottom: 0;
+}
+.trace-matrix-row:hover {
+  background: var(--surface-hover);
+}
+.trace-matrix-row.is-selected {
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+.trace-matrix-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-1);
+  font-weight: 500;
+}
+.trace-matrix-meta {
+  font-size: 11.5px;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 980px) {
+  .trace-stage {
+    flex-direction: column;
+  }
+  .trace-inspector {
+    width: 100%;
+    max-height: 420px;
+  }
+  .trace-matrix-row {
+    grid-template-columns: 60px 1fr auto;
+  }
+  .trace-matrix-meta {
+    display: none;
+  }
+}

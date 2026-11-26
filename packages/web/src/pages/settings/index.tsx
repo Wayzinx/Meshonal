@@ -78,6 +78,8 @@ export function SettingsPage() {
       ) : (
         <SettingsViewer.Provider value={me.data}>
           <Tabs
+            idPrefix="space-settings"
+            ariaLabel="空间设置分区"
             value={tab}
             onChange={(t) => setQuery({ tab: t === 'members' ? undefined : t, name: undefined })}
             tabs={[
@@ -96,7 +98,7 @@ export function SettingsPage() {
           />
           {checkingFeishuAccess ? (
             me.error ? <ErrorState title="无法确认空间身份" error={me.error} onRetry={me.reload} /> : <Skeleton w="100%" h={80} />
-          ) : <TabPanel key={tab} className="space-tab-body">
+          ) : <TabPanel key={tab} id={`space-settings-panel-${tab}`} labelledBy={`space-settings-tab-${tab}`} className="space-tab-body">
             {tab === 'members' && <MembersTab space={sp} onSaved={q.reload} />}
             {tab === 'repos' && <ReposTab space={sp} onChanged={q.reload} />}
             {tab === 'skills' && <SkillsTab space={sp} onChanged={q.reload} />}
