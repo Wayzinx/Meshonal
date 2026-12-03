@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
-import type { NodeContext } from '@taktflow/core'
+import type { NodeContext } from '@meshonal/core'
 import workflow from '../../../examples/hello-delivery/.takt/workflows/sdlc.workflow.js'
 
 const roots: string[] = []

@@ -1,4 +1,4 @@
-import type { CommandRegistry, ProjectStores } from '@taktflow/core'
+import type { CommandRegistry, ProjectStores } from '@meshonal/core'
 import { cliActor } from './actor.js'
 
 export async function executeCommand<T>(stores: ProjectStores, commands: CommandRegistry, id: string, input: Record<string, unknown>, reason?: string): Promise<T> {

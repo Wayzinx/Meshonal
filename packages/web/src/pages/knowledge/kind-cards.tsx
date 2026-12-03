@@ -1,4 +1,4 @@
-import type { KnowledgeKindInfo } from '@taktflow/core'
+import type { KnowledgeKindInfo } from '@meshonal/core'
 import { Lock } from 'lucide-react'
 import { useStagger } from '../../components/ui'
 import { KindGlyph } from './card'

@@ -1,5 +1,5 @@
-import type { ModelProvider, ProviderConfig, TaktConfig, TaktPlugin } from '@taktflow/core'
-import { createProvider, providerConfig, collectSecrets, createRedactor } from '@taktflow/harness'
+import type { ModelProvider, ProviderConfig, TaktConfig, TaktPlugin } from '@meshonal/core'
+import { createProvider, providerConfig, collectSecrets, createRedactor } from '@meshonal/harness'
 
 const nativeProtocols = new Set(['openai-chat', 'anthropic-messages'])
 const knownProtocols = new Set([...nativeProtocols, 'openai-responses', 'gemini', 'bedrock', 'vertex'])

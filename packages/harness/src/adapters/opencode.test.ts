@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { HarnessEvent } from '@taktflow/core'
+import type { HarnessEvent } from '@meshonal/core'
 import { createOpenCodeParser } from './opencode.js'
 
 // part.text / part.tokens 的合成样例，不是 OpenCode CLI 录制。

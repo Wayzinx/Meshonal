@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ListChecks, LoaderCircle } from 'lucide-react'
-import type { EvalTarget, EvalVariant, HarnessInfo, HarnessSelector } from '@taktflow/core'
+import type { EvalTarget, EvalVariant, HarnessInfo, HarnessSelector } from '@meshonal/core'
 import { invalidate, useAsync, useSource } from '../../api'
 import { Dialog, EmptyState, SkeletonRows, toast } from '../../components/ui'
 import { navigate } from '../../lib/router'

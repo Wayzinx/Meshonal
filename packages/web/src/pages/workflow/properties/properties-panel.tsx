@@ -1,6 +1,6 @@
 import { useCallback } from 'react'
 import { AlertTriangle, Lock, Settings2, Trash2 } from 'lucide-react'
-import type { WorkflowEdit } from '@taktflow/core'
+import type { WorkflowEdit } from '@meshonal/core'
 import { findNode } from '../../../api/workflow-edit'
 import { KindIcon } from '../../../components/ui'
 import { NODE_KIND } from '../../../lib/status'

@@ -1,6 +1,6 @@
 import { Github, MessageCircle } from 'lucide-react'
 
-const guides = 'https://github.com/Wayzinx/taktflow/blob/main/examples/team-delivery/'
+const guides = 'https://github.com/Wayzinx/Meshonal/blob/main/examples/team-delivery/'
 
 export function OtherChannels() {
   return <>

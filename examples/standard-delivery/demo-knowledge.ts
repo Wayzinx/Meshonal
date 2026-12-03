@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { setTimeout } from 'node:timers/promises'
-import { attachKnowledge } from '@taktflow/server'
-import type { ProjectStores } from '@taktflow/core'
+import { attachKnowledge } from '@meshonal/server'
+import type { ProjectStores } from '@meshonal/core'
 
 export async function demoKnowledge(stores: ProjectStores): Promise<void> {
   attachKnowledge(stores)

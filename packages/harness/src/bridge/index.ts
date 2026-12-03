@@ -1,6 +1,6 @@
 import { createServer, type Server, type ServerResponse } from 'node:http'
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
-import { estimateTokens, resolveSecret as defaultResolveSecret, type Effort, type ProviderBridge, type ProviderConfig, type ProviderProtocol } from '@taktflow/core'
+import { estimateTokens, resolveSecret as defaultResolveSecret, type Effort, type ProviderBridge, type ProviderConfig, type ProviderProtocol } from '@meshonal/core'
 import { endpoint, headers } from '../providers/http.js'
 import { mapRequest, upstreamBody } from './request.js'
 import { upstreamEvents, upstreamMessage } from './upstream.js'
@@ -34,7 +34,7 @@ export function createProviderBridge(options: { resolveSecret?: (name: string) =
         else json(res, status, anthropic ? { type: 'error', error: e } : { error: e })
       }
       if (!valid) { error(401, '桥接令牌无效'); return }
-      if (!anthropic && req.method === 'GET' && match![2] === '/v1/models') { json(res, 200, { object: 'list', data: [{ id: route.model ?? '', object: 'model', owned_by: 'taktflow' }] }); return }
+      if (!anthropic && req.method === 'GET' && match![2] === '/v1/models') { json(res, 200, { object: 'list', data: [{ id: route.model ?? '', object: 'model', owned_by: 'meshonal' }] }); return }
       const count = anthropic && match![2] === '/v1/messages/count_tokens'
       if (req.method !== 'POST' || !count && match![2] !== (anthropic ? '/v1/messages' : '/v1/responses')) { error(404, '接口不存在'); return }
       let body: Wire

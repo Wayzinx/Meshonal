@@ -7,7 +7,7 @@ import {
   writeFileAtomic,
   type KnowledgeHit,
   type KnowledgeRetrieval,
-} from '@taktflow/core'
+} from '@meshonal/core'
 export interface Chunk {
   ref: string
   title: string

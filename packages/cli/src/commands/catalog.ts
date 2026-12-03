@@ -1,4 +1,4 @@
-import type { HarnessInfo, ModelInfo } from '@taktflow/core'
+import type { HarnessInfo, ModelInfo } from '@meshonal/core'
 import { runtimeCatalog, runtimeHarnesses, runtimeModels, redactRuntime } from '../catalog.js'
 import { loadRuntime } from '../project.js'
 import { validateRuntime } from '../runtime-validation.js'

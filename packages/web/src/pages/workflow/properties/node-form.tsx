@@ -1,4 +1,4 @@
-import type { EditableNode, EditableValue, EditableWorkflow, HarnessSelector, VerdictCategory, WorkflowEdit } from '@taktflow/core'
+import type { EditableNode, EditableValue, EditableWorkflow, HarnessSelector, VerdictCategory, WorkflowEdit } from '@meshonal/core'
 import { findNode, lit, literalOf, needsOf } from '../../../api/workflow-edit'
 import { ARTIFACT_KIND, ARTIFACT_KIND_ORDER } from '../../../lib/status'
 import { canConnect, stagesOf } from '../canvas/graph'

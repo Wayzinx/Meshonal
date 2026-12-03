@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { StewardToolCall } from '@taktflow/core'
+import type { StewardToolCall } from '@meshonal/core'
 import { groupActions, stewardAction } from '../../lib/actions'
 import { ActionRow } from '../action-row'
 import './cards.css'

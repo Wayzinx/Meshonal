@@ -35,7 +35,7 @@ export function TaktLoader({ label = '正在载入', compact }: { label?: ReactN
 export function TaktBeat({ count, to = '/requirements', offline, onRetry }: { count: number; to?: string; offline?: boolean; onRetry?: () => void }) {
   if (offline)
     return (
-      <button type="button" className="takt-beat offline" onClick={onRetry} title="连不上 takt serve：页面上的数据可能已经过期。恢复后会自动刷新，点这里立即重试">
+      <button type="button" className="takt-beat offline" onClick={onRetry} title="连不上 meshonal serve：页面上的数据可能已经过期。恢复后会自动刷新，点这里立即重试">
         <span className="takt-beat-dot" aria-hidden />
         连接已断开
       </button>

@@ -1,5 +1,5 @@
 import { basename, resolve } from 'node:path'
-import { initSpace } from '@taktflow/server'
+import { initSpace } from '@meshonal/server'
 import { UsageError } from '../args.js'
 import { createPrinter } from '../output.js'
 
@@ -8,7 +8,7 @@ export async function runInit(project: string | undefined, options: { name?: str
   const target = resolve(project ?? process.cwd(), dir ?? '.')
   if (options.layout !== undefined && options.layout !== 'space' && options.layout !== 'legacy') throw new UsageError('--layout 必须是 space 或 legacy')
   const before = await import('node:fs/promises').then(async ({ readdir }) => {
-    const { openProject } = await import('@taktflow/core')
+    const { openProject } = await import('@meshonal/core')
     try { const stores = await openProject(target); return { agents: await readdir(stores.paths.agents), workflows: await readdir(stores.paths.workflows) } }
     catch { return { agents: [] as string[], workflows: [] as string[] } }
   })
@@ -30,7 +30,7 @@ export async function runInit(project: string | undefined, options: { name?: str
     printer.text(`${colors.green('✔')} 已初始化项目 ${colors.bold(storeName(stores.config.project.name))}：${stores.projectDir}`)
     printer.text(`  角色：${agents.length ? agents.join(', ') : '（已存在，跳过）'}`)
     printer.text(`  流水线：${workflows.length ? workflows.join(', ') : '（已存在，跳过）'}`)
-    printer.text('  运行默认流水线前，请确保项目使用 ESM（package.json 的 type 为 module）且可解析 @taktflow/core。')
+    printer.text('  运行默认流水线前，请确保项目使用 ESM（package.json 的 type 为 module）且可解析 @meshonal/core。')
   }
   return stores.projectDir
 }

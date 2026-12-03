@@ -1,5 +1,5 @@
 import { join } from 'node:path'
-import { buildDigest, StewardStore, type AutomationConfig, type AutomationRunRecord, type ProjectStores, type StewardDeps } from '@taktflow/core'
+import { buildDigest, StewardStore, type AutomationConfig, type AutomationRunRecord, type ProjectStores, type StewardDeps } from '@meshonal/core'
 import { commandExecutor, type M3Callbacks } from './m3-routes.js'
 import { spaceId, spaceSummary, workflowStore } from './space.js'
 import type { ChannelMessage } from './channel-delivery.js'

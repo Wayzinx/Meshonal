@@ -14,20 +14,20 @@ async function setup(title = '优化文案') {
   const root = await mkdtemp(join(tmpdir(), 'takt-route-')); roots.push(root)
   const stores = await initProject(root)
   const req = await stores.workspaces.createRequirement({ title })
-  return { stores, requirementId: req.id, by, workflows: [workflow('quick-fix', ['T0', 'T1']), workflow('taktflow-standard', ['T2', 'T3'])] }
+  return { stores, requirementId: req.id, by, workflows: [workflow('quick-fix', ['T0', 'T1']), workflow('meshonal-standard', ['T2', 'T3'])] }
 }
 it.each([
   ['修复按钮文案错别字', 'T1'], ['只改 src/title.ts', 'T1'], ['```diff\n-a\n+b\n```', 'T0'], ['typo in the rapid build guide', 'T1'],
   ['修改 src/a.ts 与 tests/a.ts', 'T2'], ['优化 src/a.ts 和 src/b.ts', 'T2'], ['范围还不清楚', 'T2'],
 ])('启发式按形状判档：%s', async (title, tier) => {
   const input = await setup(title)
-  expect(await routeRequirement(input)).toMatchObject({ tier, workflowId: tier === 'T2' ? 'taktflow-standard' : 'quick-fix', decidedBy: by })
+  expect(await routeRequirement(input)).toMatchObject({ tier, workflowId: tier === 'T2' ? 'meshonal-standard' : 'quick-fix', decidedBy: by })
 })
 it('“改成 / 只改”不再直接判 T0：跨前端、接口、数据的改造走标准流程', async () => {
   const input = await setup()
   const draft = (title: string) => routeRequirement({ ...input, draft: { title }, requirementId: undefined })
   await expect(draft('重构订单模块：前端页面改成分步表单，新增后端接口和数据库表结构迁移')).resolves.toMatchObject({
-    tier: 'T2', workflowId: 'taktflow-standard', surfaces: [{ id: 'frontend' }, { id: 'api' }, { id: 'data' }] })
+    tier: 'T2', workflowId: 'meshonal-standard', surfaces: [{ id: 'frontend' }, { id: 'api' }, { id: 'data' }] })
   await expect(draft('问候语空名字文案改成 friend')).resolves.toMatchObject({ tier: 'T1', workflowId: 'quick-fix' })
 })
 it('T0 只认给定的补丁：补丁里的文件算改动面，+/- 行的词不算；跨多面的补丁不是 T0', async () => {
@@ -56,14 +56,14 @@ it('路由模型漏报改动面也不能把跨前端、接口、数据的补丁�
   for (const tier of ['T0', 'T1'] as const) {
     await expect(routeRequirement({ ...input, draft: { title: '前端页面改成分步表单，新增后端接口和数据库表结构迁移',
       description: '```diff\n--- a/src/a.ts\n+++ b/src/a.ts\n-a\n+b\n```' }, requirementId: undefined,
-      model: async () => ({ tier, reason: '单面', surfaces: [] }) })).resolves.toMatchObject({ tier: 'T2', workflowId: 'taktflow-standard' })
+      model: async () => ({ tier, reason: '单面', surfaces: [] }) })).resolves.toMatchObject({ tier: 'T2', workflowId: 'meshonal-standard' })
   }
 })
 it('路由模型给出的 T0 / T1 不能绕过补丁与改动面校验，人工改档按人的判断走', async () => {
   const input = await setup()
   const surfaces = [{ id: 'frontend', paths: [] }, { id: 'api', paths: [] }, { id: 'data', paths: [] }]
   const wide = await routeRequirement({ ...input, model: async () => ({ tier: 'T0', reason: '已写死', surfaces }) })
-  expect(wide).toMatchObject({ tier: 'T2', workflowId: 'taktflow-standard', adjustments: ['T0 只适用于单一改动面，这次涉及 3 个，改为 T2'] })
+  expect(wide).toMatchObject({ tier: 'T2', workflowId: 'meshonal-standard', adjustments: ['T0 只适用于单一改动面，这次涉及 3 个，改为 T2'] })
   const unpatched = await routeRequirement({ ...input, model: async () => ({ tier: 'T0', reason: '已写死', surfaces: [] }) })
   expect(unpatched).toMatchObject({ tier: 'T1', workflowId: 'quick-fix', adjustments: ['需求里没有给出单文件小补丁，T0 改为 T1'] })
   await expect(routeRequirement({ ...input, model: async () => ({ tier: 'T1', reason: '单面', surfaces: surfaces.slice(0, 2) }) })).resolves.toMatchObject({ tier: 'T2' })
@@ -90,7 +90,7 @@ it('路径冲突降 T2 并重新选择支持该档的流程，递归收集门禁
   ] }]
   const model = vi.fn(async () => ({ tier: 'T3', workflowId: 'quick-fix', reason: '并行', surfaces: [{ id: 'a', paths: ['src/**'] }, { id: 'b', paths: ['src/api/*.ts'] }] }))
   const result = await routeRequirement({ ...input, model })
-  expect(result).toMatchObject({ tier: 'T2', workflowId: 'taktflow-standard', gates: ['代码评审', '校验', '人工确认'], roles: ['dev', 'qa', 'arbiter', 'verifier'] })
+  expect(result).toMatchObject({ tier: 'T2', workflowId: 'meshonal-standard', gates: ['代码评审', '校验', '人工确认'], roles: ['dev', 'qa', 'arbiter', 'verifier'] })
   expect(result.adjustments).toHaveLength(2)
   expect(model.mock.calls).toHaveLength(1)
 })
@@ -130,10 +130,10 @@ it('流程优先级：模型、显式档位、配置、标准、首个兼容流�
   expect((await routeRequirement({ ...input, model })).workflowId).toBe('chosen')
   input.stores.config.route = { defaultWorkflow: 'chosen' }
   expect((await routeRequirement(input)).workflowId).toBe('quick-fix')
-  input.workflows = [workflow('first'), workflow('taktflow-standard'), workflow('chosen')]
+  input.workflows = [workflow('first'), workflow('meshonal-standard'), workflow('chosen')]
   expect((await routeRequirement(input)).workflowId).toBe('chosen')
   input.stores.config.route = {}
-  expect((await routeRequirement(input)).workflowId).toBe('taktflow-standard')
+  expect((await routeRequirement(input)).workflowId).toBe('meshonal-standard')
   input.workflows = [workflow('first')]
   expect((await routeRequirement(input)).workflowId).toBe('first')
 })

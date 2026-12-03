@@ -1,5 +1,5 @@
 import { Check, GitFork } from 'lucide-react'
-import type { AgentRoleView, SpaceDetail } from '@taktflow/core'
+import type { AgentRoleView, SpaceDetail } from '@meshonal/core'
 import type { AsyncState } from '../../api'
 import { AgentMark } from '../../components/agent-mark'
 import { EmptyState, ErrorState, SkeletonRows } from '../../components/ui'

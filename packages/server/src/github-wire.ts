@@ -1,6 +1,6 @@
 import { createHmac, timingSafeEqual } from 'node:crypto'
 import type { IncomingMessage } from 'node:http'
-import { sha256 } from '@taktflow/core'
+import { sha256 } from '@meshonal/core'
 import { HttpError } from './http.js'
 
 export const githubCallbackPath = '/api/github/events'

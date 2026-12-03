@@ -38,10 +38,10 @@
 - `revisions(id)`、`revision(id, rev)`（含相对父修订的统一 diff，用 `git diff --no-index` 或自己实现均可）、`rollback(id, rev, author, reason)`（等价于 replaceSource 到该修订的源码）。
 - `watch(onChange)`：监听目录，文件被外部（AI）直接改了也记一条修订（author 为 `{ type: 'agent', role: 'unknown', harness: 'external' }`，除非调用方先通过 `expectExternalChange(id, actor)` 声明了作者），回调 `WorkflowChangedEvent`。用轮询 mtime（1 秒）实现，跨平台稳定。
 
-### 6. lint：`lintWorkflowSource(source)` → 诊断列表（给 CLI 的 `takt workflow lint` 用）。
+### 6. lint：`lintWorkflowSource(source)` → 诊断列表（给 CLI 的 `meshonal workflow lint` 用）。
 
 ## 测试
-- 解析：sdlc 模板、taktflow-standard（如已存在）以及若干构造的子集 / 非子集样例；字面量与代码值分类。
+- 解析：sdlc 模板、meshonal-standard（如已存在）以及若干构造的子集 / 非子集样例；字面量与代码值分类。
 - 编辑：每种操作的结果与期望文本**逐字节**比对（含注释保留、缩进）；连续多个操作；删除节点后 needs 清理；loop body 内插入。
 - 三方合并：两个人分别改不同节点能自动合并；改同一属性返回冲突。
 - 校验：引用不存在的依赖、环、语法错误都能给出诊断；合法文件返回快照。

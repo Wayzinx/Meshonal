@@ -1,6 +1,6 @@
 import type { CSSProperties } from 'react'
 import { Check, ChevronRight, CircleDashed, CircleDot, KeyRound, ShieldOff, X } from 'lucide-react'
-import type { ReviewIssueEntry } from '@taktflow/core'
+import type { ReviewIssueEntry } from '@meshonal/core'
 import { fmtTime } from '../../../lib/format'
 import type { Tone } from '../../../lib/status'
 import { Tag } from './facet-tags'

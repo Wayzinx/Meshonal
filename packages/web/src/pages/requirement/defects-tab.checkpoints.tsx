@@ -1,6 +1,6 @@
 import { useEffect, useState, type CSSProperties } from 'react'
 import { ArrowUpRight, Check, ChevronRight, FlaskConical, HelpCircle, LoaderCircle, PencilLine, UserRoundCheck, X } from 'lucide-react'
-import type { DefectDetail, MissAssessment, MissVerdict } from '@taktflow/core'
+import type { DefectDetail, MissAssessment, MissVerdict } from '@meshonal/core'
 import { invalidate, RevisionConflictError, useSource } from '../../api'
 import { Dialog, ReasonDialog, ReasonField, reasonOk, toast } from '../../components/ui'
 import { actorName, fmtRelative } from '../../lib/format'

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import type { EventEnvelope, WorkflowDefinition } from '@taktflow/core'
+import type { EventEnvelope, WorkflowDefinition } from '@meshonal/core'
 import { createColors, type Printer } from './output.js'
 import { ProgressFeed } from './progress.js'
 import { serializeRun } from './resume-lock.js'

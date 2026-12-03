@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import type { NodeActivity } from '@taktflow/core'
+import type { NodeActivity } from '@meshonal/core'
 import { toolAction } from '../lib/actions'
 import { LONG_STEP_MS } from './agent-mark'
 import './activity-line.css'

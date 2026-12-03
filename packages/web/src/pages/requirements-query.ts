@@ -1,4 +1,4 @@
-import type { RequirementSummary } from '@taktflow/core'
+import type { RequirementSummary } from '@meshonal/core'
 import { costOf, totalTokens } from '../lib/format'
 
 /** 需求列表的筛选与排序，全部写进 URL（?status=&mine=1&q=&sort=&order=），分享出去看到的是同一份。 */

@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { ChevronRight, GitCompareArrows } from 'lucide-react'
-import type { ArtifactRef } from '@taktflow/core'
+import type { ArtifactRef } from '@meshonal/core'
 import { useAsync } from '../../../api'
 import { Skeleton } from '../../../components/ui'
 import { Link } from '../../../lib/router'

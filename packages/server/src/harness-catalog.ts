@@ -1,5 +1,5 @@
-import { canonicalJson, collectSecrets, createRedactor, selectHarness, sha256, type HarnessAdapter, type HarnessInfo, type ProjectStores } from '@taktflow/core'
-import { createHarnesses, harnessCatalogInfo, harnessCommand } from '@taktflow/harness'
+import { canonicalJson, collectSecrets, createRedactor, selectHarness, sha256, type HarnessAdapter, type HarnessInfo, type ProjectStores } from '@meshonal/core'
+import { createHarnesses, harnessCatalogInfo, harnessCommand } from '@meshonal/harness'
 import type { CatalogCallbacks } from './catalog.js'
 import type { M3Callbacks } from './m3-routes.js'
 import { harnessAvailability, harnessAvailabilityRevision, knownHarnessAvailability, ProbeCache } from './harness-availability.js'

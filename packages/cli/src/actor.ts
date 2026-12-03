@@ -1,4 +1,4 @@
-import type { Actor, ProjectStores } from '@taktflow/core'
+import type { Actor, ProjectStores } from '@meshonal/core'
 import { currentUser } from './commands/ws.js'
 
 export function cliActor(stores: ProjectStores): Actor {

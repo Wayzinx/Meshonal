@@ -1,5 +1,5 @@
 import { join } from 'node:path'
-import { assertNoSymlinks, readJsonFile, writeFileAtomic, type ProjectStores } from '@taktflow/core'
+import { assertNoSymlinks, readJsonFile, writeFileAtomic, type ProjectStores } from '@meshonal/core'
 import { feishuAttentionCard } from './feishu-actions.js'
 import type { FeishuBinding } from './feishu-bindings.js'
 import type { FeishuEnvelope, FeishuQueue } from './feishu-queue.js'

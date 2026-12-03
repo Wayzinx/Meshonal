@@ -1,4 +1,4 @@
-import { expireTaskReceipts, recoverTaskReceipts, syncQuality, tickAttention, type AttentionItem, type ProjectStores } from '@taktflow/core'
+import { expireTaskReceipts, recoverTaskReceipts, syncQuality, tickAttention, type AttentionItem, type ProjectStores } from '@meshonal/core'
 
 /** 同步、回执和限时交还分别按空间串行；恢复长运行时，事件入账和回执过期仍可推进。关闭时等待落盘。 */
 export function startMaintenance(spaces: () => ProjectStores[], onAnswer?: (stores: ProjectStores, item: AttentionItem) => Promise<void> | void,

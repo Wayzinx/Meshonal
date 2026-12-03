@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import type { Effort } from '@taktflow/core'
+import type { Effort } from '@meshonal/core'
 import { contentText, decodeThinking, type BridgeRequest, type Wire } from './wire.js'
 
 /** 命名空间里的工具展平成 `ns__name`；函数名上限 64 字符，超长时截断加短哈希。 */

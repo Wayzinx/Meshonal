@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { describe, expect, it, vi } from 'vitest'
-import type { HarnessAdapter, HarnessEvent, HarnessRequest, HarnessResult, Usage } from '@taktflow/core'
+import type { HarnessAdapter, HarnessEvent, HarnessRequest, HarnessResult, Usage } from '@meshonal/core'
 import type { EventSink, StreamParser } from '../parse.js'
 import { finalizeResult } from '../process.js'
 

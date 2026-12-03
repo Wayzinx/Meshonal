@@ -1,8 +1,8 @@
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { projectCommands } from '@taktflow/server'
+import { projectCommands } from '@meshonal/server'
 import { executeCommand } from '../execute-command.js'
-import type { EvalRun } from '@taktflow/core'
+import type { EvalRun } from '@meshonal/core'
 import {
   compareSuiteRuns,
   evaluateJudgeCalibration,
@@ -20,7 +20,7 @@ import {
   type JudgeCalibrationSample,
   type NodeSandboxCase,
   type ScorecardOptions,
-} from '@taktflow/core'
+} from '@meshonal/core'
 import { createPrinter } from '../output.js'
 import { engineDependencies, loadRuntime, openStores } from '../project.js'
 import { expectPositionals, parsePositiveInt, UsageError, type ParsedCli } from '../args.js'

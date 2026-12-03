@@ -1,4 +1,4 @@
-import { assertRunId } from '@taktflow/core'
+import { assertRunId } from '@meshonal/core'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 

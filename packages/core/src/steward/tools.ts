@@ -349,7 +349,7 @@ export class StewardTools {
       ],
       [
         'propose',
-        '生成变更提案；写操作必须使用此工具。示例：{"kind":"workflow","spaceId":"standard-delivery","workflowId":"taktflow-standard","baseRev":"<workflow_get.rev>","edits":[{"op":"addNode","kind":"human","after":"review-code","props":{"id":{"kind":"literal","value":"prelaunch-confirm"},"title":{"kind":"literal","value":"上线前人工确认"},"stage":{"kind":"literal","value":"acceptance"},"needs":{"kind":"literal","value":["review-code"]},"ask":{"kind":"literal","value":"请确认是否可以进入验收。"}}},{"op":"setNeeds","id":"acceptance","needs":["prelaunch-confirm"]}]}',
+        '生成变更提案；写操作必须使用此工具。示例：{"kind":"workflow","spaceId":"standard-delivery","workflowId":"meshonal-standard","baseRev":"<workflow_get.rev>","edits":[{"op":"addNode","kind":"human","after":"review-code","props":{"id":{"kind":"literal","value":"prelaunch-confirm"},"title":{"kind":"literal","value":"上线前人工确认"},"stage":{"kind":"literal","value":"acceptance"},"needs":{"kind":"literal","value":["review-code"]},"ask":{"kind":"literal","value":"请确认是否可以进入验收。"}}},{"op":"setNeeds","id":"acceptance","needs":["prelaunch-confirm"]}]}',
         { title: str, summary: str, steps: { type: 'array', items: proposalStep, minItems: 1, maxItems: 30 } },
         ['title', 'summary', 'steps'],
       ],

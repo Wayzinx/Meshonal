@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import type { HarnessEvent } from '@taktflow/core'
+import type { HarnessEvent } from '@meshonal/core'
 import { createQwenCodeParser } from './qwen-code.js'
 
 it('Qwen 合成 Claude 兼容格式保留消息、工具、用量及最终结果', () => {

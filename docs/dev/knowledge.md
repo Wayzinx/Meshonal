@@ -1,6 +1,6 @@
 # 开发简报：knowledge（存量项目知识层）
 
-**负责范围**：`packages/knowledge/src/**`。只依赖 `@taktflow/core` 的类型（KnowledgeSource / KnowledgeQuery / KnowledgeHit / KnowledgeIntent）。
+**负责范围**：`packages/knowledge/src/**`。只依赖 `@meshonal/core` 的类型（KnowledgeSource / KnowledgeQuery / KnowledgeHit / KnowledgeIntent）。
 
 **背景**：`docs/design/08-存量项目知识层.md`。
 

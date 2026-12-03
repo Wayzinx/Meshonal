@@ -1,4 +1,4 @@
-import type { DailyActivity, RunSpark } from '@taktflow/core'
+import type { DailyActivity, RunSpark } from '@meshonal/core'
 
 /**
  * 演示数据里的"更早的运行"：只用于需求行迷你柱与读数格趋势（docs/design/25 §3），没有对应的运行详情。

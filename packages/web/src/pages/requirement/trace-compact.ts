@@ -1,4 +1,4 @@
-import type { ArtifactRef, TraceGraph, TraceNodeType } from '@taktflow/core'
+import type { ArtifactRef, TraceGraph, TraceNodeType } from '@meshonal/core'
 
 export type TraceRel = TraceGraph['edges'][number]['rel']
 export type TraceViewMode = 'lineage' | 'verify' | 'list'

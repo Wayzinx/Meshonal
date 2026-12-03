@@ -1,4 +1,4 @@
-import type { ProjectOverview, RequirementSummary, Risk } from '@taktflow/core'
+import type { ProjectOverview, RequirementSummary, Risk } from '@meshonal/core'
 
 /**
  * 总览上几个数字的口径（页头、读数格、等你决定共用一份）：风险数 = 空间全部未处理风险（与 /api/spaces 的 risks 同口径，

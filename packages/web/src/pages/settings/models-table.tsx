@@ -1,6 +1,6 @@
 import { Fragment, type CSSProperties, type ReactNode } from 'react'
 import { KeyRound } from 'lucide-react'
-import type { ModelInfo } from '@taktflow/core'
+import type { ModelInfo } from '@meshonal/core'
 import { protocolColor } from '../../lib/capabilities'
 
 /** 200000 → 200k，128000 → 128k，32768 → 32k，1000000 → 1M。 */

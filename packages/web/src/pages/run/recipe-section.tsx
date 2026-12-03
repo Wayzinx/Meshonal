@@ -1,5 +1,5 @@
 import { ArrowUpRight, Fingerprint } from 'lucide-react'
-import type { NodeRecipe } from '@taktflow/core'
+import type { NodeRecipe } from '@meshonal/core'
 import { EmptyState } from '../../components/ui'
 import { Link } from '../../lib/router'
 import { shortHash } from '../eval/labels'

@@ -1,10 +1,10 @@
-import type { Actor, CommandRegistry, LeadPresence, ProjectStores, RoomMessage } from '@taktflow/core'
+import type { Actor, CommandRegistry, LeadPresence, ProjectStores, RoomMessage } from '@meshonal/core'
 import type { EvalRuntimeResolver } from './eval-routes.js'
 import { actor, authorize, body, HttpError, text, viewer } from './http.js'
 import { projectCommands } from './space.js'
 import type { Handler } from './routes.js'
 import { requirement } from './read-model.js'
-import { routeRequirement, RouteUnavailableError } from '@taktflow/core'
+import { routeRequirement, RouteUnavailableError } from '@meshonal/core'
 import { configuredRouteModel } from './knowledge-runtime.js'
 import { routingWorkflows } from './commands.js'
 

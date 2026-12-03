@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { ChevronRight, RotateCcw } from 'lucide-react'
-import type { NodeStatus, RunDetail, RunTimeline } from '@taktflow/core'
+import type { NodeStatus, RunDetail, RunTimeline } from '@meshonal/core'
 import { useAsync } from '../../../api'
 import { useSecondTick } from '../../../components/activity-line'
 import { harnessHue } from '../../../components/agent-mark'

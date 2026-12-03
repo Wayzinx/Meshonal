@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import { Copy, FilePlus2, Workflow, Zap, type LucideIcon } from 'lucide-react'
-import type { ServerInfo, SpaceSummary, Viewer } from '@taktflow/core'
+import type { ServerInfo, SpaceSummary, Viewer } from '@meshonal/core'
 import { useAsync } from '../../api'
 import { SpaceMark } from '../space-switcher'
 import { COPY_PARTS, type SpaceForm, type StartKind } from './model'

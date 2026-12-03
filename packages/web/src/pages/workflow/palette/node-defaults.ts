@@ -1,4 +1,4 @@
-import type { EditableValue, NodeKind } from '@taktflow/core'
+import type { EditableValue, NodeKind } from '@meshonal/core'
 import { code, lit } from '../../../api/workflow-edit'
 
 export interface PaletteItem {
@@ -22,6 +22,6 @@ export const PALETTE: PaletteItem[] = [
   { kind: 'planner', label: '规划', hint: '模型拆任务，代码决定展开形状', defaults: () => ({ role: lit('architect'), prompt: lit(''), maxItems: lit(8), allowedRoles: lit(['dev']), expand: code('(item) => []') }) },
 ]
 
-export const DRAG_MIME = 'application/x-taktflow-node'
+export const DRAG_MIME = 'application/x-meshonal-node'
 
 export const paletteItem = (kind: string) => PALETTE.find((p) => p.kind === kind)

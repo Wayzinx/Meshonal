@@ -415,8 +415,8 @@ export class StewardAgent {
                 }
                 if (event.type !== 'tool_call') return
                 afterTool = true
-                // takt 自己的工具经 MCP 回到 call()，已经上报过一次；这里只记 harness 自带的工具
-                if (/^(mcp__takt__|takt\.)/.test(event.tool)) return
+                // Meshonal 自己的工具经 MCP 回到 call()，已经上报过一次；这里只记 harness 自带的工具
+                if (/^(mcp__meshonal__|meshonal\.)/.test(event.tool)) return
                 const id = event.callId ?? randomUUID(), name = event.tool
                 let input: Record<string, unknown>
                 try { input = JSON.parse(event.input) as Record<string, unknown> } catch { input = { text: event.input } }

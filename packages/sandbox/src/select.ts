@@ -1,4 +1,4 @@
-import type { SandboxProvider, TaktConfig } from '@taktflow/core'
+import type { SandboxProvider, TaktConfig } from '@meshonal/core'
 import { createLocalSandboxProvider } from './local.js'
 import { createBwrapSandboxProvider } from './bwrap.js'
 import { createDockerSandboxProvider } from './docker.js'

@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
-import { openProject, systemWrite, type NodeContext, type NodeResult } from '@taktflow/core'
-import { createRepoManager } from '@taktflow/sandbox'
+import { openProject, systemWrite, type NodeContext, type NodeResult } from '@meshonal/core'
+import { createRepoManager } from '@meshonal/sandbox'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { isAbsolute, join, relative, resolve } from 'node:path'
 
@@ -36,11 +36,11 @@ export async function integrate(ctx: NodeContext): Promise<NodeResult> {
       if (files.length) {
         await git(source.path, ['add', '--', ...files], ctx.signal)
         if (await git(source.path, ['diff', '--cached', '--name-only'], ctx.signal)) {
-          await git(source.path, ['-c', 'user.name=Taktflow', '-c', 'user.email=taktflow@localhost', 'commit', '-m', `任务 ${node.id}`], ctx.signal)
+          await git(source.path, ['-c', 'user.name=Meshonal', '-c', 'user.email=meshonal@localhost', 'commit', '-m', `任务 ${node.id}`], ctx.signal)
         }
       }
       try {
-        await git(tree.path, ['-c', 'user.name=Taktflow', '-c', 'user.email=taktflow@localhost', 'merge', '--no-edit', '--no-ff', source.branch], ctx.signal)
+        await git(tree.path, ['-c', 'user.name=Meshonal', '-c', 'user.email=meshonal@localhost', 'merge', '--no-edit', '--no-ff', source.branch], ctx.signal)
         result.merged.push(source.branch)
       } catch (error) {
         result.conflicts = (await git(tree.path, ['diff', '--name-only', '--diff-filter=U'], ctx.signal)).split('\n').filter(Boolean)
@@ -92,7 +92,7 @@ export async function mergeToDefault(ctx: NodeContext): Promise<NodeResult> {
     const merge = async () => {
       if (!checkedOut) await git(dir, ['worktree', 'add', '--quiet', target, into], ctx.signal)
       try {
-        await git(target, ['-c', 'user.name=Taktflow', '-c', 'user.email=taktflow@localhost', 'merge', '--no-ff', '--no-edit', '-m', `合入 ${ctx.requirementId}（${ctx.runId}）`, tree.branch], ctx.signal)
+        await git(target, ['-c', 'user.name=Meshonal', '-c', 'user.email=meshonal@localhost', 'merge', '--no-ff', '--no-edit', '-m', `合入 ${ctx.requirementId}（${ctx.runId}）`, tree.branch], ctx.signal)
         return await git(target, ['rev-parse', 'HEAD'], ctx.signal)
       } catch (error) {
         const conflicts = (await git(target, ['diff', '--name-only', '--diff-filter=U']).catch(() => '')).split('\n').filter(Boolean)

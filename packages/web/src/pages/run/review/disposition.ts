@@ -1,4 +1,4 @@
-import type { ReviewDisposition } from '@taktflow/core'
+import type { ReviewDisposition } from '@meshonal/core'
 
 /** 处置是否仍然有效：处置时的指纹与当前问题指纹一致才算（指纹变了处置自动失效）。 */
 export function effectiveDisposition(list: ReviewDisposition[] | undefined, groupKey: string | undefined, fingerprint: string | undefined) {

@@ -2,7 +2,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
-import { createServer, projectCommands } from '@taktflow/server'
+import { createServer, projectCommands } from '@meshonal/server'
 import { loadRuntime, engineDependencies, createRunEngine } from '../project.js'
 import { validateRuntime } from '../runtime-validation.js'
 

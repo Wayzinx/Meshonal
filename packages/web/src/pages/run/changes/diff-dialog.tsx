@@ -1,4 +1,4 @@
-import type { NodeChanges } from '@taktflow/core'
+import type { NodeChanges } from '@meshonal/core'
 import { useAsync } from '../../../api'
 import { Dialog, ErrorState, Skeleton } from '../../../components/ui'
 import { DiffView } from '../../workflow/collab/diff-view'

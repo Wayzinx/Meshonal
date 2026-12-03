@@ -1,4 +1,4 @@
-import type { Digest } from '@taktflow/core'
+import type { Digest } from '@meshonal/core'
 import type { DataSource } from '../../api/source'
 
 /**

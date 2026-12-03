@@ -1,6 +1,6 @@
 import { lstat, mkdir, realpath, stat, symlink } from 'node:fs/promises'
 import { dirname, isAbsolute, join, relative, sep } from 'node:path'
-import type { RepoBinding, RepoManager } from '@taktflow/core'
+import type { RepoBinding, RepoManager } from '@meshonal/core'
 import { collect, launch } from './runtime.js'
 
 async function exists(path: string): Promise<boolean> {

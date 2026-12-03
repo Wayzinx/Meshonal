@@ -184,7 +184,7 @@ export interface ChatStore {
   subscribe(requirementId: RequirementId, onMessage: (m: RoomMessage) => void): () => void
 }
 
-/** 外部 IM 适配（飞书 / Slack …）：消息双向同步，审计以 taktflow 侧为准。 */
+/** 外部 IM 适配（飞书 / Slack …）：消息双向同步，审计以 Meshonal 侧为准。 */
 export interface ChatBridge {
   id: string
   createRoom(room: Room): Promise<{ chatId: string }>

@@ -1,4 +1,4 @@
-import type { RunSummary } from '@taktflow/core'
+import type { RunSummary } from '@meshonal/core'
 
 export function latestRun(runs: RunSummary[]): RunSummary | undefined {
   return [...runs].sort((a, b) => a.startedAt.localeCompare(b.startedAt) || a.runId.localeCompare(b.runId)).at(-1)

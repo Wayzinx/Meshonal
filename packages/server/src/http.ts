@@ -1,6 +1,6 @@
-import { QualityConflictError, RewindConflictError, requireRole, type SpaceMember } from '@taktflow/core'
+import { QualityConflictError, RewindConflictError, requireRole, type SpaceMember } from '@meshonal/core'
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { assertArtifactPath, assertNodeId, assertRequirementId, assertRunId, type Actor, type ProjectStores, type Viewer } from '@taktflow/core'
+import { assertArtifactPath, assertNodeId, assertRequirementId, assertRunId, type Actor, type ProjectStores, type Viewer } from '@meshonal/core'
 import { sendBody } from './static.js'
 
 export class HttpError extends Error {

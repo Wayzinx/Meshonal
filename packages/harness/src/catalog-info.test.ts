@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import type { HarnessInfo, TaktConfig } from '@taktflow/core'
+import type { HarnessInfo, TaktConfig } from '@meshonal/core'
 import { harnessCatalogInfo } from './catalog-info.js'
 
 const config: TaktConfig = { project: { name: '目录' }, workflows: [], harnessOverrides: { codex: { disabled: true } }, harnesses: [

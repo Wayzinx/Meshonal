@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { Bell, Check, GitBranch, Inbox, Plus, Search, Settings, Trash2, Workflow } from 'lucide-react'
-import type { NodeStatus } from '@taktflow/core'
+import type { NodeStatus } from '@meshonal/core'
 import { AgentMark, markOf } from '../components/agent-mark'
 import { BeeGlyph, LeadMark, StewardMark } from '../components/identity'
 import { useCrumbs } from '../components/layout'

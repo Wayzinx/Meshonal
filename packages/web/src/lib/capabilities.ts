@@ -1,5 +1,5 @@
 import { Braces, Cable, CircleDollarSign, Gauge, History, Plug, Shield, Shrink, Wrench, type LucideIcon } from 'lucide-react'
-import type { HarnessCapabilities, HarnessInfo, ProviderProtocol } from '@taktflow/core'
+import type { HarnessCapabilities, HarnessInfo, ProviderProtocol } from '@meshonal/core'
 
 export interface CapabilityMeta {
   key: keyof HarnessCapabilities
@@ -20,7 +20,7 @@ export const CAPABILITIES: CapabilityMeta[] = [
   { key: 'compactionEvents', label: '压缩事件', icon: Shrink, on: '报告上下文压缩', off: '压缩时间线为空，账本标注"不报告压缩"' },
   { key: 'customProvider', label: '自定义模型', icon: Plug, on: '能把模型指到别家 LLM API', off: '只能用该 harness 自带的模型' },
   { key: 'sandbox', label: '沙箱', icon: Shield, on: '自带沙箱 / 权限模式', off: '依赖 takt 的写权限守卫（事后 diff）' },
-  { key: 'mcp', label: 'MCP', icon: Cable, on: '支持 MCP，知识层可直接挂载', off: '知识层改为预取注入 + takt kb query' },
+  { key: 'mcp', label: 'MCP', icon: Cable, on: '支持 MCP，知识层可直接挂载', off: '知识层改为预取注入 + meshonal kb query' },
 ]
 
 export const HARNESS_SOURCE: Record<HarnessInfo['source'], { label: string; hint: string; color: string }> = {

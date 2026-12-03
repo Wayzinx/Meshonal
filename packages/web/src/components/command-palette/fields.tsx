@@ -1,4 +1,4 @@
-import type { RequirementSummary, RunSummary } from '@taktflow/core'
+import type { RequirementSummary, RunSummary } from '@meshonal/core'
 import type { FieldSpec, FieldValue } from './schema'
 
 /** 常见枚举值的中文名（未知值原样显示）。 */

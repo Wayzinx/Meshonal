@@ -1,7 +1,7 @@
 import { mkdtemp, writeFile, rm, mkdir, open } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { tmpdir } from 'node:os'
-import type { HarnessAdapter, HarnessRequest, Usage } from '@taktflow/core'
+import type { HarnessAdapter, HarnessRequest, Usage } from '@meshonal/core'
 import { number, object, string, text, readProviderApiKey } from '../parse.js'
 import type { EventSink, JsonObject, StreamParser } from '../parse.js'
 import { collectSecrets, createRedactor, finalizeResult, runProcess } from '../process.js'

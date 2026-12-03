@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { KnowledgeMigration } from '@taktflow/core'
+import type { KnowledgeMigration } from '@meshonal/core'
 import { ArrowRightLeft, CircleCheck, CircleX } from 'lucide-react'
 import { useSource } from '../../api'
 import { toast } from '../../components/ui'

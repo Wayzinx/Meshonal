@@ -1,6 +1,6 @@
 import { createHmac } from 'node:crypto'
-import { resolveSecret, type AutomationConfig, type AutomationDelivery, type AutomationRunRecord, type ChannelConfig } from '@taktflow/core'
-import { createRedactor } from '@taktflow/harness'
+import { resolveSecret, type AutomationConfig, type AutomationDelivery, type AutomationRunRecord, type ChannelConfig } from '@meshonal/core'
+import { createRedactor } from '@meshonal/harness'
 
 export interface ChannelMessage { automation: Pick<AutomationConfig, 'id' | 'title'>; event?: AutomationRunRecord['event']; text: string; links: string[] }
 export interface DeliveryOptions { now?: () => Date; wait?: (ms: number) => Promise<void> }

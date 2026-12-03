@@ -1,6 +1,6 @@
 import { useState, type CSSProperties } from 'react'
 import { AlertTriangle, Ban, Check, ChevronRight, CircleDashed, Clock, FileLock2, FlaskConical, Gavel, HardDrive, Hourglass, Lock, LockOpen, Minus, PenLine, Route, ScanSearch, ShieldCheck, Terminal, UserCheck, X } from 'lucide-react'
-import type { CheckpointDetail, CheckpointRole, Invocation, NodeDetail, ResolvedValue, SnapshotManifest } from '@taktflow/core'
+import type { CheckpointDetail, CheckpointRole, Invocation, NodeDetail, ResolvedValue, SnapshotManifest } from '@meshonal/core'
 import { invalidate, useAsync, useSource } from '../../api'
 import { EmptyState, ErrorState, ReasonDialog, Skeleton, toast } from '../../components/ui'
 import { fmtDuration, fmtTokens, totalTokens } from '../../lib/format'

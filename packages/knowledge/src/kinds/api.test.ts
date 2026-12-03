@@ -3,7 +3,7 @@ import { createServer, type Server } from 'node:http'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { openProject, type KnowledgeBase, type KnowledgeKindContext } from '@taktflow/core'
+import { openProject, type KnowledgeBase, type KnowledgeKindContext } from '@meshonal/core'
 import { apiKind } from './api.js'
 const hits = (result: Awaited<ReturnType<typeof apiKind.query>>) =>
   Array.isArray(result) ? result : result.hits

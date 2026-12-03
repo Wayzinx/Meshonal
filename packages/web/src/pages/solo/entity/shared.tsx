@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { ArrowUpRight, PanelRightOpen } from 'lucide-react'
-import type { StewardEntitySnapshot, StewardTone } from '@taktflow/core'
+import type { StewardEntitySnapshot, StewardTone } from '@meshonal/core'
 import { useSource } from '../../../api'
 import { sameFocus, useEntityFocus, type FocusTarget } from '../../../components/steward/focus'
 import { LaneTrack } from '../../../components/viz'

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { SpaceSummary } from '@taktflow/core'
+import type { SpaceSummary } from '@meshonal/core'
 import { invalidate, useSource } from '../../api'
 import { ColorPicker } from '../../components/space-create/basics'
 import { Dialog, toast } from '../../components/ui'

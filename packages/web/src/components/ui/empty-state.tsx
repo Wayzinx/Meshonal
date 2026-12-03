@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { RotateCw, type LucideIcon } from 'lucide-react'
-import type { StewardContextRef } from '@taktflow/core'
+import type { StewardContextRef } from '@meshonal/core'
 import { askSteward } from '../../lib/ui-store'
 import { BeeGlyph } from '../identity'
 import { Bee, type BeeState } from '../mascot'

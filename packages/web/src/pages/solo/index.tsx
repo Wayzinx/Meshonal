@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Activity, Settings2 } from 'lucide-react'
-import type { StewardContextRef, StewardThread } from '@taktflow/core'
+import type { StewardContextRef, StewardThread } from '@meshonal/core'
 import { useAsync } from '../../api'
 import { useCrumbs } from '../../components/layout'
 import { decodeFocus, encodeFocus, EntityFocusContext, sameFocus, type EntityFocusApi, type FocusTarget } from '../../components/steward/focus'

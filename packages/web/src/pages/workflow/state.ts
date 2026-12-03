@@ -7,7 +7,7 @@
  * - 校验诊断按 nodeId 分组（diagnosticsByNode），画布据此在节点上就地标红。
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { EditableWorkflow, WorkflowChangedEvent, WorkflowConflict, WorkflowDiagnostic, WorkflowDocument, WorkflowEdit, WorkflowLayout } from '@taktflow/core'
+import type { EditableWorkflow, WorkflowChangedEvent, WorkflowConflict, WorkflowDiagnostic, WorkflowDocument, WorkflowEdit, WorkflowLayout } from '@meshonal/core'
 import { useSource, WorkflowConflictError } from '../../api'
 import { applyWorkflowEdits, invertWorkflowEdits } from '../../api/workflow-edit'
 

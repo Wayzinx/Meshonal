@@ -3,7 +3,7 @@
  * 业务与 mock-data.ts 一致：hello-delivery 空间的 REQ-001…REQ-007。
  */
 import { lit } from './workflow-edit'
-import type { Actor, Digest, ProductMetric, Proposal, Risk, StewardFeedItem, StewardMessage, StewardPrefs, StewardThread } from '@taktflow/core'
+import type { Actor, Digest, ProductMetric, Proposal, Risk, StewardFeedItem, StewardMessage, StewardPrefs, StewardThread } from '@meshonal/core'
 
 const MIN = 60_000
 const ago = (min: number) => new Date(Date.now() - min * MIN).toISOString()

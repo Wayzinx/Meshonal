@@ -1,4 +1,4 @@
-import type { HarnessCapabilities, HarnessEvent } from '@taktflow/core'
+import type { HarnessCapabilities, HarnessEvent } from '@meshonal/core'
 import { array, object, string, type ObjectValue } from './protocol.js'
 
 const toolNames: Record<string, string> = {

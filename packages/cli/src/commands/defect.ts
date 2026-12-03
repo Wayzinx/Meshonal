@@ -1,6 +1,6 @@
-import { projectCommands } from '@taktflow/server'
+import { projectCommands } from '@meshonal/server'
 import { executeCommand } from '../execute-command.js'
-import { waitDefectAttribution, type DefectDetail } from '@taktflow/core'
+import { waitDefectAttribution, type DefectDetail } from '@meshonal/core'
 import { expectPositionals, UsageError } from '../args.js'
 import { createPrinter } from '../output.js'
 import { engineDependencies, loadRuntime, openStores } from '../project.js'

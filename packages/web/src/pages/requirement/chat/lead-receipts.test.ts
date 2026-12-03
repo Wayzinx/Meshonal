@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import type { RoomMessage } from '@taktflow/core'
+import type { RoomMessage } from '@meshonal/core'
 import { attachLeadReceipts, isRedundantLeadFailure, leadTurnFailure, leadUsesMock, receiptFailed } from './lead-receipts'
 
 let seq = 0

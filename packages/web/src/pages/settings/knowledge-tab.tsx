@@ -1,5 +1,5 @@
 import { useState, type CSSProperties } from 'react'
-import type { KnowledgeBaseSummary, KnowledgeBinding, KnowledgeIntent, SpaceDetail } from '@taktflow/core'
+import type { KnowledgeBaseSummary, KnowledgeBinding, KnowledgeIntent, SpaceDetail } from '@meshonal/core'
 import { ArrowDown, ArrowUp, BookOpen, ChevronRight, Plus } from 'lucide-react'
 import { useAsync, useSource } from '../../api'
 import { EmptyState, ErrorState, SkeletonRows, StatusBadge, toast, useFlashRows, useStagger } from '../../components/ui'

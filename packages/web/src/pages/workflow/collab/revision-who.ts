@@ -1,4 +1,4 @@
-import type { Actor, WorkflowRevision } from '@taktflow/core'
+import type { Actor, WorkflowRevision } from '@meshonal/core'
 
 /**
  * 修订是谁改的（docs/design/16 §修订）。存下来的 author 是落盘那一刻的操作者：

@@ -1,6 +1,6 @@
 import { useRef, useState, type CSSProperties } from 'react'
 import { Archive, ArrowRight, Copy, MoreHorizontal, Pencil, Settings2 } from 'lucide-react'
-import type { SpaceSummary } from '@taktflow/core'
+import type { SpaceSummary } from '@meshonal/core'
 import { SpaceMark } from '../../components/space-switcher'
 import { CountUp, Menu } from '../../components/ui'
 import { fmtRelative } from '../../lib/format'

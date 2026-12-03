@@ -2,17 +2,17 @@ import { createShopFixture } from './fixtures/create-shop.js'
 import { demoKnowledge } from './demo-knowledge.js'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { createRepoManager } from '@taktflow/sandbox'
+import { createRepoManager } from '@meshonal/sandbox'
 import { cp, mkdir, mkdtemp, readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { createQualityDefect, updateQualityDefect, addEvalSample, decideCheckpointMiss, nodeQuality, snapshotMaterials, syncQuality, verifyQuality, precheckDefect, attributeDefectCheckpoints, confirmDefect, listDefects, listEvalCases, scorecards, createEngine, initProject, qualityMetrics, listReviews, listSkills, loadProfiles, openProject, reviewDetail, type EventEnvelope, type EventType } from '@taktflow/core'
-import { createMockHarness, loadMockScript } from '@taktflow/harness'
-import workflow from './workflows/taktflow-standard.workflow.js'
+import { createQualityDefect, updateQualityDefect, addEvalSample, decideCheckpointMiss, nodeQuality, snapshotMaterials, syncQuality, verifyQuality, precheckDefect, attributeDefectCheckpoints, confirmDefect, listDefects, listEvalCases, scorecards, createEngine, initProject, qualityMetrics, listReviews, listSkills, loadProfiles, openProject, reviewDetail, type EventEnvelope, type EventType } from '@meshonal/core'
+import { createMockHarness, loadMockScript } from '@meshonal/harness'
+import workflow from './workflows/meshonal-standard.workflow.js'
 
 const example = dirname(fileURLToPath(import.meta.url))
-// TAKT_DEMO_DIR：把演示数据留在指定目录（需不存在或为空），便于用 takt serve 查看
+// TAKT_DEMO_DIR：把演示数据留在指定目录（需不存在或为空），便于用 meshonal serve 查看
 const root = process.env.TAKT_DEMO_DIR ? await mkdir(process.env.TAKT_DEMO_DIR, { recursive: true }).then(() => process.env.TAKT_DEMO_DIR as string) : await mkdtemp(join(tmpdir(), 'takt-standard-delivery-'))
 // 每次使用独立的新布局空间，证据保留在打印的目录，不修改示例源码或其他运行。
 for (const name of ['agents', 'workflows', 'skills', 'docs', 'knowledge', 'requirements', 'fixtures', 'src', 'tests', 'package.json', 'takt.config.json', 'mock.json']) {

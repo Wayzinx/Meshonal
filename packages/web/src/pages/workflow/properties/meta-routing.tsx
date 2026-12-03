@@ -1,4 +1,4 @@
-import type { EditableValue, EditableWorkflow, RunBudget, Tier, WorkflowEdit } from '@taktflow/core'
+import type { EditableValue, EditableWorkflow, RunBudget, Tier, WorkflowEdit } from '@meshonal/core'
 import { lit, literalOf } from '../../../api/workflow-edit'
 import { TIER_LABEL, TierGlyph } from '../../../components/tier-glyph'
 import { CodeValue } from './code-value'

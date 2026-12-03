@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { NodeScorecard } from '@taktflow/core'
+import type { NodeScorecard } from '@meshonal/core'
 import { sortScorecards } from './scorecard-sort'
 
 const card = (label: string, costUsd?: number): NodeScorecard => ({

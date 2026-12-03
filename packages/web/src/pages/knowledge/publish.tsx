@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { KnowledgeBaseSummary, KnowledgeEvalRun, KnowledgePublishResponse } from '@taktflow/core'
+import type { KnowledgeBaseSummary, KnowledgeEvalRun, KnowledgePublishResponse } from '@meshonal/core'
 import { CircleCheck, CircleX, Rocket, ShieldAlert } from 'lucide-react'
 import { useAsync, useSource } from '../../api'
 import { Dialog, ReasonField, reasonOk, SkeletonText, toast } from '../../components/ui'

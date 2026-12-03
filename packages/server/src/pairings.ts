@@ -1,5 +1,5 @@
-import { resolvePairing, type HarnessInfo, type PairingInfo, type ProviderBridge, type TaktConfig } from '@taktflow/core'
-import { providerConfig } from '@taktflow/harness'
+import { resolvePairing, type HarnessInfo, type PairingInfo, type ProviderBridge, type TaktConfig } from '@meshonal/core'
+import { providerConfig } from '@meshonal/harness'
 
 export function pairingMatrix(config: TaktConfig, harnesses: HarnessInfo[], bridge?: ProviderBridge): PairingInfo[] {
   const providers = Object.entries(config.providers ?? {}).filter(([id]) => {

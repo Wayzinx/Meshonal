@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import type { RuntimeCatalog } from '@taktflow/core'
+import type { RuntimeCatalog } from '@meshonal/core'
 import { useAsync } from '../../api'
 import type { DataSource } from '../../api/source'
 import { catalogPending } from '../../lib/catalog-picker'

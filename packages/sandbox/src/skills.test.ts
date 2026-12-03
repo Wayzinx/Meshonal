@@ -66,7 +66,7 @@ it('m3-fix 13/18：认领内容一致的旧副本后源更新可同步，标记�
   await mkdir(source, { recursive: true }); await mkdir(target, { recursive: true })
   await writeFile(join(source, 'SKILL.md'), 'v1'); await writeFile(join(target, 'SKILL.md'), 'v1')
   const options = { skillsDir: join(root, 'skills'), targetRoot: join(root, 'target'), harness: 'codex' }
-  const { skillContentHash } = await import('@taktflow/core')
+  const { skillContentHash } = await import('@meshonal/core')
   await syncSkills(options)
   expect(await readFile(join(target, '.takt-skill'), 'utf8')).toBe(await skillContentHash(target))
   await writeFile(join(source, 'SKILL.md'), 'v2')

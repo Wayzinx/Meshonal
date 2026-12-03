@@ -1,6 +1,6 @@
 import { useState, type CSSProperties } from 'react'
 import { Ban, Clock3, CornerDownRight, HelpCircle, RotateCw, Waypoints } from 'lucide-react'
-import type { DelegationStatus } from '@taktflow/core'
+import type { DelegationStatus } from '@meshonal/core'
 import { Link } from '../lib/router'
 import { ReasonDialog } from './ui'
 import './receipt.css'

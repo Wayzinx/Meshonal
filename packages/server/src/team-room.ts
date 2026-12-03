@@ -1,4 +1,4 @@
-import type { Actor, ProjectStores, RequirementCreateResponse } from '@taktflow/core'
+import type { Actor, ProjectStores, RequirementCreateResponse } from '@meshonal/core'
 import { actor, authorize, body, HttpError, safeId, text } from './http.js'
 import { commandExecutor, type M3Callbacks } from './m3-routes.js'
 import type { Handler } from './routes.js'

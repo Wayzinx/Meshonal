@@ -1,5 +1,5 @@
-import { resolveSecret } from '@taktflow/core'
-import type { ModelProvider, ProviderConfig } from '@taktflow/core'
+import { resolveSecret } from '@meshonal/core'
+import type { ModelProvider, ProviderConfig } from '@meshonal/core'
 import { createOpenAIChatProvider } from './openai-chat.js'
 import { createAnthropicMessagesProvider } from './anthropic-messages.js'
 import { providerConfig } from './presets.js'
@@ -11,7 +11,7 @@ export { createOpenAIChatProvider } from './openai-chat.js'
 export { createAnthropicMessagesProvider } from './anthropic-messages.js'
 export { ProviderHttpError } from './http.js'
 export type { ProviderHttpOptions } from './http.js'
-export type { ModelProvider, ProviderConfig, ModelConfig, ChatRequest, ChatResponse, ChatMessage, ToolCall, ToolSpec } from '@taktflow/core'
+export type { ModelProvider, ProviderConfig, ModelConfig, ChatRequest, ChatResponse, ChatMessage, ToolCall, ToolSpec } from '@meshonal/core'
 
 export function createProvider(id: string, config: ProviderConfig, options: ProviderHttpOptions = {}): ModelProvider {
   options = { resolveSecret, ...options }

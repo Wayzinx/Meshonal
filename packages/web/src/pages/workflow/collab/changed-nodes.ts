@@ -1,4 +1,4 @@
-import type { EditableWorkflow } from '@taktflow/core'
+import type { EditableWorkflow } from '@meshonal/core'
 import { allNodes } from '../../../api/workflow-edit'
 
 export interface NodeChanges {

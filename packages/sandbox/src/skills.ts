@@ -1,6 +1,6 @@
 import { cp, lstat, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { skillContentHash, withLock } from '@taktflow/core'
+import { skillContentHash, withLock } from '@meshonal/core'
 
 export interface SyncedSkill { name: string; source: string; target: string }
 

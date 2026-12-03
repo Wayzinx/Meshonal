@@ -1,6 +1,6 @@
 import { useId, useRef, useState, type FormEvent } from 'react'
 import { MessageSquare, Plus, Unplug, X } from 'lucide-react'
-import type { SpaceMember } from '@taktflow/core'
+import type { SpaceMember } from '@meshonal/core'
 import { useAsync } from '../../api'
 import { ApiRequestError } from '../../api/client.js'
 import type { FeishuBindingStatus, FeishuBindingUpdate, FeishuSource } from '../../api/feishu.js'

@@ -1,5 +1,5 @@
 import { UserRoundCheck } from 'lucide-react'
-import type { AttentionItem, RoomMessage } from '@taktflow/core'
+import type { AttentionItem, RoomMessage } from '@meshonal/core'
 import { AttentionCard } from '../../../components/attention-card'
 import { Link } from '../../../lib/router'
 

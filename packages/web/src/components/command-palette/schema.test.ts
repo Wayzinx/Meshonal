@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { CommandInfo } from '@taktflow/core'
+import type { CommandInfo } from '@meshonal/core'
 import { commandScope, fieldsOf, initialValues, toInput } from './schema'
 
 const cmd = (input: Record<string, unknown>, extra: Partial<CommandInfo> = {}): CommandInfo => ({ id: 'x', title: 'x', kind: 'command', risk: 'write', input, ...extra })

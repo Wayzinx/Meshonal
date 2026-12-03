@@ -1,4 +1,4 @@
-import type { KnowledgeEvalCase, KnowledgeStore } from '@taktflow/core'
+import type { KnowledgeEvalCase, KnowledgeStore } from '@meshonal/core'
 import { safeKey } from '../store/files.js'
 import type { EvalDeps } from './contracts.js'
 

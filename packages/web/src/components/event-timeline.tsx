@@ -30,7 +30,7 @@ import {
   X,
   type LucideIcon,
 } from 'lucide-react'
-import type { EventEnvelope, EventPayloads, ReviewResponse, ReviewVerdict } from '@taktflow/core'
+import type { EventEnvelope, EventPayloads, ReviewResponse, ReviewVerdict } from '@meshonal/core'
 import { actorName, fmtDate, fmtTime, fmtTokens, summaryLine, totalTokens } from '../lib/format'
 import { Link } from '../lib/router'
 import { NODE_STATUS, RUN_STATUS, VERDICT, toneVar, type Tone } from '../lib/status'

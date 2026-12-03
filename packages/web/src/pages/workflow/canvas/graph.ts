@@ -1,4 +1,4 @@
-import type { EditableNode, EditableWorkflow, NodeKind, WorkflowDiagnostic, WorkflowLayout } from '@taktflow/core'
+import type { EditableNode, EditableWorkflow, NodeKind, WorkflowDiagnostic, WorkflowLayout } from '@meshonal/core'
 import { allNodes, findNode, literalOf, needsOf } from '../../../api/workflow-edit'
 
 /**

@@ -1,6 +1,6 @@
 import { tmpdir } from 'node:os'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { HarnessEvent, HarnessRequest } from '@taktflow/core'
+import type { HarnessEvent, HarnessRequest } from '@meshonal/core'
 import { createClaudeCodeHarness, createClaudeCodeParser } from './claude-code.js'
 import { runProcess } from './process.js'
 import type { ProcessResult } from './process.js'

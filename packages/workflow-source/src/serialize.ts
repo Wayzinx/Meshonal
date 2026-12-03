@@ -1,4 +1,4 @@
-import type { EditableValue } from '@taktflow/core'
+import type { EditableValue } from '@meshonal/core'
 
 export function serializeLiteral(value: unknown): string {
   if (typeof value === 'string') {

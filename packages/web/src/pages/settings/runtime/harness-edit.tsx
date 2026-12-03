@@ -1,5 +1,5 @@
 import { Plus, Power, X } from 'lucide-react'
-import type { AcpHarnessConfig, CliHarnessConfig, HarnessInfo, HarnessOverride, RuntimeConfig } from '@taktflow/core'
+import type { AcpHarnessConfig, CliHarnessConfig, HarnessInfo, HarnessOverride, RuntimeConfig } from '@meshonal/core'
 import { Segmented, toast } from '../../../components/ui'
 import { EditorDrawer, Field, type RuntimeApi } from './shared'
 

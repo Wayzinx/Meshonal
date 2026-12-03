@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { dirname, join } from 'node:path'
 import { constants } from 'node:fs'
 import { mkdir, open } from 'node:fs/promises'
-import type { ProjectStores } from '@taktflow/core'
+import type { ProjectStores } from '@meshonal/core'
 import { HttpError, safeId } from './http.js'
 import { checkTeamPath, missingFile, storagePath, teamFileLock, writeTeamJson } from './team-storage.js'
 

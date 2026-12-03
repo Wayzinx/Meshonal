@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowUpRight, Bug, PencilLine, Plus, ScanSearch } from 'lucide-react'
-import type { DefectDetail, DefectMergeSuggestion, Observation, RequirementDetail } from '@taktflow/core'
+import type { DefectDetail, DefectMergeSuggestion, Observation, RequirementDetail } from '@meshonal/core'
 import { invalidate, useAsync, useSource } from '../../api'
 import { EmptyState, ErrorState, Segmented, SkeletonRows, toast } from '../../components/ui'
 import { TaktLoader } from '../../components/takt'

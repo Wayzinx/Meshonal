@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Boxes, Plus } from 'lucide-react'
-import type { SpaceSummary } from '@taktflow/core'
+import type { SpaceSummary } from '@meshonal/core'
 import { invalidate, useAsync, useSource } from '../../api'
 import { useCrumbs } from '../../components/layout'
 import { EmptyState, ErrorState, PageHeader, SkeletonGrid, toast, useFlashRows, useStagger, useStewardSuggestions } from '../../components/ui'

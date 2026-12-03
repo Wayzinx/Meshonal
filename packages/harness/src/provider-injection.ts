@@ -1,7 +1,7 @@
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { HarnessRequest, ProviderProtocol } from '@taktflow/core'
+import type { HarnessRequest, ProviderProtocol } from '@meshonal/core'
 import { readProviderApiKey } from './parse.js'
 
 export interface ProviderInjection {

@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process'
 import { cp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { promisify } from 'node:util'
-import { agent, review, type JudgeVerdict, type NodeContext, type PlannedItem } from '@taktflow/core'
+import { agent, review, type JudgeVerdict, type NodeContext, type PlannedItem } from '@meshonal/core'
 
 const execute = promisify(execFile)
 const acId = /\bAC-\d+(?:-\d+)?\b/g

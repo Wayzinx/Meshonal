@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { LoaderCircle, Plus, Trash2 } from 'lucide-react'
-import type { DefectAttribution, DefectConfirmRequest, DefectDetail, DefectOrigin, GraphNode, MissReason } from '@taktflow/core'
+import type { DefectAttribution, DefectConfirmRequest, DefectDetail, DefectOrigin, GraphNode, MissReason } from '@meshonal/core'
 import { invalidate, useSource } from '../../api'
 import { Dialog, toast } from '../../components/ui'
 import { MISS, MISS_ORDER, ORIGIN, ORIGIN_ORDER } from '../eval/labels'

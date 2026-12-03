@@ -13,8 +13,8 @@ import {
   runEvalSuite,
   StewardAgent,
   type EvalSuiteRun,
-} from '@taktflow/core'
-import { createStewardDeps } from '@taktflow/server'
+} from '@meshonal/core'
+import { createStewardDeps } from '@meshonal/server'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const casesFile = join(here, 'offline-cases.jsonl')

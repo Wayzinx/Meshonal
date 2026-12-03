@@ -1,7 +1,7 @@
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { isAbsolute, join, resolve } from 'node:path'
-import type { CliHarnessConfig, HarnessAdapter, HarnessCapabilities, HarnessResult, Usage } from '@taktflow/core'
+import type { CliHarnessConfig, HarnessAdapter, HarnessCapabilities, HarnessResult, Usage } from '@meshonal/core'
 import { promptWithInstructions } from '../parse.js'
 import type { EventSink, StreamParser } from '../parse.js'
 import { finalizeResult, runProcess } from '../process.js'

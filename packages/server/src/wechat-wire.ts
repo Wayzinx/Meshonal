@@ -23,7 +23,7 @@ export function wechatClient(account: WeChatAccount, fetcher: typeof fetch, sign
         headers: { 'Content-Type': 'application/json', AuthorizationType: 'ilink_bot_token', Authorization: 'Bearer ' + account.token,
           'iLink-App-Id': 'bot', 'iLink-App-ClientVersion': '256',
           'X-WECHAT-UIN': Buffer.from(String(randomBytes(4).readUInt32BE())).toString('base64') },
-        body: JSON.stringify({ ...body, base_info: { channel_version: '0.1.0', bot_agent: 'Taktflow' } }),
+        body: JSON.stringify({ ...body, base_info: { channel_version: '0.1.0', bot_agent: 'Meshonal' } }),
       })
       raw = await response.text()
     } catch { throw new WeChatTransportError(true, '腾讯微信连接中断') }

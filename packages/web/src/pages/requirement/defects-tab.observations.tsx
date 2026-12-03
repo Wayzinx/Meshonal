@@ -1,6 +1,6 @@
 import { useState, type CSSProperties } from 'react'
 import { Bug, Eye, Plus, X } from 'lucide-react'
-import type { Observation, ObservationSource } from '@taktflow/core'
+import type { Observation, ObservationSource } from '@meshonal/core'
 import { useAsync } from '../../api'
 import { EmptyState, ErrorState, Segmented, SkeletonRows } from '../../components/ui'
 import { actorName, fmtRelative } from '../../lib/format'

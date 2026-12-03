@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import { Hash, MessageSquare, MoreHorizontal, Pencil, Plus, Send, Trash2, Webhook, type LucideIcon } from 'lucide-react'
-import type { ChannelConfig, ChannelView } from '@taktflow/core'
+import type { ChannelConfig, ChannelView } from '@meshonal/core'
 import { useSource } from '../../api'
 import { EmptyState, Menu, ReasonDialog, Segmented, toast } from '../../components/ui'
 import { EditorDrawer, Field, KeySource } from '../settings/runtime/shared'
@@ -88,7 +88,7 @@ function ChannelRow({ c, onEdit, onChanged }: { c: ChannelView; onEdit: () => vo
     setTesting(true)
     try {
       const r = await ds.testChannel(c.id, `测试渠道「${c.title ?? c.id}」`)
-      if (r.ok) toast(`发出去了：${c.title ?? c.id}`, { body: '去群里看看有没有收到"takt 渠道测试"。' })
+      if (r.ok) toast(`发出去了：${c.title ?? c.id}`, { body: '去群里看看有没有收到"Meshonal 渠道测试"。' })
       else toast(`没发出去：${c.title ?? c.id}`, { tone: 'failed', body: `${r.status ? `HTTP ${r.status} · ` : ''}${r.error ?? '未知错误'}` })
     } catch (e) {
       toast('没发出去', { tone: 'failed', body: (e as Error).message })

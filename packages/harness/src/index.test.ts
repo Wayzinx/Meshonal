@@ -1,5 +1,5 @@
 import { resolve } from 'node:path'
-import type { CliHarnessConfig, ModelProvider, TaktConfig } from '@taktflow/core'
+import type { CliHarnessConfig, ModelProvider, TaktConfig } from '@meshonal/core'
 import { tmpdir } from 'node:os'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createHarnesses, createClaudeCodeHarness, createClaudeCodeParser, createCodexHarness, createCodexParser,

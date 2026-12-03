@@ -1,6 +1,6 @@
 import { useId, useState, type CSSProperties } from 'react'
 import { ShieldAlert, ShieldCheck } from 'lucide-react'
-import type { QualityMetrics, RunDetail } from '@taktflow/core'
+import type { QualityMetrics, RunDetail } from '@meshonal/core'
 import { usePresence } from '../../lib/motion'
 import './run-counters.css'
 

@@ -5,13 +5,13 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import { afterEach, expect, it, vi } from 'vitest'
-import { driveFile, initProject, parseRoleProfile, selectHarness, updateGoal, type TaktConfig, type WorkflowDefinition } from '@taktflow/core'
-import { createHarnesses } from '@taktflow/harness'
+import { driveFile, initProject, parseRoleProfile, selectHarness, updateGoal, type TaktConfig, type WorkflowDefinition } from '@meshonal/core'
+import { createHarnesses } from '@meshonal/harness'
 import { createLiveProject, liveRuntime } from './serve.js'
 import { goalDriveAllowlist } from '../goal-drive-scope.js'
 import { createRunEngine, type ProjectContext } from '../project.js'
 import { runtimeHarnesses, runtimeModels } from '../catalog.js'
-import { setLocalSecret } from '@taktflow/core'
+import { setLocalSecret } from '@meshonal/core'
 
 const dirs: string[] = []
 afterEach(async () => { vi.unstubAllEnvs(); await Promise.all(dirs.splice(0).map(dir => rm(dir, { recursive: true, force: true }))) })

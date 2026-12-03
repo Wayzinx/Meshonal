@@ -6,11 +6,11 @@ it.each([`// 原注释\nexport default ${object}`, `// 原注释\nconst flow = $
   const result = convertWorkflowSource(source)
   expect(result.ok, result.reason).toBe(true)
   expect(result.source).toContain('// 原注释')
-  expect(result.source).toContain("import { defineWorkflow } from '@taktflow/core'")
+  expect(result.source).toContain("import { defineWorkflow } from '@meshonal/core'")
   expect(parseWorkflowSource(result.source!).model.editable).toBe(true)
 })
 it('补现有 import，保留其它 import 和注释，已可编辑时不改写', () => {
-  const result = convertWorkflowSource(`import { script /* 保留 */ } from '@taktflow/core'\nimport fs from 'node:fs'\nexport default ${object}`)
+  const result = convertWorkflowSource(`import { script /* 保留 */ } from '@meshonal/core'\nimport fs from 'node:fs'\nexport default ${object}`)
   expect(result.source).toContain('script /* 保留 */')
   expect(result.source).toContain("import fs from 'node:fs'")
   expect(convertWorkflowSource(result.source!)).toEqual({ ok: false, reason: '已是可编辑写法' })

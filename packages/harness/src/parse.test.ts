@@ -1,4 +1,4 @@
-import type { Usage } from '@taktflow/core'
+import type { Usage } from '@meshonal/core'
 import { describe, expect, it } from 'vitest'
 import { addUsage } from './parse.js'
 

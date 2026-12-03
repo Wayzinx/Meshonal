@@ -1,5 +1,5 @@
 import { ListTodo, Search, SearchX, UserRound } from 'lucide-react'
-import type { RequirementSummary } from '@taktflow/core'
+import type { RequirementSummary } from '@meshonal/core'
 import { useAsync, useMemberName } from '../api'
 import { useCrumbs } from '../components/layout'
 import { EmptyState, ErrorState, PageHeader, Segmented, Skeleton, SkeletonRows, useStewardSuggestions } from '../components/ui'

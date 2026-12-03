@@ -1,5 +1,5 @@
 import { ShieldAlert, ShieldCheck } from 'lucide-react'
-import type { ProjectOverview, QualityMetrics, QualityStatus, RequirementSummary } from '@taktflow/core'
+import type { ProjectOverview, QualityMetrics, QualityStatus, RequirementSummary } from '@meshonal/core'
 import { CountUp } from '../components/ui'
 import type { Tile } from '../components/viz'
 import { navigate } from '../lib/router'

@@ -1,5 +1,5 @@
 import type { CSSProperties } from 'react'
-import type { Lesson } from '@taktflow/core'
+import type { Lesson } from '@meshonal/core'
 import { VERDICT } from '../../lib/status'
 
 /** 触发条件的紧凑标签：角色 / 路径 / 错误签名 / 判决类别。max 限制显示个数，其余折成 +n。 */

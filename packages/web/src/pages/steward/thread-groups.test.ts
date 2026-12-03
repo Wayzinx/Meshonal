@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { StewardThread } from '@taktflow/core'
+import type { StewardThread } from '@meshonal/core'
 import { groupThreads } from './thread-groups'
 
 const iso = (daysAgo: number) => new Date(Date.now() - daysAgo * 86_400_000).toISOString()

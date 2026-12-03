@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { AlertTriangle, FileArchive, FolderUp, GitBranch, RotateCcw, Search, X } from 'lucide-react'
-import type { SkillImportPreview } from '@taktflow/core'
+import type { SkillImportPreview } from '@meshonal/core'
 import { useSource } from '../../api'
 import { Dialog, ReasonField, Segmented, reasonOk, toast } from '../../components/ui'
 import { UPLOAD_LIMIT, fmtBytes, fromDrop, fromInput, toBase64, type PickedFile } from './skill-upload'

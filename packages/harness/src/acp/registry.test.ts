@@ -1,7 +1,7 @@
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import type { TaktConfig } from '@taktflow/core'
+import type { TaktConfig } from '@meshonal/core'
 import { createHarnesses, harnessCommand } from '../index.js'
 import { runProcess } from '../process.js'
 

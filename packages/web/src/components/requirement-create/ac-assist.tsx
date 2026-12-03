@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Check, CheckCheck, X } from 'lucide-react'
-import type { StewardStreamEvent } from '@taktflow/core'
+import type { StewardStreamEvent } from '@meshonal/core'
 import { useAsync, useSource } from '../../api'
 import { openSteward } from '../../lib/ui-store'
 import { parseAcceptance, suggestAcceptance } from './estimate'

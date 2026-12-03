@@ -1,4 +1,4 @@
-import type { LeadPresence, RoomMessage } from '@taktflow/core'
+import type { LeadPresence, RoomMessage } from '@meshonal/core'
 
 const FAIL = 'Lead 回合失败：'
 const WRAP = 'Lead 回调失败：'

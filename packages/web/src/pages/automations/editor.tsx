@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Plus } from 'lucide-react'
-import type { AutomationAction, AutomationConfig, AutomationEvent, ChannelView } from '@taktflow/core'
+import type { AutomationAction, AutomationConfig, AutomationEvent, ChannelView } from '@meshonal/core'
 import { useAsync, useSource } from '../../api'
 import { Segmented, TagInput, ToggleChips, toast } from '../../components/ui'
 import { describeCron } from '../../lib/cron'

@@ -1,4 +1,4 @@
-import type { StewardToolCall } from '@taktflow/core'
+import type { StewardToolCall } from '@meshonal/core'
 
 /** 动作行（docs/design/25 §1）：工具调用一律写成"动词 + 对象 + 结果"，不同 harness 的工具名归到同一张动词表。 */
 export type ActionKind = 'read' | 'search' | 'edit' | 'command' | 'web' | 'knowledge' | 'delegate' | 'other'

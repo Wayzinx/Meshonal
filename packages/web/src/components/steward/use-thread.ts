@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { Proposal, StewardContextRef, StewardMessage, StewardPostRequest, StewardRuntime, StewardStreamEvent, StewardThread } from '@taktflow/core'
+import type { Proposal, StewardContextRef, StewardMessage, StewardPostRequest, StewardRuntime, StewardStreamEvent, StewardThread } from '@meshonal/core'
 import { invalidate, useSource } from '../../api'
 import { applyStreamEvent, mergeDetail, settleLocal } from './thread-reducer'
 import { onTabReturn } from '../../lib/visible'

@@ -1,6 +1,6 @@
 import { latestRun, requirementState } from '../requirement-state.js'
-import type { Requirement, ProjectStores, RunState, StageProgress } from '@taktflow/core'
-import { createInsights, loadRunGraph, stageProgress } from '@taktflow/core'
+import type { Requirement, ProjectStores, RunState, StageProgress } from '@meshonal/core'
+import { createInsights, loadRunGraph, stageProgress } from '@meshonal/core'
 import { createPrinter } from '../output.js'
 import { openStores } from '../project.js'
 
@@ -35,7 +35,7 @@ export async function runStatus(project: string | undefined, req: string | undef
     return
   }
   if (selected.length === 0) {
-    printer.text(printer.colors.dim('还没有需求。用 takt req new "<title>" 创建。'))
+    printer.text(printer.colors.dim('还没有需求。用 meshonal req new "<title>" 创建。'))
     return
   }
   for (const [index, requirement] of selected.entries()) {

@@ -1,4 +1,4 @@
-import type { EditableValue, NodeKind } from '@taktflow/core'
+import type { EditableValue, NodeKind } from '@meshonal/core'
 import { lit } from '../../../api/workflow-edit'
 import { NODE_KIND } from '../../../lib/status'
 import { freshId, insertAfter, type Pos } from '../canvas/graph'

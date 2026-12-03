@@ -1,8 +1,8 @@
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { afterEach, expect, it, vi } from 'vitest'
-import type { HarnessAdapter, TaktConfig } from '@taktflow/core'
-import * as harnesses from '@taktflow/harness'
+import type { HarnessAdapter, TaktConfig } from '@meshonal/core'
+import * as harnesses from '@meshonal/harness'
 import { availabilityKey, clearHarnessAvailability, harnessAvailability, ProbeCache } from './harness-availability.js'
 import { testRuntime } from './runtime-test.js'
 

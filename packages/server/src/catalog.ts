@@ -1,4 +1,4 @@
-import type { HarnessInfo, ModelInfo, ProjectStores } from '@taktflow/core'
+import type { HarnessInfo, ModelInfo, ProjectStores } from '@meshonal/core'
 
 export type GetHarnesses = (stores: ProjectStores, includeTest?: boolean) => Promise<HarnessInfo[]>
 export type GetModels = (stores: ProjectStores) => Promise<ModelInfo[]>

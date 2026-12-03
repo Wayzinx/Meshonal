@@ -2,7 +2,7 @@ import { afterEach, expect, it } from 'vitest'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { openProject, type KnowledgeBase, type KnowledgeKindContext } from '@taktflow/core'
+import { openProject, type KnowledgeBase, type KnowledgeKindContext } from '@meshonal/core'
 import { databaseKind, guardSql, maskRow } from './database.js'
 const hits = (result: Awaited<ReturnType<typeof databaseKind.query>>) =>
   Array.isArray(result) ? result : result.hits

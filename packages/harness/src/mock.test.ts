@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { HarnessEvent, HarnessRequest } from '@taktflow/core'
+import type { HarnessEvent, HarnessRequest } from '@meshonal/core'
 import { createMockHarness, loadMockScript } from './mock.js'
 import type { MockScript } from './mock.js'
 

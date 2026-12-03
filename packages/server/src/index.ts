@@ -2,7 +2,7 @@ import { resolve } from 'node:path'
 import { githubChannel } from './github-channel.js'
 import { githubConfig, githubCallbackPath } from './github-wire.js'
 import { createFeishuRuntime, feishuAppFromEnv, feishuCallbackPath } from './feishu-runtime.js'
-import { createProviderBridge } from '@taktflow/harness'
+import { createProviderBridge } from '@meshonal/harness'
 export { ModelCatalog } from './model-catalog.js'
 export { createRuntimeModelCatalog } from './runtime-catalog.js'
 export { harnessAvailability, clearHarnessAvailability } from './harness-availability.js'
@@ -11,9 +11,9 @@ import type { RuntimeCallbacks } from './runtime-routes.js'
 import { startMaintenance } from './maintenance.js'
 import { createServer as httpServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { openProject, StewardStore, StewardError, type AttentionItem } from '@taktflow/core'
+import { openProject, StewardStore, StewardError, type AttentionItem } from '@meshonal/core'
 import { createRouter } from './router.js'
-import { knowledgeRisks } from '@taktflow/knowledge'
+import { knowledgeRisks } from '@meshonal/knowledge'
 import { attachKnowledge, stewardModel } from './knowledge-runtime.js'
 import { registerStewardRoutes, createStewardDeps } from './steward-routes.js'
 import { createServerCommandRegistry, listSpaces, serverInfo } from './space-admin.js'
@@ -35,7 +35,7 @@ export { runTeamWorker } from './team-workflow.js'
 export { enqueueTeamJob, teamJobs, teamNodes } from './team-hub.js'
 
 export interface ServerOptions extends CatalogCallbacks, M3Callbacks, RuntimeCallbacks, GoalCallbacks {
-  onSpaceLoad?: (stores: import('@taktflow/core').ProjectStores) => Promise<void>
+  onSpaceLoad?: (stores: import('@meshonal/core').ProjectStores) => Promise<void>
   onSpaceUnload?: (projectDir: string) => Promise<void>
   githubFetch?: typeof fetch
   feishuFetch?: typeof fetch
@@ -58,14 +58,14 @@ export async function createServer(options: ServerOptions): Promise<RunningServe
   let spaces = options.spacesDir ? await discoverSpaces(options.spacesDir) : [await openProject(options.projectDir ?? process.cwd())]
   for (const space of spaces) await options.onSpaceLoad?.(space)
   const byId = new Map(spaces.map((space) => [spaceId(space), space]))
-  const rememberStores = (stores: import('@taktflow/core').ProjectStores) => {
+  const rememberStores = (stores: import('@meshonal/core').ProjectStores) => {
     const index = spaces.findIndex(space => space.projectDir === stores.projectDir)
     if (index !== -1) { spaces[index] = stores; byId.set(spaceId(stores), stores) }
   }
   const connections = new Set<() => void>()
   let automationUrl = ''
   const automations = new Map<string, Promise<AutomationRuntime>>()
-  const automationRuntime = (stores: import('@taktflow/core').ProjectStores): Promise<AutomationRuntime> => {
+  const automationRuntime = (stores: import('@meshonal/core').ProjectStores): Promise<AutomationRuntime> => {
     rememberStores(stores)
     let pending = automations.get(stores.projectDir)
     if (!pending) {
@@ -125,11 +125,11 @@ export async function createServer(options: ServerOptions): Promise<RunningServe
   let stewardMcpUrl = ''
   const stewardOptions = { ...adminDeps, registry: byId, connections, mcpUrl: () => stewardMcpUrl, bridge,
     serverCommands: createServerCommandRegistry(adminDeps),
-    prepareStores: async (stores: import('@taktflow/core').ProjectStores) => attachKnowledge(stores, options.spacesDir),
+    prepareStores: async (stores: import('@meshonal/core').ProjectStores) => attachKnowledge(stores, options.spacesDir),
     commands: options.getCommands,
     onLeadMention: options.onSpaceLeadMention ?? (options.onLeadMention ? (_dir: string, id: string, message: Parameters<LeadMention>[1]) => options.onLeadMention!(id, message) : undefined),
     steward: { extraRisks: knowledgeRisks },
-    resolveChat: async (prefs: import('@taktflow/core').StewardPrefs) => stewardModel(await modelSpaces(), prefs).chat,
+    resolveChat: async (prefs: import('@meshonal/core').StewardPrefs) => stewardModel(await modelSpaces(), prefs).chat,
   }
   const userService = (request: import('node:http').IncomingMessage) => {
     const by = actor(request, spaces[0])
@@ -148,7 +148,7 @@ export async function createServer(options: ServerOptions): Promise<RunningServe
   }
   const spacesRead: Handler = async ({ request, url }) => {
     const { deps, store } = userService(request)
-    const risks = Object.values(await store.read<Record<string, import('@taktflow/core').Risk>>('risks.json') ?? {})
+    const risks = Object.values(await store.read<Record<string, import('@meshonal/core').Risk>>('risks.json') ?? {})
     return (url.searchParams.get('archived') === '1' ? await listSpaces(adminDeps, true) : await Promise.all(spaces.map(spaceSummary))).map(space => ({ ...space, risks: risks.filter(r => r.spaceId === space.id && r.state === 'open').length }))
   }
   serverCrudRoutes(admin.add, adminDeps, { server: serverRead, spaces: spacesRead })
@@ -224,7 +224,7 @@ export async function createServer(options: ServerOptions): Promise<RunningServe
         const result = await matched.handler({ stores: fresh, request, response, url, params: matched.params })
         if (url.pathname === '/api/space' && request.method === 'GET') {
           const { deps, store } = userService(request)
-          const risks = Object.values(await store.read<Record<string, import('@taktflow/core').Risk>>('risks.json') ?? {})
+          const risks = Object.values(await store.read<Record<string, import('@meshonal/core').Risk>>('risks.json') ?? {})
           Object.assign(result as object, { risks: risks.filter(r => r.spaceId === spaceId(fresh) && r.state === 'open').length })
         }
         if (result !== STREAMING) json(response, result)

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import type { RequirementSummary } from '@taktflow/core'
+import type { RequirementSummary } from '@meshonal/core'
 import { readView, sortPatch, sortRequirements } from './requirements-query'
 
 const req = (id: string, patch: Partial<RequirementSummary> = {}): RequirementSummary => ({

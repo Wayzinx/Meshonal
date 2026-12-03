@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { TraceGraph } from '@taktflow/core'
+import type { TraceGraph } from '@meshonal/core'
 import { causalSubgraph, compactTraceGraph, matchTraceQuery } from './trace-compact'
 
 function denseFixture(): TraceGraph {

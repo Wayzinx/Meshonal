@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import {
   addUsage, estimateTokens, extractJsonBlock,
   type ChatMessage, type HarnessAdapter, type HarnessEvent, type HarnessResult, type HarnessCapabilities, type Usage,
-} from '@taktflow/core'
+} from '@meshonal/core'
 import { abortable, checkAbort, requestSignal } from './abort.js'
 import { compact, contextTokens, pricedUsage } from './context.js'
 import { instantiate, isProvider, selectModel, type NativeHarnessOptions } from './model.js'

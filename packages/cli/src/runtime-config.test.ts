@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import type { TaktConfig } from '@taktflow/core'
+import type { TaktConfig } from '@meshonal/core'
 import { normalizeConfig, redactConfigError } from './runtime-config.js'
 
 afterEach(() => vi.unstubAllEnvs())

@@ -1,4 +1,4 @@
-import type { AcpHarnessConfig, AcpPresetInfo } from '@taktflow/core'
+import type { AcpHarnessConfig, AcpPresetInfo } from '@meshonal/core'
 import { qwenProvider, hermesProvider, type ProviderInjector } from '../provider-injection.js'
 import { claudeProviderEnv } from '../claude-env.js'
 import { readProviderApiKey } from '../parse.js'

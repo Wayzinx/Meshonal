@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { CornerDownRight, ShieldCheck } from 'lucide-react'
-import type { Risk, StewardContextRef } from '@taktflow/core'
+import type { Risk, StewardContextRef } from '@meshonal/core'
 import { useAsync, useSource } from '../../api'
 import { DigestCard } from '../../components/steward/digest-card'
 import { markDigestSeen, peekDigest } from '../../components/steward/digest-session'

@@ -42,8 +42,8 @@ export function providerIconKey(p: { id: string; preset?: string; baseURL?: stri
 export function BrandIcon({ k, label, size = 16, className, style }: { k?: string; label: string; size?: number; className?: string; style?: CSSProperties }) {
   const svg = k ? ICONS[k] : undefined
   const css = { '--brand-size': `${size}px`, ...style } as CSSProperties
-  // taktflow 自己（直连 API 的内置 harness）用应用标识
-  if (k === 'takt') return <span className={['brand-icon', className].filter(Boolean).join(' ')} style={css} aria-hidden><Bee size={size} logo still label="taktflow" /></span>
+  // Meshonal 自己（直连 API 的内置 harness）用应用标识
+  if (k === 'takt') return <span className={['brand-icon', className].filter(Boolean).join(' ')} style={css} aria-hidden><Bee size={size} logo still label="Meshonal" /></span>
   if (!svg) {
     return (
       <span className={['brand-icon', 'is-fallback', className].filter(Boolean).join(' ')} style={css} aria-hidden>

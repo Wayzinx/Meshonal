@@ -1,4 +1,4 @@
-import type { StewardThread } from '@taktflow/core'
+import type { StewardThread } from '@meshonal/core'
 
 /** Solo 会话列表的分组（docs/design/30 §2）。纯函数，单测在 thread-groups.test.ts。 */
 export type GroupBy = 'time' | 'space' | 'requirement' | 'status'

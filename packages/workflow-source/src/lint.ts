@@ -1,4 +1,4 @@
-import type { EditableNode, EditableValue, EditableWorkflow, WorkflowDiagnostic } from '@taktflow/core'
+import type { EditableNode, EditableValue, EditableWorkflow, WorkflowDiagnostic } from '@meshonal/core'
 
 const value = (field?: EditableValue): unknown => field?.kind === 'literal' ? field.value : undefined
 const object = (entry: unknown): Record<string, unknown> => entry !== null && typeof entry === 'object' && !Array.isArray(entry) ? entry as Record<string, unknown> : {}

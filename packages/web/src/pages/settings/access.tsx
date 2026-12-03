@@ -1,6 +1,6 @@
 import { createContext, useContext } from 'react'
 import { Lock } from 'lucide-react'
-import type { SpaceMember, Viewer } from '@taktflow/core'
+import type { SpaceMember, Viewer } from '@meshonal/core'
 import { accessOf } from './rules'
 
 /** 设置页的当前身份：SettingsPage 取一次 GET /me，各 Tab 按自己的门槛决定能不能改。 */

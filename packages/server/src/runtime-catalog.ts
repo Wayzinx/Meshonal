@@ -1,5 +1,5 @@
-import { collectSecrets, createRedactor, providerProtocols, resolveSecret, type CatalogList, type ProjectStores, type RuntimeCatalog } from '@taktflow/core'
-import { createHarnesses, harnessCatalogInfo, providerConfig } from '@taktflow/harness'
+import { collectSecrets, createRedactor, providerProtocols, resolveSecret, type CatalogList, type ProjectStores, type RuntimeCatalog } from '@meshonal/core'
+import { createHarnesses, harnessCatalogInfo, providerConfig } from '@meshonal/harness'
 import { providerBrands, type CatalogCallbacks } from './catalog.js'
 import type { RuntimeCallbacks } from './runtime-routes.js'
 import type { M3Callbacks } from './m3-routes.js'

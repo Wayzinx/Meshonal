@@ -1,4 +1,4 @@
-import type { Viewer, WorkflowSummary } from '@taktflow/core'
+import type { Viewer, WorkflowSummary } from '@meshonal/core'
 import type { TeamMode, TeamNode, TeamPost } from '../../api/team'
 
 export interface TeamDraft {

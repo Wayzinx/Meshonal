@@ -1,4 +1,4 @@
-import { canonicalJson, mergeConfigPatch, patchedConfig, sha256, StewardError, systemWrite, type Actor, type ProjectStores } from '@taktflow/core'
+import { canonicalJson, mergeConfigPatch, patchedConfig, sha256, StewardError, systemWrite, type Actor, type ProjectStores } from '@meshonal/core'
 import { changeConfig, CONFIG_WRITE_PATHS, members, patchConfig, repoBinding } from './space.js'
 import { text } from './http.js'
 

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Activity } from 'lucide-react'
-import type { EventEnvelope, RunSummary } from '@taktflow/core'
+import type { EventEnvelope, RunSummary } from '@meshonal/core'
 import { useAsync } from '../../api'
 import { EventTimeline } from '../../components/event-timeline'
 import { EmptyState, Segmented, SkeletonRows } from '../../components/ui'

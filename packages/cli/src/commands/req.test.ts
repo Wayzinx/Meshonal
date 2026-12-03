@@ -2,8 +2,8 @@ import { mkdtemp, readFile, rm, writeFile, symlink } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
-import { openProject } from '@taktflow/core'
-import { initSpace } from '@taktflow/server'
+import { openProject } from '@meshonal/core'
+import { initSpace } from '@meshonal/server'
 import { main } from '../index.js'
 const roots: string[] = []
 afterEach(async () => { vi.restoreAllMocks(); for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true }) })
@@ -31,7 +31,7 @@ it('req --start 与 cmd requirement.create 启动真实脚本，PRD 在运行前
   const root = await temp(), stores = await initSpace(root, 'blank')
   await writeFile(join(root, 'package.json'), '{"type":"module"}')
   await symlink(resolve('node_modules'), join(root, 'node_modules'), 'dir')
-  await writeFile(join(stores.paths.workflows, 'demo.workflow.ts'), `import { defineWorkflow, script } from '@taktflow/core'
+  await writeFile(join(stores.paths.workflows, 'demo.workflow.ts'), `import { defineWorkflow, script } from '@meshonal/core'
 export default defineWorkflow({id:'demo',title:'demo',version:'1',stages:[],nodes:[script({id:'check',title:'检查输入',run:async(ctx)=>{const fs=await import('node:fs/promises'); const content=await fs.readFile(ctx.workspaceDir+'/inputs/prd.md','utf8');if(content!=='验收')throw new Error('PRD 尚未写入')}})]})`)
   const req = await cli(['req', 'new', '启动', '--project', root, '--desc', '验收', '--workflow', 'demo', '--start'])
   expect(req.startError).toBeUndefined(); expect(req.runId).toBeTruthy()

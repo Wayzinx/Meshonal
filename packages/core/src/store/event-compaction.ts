@@ -116,7 +116,7 @@ async function classify(handle: FileHandle, size: number, rules: EventCompaction
   }
   let lastThinking: { seq: number; bytes: number } | undefined
   for await (const { line, complete } of streamLines(size ? handle.createReadStream({ start: 0, end: size - 1, autoClose: false }) : [])) {
-    if (!complete) throw new EventCompactionError('事件日志末尾不完整（没有换行），先用 takt audit verify 查清再压缩')
+    if (!complete) throw new EventCompactionError('事件日志末尾不完整（没有换行），先用 meshonal audit verify 查清再压缩')
     const text = line.toString('utf8')
     const seq = SEQ_PREFIX.exec(text)?.[1]
     if (seq === undefined) continue
@@ -251,7 +251,7 @@ async function rewrite(handle: FileHandle, file: string, runId: string, snapshot
     }
     // 新主日志 + 全部归档并回来必须和原文件是同一条链、链尾也相同
     const merged = await verifyCompacted(keptTmp, record.keptBytes, [...records, { ...record, archive: path.basename(archiveTmp) }], runId, dir)
-    if (!merged.ok) throw new EventCompactionError(`压缩结果校验没通过（第 ${merged.brokenAt} 条${merged.reason ? `：${merged.reason}` : ''}），原文件没动；如果压缩前就断链，先用 takt audit verify 查清`)
+    if (!merged.ok) throw new EventCompactionError(`压缩结果校验没通过（第 ${merged.brokenAt} 条${merged.reason ? `：${merged.reason}` : ''}），原文件没动；如果压缩前就断链，先用 meshonal audit verify 查清`)
     if (merged.seq !== plan.lastSeq) throw new EventCompactionError(`压缩结果的链尾（${merged.seq}）和原文件（${plan.lastSeq}）不一致，原文件没动`)
     await withFileLock(file, async () => {
       const now = await stat(file)

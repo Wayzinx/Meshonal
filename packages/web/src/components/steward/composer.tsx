@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from 'react'
 import { ArrowUp, AtSign, FileText, Paperclip, Square, SquareSlash, X } from 'lucide-react'
-import type { StewardContextRef, StewardPostRequest } from '@taktflow/core'
+import type { StewardContextRef, StewardPostRequest } from '@meshonal/core'
 import { useSource } from '../../api'
 import { Chips, Popover, SkeletonRows, toast } from '../ui'
 import { commandItems, filterItems, findMentions, loadMentions, triggerAt, useLazy, type PickItem } from './mentions'

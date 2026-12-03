@@ -1,4 +1,4 @@
-import type { NodeActivity, NodeStatus } from '@taktflow/core'
+import type { NodeActivity, NodeStatus } from '@meshonal/core'
 import { actionKind } from '../lib/actions'
 import { roleHue, roleProp } from '../lib/roles'
 import { Bee, type BeeFace, type BeeProp, type BeeState } from './mascot'

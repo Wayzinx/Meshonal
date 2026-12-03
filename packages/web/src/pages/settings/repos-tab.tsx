@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { AlertTriangle, Check, Pencil, CircleDashed, FolderSymlink, GitBranch, GitFork, LoaderCircle, Plus, RefreshCw, SquareTerminal, X } from 'lucide-react'
-import type { SpaceDetail } from '@taktflow/core'
+import type { SpaceDetail } from '@meshonal/core'
 import { useAsync, useSource } from '../../api'
 import { actingUserHeader } from '../../lib/acting-user'
 import { currentSpaceId } from '../../lib/space'

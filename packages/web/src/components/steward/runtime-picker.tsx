@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import type { StewardRuntime } from '@taktflow/core'
+import type { StewardRuntime } from '@meshonal/core'
 import { useAsync } from '../../api'
 import { HarnessPicker } from '../harness-picker/harness-picker'
 import { useRuntimeCatalog } from '../harness-picker/use-catalog'

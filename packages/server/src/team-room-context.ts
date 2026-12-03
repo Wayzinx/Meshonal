@@ -1,4 +1,4 @@
-import type { ProjectStores } from '@taktflow/core'
+import type { ProjectStores } from '@meshonal/core'
 import { configuredChat } from './knowledge-runtime.js'
 import type { TeamMessage } from './team-room-store.js'
 import type { TeamJob } from './team-room.js'

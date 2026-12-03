@@ -1,5 +1,5 @@
-import { defineWorkflow, human, script } from '@taktflow/core'
-import { runTeamWorker } from '@taktflow/server'
+import { defineWorkflow, human, script } from '@meshonal/core'
+import { runTeamWorker } from '@meshonal/server'
 
 export default defineWorkflow({
   id: 'team-delivery',

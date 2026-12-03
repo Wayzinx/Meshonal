@@ -1,7 +1,7 @@
 import { AsyncResource } from 'node:async_hooks'
 import { harnessAvailability } from './harness-availability.js'
-import { providerFor, providerProtocols, resolvePairing, resolveHarnessSelector, resolveSecret, StewardError, type BridgeRoute, type HarnessAdapter, type ProviderBridge, type StewardDeps, type StewardPrefs, type StewardRuntimeChoice } from '@taktflow/core'
-import { createHarnesses, createProvider, providerConfig, createRedactor } from '@taktflow/harness'
+import { providerFor, providerProtocols, resolvePairing, resolveHarnessSelector, resolveSecret, StewardError, type BridgeRoute, type HarnessAdapter, type ProviderBridge, type StewardDeps, type StewardPrefs, type StewardRuntimeChoice } from '@meshonal/core'
+import { createHarnesses, createProvider, providerConfig, createRedactor } from '@meshonal/harness'
 import type { StewardMcp } from './steward-mcp.js'
 
 export function stewardRuntime(deps: StewardDeps, userId: string, mcp: StewardMcp, url: () => string,
@@ -21,7 +21,7 @@ export function stewardRuntime(deps: StewardDeps, userId: string, mcp: StewardMc
     const selection = prefs.harness ?? config?.steward?.harness ?? { harness: 'native' }
     const choices: StewardRuntimeChoice[] = []
     for (const [id, adapter] of Object.entries(adapters)) {
-      // 管家靠 MCP 调 takt 的工具：外部 harness 只列能接 MCP 的
+      // 管家靠 MCP 调 Meshonal 的工具：外部 harness 只列能接 MCP 的
       if (id !== 'native' && !adapter.capabilities?.mcp) continue
       const availability: Awaited<ReturnType<HarnessAdapter['available']>> = id === 'native' ? { ok: true } : await harnessAvailability(config, stores?.projectDir, adapter)
       // 外部 harness 总能用自己的登录跑（自带模型）；能换 provider 的再列出空间里配的每个模型
@@ -103,7 +103,7 @@ export function stewardRuntime(deps: StewardDeps, userId: string, mcp: StewardMc
           const result = await adapter.run({ prompt: history, systemAppend: turn.messages.filter(message => message.role === 'system').map(message => message.content).join('\n\n'),
             cwd: stores.projectDir, model: modelId, modelConfig, effort: selected.effort, provider: connection, ...(route ? { env: route.env } : {}),
             readOnly: true, timeoutMs: STEWARD_TIMEOUT_MS, signal: turn.signal ? AbortSignal.any([turn.signal, idle.signal]) : idle.signal,
-            mcpServers: [{ name: 'takt', url: url(), headers: { Authorization: `Bearer ${grant.token}` } }],
+            mcpServers: [{ name: 'meshonal', url: url(), headers: { Authorization: `Bearer ${grant.token}` } }],
           }, event => { touch(); turn.onEvent(event) })
           if (result.ok) return result.finalText
           const stalled = idle.signal.aborted && !turn.signal?.aborted

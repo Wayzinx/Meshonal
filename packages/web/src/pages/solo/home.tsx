@@ -1,5 +1,5 @@
 import { CircleCheck } from 'lucide-react'
-import type { StewardContextRef, StewardPick } from '@taktflow/core'
+import type { StewardContextRef, StewardPick } from '@meshonal/core'
 import { personalSteward } from '../../lib/space'
 import { useAsync } from '../../api'
 import { Bee } from '../../components/mascot'

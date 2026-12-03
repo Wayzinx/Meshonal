@@ -3,12 +3,12 @@
  * args.reviews[节点ID] = { rework, ... } 可覆盖某一评审。动态展开节点使用局部 ID。
  * 默认 3 轮、1 次打回、人工确认；caseCommand / testScript 指定项目测试入口。
  */
-import { agent, defineWorkflow, gate, human, judge, loop, planner, review, script } from '@taktflow/core'
-import { integrate, mergeToDefault } from './taktflow-standard.integration.js'
-import { codeWasFixed, converged, expandTask, freezeBaseline, integratedBranch, qualityReport, repairPrompt, runCases, traceCoverage } from './taktflow-standard.hooks.js'
+import { agent, defineWorkflow, gate, human, judge, loop, planner, review, script } from '@meshonal/core'
+import { integrate, mergeToDefault } from './meshonal-standard.integration.js'
+import { codeWasFixed, converged, expandTask, freezeBaseline, integratedBranch, qualityReport, repairPrompt, runCases, traceCoverage } from './meshonal-standard.hooks.js'
 
 export default defineWorkflow({
-  id: 'taktflow-standard', title: '作者版标准交付流水线', version: '0.3.0',
+  id: 'meshonal-standard', title: '作者版标准交付流水线', version: '0.3.0',
   tiers: ['T2', 'T3'], useWhen: '多个模块或仓库需要设计、测试与跨职责评审的交付；共享路径按顺序实现，互不重叠才并行。',
   leadInstructions: '主动推进；必须询问时一次只问一个最高优先级问题，给推荐选项和影响。任何通过必须有证据。',
   dynamicRules: ['路径重叠时将研发任务串行', '预算耗尽时请求人工追加或停止'],

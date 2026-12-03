@@ -8,7 +8,7 @@ import { reportWorker, runTeamWorker, withWorkerSignals } from './worker.js'
 export function runLinkCommand({ options, positionals }: ParsedCli): Promise<number> {
   const { hub, space, node, project, relink } = options
   if (positionals.length || !hub || !space || node?.length !== 1 || !node[0] || !project) {
-    throw new UsageError('用法：takt link --hub URL --space ID --node ID --project DIR [--relink]（配对码从 stdin 读入）')
+    throw new UsageError('用法：meshonal link --hub URL --space ID --node ID --project DIR [--relink]（配对码从 stdin 读入）')
   }
   const destination = { hub, space, node: node[0] }
   const endpoint = teamEndpoint(destination)

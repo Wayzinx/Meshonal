@@ -9,7 +9,7 @@ import {
   knowledgeFileLock,
   readJsonFile,
   type SecretResolver,
-} from '@taktflow/core'
+} from '@meshonal/core'
 export const isSecretRef = (value: string) =>
   /^\$\{env:TAKT_KB_[A-Za-z0-9_]+\}$|^secret:[A-Za-z0-9_-]+$/.test(value)
 export function createSecretResolver(

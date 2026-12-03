@@ -1,5 +1,5 @@
 import { ArrowUpRight, Pin, PinOff, X } from 'lucide-react'
-import type { StewardContextRef } from '@taktflow/core'
+import type { StewardContextRef } from '@meshonal/core'
 import type { FocusTarget } from '../../components/steward/focus'
 import { refPath } from '../../components/viz/ref'
 import { Link } from '../../lib/router'

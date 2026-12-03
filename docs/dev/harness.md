@@ -1,6 +1,6 @@
 # 开发简报：harness（执行内核适配器）
 
-**负责范围**：`packages/harness/src/**`。只依赖 `@taktflow/core` 的类型（HarnessAdapter / HarnessRequest / HarnessEvent / HarnessResult）。
+**负责范围**：`packages/harness/src/**`。只依赖 `@meshonal/core` 的类型（HarnessAdapter / HarnessRequest / HarnessEvent / HarnessResult）。
 
 **背景**：`docs/design/09-多harness与模型路由.md`。
 

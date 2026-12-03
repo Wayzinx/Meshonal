@@ -1,4 +1,4 @@
-import { withLock, type EventPayloads } from '@taktflow/core'
+import { withLock, type EventPayloads } from '@meshonal/core'
 import { join } from 'node:path'
 import { createPrinter } from '../output.js'
 import { openStores } from '../project.js'

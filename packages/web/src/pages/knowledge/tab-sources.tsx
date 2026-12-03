@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { KnowledgeBaseDetail } from '@taktflow/core'
+import type { KnowledgeBaseDetail } from '@meshonal/core'
 import { FileText, Folder, FolderGit2, Globe, Plus, RefreshCw, Trash2, Upload } from 'lucide-react'
 import { useAsync, useSource } from '../../api'
 import { EmptyState, ErrorState, Segmented, SkeletonRows, toast, useFlashRows, useStagger } from '../../components/ui'

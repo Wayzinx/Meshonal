@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { EventEnvelope } from '@taktflow/core'
+import type { EventEnvelope } from '@meshonal/core'
 import { KEEP, mergeRecent, tickerRows } from './event-ticker.merge'
 
 const ev = (seq: number) => ({ seq, type: 'log', at: '', actor: { type: 'system', id: 's' }, data: {} }) as unknown as EventEnvelope

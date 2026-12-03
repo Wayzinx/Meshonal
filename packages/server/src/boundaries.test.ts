@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { ServerResponse } from 'node:http'
 import { afterEach, expect, it, vi } from 'vitest'
-import { initProject, openProject, type EventEnvelope, type EventStore, type RunState, type WorkflowSnapshot } from '@taktflow/core'
+import { initProject, openProject, type EventEnvelope, type EventStore, type RunState, type WorkflowSnapshot } from '@meshonal/core'
 import { createServer } from './index.js'
 import { stream } from './stream.js'
 

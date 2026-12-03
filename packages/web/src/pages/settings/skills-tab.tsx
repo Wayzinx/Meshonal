@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { ChevronDown, File, FileCode2, FileImage, FilePlus2, FileText, Folder, Import, MoreHorizontal, Plus, Save, Trash2, Upload } from 'lucide-react'
-import type { SkillFileEntry, SkillRecord, SpaceDetail } from '@taktflow/core'
+import type { SkillFileEntry, SkillRecord, SpaceDetail } from '@meshonal/core'
 import { useAsync, useSource } from '../../api'
 import { Dialog, EmptyState, ErrorState, Menu, ReasonDialog, ReasonField, Segmented, SkeletonRows, reasonOk, toast, useStagger } from '../../components/ui'
 import { setQuery, useLocation } from '../../lib/router'

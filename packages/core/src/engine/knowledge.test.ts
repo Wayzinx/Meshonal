@@ -31,7 +31,7 @@ it('知识库预取身份、上下文文件、工具提示和 knowledge.used 留
   const workflow = defineWorkflow({ id: 'kb-test', title: 'kb', version: '1', stages: [], nodes: [agent({ id: 'work', title: '工作', role: 'dev', prompt: '查询规则', outputs: [{ path: 'reports/result.md', kind: 'report' }], knowledge: { bases: ['docs'], prefetch: [{ text: '退款规则' }], mode: 'both' } })] })
   const run = await createEngine({ stores, knowledge: [], profiles: { dev: profile }, harnesses: { mock: harness } }).start({ workflow, requirementId: req.id })
   expect(run.status).toBe('succeeded')
-  expect(nodeId).toBe('work'); expect(prompt).toContain('takt kb query'); expect(prompt).toContain('context/knowledge')
+  expect(nodeId).toBe('work'); expect(prompt).toContain('meshonal kb query'); expect(prompt).toContain('context/knowledge')
   const events = await stores.events.read(run.runId)
   expect(events.find(e => e.type === 'knowledge.query')?.data).toMatchObject({ via: 'prefetch', bases: [{ id: 'docs', version: 1 }], hits: 1, tokens: 4 })
   expect(events.find(e => e.type === 'knowledge.used')?.data).toMatchObject({ refs: ['refund.md#0'], artifact: { workspace: req.id, path: 'reports/result.md', version: run.nodes.work!.outputs[0]!.version } })

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { Cable, ChevronDown, MoreHorizontal, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react'
-import type { CatalogList, ProviderConfig, RuntimeConfig, RuntimeTestResult } from '@taktflow/core'
+import type { CatalogList, ProviderConfig, RuntimeConfig, RuntimeTestResult } from '@meshonal/core'
 import { invalidate, RuntimeConflictError, useSource } from '../../../api'
 import { useRuntimeCatalog } from '../../../components/harness-picker/use-catalog'
 import { fmtRelative } from '../../../lib/format'

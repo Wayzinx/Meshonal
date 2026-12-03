@@ -1,4 +1,4 @@
-import { createKnowledgeRouter, type KnowledgeIntent, type KnowledgeQuery } from '@taktflow/core'
+import { createKnowledgeRouter, type KnowledgeIntent, type KnowledgeQuery } from '@meshonal/core'
 import { createPrinter } from '../output.js'
 import { openStores, loadProjectPlugins, mergeKnowledge } from '../project.js'
 import { UsageError } from '../args.js'
@@ -71,8 +71,8 @@ export async function runKbCommand(
   const { basename } = await import('node:path')
   const { setTimeout } = await import('node:timers/promises')
   const { randomUUID } = await import('node:crypto')
-  const { createProjectSecretResolver } = await import('@taktflow/knowledge')
-  const { migrateKnowledge, requireRole, auditKnowledge } = await import('@taktflow/core')
+  const { createProjectSecretResolver } = await import('@meshonal/knowledge')
+  const { migrateKnowledge, requireRole, auditKnowledge } = await import('@meshonal/core')
   const { cliActor } = await import('../actor.js')
   const stores = await openStores(project),
     secrets = createProjectSecretResolver(stores),

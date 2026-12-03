@@ -7,7 +7,7 @@ import { linuxBashArgs } from './linux-bash.js'
 import { runBash, sandboxAvailable } from './bash.js'
 import * as bash from './bash.js'
 import { createNativeHarness } from './index.js'
-import type { HarnessEvent, ModelProvider } from '@taktflow/core'
+import type { HarnessEvent, ModelProvider } from '@meshonal/core'
 
 const dirs: string[] = []
 async function paths(scope: string[]) {

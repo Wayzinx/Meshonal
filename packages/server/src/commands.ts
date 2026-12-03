@@ -1,5 +1,5 @@
 import { join } from 'node:path'
-import { reconcileAssumptions, createCommandRegistry, evalCommandSpecs, createLessonStore, routeRequirement, setReviewDisposition, answerOrRead, validateAnswer, type CommandHandlers, type EngineDeps, type ProjectStores } from '@taktflow/core'
+import { reconcileAssumptions, createCommandRegistry, evalCommandSpecs, createLessonStore, routeRequirement, setReviewDisposition, answerOrRead, validateAnswer, type CommandHandlers, type EngineDeps, type ProjectStores } from '@meshonal/core'
 import { auditSpace, workflowStore } from './space.js'
 import { configuredRouteModel } from './knowledge-runtime.js'
 import { serialize } from './stale.js'
@@ -35,7 +35,7 @@ export function projectCommands(stores: ProjectStores, handlers: CommandHandlers
   })
 }
 
-export function answerAttention(stores: ProjectStores, input: { requestId: string; decision?: string; answer?: string; note?: string }, by: import('@taktflow/core').Actor) {
+export function answerAttention(stores: ProjectStores, input: { requestId: string; decision?: string; answer?: string; note?: string }, by: import('@meshonal/core').Actor) {
   return serialize(stores.projectDir, async () => {
     const current = (await stores.attention.list()).find((item) => item.requestId === input.requestId)
     if (!current) throw new Error('待办不存在')

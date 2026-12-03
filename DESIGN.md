@@ -1,5 +1,5 @@
 ---
-name: taktflow 控制台
+name: Meshonal 控制台
 description: 按节拍推进的 AI 交付流水线的观察与干预面
 colors:
   paper: "oklch(0.972 0.004 80)"
@@ -113,7 +113,7 @@ components:
     width: "440px"
 ---
 
-# Design System: taktflow 控制台
+# Design System: Meshonal 控制台
 
 > 规范源是 `packages/web/src/styles/tokens.css`。改 token 先改那里，再同步本文件。
 
@@ -121,7 +121,7 @@ components:
 
 **Creative North Star: "节拍控制室"（The Takt Control Room）**
 
-taktflow 的控制台像一间精密仪器的控制室：控制导轨固定在左侧，工作台面像一块嵌进机身的面板，上面摆着需求、运行和节点；绝大部分时间画面是安静的，只有真实发生的事情才会发光、跳动。节拍（takt）是唯一的母题：流水线按拍子推进，界面里一切"活着"的东西都跟着同一拍（`--takt: 1200ms`）走。
+Meshonal 的控制台像一间精密仪器的控制室：控制导轨固定在左侧，工作台面像一块嵌进机身的面板，上面摆着需求、运行和节点；绝大部分时间画面是安静的，只有真实发生的事情才会发光、跳动。节拍（takt）是唯一的母题：流水线按拍子推进，界面里一切"活着"的东西都跟着同一拍（`--takt: 1200ms`）走。
 
 这是一个 Operate 面：用户来这里完成任务（看清卡在哪、做决定、让流水线继续）。导航、表格、Tab、抽屉都用人们已经熟悉的标准控件；世界观只通过四样东西进入：字体（IBM Plex 的工程气质）、配色（石墨 + 暖纸 + 一点节拍橙）、密度（13px 的控制台字号，信息紧凑但有呼吸），以及一个签名动作——**节拍尺**。
 
@@ -269,7 +269,7 @@ taktflow 的控制台像一间精密仪器的控制室：控制导轨固定在�
 
 ## Motion
 
-规范来源：`docs/dev/m3-web.md`「动效规范」；`npm run motion:audit -w @taktflow/web` 在 CI 里检查。
+规范来源：`docs/dev/m3-web.md`「动效规范」；`npm run motion:audit -w @meshonal/web` 在 CI 里检查。
 
 ### 曲线与时长
 - 曲线：`--ease`（`cubic-bezier(0.22, 1, 0.36, 1)`，快出稳停，默认）；`--ease-in-out`（循环节律）；`--ease-spring`（`linear()` 弹簧近似，只用于抽屉与窄屏导轨这类"有质量"的面板）。退出用加速曲线（先慢后快），让东西"走开"而不是"停下"。
@@ -343,7 +343,7 @@ reduced-motion：以上入场全部去掉位移、只留透明度；运行中格
 | Agent 形象 | 干活：每 4 拍眨眼、随节拍起伏 0.6px；求助：符号每 2 拍轻跳 2px；其余状态静止；reduced-motion 全部静止 |
 | 迷你趋势 | 折线首次描线 400ms，末点 +360ms 淡入；运行中的柱子按节拍明暗；数据更新直接换形 |
 | 动作行 | 新动作上移 3px 淡入 160ms；进行中那行图标节拍光环、文字扫光；滚动条里并入同一行时只是 ×N 加一 |
-| 回访 | 标签页标题 `(n) taktflow 控制台`；图标右上角状态点（等你琥珀优先、运行中节拍橙）；运行结束 / 新的等你决定弹卡片（9s，带两个去处），后台且开了通知时发系统通知 |
+| 回访 | 标签页标题 `(n) Meshonal 控制台`；图标右上角状态点（等你琥珀优先、运行中节拍橙）；运行结束 / 新的等你决定弹卡片（9s，带两个去处），后台且开了通知时发系统通知 |
 
 ### 阶段轨道与页面层次（docs/design/25 §6）
 | 场景 | 规格 |
@@ -419,7 +419,7 @@ reduced-motion：边不描线、不流动，在跑的边用实色；回放仍能
 | 菜单项带说明 | `Menu` 的 `description`（例如不可用的原因，会换行）；当前项用 `checked` | 把原因塞进 `hint` 被截断 |
 | 颜色 | `tokens.css` 的变量（`--c-1..8`、`--st-*`、`--accent`…） | 有彩色的裸色值（黑 / 白 / 灰做遮罩阴影可以） |
 
-`npm run ux:audit -w @taktflow/web` 拦这些写法（CI 必过）：`identity-icon`（引 lucide 的 Bot / Sparkles）、`adhoc-empty`（自己拼空态）、`raw-color`（CSS 里的有彩色裸色值），以及原有的 `loading-text`、`async-empty`、`cli-hint`。确有理由时在该行或上一行写 `ux-audit: ok <原因>`。
+`npm run ux:audit -w @meshonal/web` 拦这些写法（CI 必过）：`identity-icon`（引 lucide 的 Bot / Sparkles）、`adhoc-empty`（自己拼空态）、`raw-color`（CSS 里的有彩色裸色值），以及原有的 `loading-text`、`async-empty`、`cli-hint`。确有理由时在该行或上一行写 `ux-audit: ok <原因>`。
 
 ## Iconography
 

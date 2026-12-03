@@ -2,7 +2,7 @@ import { mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
-import { initProject } from '@taktflow/core'
+import { initProject } from '@meshonal/core'
 import { createServer, type RunningServer } from './index.js'
 
 const roots: string[] = []; const servers: RunningServer[] = []
@@ -15,7 +15,7 @@ async function setup(workflows: Record<string, string> = {}) {
   await writeFile(join(root, 'package.json'), '{"type":"module"}')
   await symlink(resolve('node_modules'), join(root, 'node_modules'), 'dir')
   for (const [id, tiers] of Object.entries(workflows)) {
-    await writeFile(join(stores.paths.workflows, `${id}.workflow.ts`), `import { defineWorkflow, human } from '@taktflow/core'\nexport default defineWorkflow({ id: '${id}', title: '${id}', version: '1', tiers: ${tiers}, stages: [], nodes: [human({ id: 'confirm', title: '确认', ask: '继续？', form: 'approve' })] })`)
+    await writeFile(join(stores.paths.workflows, `${id}.workflow.ts`), `import { defineWorkflow, human } from '@meshonal/core'\nexport default defineWorkflow({ id: '${id}', title: '${id}', version: '1', tiers: ${tiers}, stages: [], nodes: [human({ id: 'confirm', title: '确认', ask: '继续？', form: 'approve' })] })`)
   }
   const req = await stores.workspaces.createRequirement({ title: '需要处理一个新需求', owner: 'alice' })
   const server = await createServer({ projectDir: root, port: 0 }); servers.push(server)

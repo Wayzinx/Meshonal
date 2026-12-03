@@ -2,8 +2,8 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
-import { initProject, openProject } from '@taktflow/core'
-import { attachLessons } from '@taktflow/server'
+import { initProject, openProject } from '@meshonal/core'
+import { attachLessons } from '@meshonal/server'
 import { main } from './index.js'
 
 const roots: string[] = []

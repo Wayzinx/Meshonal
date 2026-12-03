@@ -1,12 +1,12 @@
 import { serialize } from './stale.js'
 import { join } from 'node:path'
 import { spaceLock } from './space-lock.js'
-import { systemWrite } from '@taktflow/core'
+import { systemWrite } from '@meshonal/core'
 import { access } from 'node:fs/promises'
-import { assertTaskResendable, LeadTurnError, TaskResendConflictError, listReviews, type RepoBinding, type RoomMember, type RoomMessage } from '@taktflow/core'
+import { assertTaskResendable, LeadTurnError, TaskResendConflictError, listReviews, type RepoBinding, type RoomMember, type RoomMessage } from '@meshonal/core'
 import { authorize, actor, body, jsonBody, HttpError, integer, requires, text } from './http.js'
 import { atomicWrite, auditSpace, changeConfig, checkRepoSource, members, recordRepoSync, repoBinding, repoManager, spaceDetail, spaceFile } from './space.js'
-import { GitCommandError, repoWorktrees } from '@taktflow/sandbox'
+import { GitCommandError, repoWorktrees } from '@meshonal/sandbox'
 import { requirement } from './read-model.js'
 import { stream } from './stream.js'
 import type { M3Callbacks } from './m3-routes.js'
@@ -45,7 +45,7 @@ export function spaceRoutes(add: (method: string, path: string, handler: Handler
         if (error instanceof TaskResendConflictError) throw new HttpError(409, error.message)
         throw error
       }
-      if (!message) throw new HttpError(409, '当前服务没有可用的 Lead，未重发任务；请使用启用 Lead 的 takt serve 启动此空间后重试')
+      if (!message) throw new HttpError(409, '当前服务没有可用的 Lead，未重发任务；请使用启用 Lead 的 meshonal serve 启动此空间后重试')
       await auditSpace(stores, actor(request, stores), reason, JSON.stringify({ action: 'room.task.resend', original: original.id, messageId: message.id,
         oldTaskRunId: original.refs?.taskRunId, newTaskRunId: message.refs?.taskRunId, hops: message.receipt?.hops, chain: message.receipt?.chain }))
       return message
@@ -188,7 +188,7 @@ export function spaceRoutes(add: (method: string, path: string, handler: Handler
     const id = params.id!
     await stream({ read: (_, opts) => chat.list(id, opts), subscribe: (_, send) => chat.subscribe(id, send) },
       id, integer(cursor, 'after') ?? 0, response, connections)
-    const send = (presence: import('@taktflow/core').LeadPresence) => { if (!response.destroyed) response.write(`event: lead\ndata: ${JSON.stringify(presence)}\n\n`) }
+    const send = (presence: import('@meshonal/core').LeadPresence) => { if (!response.destroyed) response.write(`event: lead\ndata: ${JSON.stringify(presence)}\n\n`) }
     const unsubscribe = options.subscribeLead?.(stores.projectDir, id, send)
     response.once('close', () => unsubscribe?.())
     send(options.getLeadPresence?.(stores.projectDir, id) ?? { state: 'idle', since: new Date().toISOString() })

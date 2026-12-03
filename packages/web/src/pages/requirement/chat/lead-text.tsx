@@ -1,6 +1,6 @@
 import { Fragment } from 'react'
 import { CircleHelp, CornerDownRight } from 'lucide-react'
-import type { RoomMember } from '@taktflow/core'
+import type { RoomMember } from '@meshonal/core'
 import { MentionText } from './streaming-text'
 
 import { splitLeadText } from './lead-split'

@@ -1,4 +1,4 @@
-import type { ProjectOverview } from '@taktflow/core'
+import type { ProjectOverview } from '@meshonal/core'
 
 /** 脉搏快照（docs/design/25 §4）：只留比较需要的字段。 */
 export interface PulseSnap {
@@ -46,14 +46,14 @@ export function diffPulse(before: PulseSnap, after: PulseSnap): PulseEvent[] {
   return out
 }
 
-const BASE_TITLE = 'taktflow 控制台'
+const BASE_TITLE = 'Meshonal 控制台'
 /**
- * 标签页标题：括号里是等你决定的数量，后面是"页面 · 空间 · taktflow"（多标签页、历史记录、书签能分清，TF-078）；
- * 还不知道在哪一页时是"taktflow 控制台"。
+ * 标签页标题：括号里是等你决定的数量，后面是"页面 · 空间 · Meshonal"（多标签页、历史记录、书签能分清，TF-078）；
+ * 还不知道在哪一页时是"Meshonal 控制台"。
  */
 export function pulseTitle(waiting: number, page?: string, space?: string): string {
   const parts = [page, space !== page ? space : undefined].filter(Boolean)
-  const base = parts.length ? [...parts, 'taktflow'].join(' · ') : BASE_TITLE
+  const base = parts.length ? [...parts, 'Meshonal'].join(' · ') : BASE_TITLE
   return waiting > 0 ? `(${waiting}) ${base}` : base
 }
 

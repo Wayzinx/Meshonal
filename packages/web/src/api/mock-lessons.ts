@@ -1,7 +1,7 @@
 /**
  * 经验库演示（docs/design/19 §8）：5 条，试用 / 启用 / 退役都有；改状态必须写原因。
  */
-import type { Lesson, LessonUpdateRequest } from '@taktflow/core'
+import type { Lesson, LessonUpdateRequest } from '@meshonal/core'
 
 const DAY = 24 * 60 * 60_000
 const ago = (d: number) => new Date(Date.now() - d * DAY).toISOString()

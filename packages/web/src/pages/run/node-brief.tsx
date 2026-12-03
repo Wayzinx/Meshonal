@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { CheckCheck, LoaderCircle, MessageSquareText, ScrollText, TriangleAlert } from 'lucide-react'
-import type { GraphNode, NodeDetail } from '@taktflow/core'
+import type { GraphNode, NodeDetail } from '@meshonal/core'
 import { invalidate, useAsync, useSource } from '../../api'
 import { toast } from '../../components/ui'
 import { summaryLine } from '../../lib/format'

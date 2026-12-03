@@ -1,4 +1,4 @@
-import type { NodeKind, NodeRecipe, NodeScorecard, Usage } from '@taktflow/core'
+import type { NodeKind, NodeRecipe, NodeScorecard, Usage } from '@meshonal/core'
 
 /**
  * 评测演示数据：sdlc 的 8 个节点成绩单（docs/design/20 §2）。

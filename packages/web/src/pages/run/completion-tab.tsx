@@ -1,5 +1,5 @@
 import { Check, CircleDashed, Fingerprint, ListChecks, Repeat2, TriangleAlert, X } from 'lucide-react'
-import type { CompletionCheck, EventPayloads, FailureRecord, NodeDetail } from '@taktflow/core'
+import type { CompletionCheck, EventPayloads, FailureRecord, NodeDetail } from '@meshonal/core'
 import { EmptyState } from '../../components/ui'
 import { fmtDate } from '../../lib/format'
 import { Link } from '../../lib/router'

@@ -1,6 +1,6 @@
 import { access } from 'node:fs/promises'
 import { expect, it, vi } from 'vitest'
-import type { HarnessAdapter, HarnessRequest, TaktConfig } from '@taktflow/core'
+import type { HarnessAdapter, HarnessRequest, TaktConfig } from '@meshonal/core'
 import { testRuntime } from './runtime-test.js'
 
 it.each(['OK。', ' ok! ', '\nOk\n'])('搭配测试接受首尾标点和大小写：%j', async finalText => {

@@ -3,7 +3,7 @@ import { mkdtemp, writeFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
-import { initProject, listDefects, listEvalCases, openProject } from '@taktflow/core'
+import { initProject, listDefects, listEvalCases, openProject } from '@meshonal/core'
 import { main } from './index.js'
 import { createRunEngine, loadRuntime } from './project.js'
 import { createProjectLead } from './lead.js'
@@ -48,7 +48,7 @@ it('正式 CLI 入口解析 eval/defect 全部子命令，共享命令等待后�
   expect(await cli(root, ['eval', 'scorecards', '--by', 'recipe', '--workflow', 'flow'])).toEqual(expect.arrayContaining([expect.objectContaining({ escapes: 0 })]))
   expect(await cli(root, ['eval', 'collect', '--target', 'node:flow/write', '--defects'])).toHaveProperty('added')
   expect(await listEvalCases(await openProject(root))).toHaveLength(0)
-  const { nodeQuality } = await import('@taktflow/core')
+  const { nodeQuality } = await import('@meshonal/core')
   const point = (await nodeQuality(stores, seed.runId, 'review')).checkpoints.find(p => p.role === 'reviewer')!
   const sample = await cli(root, ['eval', 'sample', '--input', JSON.stringify({ kind: 'clean', checkpointId: point.id }), '--reason', '人工确认无问题'])
   expect(sample.sample).toMatchObject({ checkpointId: point.id, snapshot: point.snapshot!.dir })

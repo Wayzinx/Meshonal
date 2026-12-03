@@ -2,7 +2,7 @@ import { mkdtemp, readdir, rm, stat, symlink } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import type { CliHarnessConfig, HarnessEvent, HarnessRequest } from '@taktflow/core'
+import type { CliHarnessConfig, HarnessEvent, HarnessRequest } from '@meshonal/core'
 import { createCliHarness, createCliParser, inferCliCapabilities } from './cli-generic.js'
 
 const node = process.execPath

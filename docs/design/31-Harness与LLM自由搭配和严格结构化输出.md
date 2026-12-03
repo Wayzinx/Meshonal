@@ -7,7 +7,7 @@
 
 ## 1. 结论
 
-- **任何 harness × 任何 LLM API 都能搭**。协议对得上就直连；对不上，由 taktflow 进程里内置的协议桥自动转换。用户不用另起 claude-code-router、LiteLLM 这类网关，也不用改配置。
+- **任何 harness × 任何 LLM API 都能搭**。协议对得上就直连；对不上，由 Meshonal 进程里内置的协议桥自动转换。用户不用另起 claude-code-router、LiteLLM 这类网关，也不用改配置。
 - **每个 harness 走它自己原生的注入方式**：
   - Claude Code 用环境变量；
   - Codex / TRAE 用 `-c model_providers.*`；

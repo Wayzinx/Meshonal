@@ -13,7 +13,7 @@ import type {
   StageProgress,
   StageStatus,
   Usage,
-} from '@taktflow/core'
+} from '@meshonal/core'
 import { createMockChat } from './mock-chat'
 import { MOCK_COMMANDS, runMockCommand } from './mock-commands'
 import { createMockEval, mockRecipe } from './mock-eval'

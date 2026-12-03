@@ -1,6 +1,6 @@
 import { useRef, useState, type CSSProperties } from 'react'
 import { ArrowUpRight, BellOff, BellRing, Clock, EyeOff, OctagonAlert, TriangleAlert } from 'lucide-react'
-import type { Risk, RiskAction, StewardContextRef } from '@taktflow/core'
+import type { Risk, RiskAction, StewardContextRef } from '@meshonal/core'
 import { useSource } from '../../api'
 import { Menu, toast } from '../ui'
 import { fmtRelative } from '../../lib/format'

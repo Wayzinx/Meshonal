@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { RunSummary } from '@taktflow/core'
+import type { RunSummary } from '@meshonal/core'
 import { latestRun, supersededBy } from './run-context'
 
 const run = (runId: string, startedAt: string, kind: RunSummary['kind'] = 'workflow'): RunSummary => ({

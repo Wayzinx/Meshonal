@@ -5,7 +5,7 @@
  * 扫描 packages/web/src/pages/** 与 src/components/** 的 *.tsx / *.ts（不含测试），报告：
  *   loading-text   违规：用"加载中"或"…"表示加载状态（JSX 文本或字符串字面量里的"加载中"、单独的"…"、"正在读取…"这类）；
  *                  请用 <Skeleton> / <SkeletonRows> 等骨架原语。输入框 placeholder / aria-label / title 不算。
- *   cli-hint       警告：页面文案里出现 takt.config.json，或"运行 takt …"、`takt init` 这类 CLI 指引，且附近（上下 4 行）
+ *   cli-hint       警告：页面文案里出现 takt.config.json，或"运行 takt …"、`meshonal init` 这类 CLI 指引，且附近（上下 4 行）
  *                  没有对应的按钮（<button / stewardAsk / askSteward）；应该给按钮或"让管家帮我"，而不是教用户改文件、跑命令。
  *   async-empty    违规：文件里用 useAsync 取数据并直接渲染成列表（`x.data.map(` / `(x.data ?? []).map(`），却没有 <EmptyState>
  *                  （异步列表区域缺空状态）。辅助取数（下拉选项等不单独成区的）在 useAsync 那一行或上一行写 `ux-audit: ok <原因>` 豁免。

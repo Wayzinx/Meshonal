@@ -1,10 +1,10 @@
 import type { CrudCliOptions } from './req.js'
-import { archiveSpace, createSpace, deleteSpace, restoreSpace, convertWorkflow } from '@taktflow/server'
+import { archiveSpace, createSpace, deleteSpace, restoreSpace, convertWorkflow } from '@meshonal/server'
 import { cliActor } from '../actor.js'
 import { cp, lstat, mkdir, readFile } from 'node:fs/promises'
 import { basename, join, resolve } from 'node:path'
-import { listSkills, type Actor, type WorkflowEdit, type WorkflowEditRequest, type RoomMessage } from '@taktflow/core'
-import { auditSpace, changeConfig, discoverSpaces, members, repoBinding, repoManager, spaceSummary, workflowStore } from '@taktflow/server'
+import { listSkills, type Actor, type WorkflowEdit, type WorkflowEditRequest, type RoomMessage } from '@meshonal/core'
+import { auditSpace, changeConfig, discoverSpaces, members, repoBinding, repoManager, spaceSummary, workflowStore } from '@meshonal/server'
 import { expectPositionals, UsageError, type ParsedCli } from '../args.js'
 import { postToLead } from '../lead.js'
 import { loadRuntime, openStores } from '../project.js'
@@ -127,12 +127,12 @@ export async function runSpaceCommand(cli: ParsedCli): Promise<number> {
 /** 多空间服务按需加载运行时，新增或恢复空间无需重启服务。 */
 export async function runSpaceServer(options: import('./serve.js').ServeOptions): Promise<void> {
   if (options.project) throw new Error('--project 与 --spaces 不能同时指定')
-  const { createServer } = await import('@taktflow/server')
+  const { createServer } = await import('@meshonal/server')
   const { webDir } = await import('../project.js')
   const { createRuntimeCatalog } = await import('../catalog.js')
   const { createLiveProject, resumeAfterAnswer } = await import('./serve.js')
   const { access } = await import('node:fs/promises')
-  const listeners = new Map<string, Set<(presence: import('@taktflow/core').LeadPresence) => void>>()
+  const listeners = new Map<string, Set<(presence: import('@meshonal/core').LeadPresence) => void>>()
   const catalog = createRuntimeCatalog()
   const runtimes = new Map<string, ReturnType<typeof createLiveProject>>()
   const ensure = (dir: string) => {

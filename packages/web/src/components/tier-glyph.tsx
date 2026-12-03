@@ -1,4 +1,4 @@
-import type { Tier } from '@taktflow/core'
+import type { Tier } from '@meshonal/core'
 
 /** 档位说明（docs/design/19 §1）：只看改动形状。 */
 export const TIER_LABEL: Record<Tier, { title: string; hint: string }> = {

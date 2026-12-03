@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { WorkflowDocument, WorkflowSummary } from '@taktflow/core'
+import type { WorkflowDocument, WorkflowSummary } from '@meshonal/core'
 import { ChevronRight, Lock, PencilRuler, Plus, Workflow } from 'lucide-react'
 import { invalidate, useAsync, useSource } from '../api'
 import { Dialog, EmptyState, ReasonField, reasonOk, SkeletonRows, toast, useFlashRows, useStagger } from '../components/ui'
@@ -91,7 +91,7 @@ export function WorkflowCreateDialog({ open, onClose }: { open: boolean; onClose
   const me = useAsync((source) => source.me(), [])
   const [id, setId] = useState('')
   const [title, setTitle] = useState('')
-  const [template, setTemplate] = useState('taktflow-standard')
+  const [template, setTemplate] = useState('meshonal-standard')
   const [reason, setReason] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
@@ -117,7 +117,7 @@ export function WorkflowCreateDialog({ open, onClose }: { open: boolean; onClose
   </>}>
     <form className="ov-form" onSubmit={(event) => { event.preventDefault(); void create() }}>
       {ds.mock ? <p className="ov-error">演示模式不能新建流水线，请连接真实空间。</p> : me.error ? <p className="ov-error">身份读取失败：{me.error.message}</p> : me.data && !allowed && <p className="ov-error">你是 {me.data.member?.role ?? '非成员'}，新建流水线需要 maintainer 或 owner。</p>}
-      <label className="ov-field"><span className="ov-field-label">起点</span><select className="input" value={template} onChange={(event) => setTemplate(event.target.value)}><option value="taktflow-standard">标准交付流水线</option><option value="quick-fix">轻量改动交付</option><option value="blank">空白流水线</option></select></label>
+      <label className="ov-field"><span className="ov-field-label">起点</span><select className="input" value={template} onChange={(event) => setTemplate(event.target.value)}><option value="meshonal-standard">标准交付流水线</option><option value="quick-fix">轻量改动交付</option><option value="blank">空白流水线</option></select></label>
       <label className="ov-field"><span className="ov-field-label">流水线 ID</span><input className="input mono" value={id} onChange={(event) => setId(event.target.value)} placeholder="team-delivery" aria-invalid={!!id && !!idError} aria-describedby="workflow-id-hint" data-autofocus /><span id="workflow-id-hint" className={id && idError ? 'ov-error' : 'ov-field-hint'}>{idError ?? '用于文件名和链接，创建后不可修改'}</span></label>
       <label className="ov-field"><span className="ov-field-label">名称（可选）</span><input className="input" value={title} onChange={(event) => setTitle(event.target.value)} placeholder="团队交付流程" /></label>
       <ReasonField value={reason} onChange={setReason} />

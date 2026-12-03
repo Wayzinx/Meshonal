@@ -1,4 +1,4 @@
-import type { CommandInfo } from '@taktflow/core'
+import type { CommandInfo } from '@meshonal/core'
 import type { PaletteContext } from './items'
 
 /** ⌘K 能生成表单的 JSON Schema 子集：object 下一层的 string / enum / number / integer / boolean。 */

@@ -1,4 +1,4 @@
-import type { NodeKind } from '@taktflow/core'
+import type { NodeKind } from '@meshonal/core'
 import type { Option } from './options'
 
 export type FieldType =

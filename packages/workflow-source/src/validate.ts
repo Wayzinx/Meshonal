@@ -5,7 +5,7 @@ import { createRequire } from 'node:module'
 import type { Readable } from 'node:stream'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import type { WorkflowDiagnostic, WorkflowSnapshot } from '@taktflow/core'
+import type { WorkflowDiagnostic, WorkflowSnapshot } from '@meshonal/core'
 import { lintModel } from './lint.js'
 import { parseWorkflowSource } from './parse.js'
 

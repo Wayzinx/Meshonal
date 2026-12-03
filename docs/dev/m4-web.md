@@ -92,7 +92,7 @@
 7. **`scripts/ux-audit.mjs`**：扫描 `src/pages/**`、`src/components/**`。
    - 报违规：JSX 文本里用"…"或"加载中"表示加载状态。
    - 报警告：出现 `takt.config.json`，或"运行 takt"这类 CLI 指引。
-   - 配置 `npm run ux:audit -w @taktflow/web`；CI 的 build job 里加一步。
+   - 配置 `npm run ux:audit -w @meshonal/web`；CI 的 build job 里加一步。
 
 **mock 场景**（让每个页面都有内容可看）：
 - 4 个空间，其中两个原先同名，已改成不同的名字；外加 1 个已归档空间。
@@ -131,9 +131,9 @@
 
 1. 处理各组提出的共享改动和挂载问题。
 2. 以下检查全部通过：
-   - `npm run build -w @taktflow/web`；
-   - `npm run motion:audit -w @taktflow/web`；
-   - `npm run ux:audit -w @taktflow/web`；
+   - `npm run build -w @meshonal/web`；
+   - `npm run motion:audit -w @meshonal/web`；
+   - `npm run ux:audit -w @meshonal/web`；
    - `npx impeccable detect packages/web/src` 没有 P0 / P1。
 3. 逐页检查体验基线，最多 10 张截图：
    - 管家整页；

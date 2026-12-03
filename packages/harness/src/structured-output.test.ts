@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { afterEach, expect, it } from 'vitest'
 import { createClaudeCodeHarness, createClaudeCodeParser } from './claude-code.js'
 import { createCodexHarness, createTraeHarness } from './codex.js'
-import type { HarnessEvent } from '@taktflow/core'
+import type { HarnessEvent } from '@meshonal/core'
 
 const roots: string[] = []
 afterEach(async () => { await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true }))) })

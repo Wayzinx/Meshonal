@@ -1,5 +1,5 @@
 import type { ServerResponse } from 'node:http'
-import type { EventStore } from '@taktflow/core'
+import type { EventStore } from '@meshonal/core'
 
 export async function stream<T extends { seq: number } = Awaited<ReturnType<EventStore['read']>>[number]>(events: { read(id: string, opts?: { afterSeq?: number }): Promise<T[]>; subscribe(id: string, onEvent: (event: T) => void): () => void }, runId: string, after: number | 'tail', response: ServerResponse, connections: Set<() => void>): Promise<void> {
   if (response.destroyed) return

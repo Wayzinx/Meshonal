@@ -1,4 +1,4 @@
-import type { QualityStatus } from '@taktflow/core'
+import type { QualityStatus } from '@meshonal/core'
 import type { Tone } from '../lib/status'
 
 export interface QualityAlert {

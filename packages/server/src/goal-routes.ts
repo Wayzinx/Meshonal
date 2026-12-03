@@ -1,8 +1,8 @@
-import { acceptGoal, checkEvidence, controlGoalDrive, GoalValidationError, GoalVersionConflictError, listCheckpoints, readGoalView, reopenGoal, updateGoal, type GoalAcceptInput, type GoalDriveAction, type GoalEvidenceInput, type GoalUpdateInput, type ProjectStores } from '@taktflow/core'
+import { acceptGoal, checkEvidence, controlGoalDrive, GoalValidationError, GoalVersionConflictError, listCheckpoints, readGoalView, reopenGoal, updateGoal, type GoalAcceptInput, type GoalDriveAction, type GoalEvidenceInput, type GoalUpdateInput, type ProjectStores } from '@meshonal/core'
 import { actor, body, HttpError, requires, text } from './http.js'
 import { requirement } from './read-model.js'
 import type { Handler } from './routes.js'
-import { listGoalDriveStates, readRequirementGoal, setGoalDriveEnabled } from '@taktflow/core'
+import { listGoalDriveStates, readRequirementGoal, setGoalDriveEnabled } from '@meshonal/core'
 
 export interface GoalCallbacks {
   onGoalDriveWake?: (projectDir: string, requirementId: string) => void | Promise<void>

@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
-import { initProject, AutomationRecords, openProject, type AutomationConfig, type AutomationRunRecord, type TaktConfig } from '@taktflow/core'
+import { initProject, AutomationRecords, openProject, type AutomationConfig, type AutomationRunRecord, type TaktConfig } from '@meshonal/core'
 import { createServer, type ServerOptions } from './index.js'
 import { projectCommands } from './space.js'
 import { automationAction } from './automation-actions.js'
@@ -37,7 +37,7 @@ it('配置写回、热加载、手动占位符为空、渠道测试、owner 与�
   expect((await f.request('/space/automations/notice/trigger', 'POST', { reason: '越权' }, 'member')).status).toBe(403)
   expect((await f.request('/space/automations/notice/trigger', 'POST', {})).status).toBe(400)
   expect((await f.request('/space/channels/chat/test', 'POST', { reason: '测试' })).status).toBe(200)
-  expect(JSON.parse(f.fetcher.mock.calls.at(-1)![1]!.body as string).text).toBe('takt 渠道测试：space')
+  expect(JSON.parse(f.fetcher.mock.calls.at(-1)![1]!.body as string).text).toBe('Meshonal 渠道测试：space')
   expect(await new AutomationRecords(await openProject(f.stores.projectDir)).list()).toHaveLength(1)
   expect((await f.request('/space/automations/notice', 'DELETE', { reason: '删除' })).status).toBe(204)
   expect((await (await f.request('/space/automations')).json()).automations).toEqual([])
@@ -88,7 +88,7 @@ it('start_workflow 用现有命令与 automation Actor，已有运行与缺失�
   const start = vi.fn(async () => ({ refs: { runId: 'run-created' } }))
   const f = await fixture({ getCommands: stores => projectCommands(stores, { startRun: start }) })
   const req = await f.stores.workspaces.createRequirement({ title: '自动启动' })
-  await writeFile(join(f.stores.paths.workflows, 'work.workflow.ts'), `import { defineWorkflow } from '@taktflow/core'\nexport default defineWorkflow({ id: 'work', title: '工作', version: '1', stages: [], nodes: [] })`)
+  await writeFile(join(f.stores.paths.workflows, 'work.workflow.ts'), `import { defineWorkflow } from '@meshonal/core'\nexport default defineWorkflow({ id: 'work', title: '工作', version: '1', stages: [], nodes: [] })`)
   const automation: AutomationConfig = { id: 'start', title: '自动启动', enabled: true, trigger: { schedule: '* * * * *' }, action: { kind: 'start_workflow', workflowId: 'work', requirementId: req.id } }
   expect((await f.save(automation)).status).toBe(200)
   expect(await f.trigger('start')).toMatchObject({ status: 'ok', runId: 'run-created' })

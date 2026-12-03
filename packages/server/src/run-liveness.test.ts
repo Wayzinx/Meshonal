@@ -4,7 +4,7 @@ import { hostname, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { afterEach, expect, it } from 'vitest'
-import { initProject, type RunDetail, type RunState, type RunSummary } from '@taktflow/core'
+import { initProject, type RunDetail, type RunState, type RunSummary } from '@meshonal/core'
 import { routes, type RequestContext } from './routes.js'
 
 const roots: string[] = []

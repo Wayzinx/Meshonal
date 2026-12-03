@@ -1,5 +1,5 @@
 /**
- * taktflow 核心契约。
+ * Meshonal 核心契约。
  *
  * 所有包（engine / harness / knowledge / server / cli / web）都只依赖这里的类型互相协作。
  * 改这里等于改协议：先改 docs/design 里对应的设计文档，再改类型。
@@ -881,7 +881,7 @@ export interface EventPayloads {
     top?: Array<{ baseId?: string; ref: string; score: number; rank: number }>
     latencyMs?: number
     tokens?: number
-    /** prefetch：节点预取；tool：运行中 kb_query / takt kb query。 */
+    /** prefetch：节点预取；tool：运行中 kb_query / meshonal kb query。 */
     via?: 'prefetch' | 'tool'
   }
   /** 节点产物引用了某次查询命中的 ref（隐式相关性信号）。 */
@@ -935,7 +935,7 @@ export type EventType = keyof EventPayloads
 
 /**
  * 事件信封。events.jsonl 只追加；hash = sha256(prevHash + 规范化后的 {seq,ts,runId,nodeId,type,actor,data})，
- * 形成哈希链，任何事后篡改都能被 `takt audit verify` 发现。
+ * 形成哈希链，任何事后篡改都能被 `meshonal audit verify` 发现。
  */
 export interface EventEnvelope<T extends EventType = EventType> {
   seq: number

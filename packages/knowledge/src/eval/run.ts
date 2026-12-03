@@ -4,7 +4,7 @@ import {
   type KnowledgeEvalRun,
   type KnowledgeEvalVariant,
   type KnowledgeStore,
-} from '@taktflow/core'
+} from '@meshonal/core'
 import { safeKey } from '../store/files.js'
 import type { EvalDeps } from './contracts.js'
 import { compare, diagnose, metrics, recall, type Observation } from './metrics.js'

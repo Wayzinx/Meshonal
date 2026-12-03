@@ -11,7 +11,7 @@
 ## CLI
 
 ```
-takt runs compact <runId> [--rule thinking_tokens|acp-thought-chunks]... [--dry-run] [--reason <r>] [--json]
+meshonal runs compact <runId> [--rule thinking_tokens|acp-thought-chunks]... [--dry-run] [--reason <r>] [--json]
 ```
 
 `--rule` 可重复或逗号分隔，缺省只有 `thinking_tokens`。dry-run 只报会归档多少条、预计大小，不写任何文件；正式执行先打印同样的摘要再改写，结束时打印前后大小、归档大小和 verify 结果（verify 失败退出码 1）。运行处于 running 时拒绝。

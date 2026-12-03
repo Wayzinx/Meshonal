@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import { Archive, ArchiveRestore, MoreHorizontal, Play, Trash2 } from 'lucide-react'
-import type { RequirementDetail } from '@taktflow/core'
+import type { RequirementDetail } from '@meshonal/core'
 import { invalidate, useAsync, useSource } from '../../api'
 import { TierGlyph, TIER_LABEL } from '../../components/tier-glyph'
 import { Dialog, ErrorState, Menu, SkeletonRows, toast } from '../../components/ui'

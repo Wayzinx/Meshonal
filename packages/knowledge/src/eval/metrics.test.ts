@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import type { KnowledgeEvalCase, KnowledgeHit } from '@taktflow/core'
+import type { KnowledgeEvalCase, KnowledgeHit } from '@meshonal/core'
 import { answerMatches, compare, diagnose, metrics, wilson, type Observation } from './metrics.js'
 const test: KnowledgeEvalCase = {
   id: 'c',

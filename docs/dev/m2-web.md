@@ -1,6 +1,6 @@
 # 开发简报：m2-web（用 impeccable 重做视觉与动效 + 项目空间 / 群聊 / 评审 / workflow 编辑器）
 
-**负责范围**：`packages/web/**`，以及仓库根目录的 `PRODUCT.md`、`DESIGN.md`（impeccable 的上下文文件）。可以为 web 包安装依赖（`npm install <pkg> -w @taktflow/web`），保持克制。运行时只能 `import type` core。
+**负责范围**：`packages/web/**`，以及仓库根目录的 `PRODUCT.md`、`DESIGN.md`（impeccable 的上下文文件）。可以为 web 包安装依赖（`npm install <pkg> -w @meshonal/web`），保持克制。运行时只能 `import type` core。
 
 **设计工具**：仓库已安装 impeccable（`.claude/skills/impeccable/`，含 `SKILL.md` 与各命令的参考手册；检测器 `npx impeccable detect`）。先完整读 `SKILL.md`，再按需读对应命令的参考文件（init、shape、critique、audit、typeset、layout、colorize、bolder、animate、delight、overdrive、polish、harden、onboard 等）。每个阶段结束都跑：
 - `npx impeccable detect packages/web/src`（源码规则）；
@@ -33,7 +33,7 @@
 7. `editable=false` 时画布只读，并显示原因。
 
 ## 自检（每个阶段）
-`npm run build -w @taktflow/web` 通过；detector 无 P0/P1；截图（浅色 + 深色，`?mock=1`、`?mock=1&theme=dark`）存 `.taktdev/screenshots/m2-web/<阶段>/`，用 Read 逐张自评至少两轮。结束前关闭你启动的进程。
+`npm run build -w @meshonal/web` 通过；detector 无 P0/P1；截图（浅色 + 深色，`?mock=1`、`?mock=1&theme=dark`）存 `.taktdev/screenshots/m2-web/<阶段>/`，用 Read 逐张自评至少两轮。结束前关闭你启动的进程。
 
 ## 交付说明
 每个阶段：做了什么、页面与组件清单、截图路径、detector 结果、已知不足、对后端接口的疑问（写成协议变更请求）。

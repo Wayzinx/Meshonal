@@ -48,7 +48,7 @@ function literal(value: unknown): EditableValue {
 function example(kind: ProposalStep['kind']): string {
   if (kind === 'command') return JSON.stringify({ kind: 'command', spaceId: 'standard-delivery', commandId: 'requirement.create', input: { title: '新需求', start: false } })
   if (kind === 'file') return JSON.stringify({ kind: 'file', spaceId: 'standard-delivery', path: 'agents/steward.md', content: '...' })
-  return JSON.stringify({ kind: 'workflow', spaceId: 'standard-delivery', workflowId: 'taktflow-standard', baseRev: '<workflow_get.rev>', edits: [{ op: 'addNode', kind: 'human', after: 'review-code', props: { id: literal('prelaunch-confirm'), title: literal('上线前人工确认'), needs: literal(['review-code']) } }, { op: 'setNeeds', id: 'acceptance', needs: ['prelaunch-confirm'] }] })
+  return JSON.stringify({ kind: 'workflow', spaceId: 'standard-delivery', workflowId: 'meshonal-standard', baseRev: '<workflow_get.rev>', edits: [{ op: 'addNode', kind: 'human', after: 'review-code', props: { id: literal('prelaunch-confirm'), title: literal('上线前人工确认'), needs: literal(['review-code']) } }, { op: 'setNeeds', id: 'acceptance', needs: ['prelaunch-confirm'] }] })
 }
 function createExample(workflowId: string): string {
   return JSON.stringify({ kind: 'command', spaceId: 'standard-delivery', commandId: 'workflow.create', input: { workflowId, title: '新流程', template: 'blank', edits: [{ op: 'setStages', stages: [{ id: 'build', title: '制作' }] }, { op: 'addNode', kind: 'agent', after: null, props: { id: literal('design'), title: literal('策划'), stage: literal('build'), role: literal('pm') } }] } })

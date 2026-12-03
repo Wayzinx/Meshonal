@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { CircleAlert, CircleCheck, Coins, KeyRound, LoaderCircle, PlugZap, RotateCw } from 'lucide-react'
-import type { HarnessSelector, Pairing, RuntimeConfig, RuntimeConfigPatch, RuntimeTestRequest, RuntimeTestResult, SecretSource, Usage } from '@taktflow/core'
+import type { HarnessSelector, Pairing, RuntimeConfig, RuntimeConfigPatch, RuntimeTestRequest, RuntimeTestResult, SecretSource, Usage } from '@meshonal/core'
 import { RuntimeConflictError, invalidate, useAsync, useSource } from '../../../api'
 import { Dialog, Drawer, ReasonField, reasonOk, toast } from '../../../components/ui'
 import { fmtTokens } from '../../../lib/format'

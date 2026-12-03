@@ -27,7 +27,7 @@ export async function codeMaterials(path: string, repo: string, base: string): P
     await run(['add', '-A', '--', '.', ':(exclude).agents/skills', ':(exclude).claude/skills'])
     const tree = (await run(['write-tree'])).toString().trim()
     const commit = tree === (await run(['rev-parse', `${head}^{tree}`])).toString().trim() ? head
-      : (await run(['-c', 'user.name=Taktflow', '-c', 'user.email=taktflow@localhost', 'commit-tree', tree, '-p', head, '-m', '评审快照'])).toString().trim()
+      : (await run(['-c', 'user.name=Meshonal', '-c', 'user.email=meshonal@localhost', 'commit-tree', tree, '-p', head, '-m', '评审快照'])).toString().trim()
     const patch = await run(['diff', base, commit, '--'])
     const names = (await run(['diff', '--name-only', '--diff-filter=ACMRT', '-z', base, commit, '--'])).toString().split('\0').filter(Boolean)
     const root = `code/${safeNodeName(repo)}/${sha256(path).slice(0, 12)}`

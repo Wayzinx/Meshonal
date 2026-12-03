@@ -1,4 +1,4 @@
-import type { EventEnvelope, EventPayloads } from '@taktflow/core'
+import type { EventEnvelope, EventPayloads } from '@meshonal/core'
 import { actionKind } from '../lib/actions'
 
 /** 滚动条只放最近这么多条；更早的去审计日志看。 */

@@ -1,4 +1,4 @@
-import type { NodeScorecard } from '@taktflow/core'
+import type { NodeScorecard } from '@meshonal/core'
 import { FlaskConical, History } from 'lucide-react'
 import { useAsync } from '../../api'
 import { Dialog, EmptyState, SkeletonRows, StatusDot } from '../../components/ui'

@@ -8,7 +8,7 @@ import {
   type KnowledgeBuild,
   type KnowledgeEvalRun,
   type KnowledgeStore,
-} from '@taktflow/core'
+} from '@meshonal/core'
 import { knowledgeRisks } from './risks.js'
 import { metrics } from './eval/metrics.js'
 import { appendQuery } from './store/query-log.js'

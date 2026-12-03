@@ -1,5 +1,5 @@
 import { assertSecretName, AutomationRecords, nextCronAt, parseCron, secretStatus, loadPlugins,
-  type AutomationConfig, type AutomationsView, type ChannelConfig, type ChannelView, type ProjectStores, type TaktConfig } from '@taktflow/core'
+  type AutomationConfig, type AutomationsView, type ChannelConfig, type ChannelView, type ProjectStores, type TaktConfig } from '@meshonal/core'
 import { HttpError } from './http.js'
 import { workflowStore } from './space.js'
 

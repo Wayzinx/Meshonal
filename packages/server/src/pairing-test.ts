@@ -1,8 +1,8 @@
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { resolveHarnessSelector, resolveSecret, type HarnessAdapter, type ProviderBridge, type RuntimeTestRequest, type RuntimeTestResult, type TaktConfig, type BridgeRoute, type Pairing } from '@taktflow/core'
-import { collectSecrets, createRedactor, withProviderPresets } from '@taktflow/harness'
+import { resolveHarnessSelector, resolveSecret, type HarnessAdapter, type ProviderBridge, type RuntimeTestRequest, type RuntimeTestResult, type TaktConfig, type BridgeRoute, type Pairing } from '@meshonal/core'
+import { collectSecrets, createRedactor, withProviderPresets } from '@meshonal/harness'
 import { HttpError } from './http.js'
 
 export async function testPairing(config: TaktConfig, request: RuntimeTestRequest, harnesses: () => Promise<Record<string, HarnessAdapter>>, bridge?: ProviderBridge): Promise<RuntimeTestResult> {

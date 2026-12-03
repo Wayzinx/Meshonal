@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { AlertTriangle, CheckCircle2, Gauge, GitCompareArrows, Scale, TrendingUp } from 'lucide-react'
-import type { EvalSuiteComparison, EvalSuiteRun, JudgeCalibrationReport } from '@taktflow/core'
+import type { EvalSuiteComparison, EvalSuiteRun, JudgeCalibrationReport } from '@meshonal/core'
 import { useAsync, useSource, type EvalSuiteOverview } from '../../api'
 import { EmptyState, ErrorState, Segmented, Skeleton, toast } from '../../components/ui'
 import { fmtDuration, fmtRelative, fmtTokens } from '../../lib/format'
@@ -150,7 +150,7 @@ export function SuitesTab() {
         <EmptyState
           icon={Gauge}
           title="还没有基准套件运行记录"
-          body="运行 npm run eval:workflow、npm run eval:steward 或 takt eval skill，或在运行 Trace 页点「沉淀为回归用例」后，这里会自动展示 Pass^k、帕累托前沿与基线 A/B 对比。"
+          body="运行 npm run eval:workflow、npm run eval:steward 或 meshonal eval skill，或在运行 Trace 页点「沉淀为回归用例」后，这里会自动展示 Pass^k、帕累托前沿与基线 A/B 对比。"
         />
       </div>
     )

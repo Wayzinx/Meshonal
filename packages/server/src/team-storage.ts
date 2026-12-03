@@ -1,4 +1,4 @@
-import { assertNoSymlinks, sha256 } from '@taktflow/core'
+import { assertNoSymlinks, sha256 } from '@meshonal/core'
 import { randomUUID } from 'node:crypto'
 import { constants } from 'node:fs'
 import { lstat, open, rename, rm } from 'node:fs/promises'

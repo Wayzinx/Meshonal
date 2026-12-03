@@ -12,7 +12,7 @@
 
 ## 接入入口
 
-以下函数已由 `@taktflow/core` 包根导出：
+以下函数已由 `@meshonal/core` 包根导出：
 
 - `samples.ts`：`addEvalSample`、`retireEvalSample`。
 - `quality-access.ts`：`evalRevision`，供调用方计算样本变更的 `baseRevision`。

@@ -30,7 +30,7 @@ import type {
   RunStatus,
   StageStatus,
   VerdictCategory,
-} from '@taktflow/core'
+} from '@meshonal/core'
 
 /** 状态色语义：所有状态最终都落到这 7 种色调之一。 */
 export type Tone = 'success' | 'running' | 'failed' | 'waiting' | 'stale' | 'skipped' | 'pending'

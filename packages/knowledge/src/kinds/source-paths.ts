@@ -1,6 +1,6 @@
 import { stat } from 'node:fs/promises'
 import { dirname, relative } from 'node:path'
-import { listFiles, type KnowledgeBase, type KnowledgeKindContext } from '@taktflow/core'
+import { listFiles, type KnowledgeBase, type KnowledgeKindContext } from '@meshonal/core'
 import { repositoryPath, safePath } from '../store/files.js'
 
 export const STALE_SOURCE_SCAN_LIMIT = 10000

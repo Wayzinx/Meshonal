@@ -1,7 +1,7 @@
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, it, vi } from 'vitest'
-import type { SpaceMember } from '@taktflow/core'
+import type { SpaceMember } from '@meshonal/core'
 import type { FeishuBindingStatus } from '../../api/feishu.js'
 
 vi.mock('../../api', () => ({ useAsync: vi.fn() }))

@@ -1,4 +1,4 @@
-import type { CatalogList, CatalogModel, RuntimeCatalog } from '@taktflow/core'
+import type { CatalogList, CatalogModel, RuntimeCatalog } from '@meshonal/core'
 import { providerIconKey } from '../components/brand/brand-icon'
 import { sameModel, type PickerGroup, type PickerHarness, type PickerModel, type PickerValue } from '../components/harness-picker/types'
 import { harnessMeta, isTestOnly, readableReason } from './harness-meta'

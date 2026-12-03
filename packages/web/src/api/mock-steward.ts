@@ -2,7 +2,7 @@
  * 管家演示数据源（全局，不分空间）：会话、逐字流式回复（思考 → 工具卡逐个出现 → 正文逐字）、提案批准 / 拒绝 / 撤销、风险、汇报、动态。
  * 回复用确定性规则：问某个需求到哪了 / 运行图出实体视图（说不清是哪个出候选），说"风险"答风险，说"建 / 新建 + 需求"出新建需求提案，说"进度 / 处理 / 今天"答待办；进度、风险、待办附可视化块，其余给一段通用说明。
  */
-import type { Proposal, Risk, StewardBlock, StewardFeedItem, StewardMessage, StewardStreamEvent, StewardThread, StewardToolCall, StewardTone } from '@taktflow/core'
+import type { Proposal, Risk, StewardBlock, StewardFeedItem, StewardMessage, StewardStreamEvent, StewardThread, StewardToolCall, StewardTone } from '@meshonal/core'
 import { DEFAULT_PREFS, DEFAULT_PROFILE, ME, PRODUCT_METRICS, seedDigest, seedFeed, seedMessages, seedProposals, seedRisks, seedThreads, STEWARD, SUGGESTIONS } from './mock-steward-seed'
 import type { StewardSource } from './source-m4'
 

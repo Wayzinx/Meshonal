@@ -1,4 +1,4 @@
-import type { Actor, EvalCase, EvalCaseResult, EvalComparison, EvalRun, EvalRunRequest, EvalTarget, EvalVariant, SnapshotNode } from '@taktflow/core'
+import type { Actor, EvalCase, EvalCaseResult, EvalComparison, EvalRun, EvalRunRequest, EvalTarget, EvalVariant, SnapshotNode } from '@meshonal/core'
 import type { EvalOutputSnapshot } from './source'
 import { WF } from './mock-eval-scorecards'
 import { aggregate, buildReport, replayTrials } from './mock-eval-samples'

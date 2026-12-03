@@ -7,7 +7,7 @@
  * - 用例文件 cases/<CaseID>.json 至少包含 { id, title, covers: ["AC-1", ...] }；
  * - 用例执行器把结果写到 evidence/summary.json：{ cases: [{ id, status: "passed" | "failed" | "error", evidence?: string }] }。
  *
- * 运行参数（takt run sdlc --req REQ-001 --arg key=value）：
+ * 运行参数（meshonal run sdlc --req REQ-001 --arg key=value）：
  * - caseCommand：执行全部用例的命令（默认 `npm test`），必须产出 evidence/summary.json；
  * - maxLoop：研发测试 Loop 最大轮次（默认 5）。
  */
@@ -15,7 +15,7 @@ import { execFile } from 'node:child_process'
 import { readdir, writeFile, mkdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
-import { agent, defineWorkflow, gate, human, judge, loop, planner, script, type NodeContext, type JudgeVerdict } from '@taktflow/core'
+import { agent, defineWorkflow, gate, human, judge, loop, planner, script, type NodeContext, type JudgeVerdict } from '@meshonal/core'
 
 const execute = promisify(execFile)
 

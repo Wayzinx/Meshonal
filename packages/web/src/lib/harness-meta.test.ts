@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { StewardRuntimeChoice } from '@taktflow/core'
+import type { StewardRuntimeChoice } from '@meshonal/core'
 import { acpAgent, harnessMeta, isTestOnly } from './harness-meta'
 import { choicesToPicker } from '../components/steward/runtime-choices'
 

@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 
-import type { StewardContextRef } from '@taktflow/core'
+import type { StewardContextRef } from '@meshonal/core'
 import { useAsync } from '../../api'
 import { withShortcut } from '../../components/ui'
 import './edit-fallback.css'

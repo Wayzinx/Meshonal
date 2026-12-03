@@ -72,7 +72,7 @@ it('首轮写入真实共享会话，回信失败后恢复同一消息并使用�
   await listenWeChat(project, 'alice', credential, ctl.signal, () => {}, resumed)
   expect(resumed.mock.calls.map(([url]) => new URL(String(url)).pathname.split('/').at(-1))).toEqual(['sendmessage', 'getupdates', 'getupdates'])
   expect(await room.messages()).toEqual(history)
-  const statePath = credential + '.taktflow.json'
+  const statePath = credential + '.meshonal.json'
   expect((await stat(statePath)).mode & 0o777).toBe(0o600)
   const saved = await readFile(statePath, 'utf8')
   expect(saved).not.toContain(account.token)

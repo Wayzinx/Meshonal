@@ -1,6 +1,6 @@
 import { useState, type CSSProperties } from 'react'
 import { Activity, CircleCheckBig, Coins, Inbox, OctagonAlert, TriangleAlert } from 'lucide-react'
-import type { ProjectOverview, QualityStatus, RequirementSummary, SpaceMember } from '@taktflow/core'
+import type { ProjectOverview, QualityStatus, RequirementSummary, SpaceMember } from '@meshonal/core'
 import { useAsync } from '../api'
 import { AttentionCard } from '../components/attention-card'
 import { useCrumbs } from '../components/layout'

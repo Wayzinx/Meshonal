@@ -2,9 +2,9 @@ import assert from 'node:assert/strict'
 import { mkdtemp, mkdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { StewardAgent, buildDigest, refreshRisks, openProject } from '@taktflow/core'
-import { createStewardDeps, createSpace, attachKnowledge } from '@taktflow/server'
-import { knowledgeRisks } from '@taktflow/knowledge'
+import { StewardAgent, buildDigest, refreshRisks, openProject } from '@meshonal/core'
+import { createStewardDeps, createSpace, attachKnowledge } from '@meshonal/server'
+import { knowledgeRisks } from '@meshonal/knowledge'
 
 const root = process.env.TAKT_DEMO_DIR ?? await mkdtemp(join(tmpdir(), 'takt-steward-'))
 await mkdir(root, { recursive: true })

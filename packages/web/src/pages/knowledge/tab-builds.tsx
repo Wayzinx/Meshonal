@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { KnowledgeBaseDetail, KnowledgeBuild } from '@taktflow/core'
+import type { KnowledgeBaseDetail, KnowledgeBuild } from '@meshonal/core'
 import { ChevronDown, Hammer } from 'lucide-react'
 import { EmptyState, useFlashRows, useStagger } from '../../components/ui'
 import { actorName, durationBetween, fmtDuration, fmtRelative } from '../../lib/format'

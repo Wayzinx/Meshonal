@@ -17,9 +17,9 @@
 | `TAKT_FEISHU_APP_ID`、`TAKT_FEISHU_APP_SECRET` | 飞书应用凭证 |
 | `TAKT_FEISHU_VERIFICATION_TOKEN`、`TAKT_FEISHU_ENCRYPT_KEY` | 事件与回调的安全配置 |
 | `TAKT_FEISHU_TENANT_KEY`、`TAKT_FEISHU_BOT_OPEN_ID` | 企业租户和本应用机器人身份 |
-| `TAKT_FEISHU_PUBLIC_URL` | 团队成员手机可访问的 Taktflow Web HTTPS 源地址，如 `https://takt.example.com` |
+| `TAKT_FEISHU_PUBLIC_URL` | 团队成员手机可访问的 Meshonal Web HTTPS 源地址，如 `https://takt.example.com` |
 
-按现有方式运行 `npm run takt -- serve --spaces ./spaces`。反向代理将公开的 `POST /api/feishu/events` 转发到 Hub，保留原始请求体和 `X-Lark-*` 请求头。Web 深链走团队的身份网关，网关验证登录用户、限制空间访问、覆盖客户端传入的 `X-Takt-User`。原有单向自动化通知仍使用独立的 Webhook 配置。
+按现有方式运行 `npm run meshonal -- serve --spaces ./spaces`。反向代理将公开的 `POST /api/feishu/events` 转发到 Hub，保留原始请求体和 `X-Lark-*` 请求头。Web 深链走团队的身份网关，网关验证登录用户、限制空间访问、覆盖客户端传入的 `X-Takt-User`。原有单向自动化通知仍使用独立的 Webhook 配置。
 
 ## 绑定群并开始对话
 

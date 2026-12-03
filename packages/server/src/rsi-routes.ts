@@ -1,4 +1,4 @@
-import { analyzeSpaceRsi, runRsiAction, type RsiQuickActionKind } from '@taktflow/core'
+import { analyzeSpaceRsi, runRsiAction, type RsiQuickActionKind } from '@meshonal/core'
 import { actor, body, HttpError } from './http.js'
 import type { Handler } from './routes.js'
 

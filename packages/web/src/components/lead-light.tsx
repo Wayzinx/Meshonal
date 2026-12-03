@@ -1,4 +1,4 @@
-import type { LeadPresence } from '@taktflow/core'
+import type { LeadPresence } from '@meshonal/core'
 import './lead-light.css'
 
 export const LEAD_STATE_LABEL: Record<LeadPresence['state'], string> = { idle: '空闲', thinking: '思考中', working: '工作中', waiting: '等人' }

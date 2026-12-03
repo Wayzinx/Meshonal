@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { tmpdir } from 'node:os'
-import type { HarnessEvent, HarnessRequest } from '@taktflow/core'
+import type { HarnessEvent, HarnessRequest } from '@meshonal/core'
 import { createClaudeCodeHarness } from '../claude-code.js'
 import { createCodexHarness } from '../codex.js'
 import { createDshHarness } from '../dsh.js'

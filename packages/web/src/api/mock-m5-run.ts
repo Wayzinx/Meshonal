@@ -1,4 +1,4 @@
-import type { EventEnvelope, EventPayloads, GraphNode, NodeActivity, NodeChanges, RewindPreview, RunTimeline } from '@taktflow/core'
+import type { EventEnvelope, EventPayloads, GraphNode, NodeActivity, NodeChanges, RewindPreview, RunTimeline } from '@meshonal/core'
 import { lineDiff } from '../pages/workflow/collab/line-diff'
 import type { MockDb, MockRun } from './mock-data'
 

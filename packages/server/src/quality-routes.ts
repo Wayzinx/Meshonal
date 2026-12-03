@@ -2,7 +2,7 @@ import { isUtf8 } from 'node:buffer'
 import {
   nodeQuality, snapshotMaterials, qualityStatus, syncQuality, repairQuality, QualityConflictError, RewindConflictError,
   type Observation, type SnapshotManifest, type ArtifactContent,
-} from '@taktflow/core'
+} from '@meshonal/core'
 import { actor, artifactPath, body, HttpError, text } from './http.js'
 import { requirement, run } from './read-model.js'
 import { commandExecutor, type M3Callbacks } from './m3-routes.js'

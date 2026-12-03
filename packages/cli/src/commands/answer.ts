@@ -1,6 +1,6 @@
-import { projectCommands } from '@taktflow/server'
+import { projectCommands } from '@meshonal/server'
 import { executeCommand } from '../execute-command.js'
-import { validateAnswer as validateCoreAnswer, type AttentionItem } from '@taktflow/core'
+import { validateAnswer as validateCoreAnswer, type AttentionItem } from '@meshonal/core'
 import type { ParsedCli } from '../args.js'
 import { parseAnswerOptions } from '../args.js'
 import { UsageError } from '../args.js'

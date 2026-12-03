@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { ArrowDown, ArrowUp, BarChart3, TrendingDown } from 'lucide-react'
-import type { NodeScorecard, VerdictCategory } from '@taktflow/core'
+import type { NodeScorecard, VerdictCategory } from '@meshonal/core'
 import { EmptyState, SkeletonRows, useStagger } from '../../components/ui'
 import { fmtCost, fmtTokens, totalTokens } from '../../lib/format'
 import { VERDICT, VERDICT_ORDER } from '../../lib/status'

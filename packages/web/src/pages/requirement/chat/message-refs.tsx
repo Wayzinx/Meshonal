@@ -1,5 +1,5 @@
 import { FileText, Workflow } from 'lucide-react'
-import type { ArtifactRef, RoomMessage } from '@taktflow/core'
+import type { ArtifactRef, RoomMessage } from '@meshonal/core'
 import { Link } from '../../../lib/router'
 
 /** 产物引用：点开跳到需求页的产物 Tab 并选中该文件（带版本时定位到版本）。 */

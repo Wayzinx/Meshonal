@@ -1,11 +1,11 @@
-import { validateStewardRuntime } from '@taktflow/core'
+import { validateStewardRuntime } from '@meshonal/core'
 import { StewardMcp } from './steward-mcp.js'
 import { stewardRuntime } from './steward-runtime.js'
 import { stewardConfigPatch } from './steward-config-patch.js'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { dirname, join, resolve } from 'node:path'
 import { readdir } from 'node:fs/promises'
-import { applyEdits } from '@taktflow/workflow-source'
+import { applyEdits } from '@meshonal/workflow-source'
 import {
   findEntities,
   findInput,
@@ -39,7 +39,7 @@ import {
   type RiskStateRequest,
   type StewardFeedItem,
   type StewardStreamEvent,
-} from '@taktflow/core'
+} from '@meshonal/core'
 import {
   discoverSpaces,
   spaceId,
@@ -341,7 +341,7 @@ export function registerStewardRoutes(
     await store.thread(params.id!)
     const patch = await body(request)
     await validateStewardRuntime(patch.runtime, agent.deps, store)
-    return store.patchThread(params.id!, patch as import('@taktflow/core').StewardThreadPatch)
+    return store.patchThread(params.id!, patch as import('@meshonal/core').StewardThreadPatch)
   })
   route('DELETE', '/threads/:id', async ({ response, params }, { store }) => {
     await store.deleteThread(params.id!)
@@ -355,7 +355,7 @@ export function registerStewardRoutes(
   route('GET', '/threads/:id', async ({ params }, { store }) => ({
     thread: await store.thread(params.id!),
     messages: await store.messages(params.id!),
-    proposals: (await store.list<import('@taktflow/core').Proposal>('proposals')).filter(
+    proposals: (await store.list<import('@meshonal/core').Proposal>('proposals')).filter(
       (p) => p.threadId === params.id,
     ),
   }))
@@ -404,7 +404,7 @@ export function registerStewardRoutes(
     )
   })
   route('GET', '/proposals', async ({ url }, { store }) =>
-    (await store.list<import('@taktflow/core').Proposal>('proposals')).filter(
+    (await store.list<import('@meshonal/core').Proposal>('proposals')).filter(
       (p) => !url.searchParams.get('status') || p.status === url.searchParams.get('status'),
     ),
   )

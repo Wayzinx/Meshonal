@@ -1,4 +1,4 @@
-import type { GraphNode, Usage } from '@taktflow/core'
+import type { GraphNode, Usage } from '@meshonal/core'
 import { totalTokens } from '../../lib/format'
 
 /** 需求度量 Tab 的 token 拆分。 */

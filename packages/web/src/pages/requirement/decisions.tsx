@@ -1,6 +1,6 @@
 import type { CSSProperties } from 'react'
 import { ArrowRight, CircleHelp, Gauge, GitFork, History, Lightbulb, ListChecks, Repeat2, ShieldCheck, type LucideIcon } from 'lucide-react'
-import type { AttentionItem, BudgetStatus, RequirementDetail, RunDetail } from '@taktflow/core'
+import type { AttentionItem, BudgetStatus, RequirementDetail, RunDetail } from '@meshonal/core'
 import { useAsync } from '../../api'
 import { fmtRelative, summaryLine } from '../../lib/format'
 import { Link } from '../../lib/router'

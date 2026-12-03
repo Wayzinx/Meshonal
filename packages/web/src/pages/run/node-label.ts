@@ -1,4 +1,4 @@
-import type { Expansion, GraphNode } from '@taktflow/core'
+import type { Expansion, GraphNode } from '@meshonal/core'
 
 export interface NodeLabel {
   title: string

@@ -1,4 +1,4 @@
-import type { AutomationAction, AutomationConfig, AutomationEvent, AutomationRunRecord, ChannelConfig } from '@taktflow/core'
+import type { AutomationAction, AutomationConfig, AutomationEvent, AutomationRunRecord, ChannelConfig } from '@meshonal/core'
 import { describeCron, nextCron, parseCron } from '../../lib/cron'
 import type { Tone } from '../../lib/status'
 

@@ -1,7 +1,7 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import { currentSpaceId, personalSteward } from './space'
 import { actingUser } from './acting-user'
-import type { ProposalStep, StewardContextRef } from '@taktflow/core'
+import type { ProposalStep, StewardContextRef } from '@meshonal/core'
 
 /**
  * 全局界面状态（M4 骨架）：停靠面板、新建需求 / 新建空间对话框、侧栏收起、管家未读数、workflow 幽灵预览。

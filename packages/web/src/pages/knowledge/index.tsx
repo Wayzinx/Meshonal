@@ -1,6 +1,6 @@
 import { lazy, Suspense, useMemo, useState } from 'react'
 import { BookOpen, Plus } from 'lucide-react'
-import type { KnowledgeBaseSummary } from '@taktflow/core'
+import type { KnowledgeBaseSummary } from '@meshonal/core'
 import { useAsync } from '../../api'
 import { useCrumbs } from '../../components/layout'
 import { EmptyState, ErrorState, PageHeader, Segmented, SkeletonGrid, useFlashRows, useStagger, useStewardSuggestions } from '../../components/ui'

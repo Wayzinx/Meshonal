@@ -1,5 +1,5 @@
 import { beforeEach, expect, it, vi } from 'vitest'
-import type { RuntimeConfig } from '@taktflow/core'
+import type { RuntimeConfig } from '@meshonal/core'
 const store = vi.hoisted(() => ({ value: undefined as unknown }))
 vi.mock('react', () => ({ useState: (init: () => unknown) => { if (store.value === undefined) store.value = init(); return [store.value, (next: unknown) => { store.value = typeof next === 'function' ? (next as (x: unknown) => unknown)(store.value) : next }] } }))
 import { useRuntimeDraft } from './use-runtime-draft'

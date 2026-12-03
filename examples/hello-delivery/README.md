@@ -1,6 +1,6 @@
 # hello-delivery
 
-taktflow 的最小示例：需求 → spec → 系分 → 测分 → 对齐 → 研发测试 Loop → 影响面 → 质量报告。
+Meshonal 的最小示例：需求 → spec → 系分 → 测分 → 对齐 → 研发测试 Loop → 影响面 → 质量报告。
 
 **故意让第一轮有一条用例失败**，用来演示"失败 → 判决 `product_bug` → 路由给开发修 → 第二轮通过"。
 
@@ -25,15 +25,15 @@ npm run demo
 
 1. 清理 `.takt/workspaces`、`.takt/runs`、`.takt/objects`、`.takt/attention.jsonl`；
 2. 从 `fixtures/greet.buggy.js` 恢复 `src/greet.js` 的缺陷版本（可重复运行）；
-3. `takt req new "问候语支持空名字"`；
-4. `takt ws put REQ-001 inputs/prd.md fixtures/prd.md --kind input`；
-5. `takt run sdlc --req REQ-001 --harness mock --auto-approve`；
-6. `takt audit verify <runId>`，并校验运行 succeeded、Loop 迭代 2 轮、判决 1 条且路由到 `fix-code`；
-7. `takt status`。
+3. `meshonal req new "问候语支持空名字"`；
+4. `meshonal ws put REQ-001 inputs/prd.md fixtures/prd.md --kind input`；
+5. `meshonal run sdlc --req REQ-001 --harness mock --auto-approve`；
+6. `meshonal audit verify <runId>`，并校验运行 succeeded、Loop 迭代 2 轮、判决 1 条且路由到 `fix-code`；
+7. `meshonal status`。
 
 脚本退出时会把 `src/greet.js` 恢复成缺陷版本，但 `.takt/` 里的运行证据保留。
 
-如果把示例复制到仓库外的独立项目，项目中必须有可解析的 `@taktflow/core` 依赖，因为 `.takt/workflows/sdlc.workflow.ts` 会导入它；仅复制示例文件不足以加载 workflow。
+如果把示例复制到仓库外的独立项目，项目中必须有可解析的 `@meshonal/core` 依赖，因为 `.takt/workflows/sdlc.workflow.ts` 会导入它；仅复制示例文件不足以加载 workflow。
 
 ## 执行边界
 

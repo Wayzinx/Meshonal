@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { BookOpen, FolderKanban, ListChecks, PlayCircle, SquareTerminal, Workflow, type LucideIcon } from 'lucide-react'
-import type { CommandInfo, StewardContextRef } from '@taktflow/core'
+import type { CommandInfo, StewardContextRef } from '@meshonal/core'
 import type { DataSource } from '../../api'
 
 export interface PickItem {

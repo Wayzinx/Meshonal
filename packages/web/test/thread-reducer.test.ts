@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { StewardMessage } from '@taktflow/core'
+import type { StewardMessage } from '@meshonal/core'
 import { applyStreamEvent, mergeDetail, settleLocal } from '../src/components/steward/thread-reducer'
 
 const msg = (id: string, role: StewardMessage['role'], text: string, extra: Partial<StewardMessage> = {}): StewardMessage => ({ id, threadId: 't', role, at: '2026-11-07T00:00:00Z', text, ...extra })

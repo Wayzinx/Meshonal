@@ -1,6 +1,6 @@
 import { useMemo, useState, type CSSProperties, type ReactNode } from 'react'
 import { ArrowRight, Check, ChevronDown, Copy, ExternalLink, Eye, FileText, Shrink, TriangleAlert, X } from 'lucide-react'
-import type { ContextSource, EventEnvelope, EventPayloads, JudgeVerdict, NodeDetail } from '@taktflow/core'
+import type { ContextSource, EventEnvelope, EventPayloads, JudgeVerdict, NodeDetail } from '@meshonal/core'
 import { useAsync } from '../../api'
 import { EventTimeline, pairingLine } from '../../components/event-timeline'
 import { EmptyState, Meter, Segmented, Skeleton, StatusBadge, toast } from '../../components/ui'

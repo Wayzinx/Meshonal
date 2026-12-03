@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Eye, PenLine, ShieldAlert, type LucideIcon } from 'lucide-react'
-import type { CommandInfo } from '@taktflow/core'
+import type { CommandInfo } from '@meshonal/core'
 import { Dialog } from './dialog'
 
 export type Risk = CommandInfo['risk']

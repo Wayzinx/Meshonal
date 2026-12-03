@@ -2,7 +2,7 @@
  * 路由卡演示（docs/design/19 §1）：每个流水线运行带一张 RouteDecision；预览接口按启发式算，改档留痕。
  * 档位只看改动形状：T0 已写死 / T1 单一改动面 / T2 多面串行 / T3 多面不相交并行。
  */
-import type { Actor, RouteDecision, RoutePreviewRequest, Tier } from '@taktflow/core'
+import type { Actor, RouteDecision, RoutePreviewRequest, Tier } from '@meshonal/core'
 import type { MockDb } from './mock-data'
 
 const LEAD: Actor = { type: 'agent', role: 'lead', harness: 'claude-code', model: 'sonnet' }

@@ -1,5 +1,5 @@
 import { resolve } from 'node:path'
-import type { KnowledgeSource } from '@taktflow/core'
+import type { KnowledgeSource } from '@meshonal/core'
 import { createGrepSource } from './grep.js'
 import { createWikiSource } from './wiki.js'
 import { createWorkspaceSource } from './workspace.js'

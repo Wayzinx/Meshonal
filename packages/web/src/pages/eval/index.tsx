@@ -1,5 +1,5 @@
 import { BarChart3, Crosshair, FlaskConical, Gauge, Plus, Sparkles, TrendingDown } from 'lucide-react'
-import type { NodeScorecard } from '@taktflow/core'
+import type { NodeScorecard } from '@meshonal/core'
 import { useAsync, type ScorecardBy } from '../../api'
 import { useCrumbs } from '../../components/layout'
 import { ErrorState, PageHeader, Segmented, TabPanel, Tabs, useStewardSuggestions } from '../../components/ui'

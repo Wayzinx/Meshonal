@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { ProjectOverview, RequirementSummary } from '@taktflow/core'
+import type { ProjectOverview, RequirementSummary } from '@meshonal/core'
 import { diffPulse, pulseIcon, pulseSnap, pulseTitle } from './pulse'
 
 const req = (id: string, over: Partial<RequirementSummary> = {}): RequirementSummary =>
@@ -29,17 +29,17 @@ describe('脉搏', () => {
   })
 
   it('标题与图标', () => {
-    expect(pulseTitle(0)).toBe('taktflow 控制台')
-    expect(pulseTitle(3)).toBe('(3) taktflow 控制台')
+    expect(pulseTitle(0)).toBe('Meshonal 控制台')
+    expect(pulseTitle(3)).toBe('(3) Meshonal 控制台')
     expect(decodeURIComponent(pulseIcon('idle'))).not.toContain("<circle cx='54'")
     expect(decodeURIComponent(pulseIcon('waiting'))).toContain("<circle cx='54' cy='10' r='9' fill='#e0a526'")
     expect(decodeURIComponent(pulseIcon('running'))).toContain("fill='#e8743b'")
   })
 
   it('标题带上页面与空间', () => {
-    expect(pulseTitle(0, '空间设置', '管家规则演示')).toBe('空间设置 · 管家规则演示 · taktflow')
-    expect(pulseTitle(2, 'REQ-001', '管家规则演示')).toBe('(2) REQ-001 · 管家规则演示 · taktflow')
-    expect(pulseTitle(0, '全部空间')).toBe('全部空间 · taktflow')
-    expect(pulseTitle(0, '演示', '演示')).toBe('演示 · taktflow')
+    expect(pulseTitle(0, '空间设置', '管家规则演示')).toBe('空间设置 · 管家规则演示 · Meshonal')
+    expect(pulseTitle(2, 'REQ-001', '管家规则演示')).toBe('(2) REQ-001 · 管家规则演示 · Meshonal')
+    expect(pulseTitle(0, '全部空间')).toBe('全部空间 · Meshonal')
+    expect(pulseTitle(0, '演示', '演示')).toBe('演示 · Meshonal')
   })
 })

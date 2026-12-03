@@ -1,6 +1,6 @@
 import type { CSSProperties } from 'react'
 import { Gavel } from 'lucide-react'
-import type { ReviewIssue, ReviewRecord } from '@taktflow/core'
+import type { ReviewIssue, ReviewRecord } from '@meshonal/core'
 import { StatusBadge } from '../../../components/ui'
 import { SEVERITY, SEVERITY_ORDER, VERDICT_META, toneColor, toneSoft } from './review-meta'
 

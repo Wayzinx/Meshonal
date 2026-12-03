@@ -1,4 +1,4 @@
-import type { StewardRuntimeChoice } from '@taktflow/core'
+import type { StewardRuntimeChoice } from '@meshonal/core'
 import { providerIconKey } from '../brand/brand-icon'
 import type { PickerGroup, PickerHarness } from '../harness-picker/types'
 import { harnessMeta } from '../../lib/harness-meta'

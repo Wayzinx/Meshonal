@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { ClipboardCheck, FileSearch, Gavel, GitCompareArrows, KeyRound, ListChecks, Undo2, Unplug, Users } from 'lucide-react'
-import type { EventEnvelope, EventPayloads, NodeDetail } from '@taktflow/core'
+import type { EventEnvelope, EventPayloads, NodeDetail } from '@meshonal/core'
 import { EmptyState, StatusBadge } from '../../../components/ui'
 import { fmtDate, fmtTime } from '../../../lib/format'
 import { ArtifactDiffs, changedPairs } from './artifact-diff'

@@ -2,7 +2,7 @@ import { chmod, lstat, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile
 import { request as httpRequest } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { initProject, openProject, sha256 } from '@taktflow/core'
+import { initProject, openProject, sha256 } from '@meshonal/core'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createServer, type RunningServer } from './index.js'
 import { LINK_TTL_MS } from './team-admissions.js'

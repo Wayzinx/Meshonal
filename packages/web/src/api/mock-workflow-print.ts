@@ -2,7 +2,7 @@
  * 演示数据源扮演 server 的 workflow-source：把 EditableWorkflow 打印成受限子集的 .workflow.ts 源码，
  * 并提供修订哈希、统一 diff、冲突合并文本、校验诊断和结构快照。真实 server 做的是 AST 上的最小文本替换，这里整文件重打印。
  */
-import type { EditableNode, EditableValue, EditableWorkflow, SnapshotNode, WorkflowDiagnostic, WorkflowSnapshot } from '@taktflow/core'
+import type { EditableNode, EditableValue, EditableWorkflow, SnapshotNode, WorkflowDiagnostic, WorkflowSnapshot } from '@meshonal/core'
 import { allNodes, literalOf, needsOf } from './workflow-edit'
 
 const IDENT = /^[A-Za-z_$][\w$]*$/
@@ -47,7 +47,7 @@ export function printWorkflow(model: EditableWorkflow, preamble = ''): { source:
   const kinds = [...new Set(allNodes(model.nodes).map((n) => n.kind))].sort()
   const out: string[] = []
   if (preamble) out.push(...preamble.trimEnd().split('\n'))
-  if (!preamble.includes("from '@taktflow/core'")) out.unshift(`import { ${['defineWorkflow', ...kinds].join(', ')} } from '@taktflow/core'`)
+  if (!preamble.includes("from '@meshonal/core'")) out.unshift(`import { ${['defineWorkflow', ...kinds].join(', ')} } from '@meshonal/core'`)
   out.push('', 'export default defineWorkflow({')
   out.push(`  id: ${printLiteral(model.meta.id, '  ')},`)
   for (const k of ['title', 'description', 'version', 'useWhen', 'tiers', 'leadInstructions', 'dynamicRules', 'budget'] as const) if (model.meta[k]) out.push(...`  ${k}: ${printValue(model.meta[k]!, '  ')},`.split('\n'))

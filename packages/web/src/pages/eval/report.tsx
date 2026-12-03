@@ -1,6 +1,6 @@
 import { Fragment, useState, type CSSProperties } from 'react'
 import { AlertTriangle, ArrowRight, Ban, ChevronRight, CircleHelp, Compass, FlaskConical, Lock, Package, Scale, ShieldCheck } from 'lucide-react'
-import type { EvalCase, EvalReport, EvalRun } from '@taktflow/core'
+import type { EvalCase, EvalReport, EvalRun } from '@meshonal/core'
 import { setQuery } from '../../lib/router'
 import { GATE_VERDICT, ISOLATION_MODE, pct, REPLAY_OUTCOME, SAMPLE_KIND, shortId, targetKey, variantPair } from './labels'
 import './eval-report.css'

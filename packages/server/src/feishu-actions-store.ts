@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
-import { assertNoSymlinks, readJsonFile, writeFileAtomic } from '@taktflow/core'
+import { assertNoSymlinks, readJsonFile, writeFileAtomic } from '@meshonal/core'
 import { spaceLock } from './space-lock.js'
 
 export interface FeishuScope { spaceId: string; revision: string; chatId?: string }

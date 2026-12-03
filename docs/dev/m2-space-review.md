@@ -39,7 +39,7 @@
 - 度量：`RequirementMetrics` 不改协议，评审轮次、打回次数在 `reviewSummary` 里体现即可。
 
 ## 6. 作者版标准流水线
-- `templates/workflows/taktflow-standard.workflow.ts`，结构见 docs/design/18 的表格；必须满足 docs/design/16 的"受限子集"写法（defineWorkflow 对象字面量、nodes 数组字面量、每个节点一次构造函数调用、动态逻辑写成具名函数放在文件顶部或 `taktflow-standard.hooks.ts`）。
+- `templates/workflows/meshonal-standard.workflow.ts`，结构见 docs/design/18 的表格；必须满足 docs/design/16 的"受限子集"写法（defineWorkflow 对象字面量、nodes 数组字面量、每个节点一次构造函数调用、动态逻辑写成具名函数放在文件顶部或 `meshonal-standard.hooks.ts`）。
 - 评审角色：PRD 由 architect（研发视角）+ test-designer 评；系分由 pm + test-designer + reviewer（架构视角，focus 写明）评；测分由 pm + architect 评；代码评审 reviewer；脚本评审 test-designer。轮次、打回目标、是否人工确认都用 workflow args 可调（默认 maxRounds 3、maxReworks 1、humanSignoff true）。
 - 角色档案补齐：如需要新角色（例如 `code-reviewer`），放 `templates/agents/`。
 

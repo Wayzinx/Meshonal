@@ -1,17 +1,17 @@
 import { describe, expect, it } from 'vitest'
-import type { EvalCaseResult, EvalRun, HarnessInfo, NodeScorecard } from '@taktflow/core'
+import type { EvalCaseResult, EvalRun, HarnessInfo, NodeScorecard } from '@meshonal/core'
 import { cardKey, cardTitle, caseOutcome, defaultHarness, findCard, variantPair } from './labels'
 
 const card = (key: NodeScorecard['key']) => ({ key, label: key.nodeId ?? '' }) as NodeScorecard
 
 describe('cardKey / findCard', () => {
   const cards = [
-    card({ by: 'node', workflowId: 'taktflow-standard', nodeId: 'implement' }),
+    card({ by: 'node', workflowId: 'meshonal-standard', nodeId: 'implement' }),
     card({ by: 'node', workflowId: 'quick-fix', nodeId: 'implement' }),
     card({ by: 'node', workflowId: 'quick-fix', nodeId: 'review-code' }),
   ]
   it('keys node cards by workflow + node so same-named nodes do not collide', () => {
-    expect(cards.map(cardKey)).toEqual(['taktflow-standard/implement', 'quick-fix/implement', 'quick-fix/review-code'])
+    expect(cards.map(cardKey)).toEqual(['meshonal-standard/implement', 'quick-fix/implement', 'quick-fix/review-code'])
     expect(cardKey(card({ by: 'recipe', recipeKey: 'abc' }))).toBe('abc')
     expect(cardKey(card({ by: 'skill', skill: { name: 'tdd', hash: 'h1' } }))).toBe('tdd@h1')
   })

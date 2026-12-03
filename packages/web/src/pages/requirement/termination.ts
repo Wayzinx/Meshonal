@@ -1,4 +1,4 @@
-import type { RequirementDetail } from '@taktflow/core'
+import type { RequirementDetail } from '@meshonal/core'
 
 /**
  * 最近一次流水线运行被人终止（cancelled）时，需求状态仍是 blocked（core 的 deriveRequirementState 语义不动）；

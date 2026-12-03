@@ -1,4 +1,4 @@
-import type { AcpHarnessConfig, HarnessRequest } from '@taktflow/core'
+import type { AcpHarnessConfig, HarnessRequest } from '@meshonal/core'
 import { AcpEvents } from './events.js'
 import { AcpFiles } from './files.js'
 import { array, object, string, RpcError, type ObjectValue } from './protocol.js'

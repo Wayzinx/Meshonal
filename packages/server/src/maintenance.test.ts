@@ -2,7 +2,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { initProject, type EventEnvelope, type RunState } from '@taktflow/core'
+import { initProject, type EventEnvelope, type RunState } from '@meshonal/core'
 import { startMaintenance } from './maintenance.js'
 
 const roots: string[] = []

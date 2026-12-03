@@ -3,7 +3,7 @@ import { copyFile, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
-import { createEngine, FsEventStore, initProject, LeadTurnError, type RunState, type WorkflowDocument } from '@taktflow/core'
+import { createEngine, FsEventStore, initProject, LeadTurnError, type RunState, type WorkflowDocument } from '@meshonal/core'
 import { createServer, type RunningServer } from './index.js'
 
 const roots: string[] = []
@@ -14,7 +14,7 @@ async function fixture() {
   const stores = await initProject(root)
   await symlink(resolve('node_modules'), join(root, 'node_modules'), 'dir')
   await writeFile(join(root, 'package.json'), '{"type":"module"}')
-  await writeFile(join(stores.paths.workflows, 'test.workflow.ts'), `import { defineWorkflow, script } from '@taktflow/core'\nexport default defineWorkflow({ id: 'test', title: '初始', version: '1', stages: [], nodes: [script({ id: 'work', title: '工作', run: async () => {} })] })\n`)
+  await writeFile(join(stores.paths.workflows, 'test.workflow.ts'), `import { defineWorkflow, script } from '@meshonal/core'\nexport default defineWorkflow({ id: 'test', title: '初始', version: '1', stages: [], nodes: [script({ id: 'work', title: '工作', run: async () => {} })] })\n`)
   const req = await stores.workspaces.createRequirement({ title: '测试群聊', owner: 'alice' })
   return { root, stores, req }
 }

@@ -1,4 +1,4 @@
-import type { KnowledgeBuild, KnowledgePublishResponse, StewardPick } from '@taktflow/core'
+import type { KnowledgeBuild, KnowledgePublishResponse, StewardPick } from '@meshonal/core'
 import { currentSpaceId } from '../lib/space'
 import { ApiRequestError, qs } from './client'
 import type { CrudSource, KnowledgeSource, StewardSource } from './source-m4'

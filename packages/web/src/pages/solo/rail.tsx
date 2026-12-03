@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { FolderOpen, LockKeyhole, MessagesSquare, MessageSquarePlus } from 'lucide-react'
-import type { StewardFeedItem } from '@taktflow/core'
+import type { StewardFeedItem } from '@meshonal/core'
 import { invalidate, useAsync } from '../../api'
 import { focusAnchor } from '../../components/steward/jump'
 import { personalSteward } from '../../lib/space'

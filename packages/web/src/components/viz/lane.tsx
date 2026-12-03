@@ -1,5 +1,5 @@
 import type { CSSProperties } from 'react'
-import type { StageProgress, StewardStageStatus } from '@taktflow/core'
+import type { StageProgress, StewardStageStatus } from '@meshonal/core'
 
 export type LaneStatus = StewardStageStatus
 export interface LaneCell {

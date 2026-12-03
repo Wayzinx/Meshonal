@@ -1,7 +1,7 @@
 import { constants } from 'node:fs'
 import { mkdir, open, readFile, stat } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import { listFiles, type ToolCall, type ToolSpec } from '@taktflow/core'
+import { listFiles, type ToolCall, type ToolSpec } from '@meshonal/core'
 import { checkAbort } from './abort.js'
 import { runBash } from './bash.js'
 import type { ToolPaths } from './paths.js'

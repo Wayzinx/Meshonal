@@ -1,4 +1,4 @@
-import { resolveSecret, type ProviderConfig } from '@taktflow/core'
+import { resolveSecret, type ProviderConfig } from '@meshonal/core'
 import { modelDeadline } from './model-cache.js'
 
 export function providerRequest(provider: ProviderConfig): { url: URL; headers: Headers } {

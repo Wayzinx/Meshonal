@@ -1,4 +1,4 @@
-import { assertRequirementId } from '@taktflow/core'
+import { assertRequirementId } from '@meshonal/core'
 
 export function goalDriveAllowlist(raw: string | undefined): ReadonlyMap<string, ReadonlySet<string>> | undefined {
   if (!raw?.trim()) return undefined

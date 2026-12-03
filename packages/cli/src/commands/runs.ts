@@ -1,4 +1,4 @@
-import { auditKnowledge, compactRunEvents, EVENT_COMPACTION_RULES, type EventCompactionResult, type EventCompactionRule } from '@taktflow/core'
+import { auditKnowledge, compactRunEvents, EVENT_COMPACTION_RULES, type EventCompactionResult, type EventCompactionRule } from '@meshonal/core'
 import { cliActor } from '../actor.js'
 import { UsageError, type CliOptions } from '../args.js'
 import { createPrinter, type Printer } from '../output.js'
@@ -14,7 +14,7 @@ function summary(printer: Printer, plan: EventCompactionResult) {
   if (plan.hidesThinking) printer.text(colors.yellow(`  ${EVENT_COMPACTION_RULES['acp-thought-chunks']}`))
 }
 
-/** takt runs compact <runId> [--rule …] [--dry-run]：把噪声行移进归档，seq / hash 不变，写一条空间审计。 */
+/** meshonal runs compact <runId> [--rule …] [--dry-run]：把噪声行移进归档，seq / hash 不变，写一条空间审计。 */
 export async function runRunsCompact(runId: string, options: CliOptions): Promise<number> {
   const rules = (options.rule ?? []).flatMap(rule => rule.split(',')).map(rule => rule.trim()).filter(Boolean)
   for (const rule of rules) if (!Object.hasOwn(EVENT_COMPACTION_RULES, rule)) throw new UsageError(`--rule 只能是 ${Object.keys(EVENT_COMPACTION_RULES).join(' / ')}：${rule}`)

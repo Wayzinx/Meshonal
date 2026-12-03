@@ -1,5 +1,5 @@
 import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react'
-import type { EditableWorkflow, WorkflowEdit } from '@taktflow/core'
+import type { EditableWorkflow, WorkflowEdit } from '@meshonal/core'
 import { literalOf } from '../../../api/workflow-edit'
 import { stagesOf, type Stage } from '../canvas/graph'
 import { CodeValue } from './code-value'

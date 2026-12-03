@@ -24,7 +24,7 @@ describe('可选 git 提交（仅模拟命令，不执行提交）', () => {
     await commitWorkflow('/tmp/workflows/demo.workflow.ts', { type: 'agent', role: 'dev', harness: 'test' }, '更新提示词')
     const calls = vi.mocked(execFile).mock.calls
     expect(calls[1]?.[1]).toEqual(['add', '--', 'demo.workflow.ts'])
-    expect(calls[2]?.[1]).toEqual(['-c', 'user.name=dev (test)', '-c', 'user.email=workflow@taktflow.local', 'commit', '--only', '--author=dev (test) <workflow@taktflow.local>', '-m', '更新提示词', '--', 'demo.workflow.ts'])
+    expect(calls[2]?.[1]).toEqual(['-c', 'user.name=dev (test)', '-c', 'user.email=workflow@meshonal.local', 'commit', '--only', '--author=dev (test) <workflow@meshonal.local>', '-m', '更新提示词', '--', 'demo.workflow.ts'])
   })
   it('提交失败明确说明源码已经保存', async () => {
     reply(); reply(); reply(1, 'hook failed')

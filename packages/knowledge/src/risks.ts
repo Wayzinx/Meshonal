@@ -1,4 +1,4 @@
-import type { KnowledgeBaseSummary, ProjectStores, Risk } from '@taktflow/core'
+import type { KnowledgeBaseSummary, ProjectStores, Risk } from '@meshonal/core'
 import { readStaleSince } from './store/stale.js'
 import { readQueries } from './store/query-log.js'
 

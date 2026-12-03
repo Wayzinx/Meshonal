@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import { ArrowUpRight, GitBranch, ListChecks } from 'lucide-react'
-import type { RoomMessage, Usage } from '@taktflow/core'
+import type { RoomMessage, Usage } from '@meshonal/core'
 import { invalidate, useAsync, useSource } from '../../../api'
 import { HopChain, normReceipt, ReceiptRail, ResendButton } from '../../../components/receipt'
 import { KindIcon, SkeletonRows, StatusBadge, toast } from '../../../components/ui'

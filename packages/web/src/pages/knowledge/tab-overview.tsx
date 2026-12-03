@@ -1,5 +1,5 @@
 import type { CSSProperties, ReactNode } from 'react'
-import type { KnowledgeBaseDetail, KnowledgeBuild } from '@taktflow/core'
+import type { KnowledgeBaseDetail, KnowledgeBuild } from '@meshonal/core'
 import { AlertTriangle, CircleCheck, Clock, Link2, Rocket, SearchX, Unplug } from 'lucide-react'
 import { CountUp, EmptyState, SuggestionChips } from '../../components/ui'
 import { fmtRelative } from '../../lib/format'

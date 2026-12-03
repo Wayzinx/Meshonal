@@ -1,6 +1,6 @@
-import type { HarnessEvent, HarnessRequest, HarnessResult, Usage } from '@taktflow/core'
+import type { HarnessEvent, HarnessRequest, HarnessResult, Usage } from '@meshonal/core'
 
-export { addUsage } from '@taktflow/core'
+export { addUsage } from '@meshonal/core'
 
 export type JsonObject = Record<string, unknown>
 export type EventSink = (event: HarnessEvent) => void

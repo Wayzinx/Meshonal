@@ -10,8 +10,8 @@
  *   field-cut  窄输入框 / 下拉框（200px 以内）里的值显示不全
  * 每个页面在亮色、暗色两种主题，宽屏 1440 和窄屏 1100 两种宽度下各查一遍，截图存到 --out，问题位置画红框。
  *
- * 用法：npm run ux:layout -w @taktflow/web -- [--base http://localhost:5199] [--space standard-delivery] [--out dir] [--only 关键字]
- * 需要一个跑着的 takt serve（或代理到它的 vite）；浏览器用本机 Chrome（--chrome-path 指定别的）。有问题时退出码 1。
+ * 用法：npm run ux:layout -w @meshonal/web -- [--base http://localhost:5199] [--space standard-delivery] [--out dir] [--only 关键字]
+ * 需要一个跑着的 meshonal serve（或代理到它的 vite）；浏览器用本机 Chrome（--chrome-path 指定别的）。有问题时退出码 1。
  */
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'

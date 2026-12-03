@@ -1,6 +1,6 @@
 import { useState, type CSSProperties } from 'react'
 import { Archive, ArrowUpRight, Crosshair, FlaskConical, ShieldCheck } from 'lucide-react'
-import type { EvalCase } from '@taktflow/core'
+import type { EvalCase } from '@meshonal/core'
 import { invalidate, useAsync, useSource } from '../../api'
 import { EmptyState, ErrorState, ReasonDialog, Segmented, SkeletonRows, toast, useStagger } from '../../components/ui'
 import { fmtDate, fmtRelative } from '../../lib/format'

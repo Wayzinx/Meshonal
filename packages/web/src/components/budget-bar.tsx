@@ -1,6 +1,6 @@
 import type { CSSProperties } from 'react'
 import { Gauge } from 'lucide-react'
-import type { BudgetStatus } from '@taktflow/core'
+import type { BudgetStatus } from '@meshonal/core'
 import { fmtCost, fmtTokens } from '../lib/format'
 import { Link } from '../lib/router'
 import { Skeleton } from './ui'

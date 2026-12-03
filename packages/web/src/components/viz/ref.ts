@@ -1,4 +1,4 @@
-import type { StewardContextRef } from '@taktflow/core'
+import type { StewardContextRef } from '@meshonal/core'
 import { spacePath } from '../../lib/space'
 
 /** 管家块 / 泳道里的对象引用 → 站内路径；file 这类没有页面的返回 undefined。 */

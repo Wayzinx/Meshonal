@@ -1,8 +1,8 @@
 import { dirname } from 'node:path'
-import type { KnowledgeKindContext, SandboxProvider } from '@taktflow/core'
+import type { KnowledgeKindContext, SandboxProvider } from '@meshonal/core'
 export async function readSource(file: string, ctx: KnowledgeKindContext): Promise<string> {
   ctx.signal?.throwIfAborted()
-  const moduleName = '@taktflow/sandbox'
+  const moduleName = '@meshonal/sandbox'
   const adapters = (await import(moduleName)) as {
     selectSandboxProvider(config: typeof ctx.stores.config.sandbox): Promise<SandboxProvider>
   }

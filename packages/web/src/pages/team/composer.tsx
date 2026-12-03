@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Lock, MessageCircle, RotateCw, Send, Terminal, Workflow } from 'lucide-react'
-import type { WorkflowSummary } from '@taktflow/core'
+import type { WorkflowSummary } from '@meshonal/core'
 import type { DataSource } from '../../api/source'
 import type { TeamMode, TeamNode, TeamPost, TeamSnapshot } from '../../api/team'
 import { Link } from '../../lib/router'

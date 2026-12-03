@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { Pause, Radio } from 'lucide-react'
-import type { EventEnvelope, EventPayloads } from '@taktflow/core'
+import type { EventEnvelope, EventPayloads } from '@meshonal/core'
 import { useSource } from '../api'
 import { fmtTime } from '../lib/format'
 import { describe, toneColor } from './event-timeline'

@@ -2,7 +2,7 @@
  * 演示数据：需求与空间的增删改（docs/design/22 §2）。
  * 场景：4 个空间（payments / payments-legacy 原先都叫"支付中台"，已改成不同名字）+ 1 个已归档空间；多空间模式。
  */
-import type { Requirement, RequirementCreateResponse, RequirementSummary, ServerInfo, SpaceSummary } from '@taktflow/core'
+import type { Requirement, RequirementCreateResponse, RequirementSummary, ServerInfo, SpaceSummary } from '@meshonal/core'
 import type { MockDb } from './mock-data'
 import type { MockSpace } from './mock-space'
 import type { CrudSource } from './source-m4'
@@ -22,7 +22,7 @@ const singleSpace = typeof location !== 'undefined' && new URLSearchParams(locat
 export const MOCK_SERVER_INFO: ServerInfo = {
   version: '0.1.0',
   multiSpace: !singleSpace,
-  multiSpaceHint: 'takt serve --spaces ~/work/spaces',
+  multiSpaceHint: 'meshonal serve --spaces ~/work/spaces',
   steward: { configured: true, harness: 'native', model: 'claude-sonnet-4.5' },
   spaceTemplates: [
     { id: 'blank', title: '空白', description: '只有目录结构，角色、workflow 都自己配' },

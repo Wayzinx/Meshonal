@@ -7,9 +7,9 @@ import {
   type KnowledgeBase,
   type KnowledgeKindContext,
   type KnowledgeHit,
-} from '@taktflow/core'
+} from '@meshonal/core'
 import { bm25, loadIndex, makeIndex, saveIndex, trimHits } from './search.js'
-import { sha256 } from '@taktflow/core'
+import { sha256 } from '@meshonal/core'
 export class KnowledgeBlockedError extends Error {
   constructor(
     readonly kind: 'sql' | 'http',

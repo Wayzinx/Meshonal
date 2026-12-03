@@ -4,7 +4,7 @@
  * - REQ-003：系分评审第 1 轮 agent 全部通过，等人确认。
  * 轮次编号跨打回连续递增（1..4）；ReviewSummary.round 是本次打回之后的轮次。
  */
-import type { Actor, ArtifactRef, EventEnvelope, EventPayloads, EventType, NodeDetail, ReviewContinuity, ReviewDisposition, ReviewDispositionRequest, ReviewFacets, ReviewIssue, ReviewRecord, ReviewResponse, ReviewRound, ReviewStatus, ReviewSummary, ReviewVerdict } from '@taktflow/core'
+import type { Actor, ArtifactRef, EventEnvelope, EventPayloads, EventType, NodeDetail, ReviewContinuity, ReviewDisposition, ReviewDispositionRequest, ReviewFacets, ReviewIssue, ReviewRecord, ReviewResponse, ReviewRound, ReviewStatus, ReviewSummary, ReviewVerdict } from '@meshonal/core'
 import * as C from './mock-content'
 import type { MockDb, MockRun } from './mock-data'
 

@@ -288,7 +288,7 @@ export class Runtime implements HarnessHost {
     const safeNode = entry.def.id.replace(/[^a-zA-Z0-9._-]+/g, '__')
     const path = `decisions/human/${this.state.runId}/${safeNode}.json`
     const content = `${JSON.stringify({
-      schema: 'taktflow.human-decision',
+      schema: 'meshonal.human-decision',
       version: 1,
       requirementId: this.state.requirementId,
       runId: this.state.runId,

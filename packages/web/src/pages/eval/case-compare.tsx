@@ -1,6 +1,6 @@
 import { Fragment, useState } from 'react'
 import { Check, ChevronDown, FileSearch, X } from 'lucide-react'
-import type { EvalCase, EvalCaseResult, EvalRun } from '@taktflow/core'
+import type { EvalCase, EvalCaseResult, EvalRun } from '@meshonal/core'
 import { useAsync } from '../../api'
 import { Dialog, SkeletonRows } from '../../components/ui'
 import { useLastDefined } from '../../lib/motion'

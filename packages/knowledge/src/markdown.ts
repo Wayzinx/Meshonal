@@ -1,8 +1,8 @@
 import { constants } from 'node:fs'
 import { lstat, open, readdir } from 'node:fs/promises'
 import { basename, join, relative, sep } from 'node:path'
-import { parseFrontmatter } from '@taktflow/core'
-import type { KnowledgeHit, KnowledgeQuery } from '@taktflow/core'
+import { parseFrontmatter } from '@meshonal/core'
+import type { KnowledgeHit, KnowledgeQuery } from '@meshonal/core'
 
 interface MarkdownPage {
   ref: string

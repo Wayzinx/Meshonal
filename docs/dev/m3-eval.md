@@ -76,13 +76,13 @@
    - 写：`defect.report`、`defect.attribute`、`defect.confirm`、`eval.collect`、`eval.run`。
 7. **server**（`eval-routes.ts`）：实现 api.ts"评测与归因"一节的全部路由；`NodeDetail.recipe` 由 m3-integrate 在读模型里接，你导出 `recipeOf(events, nodeId)` 供它用。
 8. **CLI**：
-   - `takt eval scorecards [--by node|recipe|skill] [--workflow]`；
-   - `takt eval collect [--target ..] [--defects]`；
-   - `takt eval run <target> --variant '<json>' [--variant ..] [--judge ..]`；
-   - `takt eval show <run>`；
-   - `takt defect report <REQ> --title --desc --severity`；
-   - `takt defect attribute <REQ> <D-1>`；
-   - `takt defect confirm <REQ> <D-1> [--note]`。
+   - `meshonal eval scorecards [--by node|recipe|skill] [--workflow]`；
+   - `meshonal eval collect [--target ..] [--defects]`；
+   - `meshonal eval run <target> --variant '<json>' [--variant ..] [--judge ..]`；
+   - `meshonal eval show <run>`；
+   - `meshonal defect report <REQ> --title --desc --severity`；
+   - `meshonal defect attribute <REQ> <D-1>`；
+   - `meshonal defect confirm <REQ> <D-1> [--note]`。
 9. **测试**：用 mock harness 端到端覆盖。构造一次运行：PRD → 测分 → 用例 → 实现，然后录入一个"AC-2 没有用例覆盖"的缺陷。期望：
    - 预检得出 `acCovered: false`；
    - 归因（mock 剧本）为引入于实现、漏检于测分；
@@ -122,4 +122,4 @@
    - 2 次评测运行：一次 better，一次 worse 且挂了回归用例；
    - REQ-001 一个已确认缺陷，REQ-002 一个归因中缺陷。
 
-遵守 `docs/dev/m3-web.md` 的动效规范与设计系统；完成定义同 M3 Web：`npm run build -w @taktflow/web`、`npm run motion:audit -w @taktflow/web` 通过，最多 3 张截图自检。
+遵守 `docs/dev/m3-web.md` 的动效规范与设计系统；完成定义同 M3 Web：`npm run build -w @meshonal/web`、`npm run motion:audit -w @meshonal/web` 通过，最多 3 张截图自检。

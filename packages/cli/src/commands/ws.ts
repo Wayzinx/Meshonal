@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { readFile } from 'node:fs/promises'
-import { listArtifactHistory, markArtifactEdited, withdrawArtifact, withLock, type ArtifactKind } from '@taktflow/core'
+import { listArtifactHistory, markArtifactEdited, withdrawArtifact, withLock, type ArtifactKind } from '@meshonal/core'
 import { createPrinter } from '../output.js'
 import { openStores } from '../project.js'
 

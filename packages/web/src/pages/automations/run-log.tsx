@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { ArrowUpRight, Check, ChevronRight, RotateCw, X } from 'lucide-react'
-import type { AutomationConfig, AutomationRunRecord, ChannelView } from '@taktflow/core'
+import type { AutomationConfig, AutomationRunRecord, ChannelView } from '@meshonal/core'
 import { useAsync, useSource } from '../../api'
 import { Drawer, EmptyState, ErrorState, SkeletonRows, StatusDot, toast } from '../../components/ui'
 import { fmtDate, fmtDuration, fmtRelative } from '../../lib/format'

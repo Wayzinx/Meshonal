@@ -1,4 +1,4 @@
-import { buildExecutionTrace, loadRunGraph, nodeChanges, nodeDiff, previewRewind, rewind, runTimeline, type InvocationStart } from '@taktflow/core'
+import { buildExecutionTrace, loadRunGraph, nodeChanges, nodeDiff, previewRewind, rewind, runTimeline, type InvocationStart } from '@meshonal/core'
 import { actor, artifactPath, body, relativePath, text } from './http.js'
 import { nodeDetail, run, workflow } from './read-model.js'
 import type { Handler } from './routes.js'

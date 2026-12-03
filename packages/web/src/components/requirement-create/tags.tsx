@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { CalendarClock, CircleDollarSign, FolderGit2, Users } from 'lucide-react'
-import type { RunBudget, SpaceDetail } from '@taktflow/core'
+import type { RunBudget, SpaceDetail } from '@meshonal/core'
 import { Avatar } from '../ui'
 import { duePresets, fmtBudget, fmtDue, fromDateInput, toDateInput } from './draft'
 import { CheckRow, Tag } from './tag'

@@ -1,5 +1,5 @@
 import ts from 'typescript'
-import type { EditableNode, EditableValue, WorkflowDiagnostic, WorkflowEdit } from '@taktflow/core'
+import type { EditableNode, EditableValue, WorkflowDiagnostic, WorkflowEdit } from '@meshonal/core'
 import { parseWorkflowSource } from './parse.js'
 import type { NodeSpan, ObjectSpan, ParsedWorkflow, SourceSpan } from './parse.js'
 import { serializeKey, serializeLiteral, serializeValue } from './serialize.js'

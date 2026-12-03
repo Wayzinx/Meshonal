@@ -27,7 +27,7 @@ const services = new WeakMap<ProjectStores, CrudServices>()
 export function bindCrudServices(stores: ProjectStores, value: CrudServices): void { services.set(stores, value) }
 export const crudServices = (stores: ProjectStores): CrudServices | undefined => services.get(stores)
 /** 新建流水线可选的起点，和服务端模板表一致。 */
-export const workflowCreateTemplates = ['blank', 'taktflow-standard', 'quick-fix'] as const
+export const workflowCreateTemplates = ['blank', 'meshonal-standard', 'quick-fix'] as const
 export class RequirementConflictError extends Error { readonly status = 409 }
 
 export function requirementCreateReason(input: Pick<RequirementCreateRequest, 'title' | 'reason'>, reason?: string): string {

@@ -5,7 +5,7 @@ import { access, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import { afterEach, expect, it, vi } from 'vitest'
-import { initProject, openProject, type CliHarnessConfig, type ProjectStores, type RoomMessage, type WorkflowDefinition } from '@taktflow/core'
+import { initProject, openProject, type CliHarnessConfig, type ProjectStores, type RoomMessage, type WorkflowDefinition } from '@meshonal/core'
 
 const dirs: string[] = []
 afterEach(async () => { await Promise.all(dirs.splice(0).map(dir => rm(dir, { recursive: true, force: true }))) })

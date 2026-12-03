@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import { Boxes, Cpu, Eye, EyeOff, KeyRound, MoreHorizontal, Pencil, Plus, Route, ServerOff, Settings2, Trash2 } from 'lucide-react'
-import type { HarnessInfo, ModelInfo, RuntimeConfig, RuntimeTestResult } from '@taktflow/core'
+import type { HarnessInfo, ModelInfo, RuntimeConfig, RuntimeTestResult } from '@meshonal/core'
 import { useAsync } from '../../api'
 import { StatCard, StatStrip } from '../../components/stat-card'
 import { CountUp, EmptyState, ErrorState, Menu, ReasonDialog, Segmented, Skeleton, toast, useFlashRows, useStagger } from '../../components/ui'

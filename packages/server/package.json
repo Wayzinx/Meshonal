@@ -1,5 +1,5 @@
 {
-  "name": "@taktflow/server",
+  "name": "@meshonal/server",
   "version": "0.0.0",
   "type": "module",
   "license": "MIT",
@@ -18,8 +18,8 @@
     "build": "tsc -b"
   },
   "dependencies": {
-    "@taktflow/core": "0.0.0",
-    "@taktflow/workflow-source": "0.0.0",
-    "@taktflow/sandbox": "0.0.0"
+    "@meshonal/core": "0.0.0",
+    "@meshonal/workflow-source": "0.0.0",
+    "@meshonal/sandbox": "0.0.0"
   }
 }

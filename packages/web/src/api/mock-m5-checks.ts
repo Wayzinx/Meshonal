@@ -1,4 +1,4 @@
-import type { ArtifactContent, CheckpointDetail, CheckpointRole, GateCheckResult, Invocation, NodeDetail, ReviewIssueEntry, ReviewRecord, SnapshotManifest } from '@taktflow/core'
+import type { ArtifactContent, CheckpointDetail, CheckpointRole, GateCheckResult, Invocation, NodeDetail, ReviewIssueEntry, ReviewRecord, SnapshotManifest } from '@meshonal/core'
 import type { MockDb, MockRun } from './mock-data'
 
 /**

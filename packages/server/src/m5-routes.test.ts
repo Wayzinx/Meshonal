@@ -2,7 +2,7 @@ import { mkdtemp, mkdir, rm, readFile, writeFile, symlink, chmod } from 'node:fs
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
-import { createEngine, createLeadRuntime, initProject, openProject, nodeQuality, type AgentProfile, type HarnessAdapter, type EventPayloads, type DefectDetail, type RoomMessage } from '@taktflow/core'
+import { createEngine, createLeadRuntime, initProject, openProject, nodeQuality, type AgentProfile, type HarnessAdapter, type EventPayloads, type DefectDetail, type RoomMessage } from '@meshonal/core'
 import { createServer, type RunningServer, type ServerOptions } from './index.js'
 import { startMaintenance } from './maintenance.js'
 import { protectCandidate } from '../../core/src/eval/candidates.js'
@@ -147,7 +147,7 @@ it('任务重发实际创建运行、推进回执，按回复链拒绝重复并�
   const expired = await f.stores.chat.post(f.req.id, { author: { type: 'system', id: 'test' }, kind: 'task', text: '原任务已过期', replyTo: trigger.id,
     refs: original.refs, receipt: { status: 'expired', hops: 3, chain: ['upstream'] } })
   const noLead = await f.call(`${base}/${original.id}/resend`, 'POST', { reason: '未启动 Lead' }, 409)
-  expect(noLead.error).toContain('takt serve')
+  expect(noLead.error).toContain('meshonal serve')
   expect(await f.stores.chat.list(f.req.id)).toContainEqual(expired)
   lead = runtime
   resend.mockClear()
@@ -183,7 +183,7 @@ it('任务重发实际创建运行、推进回执，按回复链拒绝重复并�
   const offline = await createServer({ projectDir: f.root, port: 0 }); servers.push(offline)
   const unavailable = await fetch(`${offline.url}${base}/${lost.id}/resend`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ reason: '没有回调' }) })
   expect(unavailable.status).toBe(409)
-  expect((await unavailable.json()).error).toContain('takt serve')
+  expect((await unavailable.json()).error).toContain('meshonal serve')
   const audit = await readFile(join(f.stores.taktDir, 'space-events.jsonl'), 'utf8')
   expect(audit).toContain('人核对后重发')
   expect(audit).toContain('oldTaskRunId')

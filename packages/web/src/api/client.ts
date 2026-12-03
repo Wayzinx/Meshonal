@@ -1,4 +1,4 @@
-import type { LeadPresence, RoomMessage, WorkflowConflict } from '@taktflow/core'
+import type { LeadPresence, RoomMessage, WorkflowConflict } from '@meshonal/core'
 import { currentSpaceId, personalSteward } from '../lib/space'
 import { actingUserHeader } from '../lib/acting-user'
 import { whileVisible } from '../lib/visible'
@@ -244,7 +244,7 @@ export interface ConnectOptions {
 
 /**
  * 连真实 API：serve 忙时 /project 可能要好几秒，单次超时逐次放宽（1.5s、3s、6s，最多 10s），失败之间指数退避（0.5s 起，最多 4s），
- * 总时长用满 budgetMs 仍不行才返回 false，由调用方显示"连不上 takt serve"，绝不静默换成演示数据。
+ * 总时长用满 budgetMs 仍不行才返回 false，由调用方显示"连不上 meshonal serve"，绝不静默换成演示数据。
  */
 export async function connectApi(opts: ConnectOptions = {}): Promise<boolean> {
   const { base = '/api', budgetMs = 12_000, probe = probeApi, sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms)), now = Date.now } = opts

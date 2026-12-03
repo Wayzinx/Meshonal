@@ -15,19 +15,19 @@
 - 标准流水线模板：研发阶段的 code 节点加 `repo: '<args.repo 默认 app>'`；增加一个集成节点（script，调用 RepoManager 把各任务分支合并到 `takt/<runId>/integration`，冲突时失败并把冲突文件列进结果交给 judge / 人）。
 
 ### 2. CLI
-- `takt init [--layout space|legacy]`（默认 space）：按 `stores.paths` 复制模板（agents、workflows 含 taktflow-standard 与 sdlc）；`loadProfiles` / workflow 加载全部改用 `stores.paths`。
+- `meshonal init [--layout space|legacy]`（默认 space）：按 `stores.paths` 复制模板（agents、workflows 含 meshonal-standard 与 sdlc）；`loadProfiles` / workflow 加载全部改用 `stores.paths`。
 - 新命令：`space ls`（多空间目录下）、`repo add|ls|sync`、`skill ls|add <dir>`、`member add|ls`、`workflow ls|lint <id>|show <id>|edit <id> --edits <json文件>|revisions <id>|rollback <id> <rev>`、`chat ls <REQ>`、`chat post <REQ> "<text>"`（@lead 时在进程内触发 Lead，见 m2b-lead；本任务先只发消息）。
 - `serve --spaces <dir>`：多空间；`--project` 行为不变。修正 `runtime.test.ts` 里写死 harness 数量的断言，改成与 `createHarnesses()` 的结果对比。
 
 ### 3. server
 - 路由前缀 `/api/s/:spaceId` 与无前缀（默认空间）都可用；`/api/spaces`、`/api/space*`（成员、仓库及同步、技能 / 角色文件读写，写入要 reason，记审计——空间级审计写 `.takt/space-events.jsonl`，复用 EventStore 的哈希链实现）。
-- workflow 编辑：用 `@taktflow/workflow-source` 的 store 实现 api.ts 里 workflows 的全部路由与 SSE；作者从请求头 `x-takt-user` 取（缺省 web）。
+- workflow 编辑：用 `@meshonal/workflow-source` 的 store 实现 api.ts 里 workflows 的全部路由与 SSE；作者从请求头 `x-takt-user` 取（缺省 web）。
 - 评审：`/api/requirements/:id/reviews`（listReviews）；`NodeDetail.review`（reviewDetail）。
 - 群聊：room、members、chat 列表、发消息、SSE；发消息时如果 @lead，调用一个注入的 `onLeadMention(requirementId, message)` 回调（CLI serve 传入，m2b-lead 实现）。
 - `/api/runs` 的 `RunSummary.kind / origin` 对临时任务运行生效（m2b-lead 产生）。
 
 ### 完成定义
-`npm run typecheck`、`npx vitest run`、`npm run demo`、`npm run demo:standard` 通过；新增路由与命令都有测试；`npm run takt -- serve --spaces examples` 能同时看到 hello-delivery 与 standard-delivery 两个空间（`curl /api/spaces`）。
+`npm run typecheck`、`npx vitest run`、`npm run demo`、`npm run demo:standard` 通过；新增路由与命令都有测试；`npm run meshonal -- serve --spaces examples` 能同时看到 hello-delivery 与 standard-delivery 两个空间（`curl /api/spaces`）。
 
 ---
 

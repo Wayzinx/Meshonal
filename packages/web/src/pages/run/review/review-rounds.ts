@@ -1,4 +1,4 @@
-import type { ReviewRound } from '@taktflow/core'
+import type { ReviewRound } from '@meshonal/core'
 
 /** 一轮评审的展示视图：修订（打回一次 +1）、修订内轮次、全局 seq（跨修订不重置，作选中键）。 */
 export interface RoundView {

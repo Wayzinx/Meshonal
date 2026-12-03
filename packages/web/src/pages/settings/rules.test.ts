@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { assertRequirementId, type Viewer } from '@taktflow/core'
+import { assertRequirementId, type Viewer } from '@meshonal/core'
 import { accessOf, baseUrlError, dutyError, memberIdError, newFileNameError } from './rules'
 
 // 服务端成员 id 目前复用 SAFE_ID（packages/core/src/store/paths.ts）；前端字符规则必须和它一致

@@ -1,6 +1,6 @@
 import { useRef, useState, type CSSProperties } from 'react'
 import { BellRing, CalendarClock, FileText, History, MoreHorizontal, OctagonAlert, Pencil, Play, Plus, Trash2, Zap, type LucideIcon } from 'lucide-react'
-import type { AutomationAction, AutomationConfig, AutomationView, ChannelView } from '@taktflow/core'
+import type { AutomationAction, AutomationConfig, AutomationView, ChannelView } from '@meshonal/core'
 import { useAsync, useSource } from '../../api'
 import { useCrumbs } from '../../components/layout'
 import { EmptyState, ErrorState, Menu, PageHeader, ReasonDialog, SkeletonRows, StatusDot, Switch, toast, useStagger, type MenuItem } from '../../components/ui'

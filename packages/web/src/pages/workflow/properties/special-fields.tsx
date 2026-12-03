@@ -1,6 +1,6 @@
 import type { CSSProperties } from 'react'
 import { X } from 'lucide-react'
-import type { EditableNode, VerdictCategory } from '@taktflow/core'
+import type { EditableNode, VerdictCategory } from '@meshonal/core'
 import { VERDICT, VERDICT_ORDER } from '../../../lib/status'
 import { ListEditor, NumberInput, Select, TextInput } from './fields'
 import type { Option } from './options'

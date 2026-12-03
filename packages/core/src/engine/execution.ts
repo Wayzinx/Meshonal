@@ -13,7 +13,7 @@ interface ExecutionAdapters {
 }
 let adapters: Promise<ExecutionAdapters> | undefined
 export function executionAdapters(): Promise<ExecutionAdapters> {
-  const name = '@taktflow/sandbox'
+  const name = '@meshonal/sandbox'
   return adapters ??= import(name) as Promise<ExecutionAdapters>
 }
 export const safeNodeName = (id: string): string => /^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$/.test(id)

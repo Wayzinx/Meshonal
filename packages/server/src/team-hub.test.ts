@@ -1,7 +1,7 @@
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { initProject, openProject } from '@taktflow/core'
+import { initProject, openProject } from '@meshonal/core'
 import { afterEach, expect, it, vi } from 'vitest'
 import { createServer, type RunningServer } from './index.js'
 import { enqueueTeamJob, teamJobs, teamNodes, TEAM_LEASE_MS } from './team-hub.js'

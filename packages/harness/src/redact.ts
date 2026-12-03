@@ -1,1 +1,1 @@
-export { collectSecrets, createRedactor, redactValue } from '@taktflow/core'
+export { collectSecrets, createRedactor, redactValue } from '@meshonal/core'

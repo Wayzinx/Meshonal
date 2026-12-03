@@ -1,4 +1,4 @@
-import type { AttentionItem } from '@taktflow/core'
+import type { AttentionItem } from '@meshonal/core'
 import type { Tone } from '../lib/status'
 
 export type AnswerOutcome = { body: string; tone: Tone; stopped?: true }

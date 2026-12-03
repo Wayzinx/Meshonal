@@ -10,7 +10,7 @@
 **代码定义，画布展示。** 流程用 TypeScript 写（`packages/core/src/dsl.ts`），引擎把定义 + 运行状态 + 动态展开合成一张图（`RunDetail.graph`），Web 用 React Flow 画出来。画布只读结构、可操作节点（重跑、看详情、改产物），不支持拖拽改结构，结构改动走代码评审。
 
 ```ts
-import { defineWorkflow, agent, gate, human, judge, loop, planner, script } from '@taktflow/core'
+import { defineWorkflow, agent, gate, human, judge, loop, planner, script } from '@meshonal/core'
 
 export default defineWorkflow({
   id: 'sdlc', title: '标准交付流水线', version: '0.1.0',
@@ -47,7 +47,7 @@ export default defineWorkflow({
 1. 依赖全部 `succeeded`（或 `skipped`）的节点变成 `ready`；并发上限可配。
 2. 节点失败按 `retry.max` 重试，重试时把上一次的结构化报错带进 prompt（不是盲目重来）。
 3. `gate` 不通过：`onFail: 'stop'` 停在这里；`'human'` 进待办，人可以"放行并写理由"或"打回"。
-4. `human` 节点让运行进入 `waiting_human`；回答后 `takt resume` 继续，已完成节点直接复用结果。
+4. `human` 节点让运行进入 `waiting_human`；回答后 `meshonal resume` 继续，已完成节点直接复用结果。
 5. `planner` 展开的节点记一条 `dag.expanded` 事件，画布上画在 planner 下面；展开有 `maxItems` 上限，角色必须在 `allowedRoles` 里。
 6. 公共存放区里的产物被人改了，读过它的节点及下游变成 `stale`，人决定是否重跑（业界常见做法是"所有改动必须走插件"，我们换成"改了就自动标记影响面"）。
 

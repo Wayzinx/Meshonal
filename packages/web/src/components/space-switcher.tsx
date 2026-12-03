@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { Check, ChevronsUpDown, LayoutGrid, Plus, Search } from 'lucide-react'
-import type { SpaceSummary } from '@taktflow/core'
+import type { SpaceSummary } from '@meshonal/core'
 import { useAsync } from '../api'
 import { navigate, useLocation } from '../lib/router'
 import { forgetSpace, lastSpaceId, rememberSpace, spacePath } from '../lib/space'

@@ -1,11 +1,11 @@
-import { startRouted, type CommandContext, type CommandRegistry, type LeadAction, type RoomMessage } from '@taktflow/core'
-import { projectCommands, answerAttention, routingWorkflows } from '@taktflow/server'
+import { startRouted, type CommandContext, type CommandRegistry, type LeadAction, type RoomMessage } from '@meshonal/core'
+import { projectCommands, answerAttention, routingWorkflows } from '@meshonal/server'
 import { engineDependencies, type ProjectContext } from './project.js'
 import type { ProjectLead } from './lead.js'
 
-export function runtimeCommands(context: ProjectContext, lead: () => Pick<ProjectLead, 'executeAction' | 'onAttention'>, onAttentionHandled?: (item: import('@taktflow/core').AttentionItem) => void): CommandRegistry {
+export function runtimeCommands(context: ProjectContext, lead: () => Pick<ProjectLead, 'executeAction' | 'onAttention'>, onAttentionHandled?: (item: import('@meshonal/core').AttentionItem) => void): CommandRegistry {
   const stores = context.stores
-  const execute = async (action: LeadAction, input: { requirementId?: string; runId?: string; route?: import('@taktflow/core').RouteDecision }, by: CommandContext) => {
+  const execute = async (action: LeadAction, input: { requirementId?: string; runId?: string; route?: import('@meshonal/core').RouteDecision }, by: CommandContext) => {
     const requirementId = input.requirementId ?? (input.runId ? (await stores.runs.get(input.runId))?.requirementId : undefined)
     if (!requirementId || !await stores.workspaces.getRequirement(requirementId)) throw new Error('需求或运行不存在')
     const messages = await stores.chat.list(requirementId)

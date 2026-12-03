@@ -1,7 +1,7 @@
-import type { Viewer } from '@taktflow/core'
+import type { Viewer } from '@meshonal/core'
 import { ApiRequestError } from '../../api/client.js'
 
-export const LINK_DOWNLOAD = '/downloads/taktflow-link.mjs'
+export const LINK_DOWNLOAD = '/downloads/meshonal-link.mjs'
 export const PLATFORM_LABEL = { mac: 'Mac', linux: 'Linux' } as const
 
 export const DEVICE_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/
@@ -37,11 +37,11 @@ export function linkHub(value: string): string | undefined {
 const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`
 
 export function linkCommand(hub: string, spaceId: string, nodeId: string): string {
-  return `node ~/Downloads/taktflow-link.mjs --hub ${quote(hub)} --space ${quote(spaceId)} --node ${quote(nodeId)}`
+  return `node ~/Downloads/meshonal-link.mjs --hub ${quote(hub)} --space ${quote(spaceId)} --node ${quote(nodeId)}`
 }
 
 export function linkDownloadCommand(hub: string): string {
-  return `mkdir -p ~/Downloads && curl -fL ${quote(hub + LINK_DOWNLOAD)} -o ~/Downloads/taktflow-link.mjs`
+  return `mkdir -p ~/Downloads && curl -fL ${quote(hub + LINK_DOWNLOAD)} -o ~/Downloads/meshonal-link.mjs`
 }
 
 export function loopbackHub(hub: string): boolean {

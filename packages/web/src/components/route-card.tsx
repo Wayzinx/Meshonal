@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { ArrowRight, PencilLine } from 'lucide-react'
-import type { RouteDecision } from '@taktflow/core'
+import type { RouteDecision } from '@meshonal/core'
 import { fmtTime } from '../lib/format'
 import { usePresence } from '../lib/motion'
 import { RouteChange } from './route-card.change'

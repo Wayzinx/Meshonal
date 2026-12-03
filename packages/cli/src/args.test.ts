@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { expectPositionals, parseAnswerOptions, parseCliArgs, parsePositiveInt, parseRunArgs } from './args.js'
 import { validateAnswer } from './commands/answer.js'
-import type { AttentionItem } from '@taktflow/core'
+import type { AttentionItem } from '@meshonal/core'
 
 describe('CLI 参数', () => {
   it('全局选项、重复 arg、空值和包含等号的值', () => {

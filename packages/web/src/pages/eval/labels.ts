@@ -1,4 +1,4 @@
-import type { Defect, DefectAttribution, DefectOrigin, EvalCase, EvalCaseResult, EvalComparison, EvalReport, EvalRun, EvalTarget, HarnessInfo, MissAssessment, MissReason, MissVerdict, NodeScorecard, ObservationKind, ObservationSource } from '@taktflow/core'
+import type { Defect, DefectAttribution, DefectOrigin, EvalCase, EvalCaseResult, EvalComparison, EvalReport, EvalRun, EvalTarget, HarnessInfo, MissAssessment, MissReason, MissVerdict, NodeScorecard, ObservationKind, ObservationSource } from '@meshonal/core'
 import type { Tone } from '../../lib/status'
 
 /** 评测与归因的共用文案（评测页、需求页缺陷 Tab、节点抽屉配方区）。 */
@@ -176,7 +176,7 @@ export function variantPair(run: EvalRun): { baseline?: EvalRun['variants'][numb
 
 /**
  * 成绩单的稳定 key（也是 `?card=` 的值）。节点视图按 workflow + 节点分组（服务端 scorecards.ts 同样以 workflowId/nodeId 分组），
- * 只用 nodeId 会让 quick-fix 与 taktflow-standard 的同名节点（implement、review-code…）撞 key。
+ * 只用 nodeId 会让 quick-fix 与 meshonal-standard 的同名节点（implement、review-code…）撞 key。
  */
 export const cardKey = (c: NodeScorecard) =>
   c.key.by === 'recipe' ? c.key.recipeKey! : c.key.by === 'skill' ? `${c.key.skill!.name}@${c.key.skill!.hash ?? ''}` : c.key.workflowId ? `${c.key.workflowId}/${c.key.nodeId}` : c.key.nodeId!

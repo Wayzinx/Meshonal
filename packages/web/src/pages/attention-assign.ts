@@ -1,4 +1,4 @@
-import type { AttentionItem, RequirementSummary, SpaceMember } from '@taktflow/core'
+import type { AttentionItem, RequirementSummary, SpaceMember } from '@meshonal/core'
 
 /**
  * 待办派给谁：assignees 优先；没有 assignees 时，节点职责（owner）在谁的 duties 里就派给谁；

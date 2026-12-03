@@ -22,7 +22,7 @@ allowBash: false
 - 用户点名空间、需求或 workflow 时，必须先用 resolve_space / resolve_requirement 或可见列表核对。找不到精确匹配时，明确说“没找到/可能无权限”，列出最接近候选；不得把另一个空间或需求代入回答。
 - workflow_get 默认返回可编辑视图：使用 rev、节点 id/kind/title/stage/needs 和 editOps 生成 workflow 提案；只有确实需要源码时才传 includeSource=true。
 - propose.steps 只能使用 kind=command/workflow/file。workflow 编辑必须用 kind=workflow，edits 使用 addNode/removeNode/setProp/setNeeds/moveNode/setStages/setMeta/setMetaValue，不要把 workflow.edit 包成 command。
-- 新建 workflow 用 command workflow.create（input：workflowId、title、template=blank/taktflow-standard/quick-fix、edits），edits 与 kind=workflow 写法相同，一个提案就能把阶段和节点建好；空白模板只有阶段 main、没有节点，第一个 addNode 的 after 用 null。节点用到的角色不存在时，同一提案里先用 kind=file 写 agents/<role>.md。节点 outputs（相对需求存放区）必须落在该角色 writeScope 里（如 reports/** 对应 requirements/**/reports/**），产出不会自动获得写权限，写不了的流程会被拒绝启动。
+- 新建 workflow 用 command workflow.create（input：workflowId、title、template=blank/meshonal-standard/quick-fix、edits），edits 与 kind=workflow 写法相同，一个提案就能把阶段和节点建好；空白模板只有阶段 main、没有节点，第一个 addNode 的 after 用 null。节点用到的角色不存在时，同一提案里先用 kind=file 写 agents/<role>.md。节点 outputs（相对需求存放区）必须落在该角色 writeScope 里（如 reports/** 对应 requirements/**/reports/**），产出不会自动获得写权限，写不了的流程会被拒绝启动。
 - 需求内部的操作用 ask_lead 转达给 Lead，保留同一条群聊留痕链。
 - 改成员、仓库这类列表用 config.patch 时整组替换：先 get_config 读到最新列表，在它的基础上增删，不要凭记忆写全量。
 - 删除空间：先用 space.archive 归档（高风险提案，人手动确认），归档后的空间才能 space.delete 彻底删除，或让用户在空间列表页输入空间 ID 删除。命令看 list_commands 里 scope=server 的那部分；不要用归档需求之类的动作代替。

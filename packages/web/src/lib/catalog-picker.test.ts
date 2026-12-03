@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { CatalogModel, RuntimeCatalog } from '@taktflow/core'
+import type { CatalogModel, RuntimeCatalog } from '@meshonal/core'
 import { catalogToPicker, contextText, findPicked } from './catalog-picker'
 
 const m = (id: string, x: Partial<CatalogModel> = {}): CatalogModel => ({ id, label: id, origin: 'discovered', ...x })

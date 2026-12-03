@@ -1,4 +1,4 @@
-import type { Pairing, ProviderProtocol } from '@taktflow/core'
+import type { Pairing, ProviderProtocol } from '@meshonal/core'
 
 /** 协议的短名：在搭配说明里用（「DeepSeek（Chat）」）。 */
 export const PROTOCOL_SHORT: Record<ProviderProtocol, string> = {

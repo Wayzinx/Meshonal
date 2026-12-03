@@ -1,5 +1,5 @@
 import type { IncomingMessage } from 'node:http'
-import { FsWorkspaceStore, requireRole, type ProjectStores } from '@taktflow/core'
+import { FsWorkspaceStore, requireRole, type ProjectStores } from '@meshonal/core'
 import { actor, body, globalActor, HttpError, safeId, text } from './http.js'
 import { attachCrudServices, auditSpace, projectCommands } from './space.js'
 import { requirement, summary } from './read-model.js'
@@ -8,7 +8,7 @@ import { commandExecutor, type M3Callbacks } from './m3-routes.js'
 import { spaceLock } from './space-lock.js'
 import { join } from 'node:path'
 import { archiveSpace, createSpace, deleteSpace, listSpaces, restoreSpace, serverInfo, updateSpace, type ServerCommandDeps } from './space-admin.js'
-import type { SpaceCreateRequest, SpaceUpdateRequest } from '@taktflow/core'
+import type { SpaceCreateRequest, SpaceUpdateRequest } from '@meshonal/core'
 
 // 附件允许 20MB 解码内容，base64 加 JSON 包装最多约 28MB。
 export const crudBody = (request: IncomingMessage) => body(request, false, 30 * 1024 * 1024)

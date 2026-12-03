@@ -1,9 +1,9 @@
 import { processBridge } from '../bridge.js'
 import { loadRuntimeProfiles } from '../runtime-profiles.js'
 import { access } from 'node:fs/promises'
-import { discoverSpaces, createServer, spaceId, type LeadMention, type ServerOptions } from '@taktflow/server'
-import { createGoalDriver, learnFromRun, resetHarnessCircuit, resumeInBackground, RuntimeConfigError, validateHarnessSelector, type AttentionItem, type ProjectStores, type TaktConfig } from '@taktflow/core'
-import { createHarnesses } from '@taktflow/harness'
+import { discoverSpaces, createServer, spaceId, type LeadMention, type ServerOptions } from '@meshonal/server'
+import { createGoalDriver, learnFromRun, resetHarnessCircuit, resumeInBackground, RuntimeConfigError, validateHarnessSelector, type AttentionItem, type ProjectStores, type TaktConfig } from '@meshonal/core'
+import { createHarnesses } from '@meshonal/harness'
 import { createPrinter } from '../output.js'
 import { engineDependencies, loadRuntime, webDir, type ProjectContext } from '../project.js'
 import { serializeRun } from '../resume-lock.js'
@@ -96,7 +96,7 @@ export async function createLiveProject(initial: ProjectContext,
     requirementIds: allowlist && (allowlist.get(spaceId(context.stores)) ?? new Set<string>()),
     onError: (id, error) => console.warn(`目标持续推进失败 (${id})：${redactConfigError(context.stores.config, error)}`) })
   const onAttentionHandled = (item: AttentionItem) => driver.wake(item.requirementId)
-  const onRunSettled = (state: import('@taktflow/core').RunState) => {
+  const onRunSettled = (state: import('@meshonal/core').RunState) => {
     driver.wake(state.requirementId)
     if (state.workflowId !== 'lead' && state.status !== 'running' && state.status !== 'waiting_human') {
       void learnFromRun({ stores: context.stores, runId: state.runId }).catch(() => undefined)
@@ -160,7 +160,7 @@ export async function createLiveProject(initial: ProjectContext,
 }
 
 export function liveProjects(initial: ProjectContext[],
-  onPresence: (dir: string, id: string, presence: import('@taktflow/core').LeadPresence) => void,
+  onPresence: (dir: string, id: string, presence: import('@meshonal/core').LeadPresence) => void,
   invalidate: (dir: string) => void) {
   const allowlist = goalDriveAllowlist(process.env.TAKT_GOAL_DRIVE_ALLOWLIST)
   const runtimes = new Map<string, Awaited<ReturnType<typeof createLiveProject>>>()
@@ -197,7 +197,7 @@ export async function runServe(options: ServeOptions): Promise<void> {
   const loaded = options.spaces
     ? await Promise.all((await discoverSpaces(options.spaces)).map((stores) => loadRuntime(stores.projectDir, { warn: console.warn })))
     : [await loadRuntime(options.project, { warn: console.warn })]
-  const listeners = new Map<string, Set<(presence: import('@taktflow/core').LeadPresence) => void>>()
+  const listeners = new Map<string, Set<(presence: import('@meshonal/core').LeadPresence) => void>>()
   const catalog = createRuntimeCatalog()
   const projects = liveProjects(loaded, (dir, id, presence) => {
     for (const send of listeners.get(`${dir}:${id}`) ?? []) send(presence)
@@ -209,7 +209,7 @@ export async function runServe(options: ServeOptions): Promise<void> {
   const printer = createPrinter(options.json)
   const dir = await webDirectory()
   if (dir === undefined) {
-    printer.warn(`Web 控制台未构建（${webDir} 不存在），先运行 npm run build -w @taktflow/web；API 仍可用。`)
+    printer.warn(`Web 控制台未构建（${webDir} 不存在），先运行 npm run build -w @meshonal/web；API 仍可用。`)
   }
   const serverOptions: ServerOptions = {
     bridge: processBridge,

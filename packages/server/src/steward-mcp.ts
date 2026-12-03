@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto'
-import type { ToolSpec } from '@taktflow/core'
+import type { ToolSpec } from '@meshonal/core'
 import { body, HttpError } from './http.js'
 import { STREAMING, type Handler } from './routes.js'
 
@@ -36,7 +36,7 @@ export class StewardMcp {
       return STREAMING
     }
     let result: unknown
-    if (input.method === 'initialize') result = { protocolVersion: '2025-03-26', capabilities: { tools: {} }, serverInfo: { name: 'takt', version: '1.0.0' } }
+    if (input.method === 'initialize') result = { protocolVersion: '2025-03-26', capabilities: { tools: {} }, serverInfo: { name: 'meshonal', version: '1.0.0' } }
     else if (input.method === 'tools/list') result = { tools: turn.specs.map(spec => ({ name: spec.name, description: spec.description, inputSchema: spec.parameters })) }
     else if (input.method === 'tools/call') {
       const params = input.params as { name?: unknown; arguments?: unknown; threadId?: unknown } | undefined

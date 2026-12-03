@@ -1,1 +1,1 @@
-export { knowledgeFileLock as spaceLock } from '@taktflow/core'
+export { knowledgeFileLock as spaceLock } from '@meshonal/core'

@@ -1,5 +1,5 @@
 import { MarkerType, type Edge, type Node } from '@xyflow/react'
-import type { EditableNode, EditableWorkflow, VerdictCategory, WorkflowDiagnostic, WorkflowLayout } from '@taktflow/core'
+import type { EditableNode, EditableWorkflow, VerdictCategory, WorkflowDiagnostic, WorkflowLayout } from '@meshonal/core'
 import { allNodes, findNode, literalOf, needsOf } from '../../../api/workflow-edit'
 import { VERDICT } from '../../../lib/status'
 import { contentBottom, diagnosticsByNode, LANE_INNER, laneX, loopBox, NW, nodeHeight, resolvePositions, stagesOf, type Pos, type Stage } from './graph'

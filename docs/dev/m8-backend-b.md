@@ -76,20 +76,20 @@
    - 用 `createHarness`（或现有注册表）拿到 harness，`run` 时传：
      - `prompt`：会话历史压缩成文本加本轮问题；
      - `systemAppend`：管家系统提示；
-     - `mcpServers: [{ name: 'takt', url, headers: { Authorization } }]`；
+     - `mcpServers: [{ name: 'meshonal', url, headers: { Authorization } }]`；
      - `readOnly: true`：管家本身只读，写操作走提案；
      - `cwd`：默认空间根目录。
    - 事件映射：
      - harness 的 `message`（assistant）流式转成 `StewardStreamEvent` 的增量；
-     - 工具调用转成 `StewardToolCall`（`tool` 去掉 `mcp__takt__` 前缀）；
+     - 工具调用转成 `StewardToolCall`（`tool` 去掉 `mcp__meshonal__` 前缀）；
      - 最终文本作为消息正文；
      - 提案、实体块等由工具结果产生，和 native 路径一致。
 3. **harness 适配**：
    - claude-code：
-     - 有 `mcpServers` 时加 `--mcp-config <临时 JSON 文件>`（`{ mcpServers: { takt: { type: 'http', url, headers } } }`）和 `--strict-mcp-config`；
-     - 只放行 takt 的工具：`--allowedTools mcp__takt__*`，并禁用内置的写文件和 Bash；
+     - 有 `mcpServers` 时加 `--mcp-config <临时 JSON 文件>`（`{ mcpServers: { meshonal: { type: 'http', url, headers } } }`）和 `--strict-mcp-config`；
+     - 只放行 Meshonal 的工具：`--allowedTools mcp__meshonal__*`，并禁用内置的写文件和 Bash；
      - 临时文件放系统临时目录，结束删除。
-   - codex：用 `-c mcp_servers.takt.url=...`，令牌走 `bearer_token_env_var` 指向一个只在子进程 env 里的变量。
+   - codex：用 `-c mcp_servers.meshonal.url=...`，令牌走 `bearer_token_env_var` 指向一个只在子进程 env 里的变量。
    - 其他声明 `mcp` 的 harness 先不接，`runtime-choices` 里不列。
 4. **失败处理**：harness 不可用或运行失败时写会话 `status: 'error'` 与原因，不自动换 harness（用户自己选）。
 

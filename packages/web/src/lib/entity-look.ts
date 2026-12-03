@@ -1,4 +1,4 @@
-import type { NodeStatus, RequirementSummary, StageProgress, StageStatus, StewardEntitySnapshot, StewardStageStatus, StewardTone } from '@taktflow/core'
+import type { NodeStatus, RequirementSummary, StageProgress, StageStatus, StewardEntitySnapshot, StewardStageStatus, StewardTone } from '@meshonal/core'
 
 const STAGE: Record<StageStatus, StewardStageStatus> = { todo: 'todo', running: 'running', done: 'done', failed: 'failed', waiting_human: 'waiting' }
 const NODE_WORD: Partial<Record<NodeStatus, string>> = { running: '在跑', waiting_human: '等人', failed: '失败', blocked: '阻塞', stale: '已过期' }

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { FileText, UserRoundPen } from 'lucide-react'
-import type { Lesson } from '@taktflow/core'
+import type { Lesson } from '@meshonal/core'
 import { useSource } from '../../api'
 import { StatusBadge, toast } from '../../components/ui'
 import { fmtRelative } from '../../lib/format'

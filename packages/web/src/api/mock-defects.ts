@@ -1,4 +1,4 @@
-import type { Actor, DefectAttribution, DefectConfirmRequest, DefectDetail, DefectMergeSuggestion, DefectReportRequest, DefectUpdateRequest, EvalCase, EvalTarget, MissDecisionRequest, Observation } from '@taktflow/core'
+import type { Actor, DefectAttribution, DefectConfirmRequest, DefectDetail, DefectMergeSuggestion, DefectReportRequest, DefectUpdateRequest, EvalCase, EvalTarget, MissDecisionRequest, Observation } from '@meshonal/core'
 import { D1_CHECKPOINTS, seedM5Defects, seedMergeSuggestions, seedObservations } from './mock-defects-m5'
 import { WF } from './mock-eval-scorecards'
 

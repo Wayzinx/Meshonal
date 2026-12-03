@@ -1,4 +1,4 @@
-import type { KnowledgeSource } from '@taktflow/core'
+import type { KnowledgeSource } from '@meshonal/core'
 
 export function createCodeGraphSource(): KnowledgeSource {
   return {

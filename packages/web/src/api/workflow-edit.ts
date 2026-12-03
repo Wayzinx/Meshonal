@@ -5,7 +5,7 @@
  * - removeNode 同时从其他节点的 needs 里去掉它；
  * - moveNode 的 parent 为 undefined 表示留在原容器，null 表示移到顶层。
  */
-import type { EditableNode, EditableValue, EditableWorkflow, WorkflowEdit } from '@taktflow/core'
+import type { EditableNode, EditableValue, EditableWorkflow, WorkflowEdit } from '@meshonal/core'
 
 export const lit = (value: unknown): EditableValue => ({ kind: 'literal', value })
 export const code = (text: string): EditableValue => ({ kind: 'code', code: text })

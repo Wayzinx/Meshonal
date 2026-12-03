@@ -1,6 +1,6 @@
 import type { CSSProperties } from 'react'
 import { Activity, Lightbulb } from 'lucide-react'
-import type { ProductMetric } from '@taktflow/core'
+import type { ProductMetric } from '@meshonal/core'
 import { useAsync } from '../../api'
 import { CountUp, Drawer, EmptyState, ErrorState, SkeletonCard, useStagger } from '../../components/ui'
 import { askSteward } from '../../lib/ui-store'

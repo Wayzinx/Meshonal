@@ -107,7 +107,7 @@
    - 确定性校验：
      - T3 的改动面两两路径相交（glob 静态前缀互为前缀）→ 降 T2，写进 `adjustments`；
      - 模型给的 workflow 不支持该档（`tiers` 存在且不含）→ 改选；
-     - 选择顺序：模型指定且支持 → 第一个 `tiers` 含该档的 → `config.route.defaultWorkflow` → `taktflow-standard` → 第一个。
+     - 选择顺序：模型指定且支持 → 第一个 `tiers` 含该档的 → `config.route.defaultWorkflow` → `meshonal-standard` → 第一个。
    - `gates` 为所选流程里 gate / review / human 节点的标题，`roles` 为去重角色。
    - 没有模型时用启发式：hint / 需求标题里出现的顶层目录或仓库数 ≤1 → T1，出现 diff 块或"只改 / 改成"一类明确指令 → T0，多个 → T2。
    - `override` 写入 `overridden`。
@@ -216,11 +216,11 @@
    - 成员修改：请求体兼容 `SpaceMember[]` 与 `{ members, reason }`，reason 进空间审计；
    - 根 vitest 配置纳入 `packages/web/src/**/*.test.ts`。
 3. **CLI**：
-   - `takt route <REQ> [--hint ..] [--tier T1 --reason ..]`；
-   - `takt run <workflow|auto> --req <REQ> [--budget-tokens N --budget-minutes N]`；
-   - `takt cmd ls`、`takt cmd <id> --input '<json>' [--reason ..]`；
-   - `takt lessons ls|show|retire|activate`；
-   - `takt review dispose <run> <node> <groupKey> --state resolved|dismissed|open --reason ..`；
+   - `meshonal route <REQ> [--hint ..] [--tier T1 --reason ..]`；
+   - `meshonal run <workflow|auto> --req <REQ> [--budget-tokens N --budget-minutes N]`；
+   - `meshonal cmd ls`、`meshonal cmd <id> --input '<json>' [--reason ..]`；
+   - `meshonal lessons ls|show|retire|activate`；
+   - `meshonal review dispose <run> <node> <groupKey> --state resolved|dismissed|open --reason ..`；
    - 运行结束后调用 `learnFromRun`；
    - `config.lessons.enabled !== false` 时创建 LessonStore 与 LessonRecall 并传给引擎（目录 `knowledge/lessons`）。
 4. **模板**：
@@ -229,12 +229,12 @@
      - 实现（dev，repo，completion）；
      - 代码评审（reviewer ≠ dev，maxRounds 2）；
      - 交付校验（gate：测试命令 + acceptance）。
-   - `taktflow-standard.workflow.ts`：
+   - `meshonal-standard.workflow.ts`：
      - 元数据：tiers `['T2','T3']`、useWhen、leadInstructions、dynamicRules；
      - 关键节点：goal、owner（pm / rd / qa）、completion；
      - 准出前加交付校验门禁（acceptance，role `verifier`）；
      - `templates/agents/verifier.md` 新角色。
-   - 保持可视化编辑的受限子集（`takt workflow lint` 通过）。
+   - 保持可视化编辑的受限子集（`meshonal workflow lint` 通过）。
 5. **示例与演示**：更新 `examples/*/mock*.json` 适配完成标准与新节点；演示断言补充：
    - `demo:standard`：评审修订编号（打回后为修订 2 第 1 轮）、facets、`node.checks`、交付校验、quality 度量；
    - `demo:chat`：`@lead` 用 `auto` 启动，出现路由卡与 `route.decided`；Lead 的状态变化；
@@ -245,8 +245,8 @@
 - `npm run typecheck`；
 - `npx vitest run`；
 - `npm run demo`、`npm run demo:standard`、`npm run demo:chat`、`npm run demo:quick`；
-- `npm run takt -- serve --spaces examples --port 4872` 后用 curl 验证新路由的返回结构；
-- `npm run takt -- workflow lint taktflow-standard --project examples/standard-delivery`（或等价命令）无 error。
+- `npm run meshonal -- serve --spaces examples --port 4872` 后用 curl 验证新路由的返回结构；
+- `npm run meshonal -- workflow lint meshonal-standard --project examples/standard-delivery`（或等价命令）无 error。
 
 ---
 
@@ -331,7 +331,7 @@
 | `npm run demo:chat` | 通过 |
 | `npm run demo:quick` | 通过；重复失败抑制、人工再试及最终交付校验均通过 |
 
-启动 `npm run takt -- serve --spaces examples --port 4872` 后，对 hello-delivery 使用 curl 实测：
+启动 `npm run meshonal -- serve --spaces examples --port 4872` 后，对 hello-delivery 使用 curl 实测：
 
 - 无请求头时，`GET /api/s/hello-delivery/me` 返回 `id=web`、`member.role=owner`。
 - 带 `x-takt-user: demo-owner` 时，`/me` 返回同名身份、`member.role=owner`。
@@ -382,7 +382,7 @@
 
 新增正式入口测试覆盖全部 10 条 HTTP 路由、共享命令真实执行、CLI 参数与子命令、CLI 后台任务等待、重复归因失败、Lead 只读查询、节点配方、人工确认后的回归用例与成绩单回读。没有只用注册函数的孤立测试代替入口验收。
 
-按要求启动 `npm run takt -- serve --spaces examples --port 4872`，使用 curl 验证：
+按要求启动 `npm run meshonal -- serve --spaces examples --port 4872`，使用 curl 验证：
 
 - `/api/spaces`。
 - `/api/s/standard-delivery/project`、`/commands`、`/lessons`、`/me`、`/eval/scorecards`；共享命令目录包含全部 6 个 eval / defect 命令。

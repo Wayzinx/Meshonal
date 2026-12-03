@@ -120,7 +120,7 @@
 
 ## 验收
 
-- `npx tsc -p packages/web --noEmit`、`npx vitest run packages/web`、`npm run motion:audit -w @taktflow/web` 通过。
+- `npx tsc -p packages/web --noEmit`、`npx vitest run packages/web`、`npm run motion:audit -w @meshonal/web` 通过。
 - 浏览器里逐项检查：
   - 深色 / 浅色、reduced-motion、760px 宽度（无横向滚动）；
   - M3 旧运行（没有新字段）各页正常。

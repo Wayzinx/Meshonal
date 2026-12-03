@@ -1,5 +1,5 @@
 import { FolderTree, Info, ShieldCheck, Users } from 'lucide-react'
-import type { Actor, RouteDecision } from '@taktflow/core'
+import type { Actor, RouteDecision } from '@meshonal/core'
 import { TIER_LABEL, TierGlyph } from './tier-glyph'
 
 export function actorName(a: Actor): string {

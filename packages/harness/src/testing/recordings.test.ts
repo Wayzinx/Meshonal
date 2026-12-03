@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { HarnessEvent } from '@taktflow/core'
+import type { HarnessEvent } from '@meshonal/core'
 import { createClaudeCodeParser } from '../claude-code.js'
 import { createCodexParser } from '../codex.js'
 import { createDshParser } from '../dsh.js'
@@ -17,7 +17,7 @@ const codexRecording = `{"type":"thread.started","thread_id":"recorded-id"}
 {"type":"item.completed","item":{"id":"recorded-id","type":"error","message":"[recorded text omitted]"}}
 {"type":"item.completed","item":{"id":"recorded-id","type":"error","message":"[recorded text omitted]"}}
 {"type":"turn.started"}
-{"type":"item.completed","item":{"id":"recorded-id","type":"agent_message","text":"TAKTFLOW_HARNESS_PROBE_OK"}}
+{"type":"item.completed","item":{"id":"recorded-id","type":"agent_message","text":"MESHONAL_HARNESS_PROBE_OK"}}
 {"type":"turn.completed","usage":{"input_tokens":13799,"cached_input_tokens":13440,"cache_write_input_tokens":0,"output_tokens":14,"reasoning_output_tokens":0}}`
 
 // 来源：../dsh.test.ts recordedFixture
@@ -46,7 +46,7 @@ describe('2026-11-04 历史脱敏实录回放（非本次 CLI 在线执行）', 
     const parser = createCodexParser(event => events.push(event))
     codexRecording.split('\n').forEach(line => parser.onLine(line))
     expect(parser.result()).toMatchObject({ ok: true, sessionId: 'recorded-id',
-      finalText: 'TAKTFLOW_HARNESS_PROBE_OK', usage: { inputTokens: 13799, outputTokens: 14, cachedTokens: 13440 } })
+      finalText: 'MESHONAL_HARNESS_PROBE_OK', usage: { inputTokens: 13799, outputTokens: 14, cachedTokens: 13440 } })
     expect(parser.result().error).toBeUndefined()
     expect(events.filter(event => event.type === 'message' && event.role === 'system'
       && event.text.includes('"type":"error"'))).toHaveLength(2)

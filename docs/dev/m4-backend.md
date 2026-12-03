@@ -82,7 +82,7 @@
      - 名称去空白、忽略大小写后，不能和活动空间重复。违反以上任一条返回 409，并给出原因。
      - 起点模板：
        - `blank`：只有配置文件和目录骨架；
-       - `standard`：角色、`taktflow-standard`、`quick-fix`；
+       - `standard`：角色、`meshonal-standard`、`quick-fix`；
        - `quick`：只有 `quick-fix` 和需要的角色。
        - 把 cli `init.ts` 里复制模板的逻辑移到 server 的 `initSpace(dir, template)`，cli 改为调用它。
      - `copyFrom` 时，按 `parts` 从源空间复制：
@@ -118,7 +118,7 @@
    - 支持两种写法：
      - `export default { ... }` 对象字面量；
      - `const x = {...}; export default x`。
-   - 两种都改写为 `export default defineWorkflow({...})`，并在 `@taktflow/core` 的 import 里补上 `defineWorkflow`；没有这条 import 就新建。其他 import 和注释保持不变。
+   - 两种都改写为 `export default defineWorkflow({...})`，并在 `@meshonal/core` 的 import 里补上 `defineWorkflow`；没有这条 import 就新建。其他 import 和注释保持不变。
    - 已经是 `defineWorkflow` 写法的，返回 `ok: false`，原因写"已是可编辑写法"。
    - 改写后必须能被现有的 `parse` 解析通过，否则返回 `ok: false` 并附上诊断。
    - 路由 `POST /api/workflows/:id/convert`：
@@ -128,7 +128,7 @@
    - `requirement.update`、`requirement.archive`、`requirement.restore`：`write`。
    - `workflow.edit`：输入 `workflowId, baseRev, edits`，走 workflow store 的 edit；`write`，`maintainer`。
    - `workflow.convert`：输入 `workflowId`；`write`，`maintainer`。
-   - `workflow.create`：输入 `workflowId, title?, template?(blank|taktflow-standard|quick-fix), edits?`，写 `workflows/<id>.workflow.ts` 并登记到 `config.workflows`，校验不过就撤回；`write`，`maintainer`。管家撤销走内部命令 `steward.workflow.remove`。
+   - `workflow.create`：输入 `workflowId, title?, template?(blank|meshonal-standard|quick-fix), edits?`，写 `workflows/<id>.workflow.ts` 并登记到 `config.workflows`，校验不过就撤回；`write`，`maintainer`。管家撤销走内部命令 `steward.workflow.remove`。
    - `file.write`：写空间内文件。
      - 输入 `path, content, baseHash?`；
      - 只允许写 `agents/**`、`skills/**`、`knowledge/**/*.{md,json}`、`workflows/*.layout.json`；
@@ -140,10 +140,10 @@
      - 结果复用现有的 `members()` / `repoBinding()` 做校验；
      - 风险级别 `write`，`maintainer`。
 6. **CLI**：
-   - `takt req new` 增加选项：`--desc`、`--desc-file`、`--workflow`、`--start`、`--due`；
-   - 新增 `takt req edit <REQ> [--title] [--desc] [--due] [--owner]`、`takt req archive|restore|rm <REQ>`；
-   - 新增 `takt space new <id> --name <名称> [--template blank|standard|quick] [--from <空间> --parts a,b] [--color]`，需要 `--spaces`；
-   - 新增 `takt space archive|restore|rm <id>`、`takt workflow convert <id> [--dry-run]`。
+   - `meshonal req new` 增加选项：`--desc`、`--desc-file`、`--workflow`、`--start`、`--due`；
+   - 新增 `meshonal req edit <REQ> [--title] [--desc] [--due] [--owner]`、`meshonal req archive|restore|rm <REQ>`；
+   - 新增 `meshonal space new <id> --name <名称> [--template blank|standard|quick] [--from <空间> --parts a,b] [--color]`，需要 `--spaces`；
+   - 新增 `meshonal space archive|restore|rm <id>`、`meshonal workflow convert <id> [--dry-run]`。
 7. **示例修复**：
    - `demo-chat.ts` 生成的 `chat-auto.workflow.ts` 改用 `defineWorkflow` 写法；
    - `demo-quick.ts` 的项目名改为"快速修复示例"，避免与 standard 同名。
@@ -159,7 +159,7 @@
 - `npx tsc -b packages/core packages/server packages/cli packages/workflow-source`；
 - `npx vitest run packages/core/src/store packages/core/src/commands packages/server packages/cli packages/workflow-source`；
 - `npm run demo`、`npm run demo:chat`、`npm run demo:quick`；
-- 把 `examples` 复制到 `/tmp/takt-m4-crud`，后台启动 `npm run takt -- serve --spaces /tmp/takt-m4-crud --port 4881`，然后用 curl 依次验证：
+- 把 `examples` 复制到 `/tmp/takt-m4-crud`，后台启动 `npm run meshonal -- serve --spaces /tmp/takt-m4-crud --port 4881`，然后用 curl 依次验证：
   1. `/api/server`；
   2. `POST /api/spaces` 新建空间；
   3. 在新空间里 `POST /api/s/<新空间>/requirements`，带 `start: false`；
@@ -328,9 +328,9 @@
     - 用户身份用 `x-takt-user`，和 `/api/me` 的取法一致；
     - steward-routes 里根据 server 现有的多空间注册表构造 `StewardDeps`。`chat` 先不接（m4-integrate 接）；`serverCommands` 用 m4-crud 的 `createServerCommandRegistry`。如果它还没写好，先通过参数注入。
 11. **CLI**（`--spaces` 或 `--project`）：
-    - `takt steward ask "<文本>" [--thread id] [--space id]`：打印回答、引用和提案；
-    - `takt steward risks [--space]`、`takt steward digest`、`takt steward proposals`；
-    - `takt steward approve|reject|undo <id>`。
+    - `meshonal steward ask "<文本>" [--thread id] [--space id]`：打印回答、引用和提案；
+    - `meshonal steward risks [--space]`、`meshonal steward digest`、`meshonal steward proposals`；
+    - `meshonal steward approve|reject|undo <id>`。
 12. **角色档案**（`templates/agents/steward.md`）应写明以下规则：
     - 只根据工具结果陈述事实，每句事实都要带 `[n]`；
     - 写操作一律通过 `propose`；
@@ -469,7 +469,7 @@
    - `harness.ts`：
      - 有 `stores.kb` 时，用 `stores.kb.route(query, { role, bases: spec.bases })` 做预取。
      - 发出带新字段的 `knowledge.query` 事件，`via` 为 `'prefetch'`。
-     - `mode` 为 `tool` 或 `both` 时，在 prompt 末尾加"知识库"一段：列出可用的库（id、名称、描述、intents），以及 `takt kb query "<问题>" --base <id>` 的用法。
+     - `mode` 为 `tool` 或 `both` 时，在 prompt 末尾加"知识库"一段：列出可用的库（id、名称、描述、intents），以及 `meshonal kb query "<问题>" --base <id>` 的用法。
      - 没有 `stores.kb` 时，保持旧逻辑不变。
    - `execution.ts`：节点结束时，从 `queries.jsonl` 和本次预取里找出属于该节点的查询。检查输出产物的内容是否包含命中的 ref；包含就发出 `knowledge.used` 事件，并在 `queries.jsonl` 里追加一行 `used`。
 6. **迁移**：`POST /api/knowledge/migrate` 把旧的 `config.knowledge` 条目转成新知识库。
@@ -488,17 +488,17 @@
      - 写命令：`knowledge.create`、`knowledge.update`、`knowledge.build`、`knowledge.publish`、`knowledge.bind`；
      - 只读命令：`knowledge.query`、`knowledge.list`。
 8. **CLI**（`kb.ts`）：
-   - `takt kb ls`；
-   - `takt kb new --kind --name [--config <json文件>]`；
-   - `takt kb upload <id> <文件...>`；
-   - `takt kb build <id> [--wait]`；
-   - `takt kb query "<文本>" [--base id] [--intent] [--top]`：
+   - `meshonal kb ls`；
+   - `meshonal kb new --kind --name [--config <json文件>]`；
+   - `meshonal kb upload <id> <文件...>`；
+   - `meshonal kb build <id> [--wait]`；
+   - `meshonal kb query "<文本>" [--base id] [--intent] [--top]`：
      - 设置了环境变量 `TAKT_RUN_ID` / `TAKT_NODE_ID` 时记为 `via: 'tool'`；
      - 输出简洁、Agent 易读的文本；`--json` 时输出 JSON。
-   - `takt kb publish <id> [--force --reason]`；
-   - `takt kb bind <id> [--off]`；
-   - `takt kb migrate [--dry-run]`；
-   - `takt kb secret set <名字>`：从 stdin 读取值。
+   - `meshonal kb publish <id> [--force --reason]`；
+   - `meshonal kb bind <id> [--off]`；
+   - `meshonal kb migrate [--dry-run]`；
+   - `meshonal kb secret set <名字>`：从 stdin 读取值。
 9. **评测桩**：`eval/index.ts` 导出以下函数，签名按 `KnowledgeStore` 里对应的方法，加上 `deps` 参数：
    - `synthesizeCases`、`harvestCases`、`runEval`、`publishGate`。
 
@@ -623,7 +623,7 @@
    - `npm run typecheck`；
    - `npx vitest run`；
    - `npm run demo`、`npm run demo:standard`、`npm run demo:chat`、`npm run demo:quick`、`npm run demo:steward`；
-   - 把 `examples` 复制到 `/tmp/takt-m4-int`，后台启动 `npm run takt -- serve --spaces /tmp/takt-m4-int --port 4882`，用 curl 依次走一遍：
+   - 把 `examples` 复制到 `/tmp/takt-m4-int`，后台启动 `npm run meshonal -- serve --spaces /tmp/takt-m4-int --port 4882`，用 curl 依次走一遍：
      - `/api/server`；
      - 新建空间；
      - 在空间里新建需求；

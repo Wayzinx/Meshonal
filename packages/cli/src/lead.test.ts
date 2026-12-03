@@ -4,8 +4,8 @@ import { createServer as createTcpServer, type AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
-import { createEngine, initProject, openProject, snapshotWorkflow, taskWorkflow } from '@taktflow/core'
-import { createServer, workflowStore, type RunningServer } from '@taktflow/server'
+import { createEngine, initProject, openProject, snapshotWorkflow, taskWorkflow } from '@meshonal/core'
+import { createServer, workflowStore, type RunningServer } from '@meshonal/server'
 import { main } from './index.js'
 import { createProjectLead } from './lead.js'
 import { loadRuntime } from './project.js'
@@ -40,7 +40,7 @@ async function cli(root: string, args: string[]) {
   finally { spy.mockRestore() }
 }
 
-it.each([false, true])('takt resume 临时任务仍等待执行结束，输出最终状态和退出码；失败=%s', async fail => {
+it.each([false, true])('meshonal resume 临时任务仍等待执行结束，输出最终状态和退出码；失败=%s', async fail => {
   const { stores, req } = await fixture([{ match: { role: 'pm' }, ...(fail ? { fail: '模拟执行失败' } : { writes: { '{{workspace}}/spec/prd.md': '恢复后的 PRD' }, finalText: '完成' }) }])
   const context = await loadRuntime(stores.projectDir)
   const spec = { role: 'pm', title: '补写 PRD', instructions: '写 PRD', outputs: [{ path: 'spec/prd.md', kind: 'spec' as const }], review: false as const }
@@ -75,7 +75,7 @@ it('chat post 在进程内触发 Lead，等待临时任务落盘，普通消息�
 })
 
 it('HTTP 群聊提案经人工审批通过 workflow-source 应用，并保留作者、审批人和哈希链', async () => {
-  const source = `import { defineWorkflow, script } from '@taktflow/core'\nexport default defineWorkflow({ id: 'sample', title: '旧标题', version: '1', stages: [], nodes: [script({ id: 'work', title: '工作', run: async () => {} })] })\n`
+  const source = `import { defineWorkflow, script } from '@meshonal/core'\nexport default defineWorkflow({ id: 'sample', title: '旧标题', version: '1', stages: [], nodes: [script({ id: 'work', title: '工作', run: async () => {} })] })\n`
   const { stores, req } = await fixture([{ match: { role: 'lead' }, structured: { reply: '提出修改', actions: [{ type: 'propose_workflow_change', workflowId: 'sample', description: '改标题', source: source.replace('旧标题', '新标题') }] } }])
   await writeFile(join(stores.paths.workflows, 'sample.workflow.ts'), source)
   const lead = await createProjectLead(await loadRuntime(stores.projectDir))
@@ -126,7 +126,7 @@ it('serve --spaces 的默认 onLeadMention 为每个空间启动独立 Lead，�
 
 
 it('CLI answer 接上 Lead 提案审批；主流水线阶段不会被群聊回合与临时任务覆盖', async () => {
-  const source = `import { defineWorkflow, script } from '@taktflow/core'\nexport default defineWorkflow({ id: 'sample', title: '旧标题', version: '1', stages: [], nodes: [script({ id: 'work', title: '工作', run: async () => {} })] })\n`
+  const source = `import { defineWorkflow, script } from '@meshonal/core'\nexport default defineWorkflow({ id: 'sample', title: '旧标题', version: '1', stages: [], nodes: [script({ id: 'work', title: '工作', run: async () => {} })] })\n`
   const { stores, req } = await fixture([{ match: { role: 'lead' }, structured: { reply: '提出修改', actions: [
     { type: 'propose_workflow_change', workflowId: 'sample', description: '改标题', source: source.replace('旧标题', '新标题') },
     { type: 'dispatch_task', task: { role: 'pm', title: '产品备注', instructions: '写备注', review: false, outputs: [{ path: 'spec/note.md', kind: 'spec' }] } },

@@ -1,5 +1,5 @@
 import { resolve } from 'node:path'
-import type { AcpHarnessConfig, HarnessAdapter, HarnessCapabilities, HarnessRequest, HarnessResult } from '@taktflow/core'
+import type { AcpHarnessConfig, HarnessAdapter, HarnessCapabilities, HarnessRequest, HarnessResult } from '@meshonal/core'
 import { promptWithInstructions, readProviderApiKey } from '../parse.js'
 import { extractJsonBlock } from '../process.js'
 import { collectSecrets, createRedactor, redactValue } from '../redact.js'
@@ -14,7 +14,7 @@ import { clientRequests } from './requests.js'
 export interface AcpOptions { projectDir?: string; handshakeTimeoutMs?: number; cancelTimeoutMs?: number; cacheMs?: number }
 // npx 启动的 agent 冷启动要解析依赖，负载高时 10 秒不够
 const HANDSHAKE_MS = 30_000
-const CLIENT = { protocolVersion: 1, clientInfo: { name: 'taktflow', version: '0.0.0' },
+const CLIENT = { protocolVersion: 1, clientInfo: { name: 'meshonal', version: '0.0.0' },
   clientCapabilities: { fs: { readTextFile: true, writeTextFile: true }, terminal: false, session: { compaction: {} } } }
 
 export function createAcpHarness(config: AcpHarnessConfig, options: AcpOptions = {}): HarnessAdapter {

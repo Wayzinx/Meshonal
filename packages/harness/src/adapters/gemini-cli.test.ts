@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { HarnessEvent } from '@taktflow/core'
+import type { HarnessEvent } from '@meshonal/core'
 import { createGeminiCliParser } from './gemini-cli.js'
 
 // 按设计表事件名构造的合成样例；未由真实 Gemini CLI 录制。

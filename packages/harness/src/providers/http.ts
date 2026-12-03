@@ -1,5 +1,5 @@
 import { setTimeout as delay } from 'node:timers/promises'
-import type { ProviderConfig } from '@taktflow/core'
+import type { ProviderConfig } from '@meshonal/core'
 
 export interface ProviderHttpOptions {
   timeoutMs?: number

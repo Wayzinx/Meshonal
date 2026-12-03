@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { ArrowRight, ArrowUpRight, Check, ChevronDown, ChevronRight, Clock, CornerDownLeft, FileClock, Gauge, GitBranch, History, Lightbulb, MessageSquareText, PencilLine, RefreshCcwDot, ShieldAlert, Sparkles, TriangleAlert, Undo2, UserRound, UserRoundCheck, Workflow, X } from 'lucide-react'
-import type { AttentionItem, AttentionTraceStep } from '@taktflow/core'
+import type { AttentionItem, AttentionTraceStep } from '@meshonal/core'
 import { invalidate, useAsync, useSource } from '../api'
 import { actorName, fmtDuration, fmtRelative, fmtTokens, tidyText } from '../lib/format'
 import { Link, navigate, useSpaceHref } from '../lib/router'
@@ -480,7 +480,7 @@ export function AttentionCard({ item, reqTitle, compact, fallback }: { item: Att
           <div className="att-actions end">
             {/* 选项原文要给 workflow 的条件做精确比较，说明（修复 MR、部署信息）单独走 note，下游节点在人工决策里能读到 */}
             {!compact && <input className="input" placeholder="备注（可选，下游节点能看到，如修复 MR / 部署信息）" value={text} onChange={(e) => setText(e.target.value)} />}
-            {/* 编码与 CLI `takt answer --choice` 一致：decision 固定为 'choice'，answer 是选中的选项原文 */}
+            {/* 编码与 CLI `meshonal answer --choice` 一致：decision 固定为 'choice'，answer 是选中的选项原文 */}
             <button className="btn btn-sm btn-primary" disabled={busy || !choice} onClick={() => choice && submit({ decision: 'choice', answer: choice, ...(text.trim() ? { note: text.trim() } : {}) }, '已裁决')}>
               提交裁决
             </button>

@@ -1,4 +1,4 @@
-import type { ExternalLink, RunBudget } from '@taktflow/core'
+import type { ExternalLink, RunBudget } from '@meshonal/core'
 import { currentSpaceId } from '../../lib/space'
 
 /** 新建需求对话框里的全部可编辑内容（也是本地草稿的形状）。 */

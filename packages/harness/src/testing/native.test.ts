@@ -1,4 +1,4 @@
-import type { ChatResponse, HarnessAdapter, ModelProvider } from '@taktflow/core'
+import type { ChatResponse, HarnessAdapter, ModelProvider } from '@meshonal/core'
 import { createNativeHarness } from '../native/index.js'
 import { runHarnessConformance, type ConformanceFixtures } from './conformance.js'
 

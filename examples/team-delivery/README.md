@@ -17,11 +17,11 @@
 ```bash
 npm ci
 npm run build
-npm run takt -- init ./spaces/shop --layout space --name '商城研发'
+npm run meshonal -- init ./spaces/shop --layout space --name '商城研发'
 cp examples/team-delivery/team-delivery.workflow.ts ./spaces/shop/workflows/
 ```
 
-新初始化的空间可直接导入工作流里的 `@taktflow/server`。老空间如果在仓库外，需在其 workflow 目录的 `node_modules/@taktflow/` 里补上指向本构建 `packages/server` 的链接（与已有的 core 链接同级）。旧布局的 workflow 目录一般是 `.takt/workflows`。
+新初始化的空间可直接导入工作流里的 `@meshonal/server`。老空间如果在仓库外，需在其 workflow 目录的 `node_modules/@meshonal/` 里补上指向本构建 `packages/server` 的链接（与已有的 core 链接同级）。旧布局的 workflow 目录一般是 `.takt/workflows`。
 
 「聊天」使用空间配置中 `steward.harness.model` 指定的模型别名，该别名应关联已配置的 `openai-chat` provider。单独使用工作流或 Worker 可以跳过这项设置。
 
@@ -40,7 +40,7 @@ cp examples/team-delivery/team-delivery.workflow.ts ./spaces/shop/workflows/
 
 ## 通过配置登记执行节点
 
-运维也可以通过环境变量预登记节点。对于实现 Taktflow Worker 协议的外部 Agent，可在登记项中指定其实际 harness 名称。已登记节点会显示在「设备与 Agent」，其凭据由运维管理。
+运维也可以通过环境变量预登记节点。对于实现 Meshonal Worker 协议的外部 Agent，可在登记项中指定其实际 harness 名称。已登记节点会显示在「设备与 Agent」，其凭据由运维管理。
 
 为每个 Worker 生成独立的随机 token，例如用 `openssl rand -hex 32`。将登记表保存在代码库以外、仅运维账号可读的 JSON 文件中。把示例里的占位值换成实际 token。
 
@@ -52,14 +52,14 @@ cp examples/team-delivery/team-delivery.workflow.ts ./spaces/shop/workflows/
 ```
 
 ```bash
-TAKT_TEAM_NODES="$(cat /path/to/team-nodes.json)" npm run takt -- serve --spaces ./spaces
+TAKT_TEAM_NODES="$(cat /path/to/team-nodes.json)" npm run meshonal -- serve --spaces ./spaces
 ```
 
 Hub 默认监听本机 4870。访问 `/s/shop/solo` 即可进入空间管家。旧的 `/s/shop/team` 链接会打开「空间讨论」。环境变量登记表在启动时读取，改动后重启 Hub；通过设备页生成的 Link 配对即时生效。
 
 ## 在开发机上运行 Worker
 
-Mac 或 Linux 开发机需要同版本的 Taktflow 构建、已登录的 Codex CLI，以及准备好代码基线的独立工作目录。安装的 Codex 版本需要支持 `exec --ephemeral --ignore-user-config --ignore-rules`。Worker 只需出站连接。把本机的 token 单独存入权限为 0600 的文件。
+Mac 或 Linux 开发机需要同版本的 Meshonal 构建、已登录的 Codex CLI，以及准备好代码基线的独立工作目录。安装的 Codex 版本需要支持 `exec --ephemeral --ignore-user-config --ignore-rules`。Worker 只需出站连接。把本机的 token 单独存入权限为 0600 的文件。
 
 若从开发机通过 SSH 连接受信任的 Hub，可先建立隧道，再在另一终端运行 Worker。若使用 TLS 反向代理，则把 Worker 地址换成代理的 HTTPS 地址，并只向节点开放 `/api/team-worker/`，由同机代理连接 Hub 的回环地址。
 
@@ -93,10 +93,10 @@ node packages/cli/dist/index.js worker \
 
 ## 部署与数据边界
 
-Web 端沿用 Taktflow 的成员身份机制。本机「我是」选择器和请求头仅适用于受信环境。多人网络部署需要在入口验证用户身份、覆盖客户端的 `X-Takt-User`、限制成员可访问的空间与旧版 API，并阻止绕过网关直连后台。登录、邀请邮件和 SSO 由部署方接入。SSH 转发整个服务端口的账号也应是受信任的运维人员。
+Web 端沿用 Meshonal 的成员身份机制。本机「我是」选择器和请求头仅适用于受信环境。多人网络部署需要在入口验证用户身份、覆盖客户端的 `X-Takt-User`、限制成员可访问的空间与旧版 API，并阻止绕过网关直连后台。登录、邀请邮件和 SSO 由部署方接入。SSH 转发整个服务端口的账号也应是受信任的运维人员。
 
 管家会话保存在空间的 `.takt/space-steward/`，空间讨论记录保存在 `.takt/chat/.team-room.json`，Worker 和作业状态保存在 `.takt/runs/.team-hub/state.json`。请随空间一起备份。首版采用单 Hub 和文件存储，适用于受信任的小团队。
 
 设备页生成配对码、开发机主动连 Hub 的流程参考 Collie；在设备上独立运行 Link 的方式参考 Persona。项目空间决定成员、节点、任务与审批的归属。[Collie 设备配对](https://github.com/lihuanyu0w0/collie/blob/cf5d1287f5358c5631ef5982111b1f06184f6a2f/README.md) · [Persona Link](https://github.com/nwverse/persona/blob/009f5c061f6dffa1000aefdd87039413089456f2/docs/operations/link.md)
 
-将工作计划、机器占用和真实执行状态分开记录的设计参考 Persona。需求、审批和审计继续使用 Taktflow 已有模型。[Collie 节点](https://github.com/lihuanyu0w0/collie/blob/cf5d1287f5358c5631ef5982111b1f06184f6a2f/internal/collie/node.go) · [Persona 调度](https://github.com/nwverse/persona/blob/009f5c061f6dffa1000aefdd87039413089456f2/server/internal/assistant/admission.go)
+将工作计划、机器占用和真实执行状态分开记录的设计参考 Persona。需求、审批和审计继续使用 Meshonal 已有模型。[Collie 节点](https://github.com/lihuanyu0w0/collie/blob/cf5d1287f5358c5631ef5982111b1f06184f6a2f/internal/collie/node.go) · [Persona 调度](https://github.com/nwverse/persona/blob/009f5c061f6dffa1000aefdd87039413089456f2/server/internal/assistant/admission.go)

@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { Archive, ArrowUpRight, Ban, CalendarClock, Play, Plus } from 'lucide-react'
-import type { RequirementDetail, RequirementUpdateRequest } from '@taktflow/core'
+import type { RequirementDetail, RequirementUpdateRequest } from '@meshonal/core'
 import { invalidate, useAsync, useSource } from '../../api'
 import { LinkEditor } from '../../components/requirement-create/links'
 import { DuePicker } from '../../components/requirement-create/tags'

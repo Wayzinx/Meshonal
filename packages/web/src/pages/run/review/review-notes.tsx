@@ -1,5 +1,5 @@
 import { Undo2, Unplug } from 'lucide-react'
-import type { EventPayloads } from '@taktflow/core'
+import type { EventPayloads } from '@meshonal/core'
 import { exhaustedRule, type ReviewConfig } from './review-meta'
 import { reworkReason } from './round-timeline'
 

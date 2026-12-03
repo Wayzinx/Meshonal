@@ -1,5 +1,5 @@
 import type { CSSProperties } from 'react'
-import type { RunSpark } from '@taktflow/core'
+import type { RunSpark } from '@meshonal/core'
 import { fmtRelative, fmtTokens } from '../../lib/format'
 import { RUN_STATUS } from '../../lib/status'
 

@@ -1,8 +1,8 @@
 import { harnessAvailability } from './harness-availability.js'
 import { providerRequest, listProviderModels } from './provider-request.js'
 import { testPairing } from './pairing-test.js'
-import { type ProviderBridge, type HarnessAdapter, type RuntimeTestRequest, type RuntimeTestResult, type TaktConfig } from '@taktflow/core'
-import { providerConfig, collectSecrets, createRedactor } from '@taktflow/harness'
+import { type ProviderBridge, type HarnessAdapter, type RuntimeTestRequest, type RuntimeTestResult, type TaktConfig } from '@meshonal/core'
+import { providerConfig, collectSecrets, createRedactor } from '@meshonal/harness'
 import { HttpError } from './http.js'
 
 export async function testRuntime(config: TaktConfig, request: RuntimeTestRequest,

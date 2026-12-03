@@ -3,7 +3,7 @@ import * as fs from 'node:fs/promises'
 import * as childProcess from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { HarnessRequest } from '@taktflow/core'
+import type { HarnessRequest } from '@meshonal/core'
 import { extractJsonBlock, finalizeResult, runProcess } from './process.js'
 import type { ProcessOptions } from './process.js'
 

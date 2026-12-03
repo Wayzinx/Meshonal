@@ -13,7 +13,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
 PROJECT="examples/hello-delivery"
 EXAMPLE="$ROOT/$PROJECT"
-TAKT=(npx tsx packages/cli/src/index.ts --project "$PROJECT")
+MESHONAL=(npx tsx packages/cli/src/index.ts --project "$PROJECT")
 REQ=REQ-001
 
 clean_generated() {
@@ -36,26 +36,26 @@ echo "==> 恢复带缺陷的 src/greet.js"
 restore_bug
 
 echo "==> 创建需求"
-"${TAKT[@]}" req new "问候语支持空名字"
+"${MESHONAL[@]}" req new "问候语支持空名字"
 
 echo "==> 导入 PRD"
-"${TAKT[@]}" ws put "$REQ" inputs/prd.md "$EXAMPLE/fixtures/prd.md" --kind input --reason "演示物料"
+"${MESHONAL[@]}" ws put "$REQ" inputs/prd.md "$EXAMPLE/fixtures/prd.md" --kind input --reason "演示物料"
 
 TMP="$(mktemp -d)"
 cleanup_tmp() { rm -rf "$TMP"; }
 trap 'cleanup_tmp; restore_bug' EXIT
 
 echo "==> 运行 sdlc（mock harness，自动通过人工节点）"
-"${TAKT[@]}" --json run sdlc --req "$REQ" --harness mock --auto-approve > "$TMP/run.json"
+"${MESHONAL[@]}" --json run sdlc --req "$REQ" --harness mock --auto-approve > "$TMP/run.json"
 
 RUN_ID="$(node -e 'const fs=require("fs");const run=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));if(!run.runId)throw new Error("run --json 缺少 runId");process.stdout.write(run.runId)' "$TMP/run.json")"
 echo "    运行 ID：$RUN_ID"
 
 echo "==> 校验审计哈希链"
-"${TAKT[@]}" --json audit verify "$RUN_ID" > "$TMP/audit.json"
+"${MESHONAL[@]}" --json audit verify "$RUN_ID" > "$TMP/audit.json"
 
 node --input-type=module - "$EXAMPLE" "$REQ" > "$TMP/metrics.json" <<'NODE'
-import { openProject, createInsights } from '@taktflow/core'
+import { openProject, createInsights } from '@meshonal/core'
 const stores = await openProject(process.argv[2])
 console.log(JSON.stringify(await createInsights(stores).metrics(process.argv[3])))
 NODE
@@ -107,7 +107,7 @@ console.log('\n演示校验全部通过。')
 NODE
 
 echo "==> 需求状态"
-"${TAKT[@]}" status
+"${MESHONAL[@]}" status
 
 echo
 echo "演示执行结束（校验退出码：${CHECK_STATUS}）。运行证据保留在 $PROJECT/.takt/runs/$RUN_ID/。"

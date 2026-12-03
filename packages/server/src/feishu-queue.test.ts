@@ -1,7 +1,7 @@
 import { mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { sha256 } from '@taktflow/core'
+import { sha256 } from '@meshonal/core'
 import { afterEach, expect, test, vi } from 'vitest'
 import { FeishuQueue } from './feishu-queue.js'
 import type { FeishuEnvelope } from './feishu-queue.js'

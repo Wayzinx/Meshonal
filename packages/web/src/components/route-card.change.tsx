@@ -1,6 +1,6 @@
 import { useRef, useState, type KeyboardEvent } from 'react'
 import { Eye, LoaderCircle } from 'lucide-react'
-import type { RouteDecision, Tier } from '@taktflow/core'
+import type { RouteDecision, Tier } from '@meshonal/core'
 import { useSource } from '../api'
 import type { PresenceState } from '../lib/motion'
 import { RouteFacts } from './route-card.facts'

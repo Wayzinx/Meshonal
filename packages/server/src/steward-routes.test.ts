@@ -154,7 +154,7 @@ it('管家提案新建 workflow：带 edits 一次建好节点并预览，批准
   await readFile(join(f.root, 'agents/dev.md'))
 }, 60_000)
 it('M5 重发路由按用户隔离并保留理由，返回正式 replied 回执', async () => {
-  const { openProject, sha256 } = await import('@taktflow/core')
+  const { openProject, sha256 } = await import('@meshonal/core')
   const f = await fixture(async (dir, id, message) => {
     const stores = await openProject(dir)
     await stores.chat.post(id, { author: { type: 'agent', role: 'lead', harness: 'mock' }, kind: 'text', text: '已收到重发', replyTo: message.id, receipt: { status: 'replied' } })

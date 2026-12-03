@@ -1,10 +1,10 @@
 # Harness 一致性测试
 
-在 Vitest 测试文件里从 `@taktflow/harness/testing` 导入。发布包使用编译产物；仓库内测试从 `./index.js` 导入源码，无需先构建 dist。
+在 Vitest 测试文件里从 `@meshonal/harness/testing` 导入。发布包使用编译产物；仓库内测试从 `./index.js` 导入源码，无需先构建 dist。
 
 ```ts
-import { runHarnessConformance, parseHarnessStream } from '@taktflow/harness/testing'
-import type { ConformanceFixtures } from '@taktflow/harness/testing'
+import { runHarnessConformance, parseHarnessStream } from '@meshonal/harness/testing'
+import type { ConformanceFixtures } from '@meshonal/harness/testing'
 import { createMyParser } from './my-parser.js'
 import { fixtures } from './my-fixtures.js'
 

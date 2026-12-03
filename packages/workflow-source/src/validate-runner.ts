@@ -1,6 +1,6 @@
 import { writeSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
-import { defineWorkflow, snapshotWorkflow } from '@taktflow/core'
+import { defineWorkflow, snapshotWorkflow } from '@meshonal/core'
 
 try {
   const module = await import(pathToFileURL(process.argv[2]!).href)

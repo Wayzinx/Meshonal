@@ -1,4 +1,4 @@
-import type { ProviderConfig } from '@taktflow/core'
+import type { ProviderConfig } from '@meshonal/core'
 
 export interface ProviderPreset {
   protocol: ProviderConfig['protocol']

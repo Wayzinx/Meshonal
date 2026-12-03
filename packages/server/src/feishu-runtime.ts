@@ -1,5 +1,5 @@
 import { join } from 'node:path'
-import { openProject, type ProjectStores } from '@taktflow/core'
+import { openProject, type ProjectStores } from '@meshonal/core'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { FeishuBindings } from './feishu-bindings.js'
 import { createFeishuSender, readFeishuCallback, type FeishuApp, type FeishuEvent } from './feishu-wire.js'

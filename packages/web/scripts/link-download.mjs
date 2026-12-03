@@ -2,7 +2,7 @@ import { fileURLToPath } from 'node:url'
 import { build } from 'vite'
 
 const entry = fileURLToPath(new URL('../../cli/src/standalone-link.ts', import.meta.url))
-const name = 'downloads/taktflow-link.mjs'
+const name = 'downloads/meshonal-link.mjs'
 
 // Build from the same client as the CLI. The downloaded file uses only Node built-ins.
 async function bundle() {
@@ -20,7 +20,7 @@ async function bundle() {
 
 export function linkDownload() {
   return {
-    name: 'taktflow-link-download',
+    name: 'meshonal-link-download',
     async generateBundle() {
       this.emitFile({ type: 'asset', fileName: name, source: await bundle() })
     },

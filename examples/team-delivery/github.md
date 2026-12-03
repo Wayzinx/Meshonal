@@ -5,7 +5,7 @@
 ## 连接仓库和空间
 
 1. 给管家准备一个 GitHub 专用用户，为该用户创建限定目标仓库的 fine-grained personal access token，授予 Issues 读写权限。Hub 通过此账号回复原 Issue。[GitHub 令牌说明](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens)
-2. 在 Taktflow 空间设置确认发言人已经是 owner、maintainer 或 member。用下列只读命令查仓库、管家和发言人的 GitHub 数字 ID。成员改登录名后可继续使用已有映射。
+2. 在 Meshonal 空间设置确认发言人已经是 owner、maintainer 或 member。用下列只读命令查仓库、管家和发言人的 GitHub 数字 ID。成员改登录名后可继续使用已有映射。
 
    ```sh
    gh api repos/your-org/shop --jq '.id'
@@ -39,7 +39,7 @@
 | `@takt-bot /workflow delivery 增加订单 CSV 导出` | 创建需求并请求启动指定流程 |
 | `@takt-bot /vibe mac-dev 给导出按钮加加载反馈` | 把任务派给指定在线节点 |
 
-查看聊天回复、需求、运行和作业状态可打开 Taktflow 空间。默认情况下，原 Issue 收到处理回执。管理员确认**私有仓库全体读者都可以阅读空间管家的回复**后，可在该仓库绑定中设置 `privateReplies: true`。Hub 回帖前检查仓库可见性，公开或 internal 仓库始终只收回执。已经发布的回复遵循 GitHub 此后对仓库和读者权限的更改。
+查看聊天回复、需求、运行和作业状态可打开 Meshonal 空间。默认情况下，原 Issue 收到处理回执。管理员确认**私有仓库全体读者都可以阅读空间管家的回复**后，可在该仓库绑定中设置 `privateReplies: true`。Hub 回帖前检查仓库可见性，公开或 internal 仓库始终只收回执。已经发布的回复遵循 GitHub 此后对仓库和读者权限的更改。
 
 管家处理新建评论。修改任务时请另发一条新评论。PR 讨论、引用中的 @、机器人的回复和未映射成员的发言会被忽略。Webhooks 页的 **Recent Deliveries** 可查看签名或配置错误。一天内重新投递同一事件会沿用原评论回执。配对测试可使用本地模拟的 GitHub API 运行，不需要仓库凭据。
 

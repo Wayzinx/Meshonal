@@ -2,7 +2,7 @@ import { expect, it } from 'vitest'
 import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { initProject, type AgentProfile, type HarnessAdapter } from '@taktflow/core'
+import { initProject, type AgentProfile, type HarnessAdapter } from '@meshonal/core'
 import { createKnowledgeStore } from '../store/index.js'
 import { createWikiKind } from './llm-wiki.js'
 it('生成 Wiki 创建 task run、独立评审，发布前不写 content', async () => {

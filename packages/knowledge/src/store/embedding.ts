@@ -1,4 +1,4 @@
-import type { KnowledgeKindContext, ProjectStores } from '@taktflow/core'
+import type { KnowledgeKindContext, ProjectStores } from '@meshonal/core'
 export function configuredEmbedding(stores: ProjectStores): KnowledgeKindContext['embed'] {
   const alias = stores.config.knowledgeDefaults?.embeddingModel
   if (!alias) return undefined

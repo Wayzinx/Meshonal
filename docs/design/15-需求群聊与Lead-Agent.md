@@ -48,4 +48,4 @@
 
 ## 外部 IM
 
-`ChatBridge` 接口：`createRoom / invite / post / onMessage`。先实现内置 Web 群聊；飞书、Slack 适配器后续按这个接口接入，消息双向同步，审计以 taktflow 侧为准。
+`ChatBridge` 接口：`createRoom / invite / post / onMessage`。先实现内置 Web 群聊；飞书、Slack 适配器后续按这个接口接入，消息双向同步，审计以 Meshonal 侧为准。

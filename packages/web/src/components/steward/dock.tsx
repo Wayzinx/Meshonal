@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { History, Maximize2, MessageSquarePlus, MessagesSquare } from 'lucide-react'
 import { Bee } from '../mascot'
-import type { StewardContextRef } from '@taktflow/core'
+import type { StewardContextRef } from '@meshonal/core'
 import { useAsync } from '../../api'
 import { Drawer, Menu, useStewardSuggestions, withShortcut } from '../ui'
 import { StatTiles, type Tile } from '../viz'

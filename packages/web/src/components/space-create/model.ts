@@ -1,4 +1,4 @@
-import type { SpaceCreateRequest, SpaceMember, SpaceSummary, SpaceTemplate } from '@taktflow/core'
+import type { SpaceCreateRequest, SpaceMember, SpaceSummary, SpaceTemplate } from '@meshonal/core'
 
 /** 空间色：与 tokens.css 的分类色（--c-1…--c-8 浅色值）+ 品牌橙一致；存成颜色值，切换器与卡片直接用。 */
 export const SPACE_COLORS = [

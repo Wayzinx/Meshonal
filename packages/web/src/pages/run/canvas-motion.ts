@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Edge } from '@xyflow/react'
-import type { GraphNode, RunDetail } from '@taktflow/core'
+import type { GraphNode, RunDetail } from '@meshonal/core'
 import type { FlowNode, Layout } from './dag-layout'
 
 /** 回放把整次运行压到这么长（docs/design/27 §2.1）。 */

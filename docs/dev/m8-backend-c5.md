@@ -4,7 +4,7 @@
 
 **协议**：本轮只改 `Engine.resume(runId, workflow, opts?: { onStarted?: () => void })`（已写好，在 `interfaces.ts`）。不要再改 `packages/core/src/{types,interfaces,api}.ts`。
 
-**通用要求**：中文错误信息、不调用付费模型、不发真实网络请求、三个 demo 不变红。**不要动 `packages/web/`**。本机 4870 端口有 serve，另有一个 `takt resume` 进程在跑真实运行，不要停它们、不要发请求、不要碰 `~/taktflow-playground`。
+**通用要求**：中文错误信息、不调用付费模型、不发真实网络请求、三个 demo 不变红。**不要动 `packages/web/`**。本机 4870 端口有 serve，另有一个 `meshonal resume` 进程在跑真实运行，不要停它们、不要发请求、不要碰 另外保存运行数据的独立目录。
 
 ---
 
@@ -44,7 +44,7 @@ await resumeInBackground(() => engine.resume(runId, workflow, { onStarted }), { 
 - `lead` 的 `resume_run`（含 `task:` 运行的 `resumeTask` 分支）。
 - `command-runtime.ts` 的 `answerAttention`：回答写入后触发续跑，开始了就返回。
 - `serve.ts` 的 `onSpaceAnswer` / `resumeAfterAnswer` 与 `routes.ts` 的 `onAnswer`：现在命令里已经续跑一次，路由里又续跑一次。**理清只保留一条续跑路径**，删掉重复的那条，不能出现同一次回答触发两次 resume。上一轮的租约会让第二次报"运行正在由进程执行"，现在可能被吞掉或冒成 500。
-- CLI 前台命令 `takt resume` / `takt run` 保持现状：前台等到运行停下再退出，这是命令行的预期。
+- CLI 前台命令 `meshonal resume` / `meshonal run` 保持现状：前台等到运行停下再退出，这是命令行的预期。
 
 ## 任务 4：测试
 

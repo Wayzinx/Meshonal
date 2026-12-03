@@ -1,6 +1,6 @@
 import { useState, type CSSProperties } from 'react'
 import { ChevronDown, FileDiff, History, Undo2 } from 'lucide-react'
-import type { NodeChanges } from '@taktflow/core'
+import type { NodeChanges } from '@meshonal/core'
 import { DiffDialog } from './diff-dialog'
 import { RewindDialog } from './rewind-dialog'
 import './changes.css'

@@ -1,5 +1,5 @@
 {
-  "name": "taktflow",
+  "name": "meshonal",
   "private": true,
   "version": "0.0.0",
   "description": "AI 一站式交付流水线：代码定义的 DAG、多 Agent 分工、公共存放区、全程可追溯可审计",
@@ -16,11 +16,11 @@
     "packages/web"
   ],
   "scripts": {
-    "build": "tsc -b packages/core packages/harness packages/knowledge packages/workflow-source packages/sandbox packages/server packages/cli && npm run build -w @taktflow/web",
+    "build": "tsc -b packages/core packages/harness packages/knowledge packages/workflow-source packages/sandbox packages/server packages/cli && npm run build -w @meshonal/web",
     "typecheck": "tsc -b packages/core packages/harness packages/knowledge packages/workflow-source packages/sandbox packages/server packages/cli",
     "test": "vitest run",
-    "dev:web": "npm run dev -w @taktflow/web",
-    "takt": "tsx packages/cli/src/index.ts",
+    "dev:web": "npm run dev -w @meshonal/web",
+    "meshonal": "tsx packages/cli/src/index.ts",
     "demo": "bash examples/hello-delivery/demo.sh",
     "demo:standard": "tsx examples/standard-delivery/demo.ts",
     "demo:chat": "tsx examples/standard-delivery/demo-chat.ts",

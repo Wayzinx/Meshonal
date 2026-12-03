@@ -1,7 +1,7 @@
-import type { EventEnvelope, EventType, RunState } from '@taktflow/core'
+import type { EventEnvelope, EventType, RunState } from '@meshonal/core'
 import { formatDuration, type Printer } from './output.js'
 import { stageIndex, stageOf } from './project.js'
-import type { WorkflowDefinition } from '@taktflow/core'
+import type { WorkflowDefinition } from '@meshonal/core'
 
 const oneLine = (text: string): string => text.replace(/[\r\n]+\s*/g, ' ').trim()
 
@@ -121,7 +121,7 @@ export function printRunSummary(printer: Printer, state: RunState, pending: Arra
   if (pending.length > 0) {
     printer.text(colors.yellow('待办：'))
     for (const item of pending) printer.text(`  ${colors.cyan(item.requestId)} ${oneLine(item.ask)}`)
-    printer.text(colors.dim(`回答：takt answer ${pending[0]!.requestId} --approve`))
+    printer.text(colors.dim(`回答：meshonal answer ${pending[0]!.requestId} --approve`))
   }
   const failed = nodes.filter((node) => node.status === 'failed' || node.status === 'blocked')
   if (failed.length > 0) {

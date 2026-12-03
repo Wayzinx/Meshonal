@@ -1,4 +1,4 @@
-import type { Actor, EventEnvelope, EventPayloads, EventType } from '@taktflow/core'
+import type { Actor, EventEnvelope, EventPayloads, EventType } from '@meshonal/core'
 import type { MockRun } from './mock-data'
 
 export interface RawEvent<T extends EventType = EventType> {

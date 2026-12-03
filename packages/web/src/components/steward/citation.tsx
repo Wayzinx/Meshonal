@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useRef, useState, type ReactNode } from 'react'
 import { ArrowUpRight, BookOpen, CircleAlert, Copy, FileText, FolderKanban, Inbox, ListChecks, PlayCircle, Radio, Workflow, type LucideIcon } from 'lucide-react'
-import type { StewardCitation } from '@taktflow/core'
+import type { StewardCitation } from '@meshonal/core'
 import { Popover, toast } from '../ui'
 import { CodeBlock, Markdown } from '../../lib/markdown'
 import { jumpTo } from './jump'

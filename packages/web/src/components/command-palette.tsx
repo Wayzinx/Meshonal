@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { CornerDownLeft, Search } from 'lucide-react'
-import type { CommandInfo } from '@taktflow/core'
+import type { CommandInfo } from '@meshonal/core'
 import { usePresence } from '../lib/motion'
 import { SkeletonRows } from './ui'
 import { trapKeys, useModalKeys, useRestoreFocus } from './ui/dialog'

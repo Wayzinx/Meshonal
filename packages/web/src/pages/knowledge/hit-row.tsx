@@ -1,5 +1,5 @@
 import { useState, type CSSProperties } from 'react'
-import type { KnowledgeQueryResponse } from '@taktflow/core'
+import type { KnowledgeQueryResponse } from '@meshonal/core'
 import { ChevronDown, ThumbsDown, ThumbsUp } from 'lucide-react'
 import { fmtScore } from './meta'
 

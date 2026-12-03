@@ -2,7 +2,7 @@
  * 知识库演示数据源（每个空间一份；只有 hello-delivery 有种子数据，其他空间展示空状态）。
  * 构建进度会动：业务 Wiki 的 generate 阶段每 0.8 秒前进一格，完成后进入索引、成功并产出候选版本。
  */
-import type { KnowledgeBaseDetail, KnowledgeBaseSummary, KnowledgeBuild, KnowledgeEvalCase, KnowledgeEvalRun, KnowledgeQueryResponse } from '@taktflow/core'
+import type { KnowledgeBaseDetail, KnowledgeBaseSummary, KnowledgeBuild, KnowledgeEvalCase, KnowledgeEvalRun, KnowledgeQueryResponse } from '@meshonal/core'
 import { GATE_FAIL_REASONS, KINDS, mockTest, seedBases, seedBindings, seedBuilds, seedEvalCases, seedEvalRuns } from './mock-knowledge-seed'
 import type { KnowledgeSource } from './source-m4'
 

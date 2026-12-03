@@ -1,4 +1,4 @@
-import type { HarnessInfo, TaktConfig } from '@taktflow/core'
+import type { HarnessInfo, TaktConfig } from '@meshonal/core'
 import { ACP_PRESETS } from './acp/presets.js'
 
 const brands: Record<string, [string, string?]> = {

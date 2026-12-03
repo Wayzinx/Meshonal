@@ -1,6 +1,6 @@
 # 开发简报：web（控制台）
 
-**负责范围**：`packages/web/**`。可以为 web 包安装依赖（只在 `packages/web` 下，`npm install <pkg> -w @taktflow/web`），但保持克制：已预装 react 19、react-dom、@xyflow/react 12、lucide-react、vite、@vitejs/plugin-react。
+**负责范围**：`packages/web/**`。可以为 web 包安装依赖（只在 `packages/web` 下，`npm install <pkg> -w @meshonal/web`），但保持克制：已预装 react 19、react-dom、@xyflow/react 12、lucide-react、vite、@vitejs/plugin-react。
 
 **背景**：`docs/design/03-workflow即代码与DAG.md`（画布交互）、`04-公共存放区.md`、`07-上下文管理与可视化.md`、`11-项目总览与度量.md`；协议是 `packages/core/src/api.ts`（只 `import type`，不要在运行时引入 core）。
 
@@ -39,13 +39,13 @@
 
 ## 数据层
 
-- `src/api/client.ts`：基于 fetch 的类型化客户端（类型来自 `@taktflow/core` 的 api.ts），base 为 `/api`；vite dev 下把 `/api` 代理到 `http://127.0.0.1:4870`。
+- `src/api/client.ts`：基于 fetch 的类型化客户端（类型来自 `@meshonal/core` 的 api.ts），base 为 `/api`；vite dev 下把 `/api` 代理到 `http://127.0.0.1:4870`。
 - `src/api/mock.ts`：一套完整的**演示数据**（实现同样的接口），内容贴近 `docs/dev/cli-and-example.md` 里 hello-delivery 示例（需求 REQ-001"问候语支持空名字"、7 个阶段、dev-test-loop 2 轮、1 条 product_bug 判决、上下文快照与 1 次压缩、2 个 planner 展开条目、若干产物和版本），再加 2–3 个处于不同阶段的需求让总览好看。URL 带 `?mock=1` 或 `VITE_MOCK=1`，或者真实 API 不可达时，自动使用 mock 并在角落显示"演示数据"标记。
 - 路由：自己写一个基于 `history.pushState` 的小路由（不引 react-router）。
 
 ## 自检（必须做）
 
-1. `npm run build -w @taktflow/web` 通过（包含 `tsc --noEmit`）。
+1. `npm run build -w @meshonal/web` 通过（包含 `tsc --noEmit`）。
 2. 用 `npx vite --port 5173`（后台）启动，然后用 Chrome 无头截图检查每个页面（浅色 + 深色）：
    `"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --disable-gpu --window-size=1440,900 --virtual-time-budget=4000 --screenshot=<绝对路径>.png "http://localhost:5173/?mock=1"`
    深色主题用 `?mock=1&theme=dark`（实现这个查询参数）。运行页和节点抽屉也要截图（抽屉可以用 `?mock=1&node=<nodeId>` 直接打开）。

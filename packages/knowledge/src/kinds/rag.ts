@@ -1,5 +1,5 @@
 import { dirname, join } from 'node:path'
-import { sha256, writeFileAtomic, type KnowledgeKind, type KnowledgeHit } from '@taktflow/core'
+import { sha256, writeFileAtomic, type KnowledgeKind, type KnowledgeHit } from '@meshonal/core'
 import { documents } from './documents.js'
 import {
   bm25,

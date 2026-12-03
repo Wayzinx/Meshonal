@@ -1,4 +1,4 @@
-import type { KnowledgeHit, KnowledgeIntent, KnowledgeQuery, KnowledgeSource } from '@taktflow/core'
+import type { KnowledgeHit, KnowledgeIntent, KnowledgeQuery, KnowledgeSource } from '@meshonal/core'
 import { describe, expect, it, vi } from 'vitest'
 import { createKnowledgeRouter } from './router.js'
 

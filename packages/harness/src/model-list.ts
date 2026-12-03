@@ -1,4 +1,4 @@
-import type { CatalogModel, Effort } from '@taktflow/core'
+import type { CatalogModel, Effort } from '@meshonal/core'
 import { execFile } from 'node:child_process'
 import { object } from './parse.js'
 

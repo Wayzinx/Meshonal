@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import type { KnowledgeEvalCase, KnowledgeEvalSet } from '@taktflow/core'
+import type { KnowledgeEvalCase, KnowledgeEvalSet } from '@meshonal/core'
 import { Check, ListChecks } from 'lucide-react'
 import { useSource } from '../../api'
 import { EmptyState, Segmented, toast, useFlashRows, useStagger } from '../../components/ui'

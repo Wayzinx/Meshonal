@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { sha256 } from '@taktflow/core'
+import { sha256 } from '@meshonal/core'
 import { FeishuQueueStore } from './feishu-queue-store.js'
 import type { FeishuEvent } from './feishu-wire.js'
 

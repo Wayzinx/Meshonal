@@ -5,7 +5,7 @@
  * - REQ-004：系分门禁同一指纹失败 2 次 → 停止重试，节点 blocked，待办"同样的失败已出现 2 次"；
  * - REQ-007：T1 走 quick-fix（见 mock-quick-fix.ts）。
  */
-import type { ArtifactRef, AttentionItem, BudgetStatus, EventPayloads, QualityMetrics, RunBudget, Usage } from '@taktflow/core'
+import type { ArtifactRef, AttentionItem, BudgetStatus, EventPayloads, QualityMetrics, RunBudget, Usage } from '@meshonal/core'
 import type { MockDb, MockRun } from './mock-data'
 import { ENGINE, ev, insertRunEvents, shift, type RawEvent } from './mock-events'
 import { applyNodeMeta, DUTY_MEMBERS } from './mock-m3-nodes'

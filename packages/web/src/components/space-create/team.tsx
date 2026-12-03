@@ -1,5 +1,5 @@
 import { FolderGit2, Plus, UserPlus, X } from 'lucide-react'
-import type { SpaceMember } from '@taktflow/core'
+import type { SpaceMember } from '@meshonal/core'
 import { Avatar } from '../ui'
 import type { MemberRow, RepoRow, SpaceForm } from './model'
 

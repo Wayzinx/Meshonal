@@ -35,7 +35,7 @@
    - 选择 harness 时把 `selector.model` 通过 `config.models` 解析（别名 → 厂商模型 ID），`selector.provider` 或模型所属 provider 解析成 `req.provider`；harness 没有 `customProvider` 能力却配置了 provider → 节点失败并写明原因（workflow 加载时也做同样检查，给出早失败）。
    - 能力降级：`session: 'resume'` 而 harness 无 resume → 新会话，并在 prompt 里注入上一轮产物清单；无 `structuredOutput` → 照旧从文本提取；无 `usage` → 用 estimateTokens 估算并在 usage 上标注 estimated（写进事件 data 的 note 字段即可）。
    - native harness 节点：把 writeScope 和 allowBash（角色 frontmatter 新增可选字段 `allowBash`）放进 `req.tools`。
-3. CLI：`takt harness ls`（表格：id、来源、可用、原因、能力、默认角色）、`takt models ls`、`takt doctor`（检查 Node 版本、配置合法性、每个 harness 可用性、每个 provider 的 apiKeyEnv 是否存在（不打印值）、插件加载结果；任何错误退出码 1）。加载 config 时调用 loadPlugins。
+3. CLI：`meshonal harness ls`（表格：id、来源、可用、原因、能力、默认角色）、`meshonal models ls`、`meshonal doctor`（检查 Node 版本、配置合法性、每个 harness 可用性、每个 provider 的 apiKeyEnv 是否存在（不打印值）、插件加载结果；任何错误退出码 1）。加载 config 时调用 loadPlugins。
 4. server：实现 `/api/harnesses`、`/api/models`。
 5. 测试：插件加载（本地 .ts 插件注册一个 harness 和一个 provider）；模型别名解析；customProvider 校验早失败；doctor 在缺环境变量时报错。
 
@@ -45,7 +45,7 @@
 
 ## 完成定义（全部任务）
 
-`npm run typecheck`、`npx vitest run`、`npm run demo`、`npm run build -w @taktflow/web` 通过；`npm run takt -- doctor --project examples/hello-delivery` 能输出完整报告（没有安装的 harness 显示不可用，不算失败；示例配置里不放需要密钥的 provider）。
+`npm run typecheck`、`npx vitest run`、`npm run demo`、`npm run build -w @meshonal/web` 通过；`npm run meshonal -- doctor --project examples/hello-delivery` 能输出完整报告（没有安装的 harness 显示不可用，不算失败；示例配置里不放需要密钥的 provider）。
 
 ## M0 收尾项（随本轮一起做）
 

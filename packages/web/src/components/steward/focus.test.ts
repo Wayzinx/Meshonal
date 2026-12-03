@@ -3,7 +3,7 @@ import { decodeFocus, encodeFocus, fileFocus, fileFocusOf, filePagePath } from '
 
 it('产物链接换成文件焦点：产物页地址、管家写出的本机路径、需求目录相对路径', () => {
   const want = fileFocus('standard-delivery', 'REQ-003', 'reports/quality.md')
-  expect(fileFocusOf('/Users/me/taktflow-playground/spaces/standard-delivery/requirements/REQ-003/reports/quality.md')).toEqual(want)
+  expect(fileFocusOf('/Users/me/meshonal-playground/spaces/standard-delivery/requirements/REQ-003/reports/quality.md')).toEqual(want)
   expect(fileFocusOf('/s/standard-delivery/req/REQ-003?tab=artifacts&path=reports%2Fquality.md')).toEqual(want)
   expect(fileFocusOf('/req/REQ-003?path=reports/quality.md', 'standard-delivery')).toEqual(want)
   expect(fileFocusOf('/requirements/REQ-003/reports/quality.md', 'standard-delivery')).toEqual(want)

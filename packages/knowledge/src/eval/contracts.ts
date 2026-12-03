@@ -5,7 +5,7 @@ import type {
   KnowledgeQuery,
   KnowledgeRetrieval,
   KnowledgeStore,
-} from '@taktflow/core'
+} from '@meshonal/core'
 import type { Chunk } from '../kinds/search.js'
 import type { QueryRecord } from '../store/query-log.js'
 

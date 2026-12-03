@@ -4,7 +4,7 @@
  */
 import { currentSpaceId } from './space'
 
-const PREFIX = 'taktflow.attention.me:'
+const PREFIX = 'meshonal.attention.me:'
 const key = (spaceId = currentSpaceId()) => `${PREFIX}${spaceId ?? ''}`
 const cache = new Map<string, string | undefined>()
 const listeners = new Set<() => void>()
@@ -22,7 +22,7 @@ export function actingUser(spaceId?: string): string | undefined {
   return v
 }
 
-const STEWARD_KEY = 'taktflow.steward.me'
+const STEWARD_KEY = 'meshonal.steward.me'
 
 function write(k: string, id: string | undefined) {
   cache.set(k, id)

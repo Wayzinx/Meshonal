@@ -11,7 +11,7 @@ import {
   type KnowledgeKindContext,
   type HarnessAdapter,
   type SandboxProvider,
-} from '@taktflow/core'
+} from '@meshonal/core'
 import { safePath, repositoryPath } from '../store/files.js'
 export type WikiRuntime = (
   ctx: KnowledgeKindContext,
@@ -28,7 +28,7 @@ export async function generateWiki(
   const loaded: Awaited<ReturnType<WikiRuntime>> = runtime
     ? await runtime(ctx)
     : await (async () => {
-        const name = '@taktflow/harness'
+        const name = '@meshonal/harness'
         const module = (await import(name)) as {
           createHarnesses(opts: unknown): Record<string, HarnessAdapter>
         }
@@ -62,7 +62,7 @@ export async function generateWiki(
       },
     }),
   }
-  const sandboxModule = '@taktflow/sandbox'
+  const sandboxModule = '@meshonal/sandbox'
   const adapters = (await import(sandboxModule)) as {
     selectSandboxProvider(config: typeof ctx.stores.config.sandbox): Promise<SandboxProvider>
   }

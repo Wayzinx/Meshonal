@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import type { KnowledgeEvalCase, KnowledgeEvalMetrics, KnowledgeEvalRun, KnowledgeEvalVariant, KnowledgeMissDiagnosis } from '@taktflow/core'
+import type { KnowledgeEvalCase, KnowledgeEvalMetrics, KnowledgeEvalRun, KnowledgeEvalVariant, KnowledgeMissDiagnosis } from '@meshonal/core'
 import { ArrowDown, ArrowUp, FilePlus2, Wand2 } from 'lucide-react'
 import { CountUp, Segmented, SkeletonGrid } from '../../components/ui'
 import { setQuery } from '../../lib/router'

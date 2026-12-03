@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Brain, SlidersHorizontal } from 'lucide-react'
-import type { StewardPrefs } from '@taktflow/core'
+import type { StewardPrefs } from '@meshonal/core'
 import { useAsync, useSource } from '../../api'
 import { Drawer, ErrorState, SkeletonText, TabPanel, Tabs, toast } from '../../components/ui'
 import { personalSteward } from '../../lib/space'

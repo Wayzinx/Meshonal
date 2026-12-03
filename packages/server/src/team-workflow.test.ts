@@ -1,8 +1,8 @@
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { createEngine, defineWorkflow, human, initProject, script, snapshotWorkflow, type NodeContext, type RunState } from '@taktflow/core'
-import { parseWorkflowSource } from '@taktflow/workflow-source'
+import { createEngine, defineWorkflow, human, initProject, script, snapshotWorkflow, type NodeContext, type RunState } from '@meshonal/core'
+import { parseWorkflowSource } from '@meshonal/workflow-source'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { runTeamWorker } from './team-workflow.js'
 

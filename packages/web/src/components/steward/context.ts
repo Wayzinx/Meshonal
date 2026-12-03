@@ -1,4 +1,4 @@
-import type { StewardContextRef } from '@taktflow/core'
+import type { StewardContextRef } from '@meshonal/core'
 import { matchPath, useLocation } from '../../lib/router'
 import { usePageContextExtra } from '../../lib/ui-store'
 import { useAsync } from '../../api'

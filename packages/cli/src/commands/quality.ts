@@ -1,5 +1,5 @@
-import { projectCommands } from '@taktflow/server'
-import type { AttentionTickResult, QualityStatus } from '@taktflow/core'
+import { projectCommands } from '@meshonal/server'
+import type { AttentionTickResult, QualityStatus } from '@meshonal/core'
 import { executeCommand } from '../execute-command.js'
 import { expectPositionals, UsageError, type ParsedCli } from '../args.js'
 import { loadRuntime, openStores } from '../project.js'

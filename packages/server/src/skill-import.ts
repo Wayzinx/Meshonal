@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { basename, dirname, join, posix } from 'node:path'
 import { promisify } from 'node:util'
 import { inflateRawSync } from 'node:zlib'
-import { parseFrontmatter, type SkillImportCandidate, type SkillImportPreview, type SkillImportSource } from '@taktflow/core'
+import { parseFrontmatter, type SkillImportCandidate, type SkillImportPreview, type SkillImportSource } from '@meshonal/core'
 import { HttpError } from './http.js'
 
 const execute = promisify(execFile)

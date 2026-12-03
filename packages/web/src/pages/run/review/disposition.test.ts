@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { ReviewDisposition } from '@taktflow/core'
+import type { ReviewDisposition } from '@meshonal/core'
 import { effectiveDisposition } from './disposition'
 
 const d = (groupKey: string, state: ReviewDisposition['state'], fingerprint?: string): ReviewDisposition => ({ groupKey, state, fingerprint, reason: state, by: { type: 'human', id: 'a' }, at: '2026-11-06T00:00:00Z' }) as ReviewDisposition

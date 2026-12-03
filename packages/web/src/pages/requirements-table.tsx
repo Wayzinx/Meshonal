@@ -1,4 +1,4 @@
-import type { RequirementSummary } from "@taktflow/core";
+import type { RequirementSummary } from "@meshonal/core";
 import {
   Avatar,
   StatusBadge,

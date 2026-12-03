@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Lightbulb } from 'lucide-react'
-import type { Lesson, SpaceDetail } from '@taktflow/core'
+import type { Lesson, SpaceDetail } from '@meshonal/core'
 import { useAsync } from '../../api'
 import { EmptyState, ErrorState, Segmented, SkeletonRows, TabPanel, useStagger } from '../../components/ui'
 import { LessonDetail } from './lesson-detail'

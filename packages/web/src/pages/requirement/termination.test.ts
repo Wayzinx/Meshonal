@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import type { RequirementDetail, RunSummary } from '@taktflow/core'
+import type { RequirementDetail, RunSummary } from '@meshonal/core'
 import { cancelledRunOf } from './termination'
 
 const run = (runId: string, status: RunSummary['status']): RunSummary => ({

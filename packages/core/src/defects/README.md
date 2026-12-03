@@ -1,6 +1,6 @@
 # M5 缺陷与检查点归因接入
 
-以下入口已从 `@taktflow/core` 导出并接入 server / CLI；旧 `defects/index.ts` 入口保留 M3 兼容。带版本与原因的 `startDefectAttribution` 后台调用检查点归因，`waitDefectAttribution` 仍可等待并回读。
+以下入口已从 `@meshonal/core` 导出并接入 server / CLI；旧 `defects/index.ts` 入口保留 M3 兼容。带版本与原因的 `startDefectAttribution` 后台调用检查点归因，`waitDefectAttribution` 仍可等待并回读。
 
 - `createQualityDefect(stores, requirementId, request, by)`：人工从观察创建缺陷；未选择观察时，同一次日志提交创建 external/report 观察与缺陷。`request.reason` 必填。创建没有已有版本；唯一 id 由文件锁和日志提交锁保护。
 - `readQualityDefect(stores, requirementId, defectId)`：读质量日志投影，展开 `observationsDetail`，M3 归因原样保留。

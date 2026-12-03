@@ -4,7 +4,7 @@
  * - task：Lead 派发临时任务用的小 workflow，可编辑；
  * - hotfix：nodes 由函数生成，不满足受限子集，画布只读。
  */
-import type { EditableNode, EditableValue, EditableWorkflow, NodeKind, WorkflowDiagnostic } from '@taktflow/core'
+import type { EditableNode, EditableValue, EditableWorkflow, NodeKind, WorkflowDiagnostic } from '@meshonal/core'
 import { code, lit } from './workflow-edit'
 
 class Code {
@@ -74,12 +74,12 @@ export interface WorkflowSeed {
 const HOOKS_IMPORT = `/**
  * 标准交付流水线。默认 3 轮评审、1 次打回、人工确认。
  */
-import { agent, defineWorkflow, gate, human, judge, loop, planner, review, script } from '@taktflow/core'
+import { agent, defineWorkflow, gate, human, judge, loop, planner, review, script } from '@meshonal/core'
 import { integrate } from './sdlc.integration.js'
 import { codeWasFixed, converged, expandTask, freezeBaseline, qualityReport, repairPrompt, runCases, traceCoverage } from './sdlc.hooks.js'`
 
 const HOTFIX_SOURCE = `/** 线上热修：步骤表驱动，节点由函数生成。 */
-import { agent, defineWorkflow, human, review } from '@taktflow/core'
+import { agent, defineWorkflow, human, review } from '@meshonal/core'
 import { steps } from './hotfix.steps.js'
 
 export default defineWorkflow({

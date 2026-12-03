@@ -1,5 +1,5 @@
 import { Archive, CircleCheck, FlaskConical } from 'lucide-react'
-import type { Lesson } from '@taktflow/core'
+import type { Lesson } from '@meshonal/core'
 import type { StatusMeta } from '../../lib/status'
 
 export type LessonStatus = Lesson['status']

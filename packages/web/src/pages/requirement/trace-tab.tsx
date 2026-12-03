@@ -26,7 +26,7 @@ import {
   Target,
   X,
 } from 'lucide-react'
-import type { RequirementMetrics, TraceNodeType } from '@taktflow/core'
+import type { RequirementMetrics, TraceNodeType } from '@meshonal/core'
 import { useAsync } from '../../api'
 import { EmptyState, ErrorState, Skeleton } from '../../components/ui'
 import { navigate } from '../../lib/router'

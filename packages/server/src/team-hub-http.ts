@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import type { ProjectStores } from '@taktflow/core'
+import type { ProjectStores } from '@meshonal/core'
 import { body, HttpError, json, text } from './http.js'
 import { WORKER_TOKEN, type TeamAdmissions } from './team-admissions.js'
 import { pollTeamJob, TEAM_LEASE_MS, TEAM_RESULT_BYTES, teamId, updateTeamClaim } from './team-hub.js'

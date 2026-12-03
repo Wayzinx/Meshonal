@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { CircleCheck, FileText, Forward, MessagesSquare, OctagonAlert, TriangleAlert, Undo2, type LucideIcon } from 'lucide-react'
-import type { DelegationStatus, StewardFeedItem, StewardThread } from '@taktflow/core'
+import type { DelegationStatus, StewardFeedItem, StewardThread } from '@meshonal/core'
 import { useAsync, useSource, type AsyncState } from '../../api'
 import { normReceipt } from '../../components/receipt'
 import { EmptyState, ErrorState, Segmented, SkeletonRows, TabPanel, useFlashRows, useStagger } from '../../components/ui'

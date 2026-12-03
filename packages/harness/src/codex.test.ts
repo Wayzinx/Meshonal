@@ -1,6 +1,6 @@
 import { tmpdir } from 'node:os'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { HarnessEvent, HarnessRequest } from '@taktflow/core'
+import type { HarnessEvent, HarnessRequest } from '@meshonal/core'
 import { createCodexHarness, createCodexParser } from './codex.js'
 import { runProcess } from './process.js'
 import type { ProcessResult } from './process.js'
@@ -22,7 +22,7 @@ const recordedFixture = `{"type":"thread.started","thread_id":"recorded-id"}
 {"type":"item.completed","item":{"id":"recorded-id","type":"error","message":"[recorded text omitted]"}}
 {"type":"item.completed","item":{"id":"recorded-id","type":"error","message":"[recorded text omitted]"}}
 {"type":"turn.started"}
-{"type":"item.completed","item":{"id":"recorded-id","type":"agent_message","text":"TAKTFLOW_HARNESS_PROBE_OK"}}
+{"type":"item.completed","item":{"id":"recorded-id","type":"agent_message","text":"MESHONAL_HARNESS_PROBE_OK"}}
 {"type":"turn.completed","usage":{"input_tokens":13799,"cached_input_tokens":13440,"cache_write_input_tokens":0,"output_tokens":14,"reasoning_output_tokens":0}}`
 const req: HarnessRequest = { prompt: 'task $HOME `literal`', cwd: tmpdir() }
 const success: ProcessResult = { ok: true, stdout: '', stderr: '', exitCode: 0 }
@@ -41,7 +41,7 @@ describe('Codex parser', () => {
     mockOutput(recordedFixture, { stderr: '[recorded text omitted]', exitCode: 0 })
     const events: HarnessEvent[] = []
     const result = await createCodexHarness().run(req, event => events.push(event))
-    expect(result).toMatchObject({ ok: true, exitCode: 0, sessionId: 'recorded-id', finalText: 'TAKTFLOW_HARNESS_PROBE_OK',
+    expect(result).toMatchObject({ ok: true, exitCode: 0, sessionId: 'recorded-id', finalText: 'MESHONAL_HARNESS_PROBE_OK',
       usage: { inputTokens: 13799, cachedTokens: 13440, outputTokens: 14 } })
     expect(result.error).toBeUndefined()
     const notification = { type: 'message', role: 'system', text: '{"id":"recorded-id","type":"error","message":"[recorded text omitted]"}' }

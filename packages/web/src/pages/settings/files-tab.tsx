@@ -1,6 +1,6 @@
 import { useEffect, useState, type KeyboardEvent } from 'react'
 import { FileText, Save } from 'lucide-react'
-import type { AgentRoleView, SpaceDetail } from '@taktflow/core'
+import type { AgentRoleView, SpaceDetail } from '@meshonal/core'
 import { useAsync, useSource, type AsyncState } from '../../api'
 import type { SpaceFileKind } from '../../api/source'
 import { AgentMark } from '../../components/agent-mark'

@@ -1,15 +1,15 @@
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { createLeadRuntime, type LeadPresence, type AttentionItem, type RoomMessage } from '@taktflow/core'
+import { createLeadRuntime, type LeadPresence, type AttentionItem, type RoomMessage } from '@meshonal/core'
 import { runtimeCommands } from './command-runtime.js'
-import { workflowStore, routingWorkflows } from '@taktflow/server'
+import { workflowStore, routingWorkflows } from '@meshonal/server'
 import { createRunEngine, loadRuntime, resolveWorkflow, templatesDir, type ProjectContext } from './project.js'
 
 export async function createProjectLead(
   context: ProjectContext,
   onPresence?: (id: string, presence: LeadPresence) => void | Promise<void>,
   extra?: {
-    onRunSettled?: (state: import('@taktflow/core').RunState) => void | Promise<void>
+    onRunSettled?: (state: import('@meshonal/core').RunState) => void | Promise<void>
     autoContinueOnAttention?: boolean
     onBeforeAttention?: (item: AttentionItem) => Promise<boolean>
     onAttentionHandled?: (item: AttentionItem) => void

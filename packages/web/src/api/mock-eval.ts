@@ -1,4 +1,4 @@
-import type { EvalCase, EvalSuiteRun, JudgeCalibrationReport } from '@taktflow/core'
+import type { EvalCase, EvalSuiteRun, JudgeCalibrationReport } from '@meshonal/core'
 import type { DataSource, EvalSuiteOverview } from './source'
 import { RevisionConflictError } from './source-m5'
 import { createMockDefects } from './mock-defects'

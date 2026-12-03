@@ -83,7 +83,7 @@ export interface ParsedCli {
   options: CliOptions
 }
 
-export const HELP = `用法：takt <命令> [选项]
+export const HELP = `用法：meshonal <命令> [选项]
 
 命令：
   init [dir] [--name <n>] [--layout space|legacy]                       初始化项目并复制默认角色 / 流水线
@@ -236,7 +236,7 @@ export function parseCliArgs(argv: string[]): ParsedCli {
   try {
     parsed = parseArgs({ args: argv, options: OPTIONS, allowPositionals: true, strict: true, tokens: true })
   } catch (error) {
-    if (argv.includes('link')) throw new UsageError('takt link 参数不合法；配对码只能从 stdin 输入')
+    if (argv.includes('link')) throw new UsageError('meshonal link 参数不合法；配对码只能从 stdin 输入')
     throw new UsageError(error instanceof Error ? error.message : String(error))
   }
   const [command, ...positionals] = parsed.positionals
@@ -244,7 +244,7 @@ export function parseCliArgs(argv: string[]): ParsedCli {
     const seen = new Set<string>()
     for (const token of parsed.tokens) {
       if (token.kind !== 'option') continue
-      if (!LINK_FLAGS.has(token.name) || seen.has(token.name)) throw new UsageError('takt link 不接受无关或重复选项')
+      if (!LINK_FLAGS.has(token.name) || seen.has(token.name)) throw new UsageError('meshonal link 不接受无关或重复选项')
       seen.add(token.name)
     }
   }

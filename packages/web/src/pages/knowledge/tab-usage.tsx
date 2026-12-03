@@ -1,5 +1,5 @@
 import type { CSSProperties } from 'react'
-import type { KnowledgeBaseDetail } from '@taktflow/core'
+import type { KnowledgeBaseDetail } from '@meshonal/core'
 import { Activity, CircleCheck, CircleMinus } from 'lucide-react'
 import { CountUp, EmptyState, useStagger } from '../../components/ui'
 import { fmtRelative } from '../../lib/format'

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { SpaceMember, Viewer, WorkflowSummary } from '@taktflow/core'
+import type { SpaceMember, Viewer, WorkflowSummary } from '@meshonal/core'
 import type { TeamNode } from '../../api/team'
 import { canPostTeam, initialDraft, nodeKey, teamPost } from './model'
 

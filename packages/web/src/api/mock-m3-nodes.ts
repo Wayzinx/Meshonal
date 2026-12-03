@@ -2,7 +2,7 @@
  * 节点的"目标 / 负责人 / 完成标准 / 小结"（docs/design/19 §2、§7），对齐 templates/workflows/sdlc.workflow.ts。
  * 展开节点（implement/<key>/code|review）和 Loop 体内节点按后缀匹配。
  */
-import type { CompletionCheck } from '@taktflow/core'
+import type { CompletionCheck } from '@meshonal/core'
 import type { MockRun, TplNode } from './mock-data'
 
 interface Meta {

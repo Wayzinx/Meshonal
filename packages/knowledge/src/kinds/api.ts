@@ -4,7 +4,7 @@ import {
   type KnowledgeBase,
   type KnowledgeKind,
   type KnowledgeKindContext,
-} from '@taktflow/core'
+} from '@meshonal/core'
 import { safePath } from '../store/files.js'
 import { fetchText } from './documents.js'
 import { bm25, loadIndex, makeIndex, saveIndex, trimHits } from './search.js'

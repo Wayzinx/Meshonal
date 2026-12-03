@@ -1,8 +1,8 @@
 import { readFile } from 'node:fs/promises'
 import type { CliOptions, ParsedCli } from '../args.js'
 import { expectPositionals, UsageError } from '../args.js'
-import { projectCommands, deleteRequirement } from '@taktflow/server'
-import type { ProjectStores, RequirementCreateResponse } from '@taktflow/core'
+import { projectCommands, deleteRequirement } from '@meshonal/server'
+import type { ProjectStores, RequirementCreateResponse } from '@meshonal/core'
 import { latestRun, requirementState } from '../requirement-state.js'
 import { createPrinter } from '../output.js'
 import { loadRuntime, openStores } from '../project.js'
@@ -66,7 +66,7 @@ export async function runReqList(project: string | undefined, json: boolean): Pr
   const requirements = await Promise.all((await stores.workspaces.listRequirements()).filter((item) => item.status !== 'archived').map((item) => requirementState(stores, item, latestRun(runs, item.id))))
   const printer = createPrinter(json)
   if (json) { printer.data(requirements); return }
-  if (!requirements.length) { printer.text(printer.colors.dim('还没有需求。用 takt req new "<title>" 创建。')); return }
+  if (!requirements.length) { printer.text(printer.colors.dim('还没有需求。用 meshonal req new "<title>" 创建。')); return }
   for (const requirement of requirements) {
     const stage = requirement.stage === undefined ? '' : printer.colors.dim(` [${requirement.stage}]`)
     printer.text(`${printer.colors.cyan(requirement.id)}  ${requirement.status.padEnd(9)} ${requirement.title}${stage}`)

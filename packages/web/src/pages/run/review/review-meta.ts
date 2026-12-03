@@ -1,5 +1,5 @@
 import { Ban, Check, CircleDashed, FilePen, Hourglass, LoaderCircle, PenLine, SkipForward, Undo2, X } from 'lucide-react'
-import type { IssueObservation, NodeDetail, ReviewDisposition, ReviewFacets, ReviewIssue, ReviewResponse, ReviewStatus, ReviewVerdict } from '@taktflow/core'
+import type { IssueObservation, NodeDetail, ReviewDisposition, ReviewFacets, ReviewIssue, ReviewResponse, ReviewStatus, ReviewVerdict } from '@meshonal/core'
 import type { StatusMeta, Tone } from '../../../lib/status'
 
 export type ReviewView = NonNullable<NodeDetail['review']>

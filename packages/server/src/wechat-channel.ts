@@ -3,7 +3,7 @@ import { constants } from 'node:fs'
 import { open, realpath, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, basename, join, resolve, relative, isAbsolute, sep } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
-import { openProject, sha256 } from '@taktflow/core'
+import { openProject, sha256 } from '@meshonal/core'
 import { spaceId } from './space.js'
 import { spaceLock } from './space-lock.js'
 import { teamRoomService } from './team-room.js'
@@ -38,7 +38,7 @@ export async function listenWeChat(projectDir: string, member: string, accountFi
   report: (message: string) => void, fetcher: typeof fetch = fetch): Promise<void> {
   const project = await realpath(projectDir)
   const accountName = basename(accountFile)
-  if (!accountName.endsWith('.json') || accountName === 'accounts.json' || /\.(sync|taktflow)\.json$/.test(accountName)) {
+  if (!accountName.endsWith('.json') || accountName === 'accounts.json' || /\.(sync|meshonal)\.json$/.test(accountName)) {
     throw new Error('请选择 openclaw-weixin/accounts/<账号ID>.json 中的具体微信账号文件')
   }
   const credential = join(await realpath(dirname(resolve(accountFile))), accountName)
@@ -66,7 +66,7 @@ export async function listenWeChat(projectDir: string, member: string, accountFi
   }
   await current()
   const room = teamRoomService(initial, {}, { teamNodes, teamJobs, enqueueTeamJob }, current, 'wechat')
-  const file = credential + '.taktflow.json'
+  const file = credential + '.meshonal.json'
   await spaceLock(file, async () => {
     let state: Checkpoint
     try { state = await privateJson(file) }

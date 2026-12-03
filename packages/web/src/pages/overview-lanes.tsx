@@ -1,4 +1,4 @@
-import type { RequirementSummary } from '@taktflow/core'
+import type { RequirementSummary } from '@meshonal/core'
 import { useMemberName } from '../api'
 import { Avatar, StatusDot, useFlashRows, useStagger, vtName } from '../components/ui'
 import { TierGlyph, TIER_LABEL } from '../components/tier-glyph'

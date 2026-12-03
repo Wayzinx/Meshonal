@@ -1,6 +1,6 @@
 import { join, resolve, relative, isAbsolute } from 'node:path'
 import { readdir } from 'node:fs/promises'
-import { assertNoSymlinks } from '@taktflow/core'
+import { assertNoSymlinks } from '@meshonal/core'
 export function safeKey(id: string): string {
   if (typeof id !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(id))
     throw new Error('知识库 ID 不合法，请使用字母、数字、下划线或短横线')
@@ -32,7 +32,7 @@ export async function entries(path: string): Promise<string[]> {
 export const jsonPath = (root: string, id: string) => join(root, `${safeKey(id)}.json`)
 
 export async function repositoryPath(
-  stores: import('@taktflow/core').ProjectStores,
+  stores: import('@meshonal/core').ProjectStores,
   id: string,
 ): Promise<string> {
   const repo = stores.config.repos?.find((record) => record.id === id)

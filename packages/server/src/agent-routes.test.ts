@@ -2,7 +2,7 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { afterEach, expect, it, vi } from 'vitest'
-import { initProject, parseFrontmatter, createEngine, defineWorkflow, agent, type AgentRoleView, type TaktConfig } from '@taktflow/core'
+import { initProject, parseFrontmatter, createEngine, defineWorkflow, agent, type AgentRoleView, type TaktConfig } from '@meshonal/core'
 import { createServer } from './index.js'
 const cleanups: Array<() => Promise<unknown>> = []
 afterEach(async () => { for (const cleanup of cleanups.splice(0).reverse()) await cleanup(); vi.unstubAllEnvs() })
@@ -47,7 +47,7 @@ it('插件首次保存复制原正文，覆盖后可删除，workflow 引用阻�
   const original = await f.get('plugin'); expect(original.origin).toBe('plugin')
   const saved = await f.put('plugin', { baseRevision: original.revision, title: '覆盖' })
   expect(saved.status).toBe(200); expect(await saved.json()).toMatchObject({ origin: 'space', instructions: '原插件正文\n' })
-  await writeFile(join(f.stores.paths.workflows, 'uses.workflow.ts'), `import { defineWorkflow, agent } from '@taktflow/core'\nexport default defineWorkflow({ id: 'uses', title: '引用', version: '1', stages: [], nodes: [agent({ id: 'work', title: '工作', role: 'plugin', harness: { harness: 'mock' }, prompt: 'hello' })] })`)
+  await writeFile(join(f.stores.paths.workflows, 'uses.workflow.ts'), `import { defineWorkflow, agent } from '@meshonal/core'\nexport default defineWorkflow({ id: 'uses', title: '引用', version: '1', stages: [], nodes: [agent({ id: 'work', title: '工作', role: 'plugin', harness: { harness: 'mock' }, prompt: 'hello' })] })`)
   expect((await f.get('plugin')).usedBy).toContainEqual({ workflowId: 'uses', workflowTitle: '引用', nodeId: 'work', harness: { harness: 'mock' } })
   const blocked = await f.request('/api/space/agents/plugin', 'DELETE', { reason: '删除' }); expect(blocked.status).toBe(409); expect((await blocked.json()).error).toContain('uses/work')
   await rm(join(f.stores.paths.workflows, 'uses.workflow.ts'))

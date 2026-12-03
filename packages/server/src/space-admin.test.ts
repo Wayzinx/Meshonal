@@ -2,7 +2,7 @@ import { mkdtemp, mkdir, readFile, rm, writeFile, symlink, copyFile } from 'node
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
-import { FsEventStore, openProject } from '@taktflow/core'
+import { FsEventStore, openProject } from '@meshonal/core'
 import { archiveSpace, createServerCommandRegistry, createSpace, deleteSpace, initSpace, listSpaces, restoreSpace, updateSpace } from './space-admin.js'
 import { discoverSpaces, projectCommands } from './space.js'
 const roots: string[] = []

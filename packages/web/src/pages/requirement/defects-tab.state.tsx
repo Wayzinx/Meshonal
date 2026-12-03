@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { LoaderCircle, RefreshCw, SlidersHorizontal } from 'lucide-react'
-import type { Defect, DefectDetail } from '@taktflow/core'
+import type { Defect, DefectDetail } from '@meshonal/core'
 import { invalidate, RevisionConflictError, useSource } from '../../api'
 import { Dialog, ReasonField, reasonOk, toast } from '../../components/ui'
 import { setQuery } from '../../lib/router'

@@ -146,7 +146,7 @@ export async function routeRequirement(input: RouteInput): Promise<RouteDecision
   const selected = (requested && supported(requested) ? requested : undefined)
     ?? workflows.find((workflow) => workflow.snapshot.tiers?.includes(tier))
     ?? workflows.find((workflow) => workflow.id === stores.config.route?.defaultWorkflow && supported(workflow))
-    ?? workflows.find((workflow) => workflow.id === 'taktflow-standard' && supported(workflow))
+    ?? workflows.find((workflow) => workflow.id === 'meshonal-standard' && supported(workflow))
     ?? workflows.find(supported)
   if (!selected) throw new RouteUnavailableError(`没有支持 ${tier} 的流水线（现有：${workflows.map(({ id, snapshot }) => `${id} 支持 ${snapshot.tiers?.join('/')}`).join('、')}）；可以手动选择流水线或改档，或在流水线的 tiers 里加上 ${tier}`)
   // 快照丢掉了 when 函数，只能靠节点声明的适用档位判断哪些门禁 / 角色真的会执行。

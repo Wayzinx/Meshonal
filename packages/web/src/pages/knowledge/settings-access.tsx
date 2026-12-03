@@ -1,4 +1,4 @@
-import type { KnowledgeBaseDetail, KnowledgeBinding } from '@taktflow/core'
+import type { KnowledgeBaseDetail, KnowledgeBinding } from '@meshonal/core'
 import { useAsync, useSource } from '../../api'
 import { SkeletonText, toast } from '../../components/ui'
 import { Link } from '../../lib/router'

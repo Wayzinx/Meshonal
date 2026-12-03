@@ -128,7 +128,7 @@ async function readToken(): Promise<string> {
 export async function runWorkerCommand({ options, positionals }: ParsedCli): Promise<number> {
   const { hub, space, node, harness, project } = options
   if (positionals.length || !hub || !space || node?.length !== 1 || !harness || !project) {
-    throw new UsageError('用法：takt worker --hub URL --space ID --node ID --harness codex --project DIR（token 从 stdin 读入）')
+    throw new UsageError('用法：meshonal worker --hub URL --space ID --node ID --harness codex --project DIR（token 从 stdin 读入）')
   }
   const token = await readToken()
   return withWorkerSignals(async ({ signal }) => {

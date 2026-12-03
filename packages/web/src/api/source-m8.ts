@@ -1,4 +1,4 @@
-import type { AgentRoleView, AgentRoleWrite, AutomationConfig, AutomationDelivery, AutomationRunRecord, AutomationsView, AutomationView, ChannelConfig, ChannelView, SkillFileContent, SkillImportPreview, SkillImportRequest, SkillImportResult, SkillImportSource, SkillTree } from '@taktflow/core'
+import type { AgentRoleView, AgentRoleWrite, AutomationConfig, AutomationDelivery, AutomationRunRecord, AutomationsView, AutomationView, ChannelConfig, ChannelView, SkillFileContent, SkillImportPreview, SkillImportRequest, SkillImportResult, SkillImportSource, SkillTree } from '@meshonal/core'
 
 /** 角色档案 PUT 时 baseRevision 不一致（409）：别人刚改过，需要重新载入。 */
 export class RoleConflictError extends Error {

@@ -1,5 +1,5 @@
 import { useEffect, useState, type CSSProperties } from 'react'
-import type { NodeStatus, StageProgress } from '@taktflow/core'
+import type { NodeStatus, StageProgress } from '@meshonal/core'
 import { STAGE_STATUS, toneVar } from '../lib/status'
 import './stage-rail.css'
 

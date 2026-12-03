@@ -65,11 +65,11 @@ describe('源码解析', () => {
     expect(parsed.spans.byId.get('fix-case')).toBeDefined()
     expect(parsed.model.nodes.find((node) => node.id === 'implement')!.props.expand?.kind).toBe('code')
   })
-  const standard = new URL('../../../templates/workflows/taktflow-standard.workflow.ts', import.meta.url)
+  const standard = new URL('../../../templates/workflows/meshonal-standard.workflow.ts', import.meta.url)
   it.skipIf(!existsSync(standard))('作者版标准模板：review 配置、hooks 和 loop 都能定位', async () => {
     const parsed = parseWorkflowSource(await readFile(standard, 'utf8'))
     expect(parsed.diagnostics).toEqual([])
-    expect(parsed.model.meta.id).toBe('taktflow-standard')
+    expect(parsed.model.meta.id).toBe('meshonal-standard')
     expect(parsed.model.nodes.find((node) => node.id === 'review-prd')).toMatchObject({ kind: 'review' })
     expect(parsed.model.nodes.find((node) => node.id === 'implement')!.props.expand).toEqual({ kind: 'code', code: 'expandTask' })
     expect(parsed.spans.byId.get('review-fix')?.parent).toBe('dev-test-loop')

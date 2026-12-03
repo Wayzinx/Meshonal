@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState, type DragEvent } from 'react
 import { applyEdgeChanges, applyNodeChanges, Background, BackgroundVariant, Controls, Panel, ReactFlow, ReactFlowProvider, useReactFlow, type Connection, type EdgeChange, type NodeChange, type Viewport } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import { Lock } from 'lucide-react'
-import type { WorkflowEdit } from '@taktflow/core'
+import type { WorkflowEdit } from '@meshonal/core'
 import { findNode, lit, literalOf, needsOf } from '../../../api/workflow-edit'
 import { toast } from '../../../components/ui'
 import { currentSpaceId } from '../../../lib/space'

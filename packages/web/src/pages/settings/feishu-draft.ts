@@ -1,4 +1,4 @@
-import type { SpaceMember } from '@taktflow/core'
+import type { SpaceMember } from '@meshonal/core'
 import type { FeishuBinding, FeishuBindingUpdate, FeishuMemberMapping } from '../../api/feishu.js'
 
 export interface MappingRow extends FeishuMemberMapping {

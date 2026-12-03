@@ -4,7 +4,7 @@ import { cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/pr
 import { tmpdir } from 'node:os'
 import { basename, join, relative } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
-import { createInsights, initProject, openProject, type AttentionItem, type RunState } from '@taktflow/core'
+import { createInsights, initProject, openProject, type AttentionItem, type RunState } from '@meshonal/core'
 import { repoRoot } from './project.js'
 
 const entry = join(repoRoot, 'packages/cli/src/index.ts')
@@ -62,7 +62,7 @@ async function runtimeProject(nodes: string): Promise<string> {
   await writeFile(join(dir, 'package.json'), JSON.stringify({ type: 'module' }))
   await symlink(deps, join(dir, 'node_modules'), 'dir')
   await writeFile(join(dir, 'takt.config.json'), JSON.stringify({ project: { name: 'test' }, workflows: [] }))
-  await writeFile(join(dir, 'custom.workflow.ts'), `import { defineWorkflow } from '@taktflow/core'\nexport default defineWorkflow({ id: 'custom', title: '自定义', version: '1', stages: [{id:'build',title:'构建'}], nodes: ${nodes} })\n`)
+  await writeFile(join(dir, 'custom.workflow.ts'), `import { defineWorkflow } from '@meshonal/core'\nexport default defineWorkflow({ id: 'custom', title: '自定义', version: '1', stages: [{id:'build',title:'构建'}], nodes: ${nodes} })\n`)
   await json(dir, ['req', 'new', 'test'])
   return dir
 }
@@ -117,11 +117,11 @@ it('命令参数错误用非零退出码和单个 JSON 返回', async () => {
 
 it('symlink 入口可执行；导入入口不运行 CLI', async () => {
   const dir = await temp()
-  const link = join(dir, 'takt.ts')
+  const link = join(dir, 'meshonal.ts')
   await symlink(entry, link)
   const result = await cli(dir, ['--help'], undefined, link)
   expect(result.code).toBe(0)
-  expect(result.stdout.toString()).toContain('用法：takt')
+  expect(result.stdout.toString()).toContain('用法：meshonal')
   const probe = join(dir, 'probe.mjs')
   await writeFile(probe, `await import(${JSON.stringify(entry)}); process.stdout.write('imported')`)
   const imported = await cli(dir, [], undefined, probe)
@@ -233,7 +233,7 @@ it('serve HTTP 回答后在进程内恢复 direct workflow 和保存的 mock', a
   const dir = await runtimeProject(`[${human}, ${agent}]`)
   const mock = await mockFile(dir)
   const run = await json<State>(dir, ['run', 'custom.workflow.ts', '--req', 'REQ-001', '--harness', 'mock', '--mock', mock])
-  const { createServer } = await import('@taktflow/server')
+  const { createServer } = await import('@meshonal/server')
   const { loadRuntime } = await import('./project.js')
   const { resumeAfterAnswer, settleBackgroundResumes } = await import('./commands/serve.js')
   const context = await loadRuntime(dir)

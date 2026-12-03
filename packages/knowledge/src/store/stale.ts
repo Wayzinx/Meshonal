@@ -3,7 +3,7 @@ import {
   writeFileAtomic,
   type KnowledgeBase,
   type ProjectStores,
-} from '@taktflow/core'
+} from '@meshonal/core'
 import { rm } from 'node:fs/promises'
 import { safeKey, safePath } from './files.js'
 

@@ -1,6 +1,6 @@
 import type { CSSProperties, ReactNode } from 'react'
 import { CircleAlert, CircleCheck, CircleDashed, Clock3, History, PenLine, ScanEye, ShieldAlert, X } from 'lucide-react'
-import type { ReviewFacets } from '@taktflow/core'
+import type { ReviewFacets } from '@meshonal/core'
 import type { Tone } from '../../../lib/status'
 import { COVERAGE, FRESHNESS, outcomeView, toneColor, toneSoft } from './review-meta'
 import './facet-tags.css'

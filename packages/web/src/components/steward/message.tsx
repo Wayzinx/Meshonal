@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Brain, ChevronRight, CircleAlert, CircleCheck, CircleStop, Copy, CornerDownRight, FileCode, Forward, RotateCcw, ThumbsDown, ThumbsUp } from 'lucide-react'
-import type { Proposal, StewardContextRef, StewardDelegation, StewardMessage } from '@taktflow/core'
+import type { Proposal, StewardContextRef, StewardDelegation, StewardMessage } from '@meshonal/core'
 import { useSource } from '../../api'
 import { Bee } from '../mascot'
 import { normReceipt, ReceiptRail, ResendButton } from '../receipt'

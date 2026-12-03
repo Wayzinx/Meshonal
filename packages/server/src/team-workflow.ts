@@ -1,5 +1,5 @@
 import { setTimeout as sleep } from 'node:timers/promises'
-import { openProject, sha256, type NodeContext, type NodeResult, type ProjectStores } from '@taktflow/core'
+import { openProject, sha256, type NodeContext, type NodeResult, type ProjectStores } from '@meshonal/core'
 import { cancelTeamJob, enqueueTeamJob, teamJobs, teamNodes } from './team-hub.js'
 
 interface TeamWorkerOptions {

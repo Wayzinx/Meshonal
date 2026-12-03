@@ -1,4 +1,4 @@
-import type { Actor, DefectDetail, DefectMergeSuggestion, MissAssessment, Observation } from '@taktflow/core'
+import type { Actor, DefectDetail, DefectMergeSuggestion, MissAssessment, Observation } from '@meshonal/core'
 
 /**
  * 缺陷两层的演示数据（docs/design/21 §4）：观察（不可变）→ 缺陷（有效性与处理状态分开）。

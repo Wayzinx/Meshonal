@@ -1,7 +1,7 @@
 import type { NodeDef, WorkflowDefinition } from '../types.js'
 
 export function configureRepositories(workflow: WorkflowDefinition, args: Record<string, unknown>): WorkflowDefinition {
-  if (workflow.id !== 'taktflow-standard' || args.repo === undefined) return workflow
+  if (workflow.id !== 'meshonal-standard' || args.repo === undefined) return workflow
   if (typeof args.repo !== 'string' || !args.repo.trim()) throw new Error('args.repo 必须是非空仓库 ID')
   const repo = args.repo
   const configure = (node: NodeDef): NodeDef => {

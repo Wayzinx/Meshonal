@@ -1,4 +1,4 @@
-import { AutomationRecords, systemWrite, type ProjectStores } from '@taktflow/core'
+import { AutomationRecords, systemWrite, type ProjectStores } from '@meshonal/core'
 import { actor, authorize, body, HttpError, text } from './http.js'
 import { auditSpace, changeConfig } from './space.js'
 import { STREAMING, type Handler } from './routes.js'
@@ -54,6 +54,6 @@ export function automationRoutes(add: (method: string, path: string, handler: Ha
     const channel = stores.config.channels?.find(c => c.id === id)
     if (!channel) throw new HttpError(404, '渠道不存在，请刷新渠道列表')
     await systemWrite(stores.projectDir, ['.takt/space-events.jsonl*'], () => auditSpace(stores, actor(request, stores), reason, `test channel/${id}`))
-    return sendToChannel(channel, { automation: { id: 'test', title: '渠道测试' }, text: `takt 渠道测试：${stores.config.project.name}`, links: [] }, options.automationFetch)
+    return sendToChannel(channel, { automation: { id: 'test', title: '渠道测试' }, text: `Meshonal 渠道测试：${stores.config.project.name}`, links: [] }, options.automationFetch)
   })
 }

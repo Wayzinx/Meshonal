@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { constants } from 'node:fs'
 import { link, lstat, mkdir, open, readdir, rename, rm } from 'node:fs/promises'
 import { join, parse, resolve } from 'node:path'
-import { assertNoSymlinks } from '@taktflow/core'
+import { assertNoSymlinks } from '@meshonal/core'
 
 const recordName = /^[a-f0-9]{64}\.json$/
 const temporaryName = /^\.queue-[a-f0-9-]{36}\.tmp$/

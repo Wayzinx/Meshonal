@@ -8,7 +8,7 @@
 - `LeadAction` 加 `{ type: 'retry_run'; runId; nodeIds? }`；
 - 事件 `run.retried: { nodeIds; reason? }`。
 
-**通用要求**：中文错误信息、不调用付费模型、不发真实网络请求、三个 demo 不变红。**不要动 `packages/web/`**。本机 4870 端口有 serve，不要停它、不要发请求、不要碰 `~/taktflow-playground`。
+**通用要求**：中文错误信息、不调用付费模型、不发真实网络请求、三个 demo 不变红。**不要动 `packages/web/`**。本机 4870 端口有 serve，不要停它、不要发请求、不要碰 另外保存运行数据的独立目录。
 
 ---
 
@@ -17,7 +17,7 @@
 真实运行里 `review-prd` 节点因为一个引擎 bug（作者回应用了全局编号，已修）失败，整个运行变成 `failed`。修好后想接着跑：
 
 - 界面上的 `run.resume` 被拒："已终结运行不能继续"；
-- 命令行 `takt resume` 进了引擎，但失败节点不会重跑，运行立刻又以 `failed` 结束。
+- 命令行 `meshonal resume` 进了引擎，但失败节点不会重跑，运行立刻又以 `failed` 结束。
 
 前面三个节点（澄清、回答、PRD，约 30 分钟模型时间）只能全部重来。需要"重试失败的节点"。
 
@@ -37,7 +37,7 @@
 
 - `lead` 的 `retry_run` 动作。
 - 命令 `run.retry`：输入 `{ runId, nodeIds? }`，风险 `write`，需要原因（进审计）。在命令注册表里登记，与 `run.resume` 同级。
-- CLI `takt retry <runId> [--node <id> ...]`，与 `takt resume` 同样前台跑到停下。
+- CLI `meshonal retry <runId> [--node <id> ...]`，与 `meshonal resume` 同样前台跑到停下。
 - 已结束运行的"自动化"事件（`run.failed` 已经发过）不需要撤回；重试后再次结束会再按状态派发一次。
 
 ## 任务 3：测试

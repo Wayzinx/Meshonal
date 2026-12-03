@@ -1,4 +1,4 @@
-import type { StewardMessage, StewardStreamEvent } from '@taktflow/core'
+import type { StewardMessage, StewardStreamEvent } from '@meshonal/core'
 
 /**
  * 管家会话消息的归并（纯函数，use-thread 用，单测见 test/thread-reducer.test.ts）。

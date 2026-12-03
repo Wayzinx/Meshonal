@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { GraphNode } from '@taktflow/core'
+import type { GraphNode } from '@meshonal/core'
 import { harnessSplit } from './metrics-split'
 
 const node = (id: string, tokens: number, harness?: string): GraphNode => ({ id, title: id, kind: 'agent', status: 'succeeded', attempts: 1, needs: [], harness, usage: { inputTokens: tokens, outputTokens: 0 } }) as GraphNode

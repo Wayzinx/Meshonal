@@ -1,6 +1,6 @@
 import type { CSSProperties } from 'react'
 import { BellRing, Lightbulb, Undo2 } from 'lucide-react'
-import type { HumanTimebox } from '@taktflow/core'
+import type { HumanTimebox } from '@meshonal/core'
 import { useSecondTick } from './activity-line'
 import './timebox.css'
 

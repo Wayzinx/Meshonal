@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createServer } from 'node:http'
 import { afterEach, expect, it, vi } from 'vitest'
-import { initProject, StewardAgent, type HarnessAdapter, type HarnessRequest, type ProviderBridge, type StewardPrefs } from '@taktflow/core'
+import { initProject, StewardAgent, type HarnessAdapter, type HarnessRequest, type ProviderBridge, type StewardPrefs } from '@meshonal/core'
 import { createStewardDeps } from './steward-routes.js'
 import { failureText, STEWARD_IDLE_MS, stewardRuntime } from './steward-runtime.js'
 import { clearHarnessAvailability } from './harness-availability.js'
@@ -33,7 +33,7 @@ async function fixture() {
   const native = adapter('native', ['openai-chat', 'anthropic-messages'])
   const codex = adapter('codex', ['openai-chat', 'openai-responses'])
   const claude = adapter('claude-code', ['anthropic-messages'], false)
-  // other 不接 MCP：管家用不了 takt 的工具，不该列出来
+  // other 不接 MCP：管家用不了 Meshonal 的工具，不该列出来
   const adapters = { native, codex, 'claude-code': claude, other: { ...adapter('other', []), capabilities: { mcp: false, customProvider: true } } }
   const mcp = new StewardMcp()
   const server = createServer((request, response) => {
@@ -138,7 +138,7 @@ it.each([false, true])('mock harness 经真实 MCP 工具产生实体和提案�
     const proposed = await (await f.request(token, 'tools/call', { name: 'propose', arguments: { title: '记忆', summary: '用户要求', steps: [{ kind: 'file', path: 'profile.md', content: 'mock memory' }] } })).json()
     expect(proposed.result.isError).toBeUndefined()
     emit({ type: 'message', role: 'assistant', text: '已经查看' })
-    emit({ type: 'tool_call', tool: 'mcp__takt__list_spaces', input: '{}', ok: true })
+    emit({ type: 'tool_call', tool: 'mcp__meshonal__list_spaces', input: '{}', ok: true })
     return failure ? { ok: false, finalText: '', error: 'mock harness failure' } : { ok: true, finalText: '已经查看' }
   })
   Object.assign(f.deps, f.runtime)
@@ -150,7 +150,7 @@ it.each([false, true])('mock harness 经真实 MCP 工具产生实体和提案�
     expect(message.status).toBe(failure ? 'error' : 'done')
     expect(message.proposalIds).toHaveLength(1)
     expect(message.blocks).toMatchObject([{ type: 'entity', view: 'attention' }])
-    expect(captured).toMatchObject({ cwd: f.root, readOnly: true, model: 'g', mcpServers: [{ name: 'takt', url: f.url }], systemAppend: expect.any(String), prompt: expect.stringContaining('帮我看看') })
+    expect(captured).toMatchObject({ cwd: f.root, readOnly: true, model: 'g', mcpServers: [{ name: 'meshonal', url: f.url }], systemAppend: expect.any(String), prompt: expect.stringContaining('帮我看看') })
     expect(f.adapters.codex.run).toHaveBeenCalledOnce()
     expect((await f.request(captured.mcpServers![0]!.headers!.Authorization!.slice(7))).status).toBe(401)
     // 经 MCP 真调用的工具记一次；harness 事件里的 takt 工具不再重复记

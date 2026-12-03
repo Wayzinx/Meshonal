@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import { cp, lstat, mkdir, readFile, rename, rm, rmdir, writeFile } from 'node:fs/promises'
 import { basename, dirname, join, relative, resolve, sep } from 'node:path'
-import { parseFrontmatter, systemWrite, type ProjectStores, type SkillFileContent, type SkillImportResult, type SkillImportSource, type SkillTree } from '@taktflow/core'
+import { parseFrontmatter, systemWrite, type ProjectStores, type SkillFileContent, type SkillImportResult, type SkillImportSource, type SkillTree } from '@meshonal/core'
 import { actor, authorize, body, HttpError, text } from './http.js'
 import { atomicWrite, auditSpace } from './space.js'
 import { SKILL_LIMITS, SKIP_NAMES, finishImport, isText, previewImport, skillName, skillPath, stagedImport, walkFiles, withSkillName } from './skill-import.js'

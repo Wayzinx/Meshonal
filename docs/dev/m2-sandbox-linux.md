@@ -27,7 +27,7 @@
 - 全仓库检查：除了明确的 macOS 分支，不能有写死的 macOS 路径（`/Applications`、`/Users`）。
 
 ### 5. CI 与容器
-- `.github/workflows/ci.yml`：push / PR 触发；矩阵 `ubuntu-latest`、`macos-latest`，Node 22；步骤 `npm ci`、`npm run typecheck`、`npx vitest run`、`npm run demo`、`npm run build -w @taktflow/web`；ubuntu 额外安装 `bubblewrap ripgrep` 并跑沙箱的 bwrap 测试（测试在不可用时 skip，CI 上要求可用）；另一个 job 构建 Docker 镜像（不推送）。
+- `.github/workflows/ci.yml`：push / PR 触发；矩阵 `ubuntu-latest`、`macos-latest`，Node 22；步骤 `npm ci`、`npm run typecheck`、`npx vitest run`、`npm run demo`、`npm run build -w @meshonal/web`；ubuntu 额外安装 `bubblewrap ripgrep` 并跑沙箱的 bwrap 测试（测试在不可用时 skip，CI 上要求可用）；另一个 job 构建 Docker 镜像（不推送）。
 - `Dockerfile`：多阶段；运行镜像基于 `node:22-bookworm-slim`，装 `git ripgrep bubblewrap ca-certificates`，复制构建产物与 web dist，默认命令 `node packages/cli/dist/index.js serve --host 0.0.0.0 --port 4870 --project /space`；`ARG INSTALL_AGENT_CLIS=false` 为 true 时额外 `npm i -g` Claude Code、Codex、OpenCode、Pi 的 CLI（包名写成可覆盖的 ARG）。
 - `docker-compose.yml`：一个 server 服务，挂载 `./space:/space`，端口 4870，环境变量从 `.env` 读取（示例 `.env.example` 只列变量名）。
 
@@ -51,4 +51,4 @@
 - 用 `runHarnessConformance` 测试，录制样例按文档里的事件格式构造。
 
 ### 完成定义
-`npx tsc -p packages/harness/tsconfig.json --noEmit`、`npx vitest run packages/harness/src/adapters` 通过；`npm run takt -- harness ls --project examples/hello-delivery` 能看到 pi。
+`npx tsc -p packages/harness/tsconfig.json --noEmit`、`npx vitest run packages/harness/src/adapters` 通过；`npm run meshonal -- harness ls --project examples/hello-delivery` 能看到 pi。

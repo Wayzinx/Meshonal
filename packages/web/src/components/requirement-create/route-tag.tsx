@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Info, Route } from 'lucide-react'
-import type { WorkflowSummary } from '@taktflow/core'
+import type { WorkflowSummary } from '@meshonal/core'
 import { useSource } from '../../api'
 import { Link } from '../../lib/router'
 import { TIER_LABEL, TierGlyph } from '../tier-glyph'

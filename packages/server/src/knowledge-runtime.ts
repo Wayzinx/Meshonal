@@ -1,7 +1,7 @@
-import { resolveSecret } from '@taktflow/core'
-import type { ProjectStores, ServerInfo, StewardDeps, StewardPrefs } from '@taktflow/core'
-import { createKnowledgeStore, createProjectSecretResolver } from '@taktflow/knowledge'
-import { createOpenAIChatProvider, providerConfig } from '@taktflow/harness'
+import { resolveSecret } from '@meshonal/core'
+import type { ProjectStores, ServerInfo, StewardDeps, StewardPrefs } from '@meshonal/core'
+import { createKnowledgeStore, createProjectSecretResolver } from '@meshonal/knowledge'
+import { createOpenAIChatProvider, providerConfig } from '@meshonal/harness'
 
 export function configuredChat(stores: ProjectStores, alias?: string): { info: ServerInfo['steward']; chat?: StewardDeps['chat'] } {
   const model = alias ? stores.config.models?.[alias] : undefined
@@ -21,7 +21,7 @@ export function configuredChat(stores: ProjectStores, alias?: string): { info: S
   } }
 }
 
-export function configuredRouteModel(stores: ProjectStores): import('@taktflow/core').RouteInput['model'] | undefined {
+export function configuredRouteModel(stores: ProjectStores): import('@meshonal/core').RouteInput['model'] | undefined {
   const chat = configuredChat(stores, stores.config.route?.harness?.model).chat
   return chat
     ? async (prompt, responseSchema) => (await chat({ model: '', messages: [{ role: 'user', content: prompt }], responseSchema: responseSchema as Record<string, unknown> })).message.content

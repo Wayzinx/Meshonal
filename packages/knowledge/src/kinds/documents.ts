@@ -5,7 +5,7 @@ import {
   sha256,
   type KnowledgeBase,
   type KnowledgeKindContext,
-} from '@taktflow/core'
+} from '@meshonal/core'
 import { collectDocumentSourcePaths } from './source-paths.js'
 export interface Document {
   ref: string

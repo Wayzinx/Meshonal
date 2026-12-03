@@ -1,6 +1,6 @@
 import { useImperativeHandle, useMemo, useRef, useState, type KeyboardEvent, type Ref } from 'react'
 import { CornerUpLeft, SendHorizontal, X } from 'lucide-react'
-import type { RoomMember, RoomMessage } from '@taktflow/core'
+import type { RoomMember, RoomMessage } from '@meshonal/core'
 import { toast } from '../../../components/ui'
 import { useLastDefined, usePresence } from '../../../lib/motion'
 import { ComposerHint, DEFAULT_HINT } from './composer-hint'

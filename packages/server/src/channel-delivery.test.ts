@@ -1,7 +1,7 @@
 import { createHmac } from 'node:crypto'
 import { afterEach, expect, it, vi } from 'vitest'
 import { sendToChannel } from './channel-delivery.js'
-import type { ChannelConfig } from '@taktflow/core'
+import type { ChannelConfig } from '@meshonal/core'
 const message = { automation: { id: 'daily', title: '日报' }, text: '进展', event: { type: 'run.failed' as const, runId: 'r' }, links: ['http://app.invalid/run/r'] }
 afterEach(() => { vi.unstubAllEnvs(); vi.useRealTimers() })
 it.each(['feishu', 'slack', 'webhook'] as const)('%s 请求体与签名不发真实网络', async kind => {

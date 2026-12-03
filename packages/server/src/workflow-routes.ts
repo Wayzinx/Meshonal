@@ -1,7 +1,7 @@
-import type { WorkflowEdit, WorkflowEditRequest, WorkflowLayout, WorkflowSourceRequest } from '@taktflow/core'
-import { applyEdits, convertWorkflowSource, parseWorkflowSource, sourceDiff } from '@taktflow/workflow-source'
-import { requireRole, systemWrite, type Actor, type ProjectStores, type WorkflowConvertResult, type WorkflowDocument } from '@taktflow/core'
-import type { WorkflowStore } from '@taktflow/workflow-source'
+import type { WorkflowEdit, WorkflowEditRequest, WorkflowLayout, WorkflowSourceRequest } from '@meshonal/core'
+import { applyEdits, convertWorkflowSource, parseWorkflowSource, sourceDiff } from '@meshonal/workflow-source'
+import { requireRole, systemWrite, type Actor, type ProjectStores, type WorkflowConvertResult, type WorkflowDocument } from '@meshonal/core'
+import type { WorkflowStore } from '@meshonal/workflow-source'
 import { actor, body, HttpError, json, requires, roleDenied, safeId, text } from './http.js'
 import { auditSpace, changeConfig, workflowSource, workflowStore, workflowWritePaths } from './space.js'
 import { templatesDir, workflowModuleScope, workflowTemplates, workflowTemplateSource } from './space-admin.js'
@@ -124,7 +124,7 @@ export async function draftWorkflow(stores: ProjectStores, input: { id: unknown;
   let base: string
   if (template === 'blank') {
     // 画布加节点不会补 import：先把各类节点的构造函数都引进来
-    base = `import { agent, defineWorkflow, gate, human, judge, loop, planner, review, script, subflow } from '@taktflow/core'\n\nexport default defineWorkflow({\n  id: ${JSON.stringify(id)}, title: ${JSON.stringify(title || id)}, version: '0.1.0',\n  stages: [{ id: 'main', title: '主流程' }],\n  nodes: [],\n})\n`
+    base = `import { agent, defineWorkflow, gate, human, judge, loop, planner, review, script, subflow } from '@meshonal/core'\n\nexport default defineWorkflow({\n  id: ${JSON.stringify(id)}, title: ${JSON.stringify(title || id)}, version: '0.1.0',\n  stages: [{ id: 'main', title: '主流程' }],\n  nodes: [],\n})\n`
   } else {
     base = (await readFile(join(templatesDir, 'workflows', `${template as string}.workflow.ts`), 'utf8')).replace(/(defineWorkflow\(\{\s*id:\s*)(['"])[^'"]*\2/, `$1${JSON.stringify(id)}`)
     if (title) base = applyEdits(base, [{ op: 'setMeta', key: 'title', value: title }]).source

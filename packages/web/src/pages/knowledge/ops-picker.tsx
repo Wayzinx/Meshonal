@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { KnowledgeTestResult } from '@taktflow/core'
+import type { KnowledgeTestResult } from '@meshonal/core'
 import { RotateCw, ShieldAlert } from 'lucide-react'
 import { useSource } from '../../api'
 import { ErrorState, SkeletonRows } from '../../components/ui'

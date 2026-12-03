@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { GitMerge, Undo2 } from 'lucide-react'
-import type { DefectDetail, DefectMergeSuggestion } from '@taktflow/core'
+import type { DefectDetail, DefectMergeSuggestion } from '@meshonal/core'
 import { invalidate, useSource } from '../../api'
 import { ReasonDialog, toast } from '../../components/ui'
 import { actorName, fmtRelative } from '../../lib/format'

@@ -27,7 +27,7 @@ import {
   type JudgeCalibrationThresholds,
   type ProjectStores,
   type ScorecardOptions,
-} from '@taktflow/core'
+} from '@meshonal/core'
 import { commandExecutor, type M3Callbacks } from './m3-routes.js'
 import { body, HttpError, safeId, text } from './http.js'
 import type { Handler } from './routes.js'

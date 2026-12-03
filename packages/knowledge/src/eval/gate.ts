@@ -1,4 +1,4 @@
-import type { Actor, KnowledgeEvalVariant } from '@taktflow/core'
+import type { Actor, KnowledgeEvalVariant } from '@meshonal/core'
 import type { EvalDeps } from './contracts.js'
 import { finishRun, prepareRun } from './run.js'
 

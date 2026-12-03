@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react'
 
 /**
- * 与 takt serve 的连接状态（api/client 的每个请求都会报告）：网络失败（fetch 抛 TypeError、浏览器离线）→ 断开；之后任何一次请求拿到响应 → 恢复。
+ * 与 meshonal serve 的连接状态（api/client 的每个请求都会报告）：网络失败（fetch 抛 TypeError、浏览器离线）→ 断开；之后任何一次请求拿到响应 → 恢复。
  * 恢复时通知 onReconnect 的订阅者（外壳据此让当前页重新取数）；顶栏节拍指示断开时显示"连接已断开"。
  */
 let online = typeof navigator === 'undefined' || navigator.onLine !== false

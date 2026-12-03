@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react'
-import type { StewardContextRef } from '@taktflow/core'
+import type { StewardContextRef } from '@meshonal/core'
 
 /**
  * Solo 的焦点面板（docs/design/28 §1）：会话里的实体视图把自己"递"给面板。

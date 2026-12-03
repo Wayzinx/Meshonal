@@ -2,7 +2,7 @@ import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
-import { initProject } from '@taktflow/core'
+import { initProject } from '@meshonal/core'
 import { knowledgeFromConfig } from './knowledge.js'
 import { UsageError } from './args.js'
 

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import type { AttentionItem, RequirementSummary, SpaceMember } from '@taktflow/core'
+import type { AttentionItem, RequirementSummary, SpaceMember } from '@meshonal/core'
 import { assignedTo, assigneesOf, fallbackAssigneeOf, uncoveredDuties } from './attention-assign'
 
 const item = (patch: Partial<AttentionItem>): AttentionItem => ({ requestId: 'a', runId: 'r', nodeId: 'n', requirementId: 'REQ-003', ask: '?', form: 'choice', createdAt: '', ...patch } as AttentionItem)

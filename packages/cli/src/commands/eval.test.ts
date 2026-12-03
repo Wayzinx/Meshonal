@@ -2,7 +2,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
-import { createSimpleTrace, initProject, listDefects, runEvalSuite } from '@taktflow/core'
+import { createSimpleTrace, initProject, listDefects, runEvalSuite } from '@meshonal/core'
 import { registerEvalCommands, type EvalCli } from './eval.js'
 import { registerDefectCommands } from './defect.js'
 const roots: string[] = []

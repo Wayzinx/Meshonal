@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
-import type { KnowledgeBaseSummary, KnowledgeBuild, KnowledgeKindInfo, KnowledgeTestResult } from '@taktflow/core'
+import type { KnowledgeBaseSummary, KnowledgeBuild, KnowledgeKindInfo, KnowledgeTestResult } from '@meshonal/core'
 import { CircleCheck, CircleX, PencilLine, RotateCw, Zap } from 'lucide-react'
 import { useSource } from '../../api'
 import { ErrorState, SkeletonRows, SkeletonText, toast } from '../../components/ui'

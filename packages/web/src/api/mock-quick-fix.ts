@@ -2,7 +2,7 @@
  * T1 需求走 quick-fix（docs/design/19 §1）：REQ-007 导出文件名改用本地日期。
  * 短 spec → 实现（带完成标准自检）→ 代码评审（运行中）→ 交付校验。
  */
-import type { Actor, ArtifactRecord, EventEnvelope, EventPayloads, EventType, GraphNode, NodeState, Requirement, StageDef } from '@taktflow/core'
+import type { Actor, ArtifactRecord, EventEnvelope, EventPayloads, EventType, GraphNode, NodeState, Requirement, StageDef } from '@meshonal/core'
 import type { MockDb, MockRun, TplNode } from './mock-data'
 import { routeOf, seedRoutes } from './mock-route'
 

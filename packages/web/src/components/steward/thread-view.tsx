@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Bee } from '../mascot'
-import type { StewardContextRef, StewardRuntime, StewardThread } from '@taktflow/core'
+import type { StewardContextRef, StewardRuntime, StewardThread } from '@meshonal/core'
 import { ErrorState, Skeleton, SkeletonText, toast } from '../ui'
 import { Composer } from './composer'
 import { RuntimePicker } from './runtime-picker'

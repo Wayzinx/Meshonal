@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import type { HarnessEvent } from '@taktflow/core'
+import type { HarnessEvent } from '@meshonal/core'
 import { createClaudeCodeHarness, createClaudeCodeParser } from './claude-code.js'
 import { createCodexHarness, createCodexParser } from './codex.js'
 import { createDshHarness, createDshParser } from './dsh.js'

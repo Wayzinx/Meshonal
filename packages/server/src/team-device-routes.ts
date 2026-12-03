@@ -1,4 +1,4 @@
-import { openProject } from '@taktflow/core'
+import { openProject } from '@meshonal/core'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { body, HttpError, requestUser, requires, roleDenied, text } from './http.js'

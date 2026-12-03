@@ -5,7 +5,7 @@ import type {
   KnowledgeExecution,
   KnowledgeHit,
   KnowledgeMissDiagnosis,
-} from '@taktflow/core'
+} from '@meshonal/core'
 
 export interface Observation {
   test: KnowledgeEvalCase

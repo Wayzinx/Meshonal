@@ -1,5 +1,5 @@
 import { processBridge } from './bridge.js'
-import { forEachRoleSelector, selectHarness, validateHarnessSelector, type WorkflowDefinition } from '@taktflow/core'
+import { forEachRoleSelector, selectHarness, validateHarnessSelector, type WorkflowDefinition } from '@meshonal/core'
 import type { ProjectContext } from './project.js'
 
 export function validateRuntimeWorkflow(context: ProjectContext, workflow: WorkflowDefinition): void {

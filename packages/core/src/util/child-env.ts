@@ -1,6 +1,6 @@
 /**
  * 外层 Claude Code 会话写给子进程的标记：会话 id、父子关系、消息通道和它的令牌、本会话的 effort。
- * taktflow 起的 agent 和脚本是独立的，继承这些会被当成外层会话的子会话，还能拿令牌连外层的消息通道。
+ * Meshonal 起的 agent 和脚本是独立的，继承这些会被当成外层会话的子会话，还能拿令牌连外层的消息通道。
  */
 export const HOST_SESSION_ENV = ['CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_EXECPATH', 'CLAUDE_CODE_SESSION_ID', 'CLAUDE_CODE_CHILD_SESSION',
   'CLAUDE_CODE_SESSION_ATTENDED', 'CLAUDE_CODE_MESSAGING_SOCKET', 'CLAUDE_CODE_MESSAGING_TOKEN', 'CLAUDE_PID', 'CLAUDE_EFFORT'] as const

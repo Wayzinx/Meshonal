@@ -1,4 +1,4 @@
-import type { EvalRun } from '@taktflow/core'
+import type { EvalRun } from '@meshonal/core'
 import { ChevronRight, FlaskConical } from 'lucide-react'
 import { EmptyState, SkeletonRows, StatusBadge, useFlashRows, useStagger } from '../../components/ui'
 import { actorName, durationBetween, fmtDuration, fmtRelative } from '../../lib/format'

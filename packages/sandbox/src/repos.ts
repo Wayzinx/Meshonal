@@ -1,6 +1,6 @@
 import { access, mkdir, readdir, realpath, lstat } from 'node:fs/promises'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
-import { assertNodeId, assertRunId, sha256, withLock, type RepoBinding, type RepoManager } from '@taktflow/core'
+import { assertNodeId, assertRunId, sha256, withLock, type RepoBinding, type RepoManager } from '@meshonal/core'
 import { collect, launch } from './runtime.js'
 import { bootstrapWorktree } from './bootstrap.js'
 
@@ -17,7 +17,7 @@ async function git(cwd: string, args: string[], allowed = [0]): Promise<string> 
   return result.stdout
 }
 
-const IDENTITY = ['-c', 'user.name=Taktflow', '-c', 'user.email=taktflow@localhost']
+const IDENTITY = ['-c', 'user.name=Meshonal', '-c', 'user.email=meshonal@localhost']
 
 function safeNode(node: string): string {
   assertNodeId(node)

@@ -27,7 +27,7 @@ import {
   type SpaceSummary,
   type SpaceTemplate,
   type SpaceUpdateRequest,
-} from '@taktflow/core'
+} from '@meshonal/core'
 import {
   auditSpace,
   atomicWrite,
@@ -56,7 +56,7 @@ export function serverInfo(deps: ServerCommandDeps): ServerInfo {
     version: '0.0.0',
     multiSpace: !!deps.spacesDir,
     ...(!deps.spacesDir
-      ? { multiSpaceHint: `takt serve --spaces '${parent.replaceAll("'", "'\\''")}'` }
+      ? { multiSpaceHint: `meshonal serve --spaces '${parent.replaceAll("'", "'\\''")}'` }
       : {}),
     steward: { configured: false, reason: '管家尚未接入' },
     spaceTemplates: [
@@ -81,7 +81,7 @@ export async function initSpace(
       : template === 'quick'
         ? ['quick-fix.workflow.ts']
         : [
-            'taktflow-standard.workflow.ts',
+            'meshonal-standard.workflow.ts',
             'quick-fix.workflow.ts',
             ...(options.includeLegacyWorkflow ? ['sdlc.workflow.ts'] : []),
           ]
@@ -131,7 +131,7 @@ async function copyTemplateAssets(
 }
 /** 空间里新建流水线可选的模板（与新建空间的 standard / quick 起点同一份文件）。 */
 export const workflowTemplates = {
-  'taktflow-standard': { title: '标准交付流水线', roles: 'standard' },
+  'meshonal-standard': { title: '标准交付流水线', roles: 'standard' },
   'quick-fix': { title: '轻量改动交付', roles: 'quick' },
 } as const
 /**
@@ -147,7 +147,7 @@ export async function workflowTemplateSource(
 }
 export async function workflowModuleScope(dir: string): Promise<void> {
   // 运行时模板由当前 CLI 提供；仓库外空间也能解析同一份 core，无需安装依赖。
-  const modules = join(dir, 'node_modules/@taktflow')
+  const modules = join(dir, 'node_modules/@meshonal')
   await mkdir(modules, { recursive: true })
   for (const name of ['core', 'sandbox', 'server']) {
     const target = resolve(templatesDir, `../packages/${name}`)
@@ -690,11 +690,11 @@ export function createServerCommandRegistry(deps: ServerCommandDeps): CommandReg
 }
 
 async function resetCopiedKnowledge(root: string): Promise<void> {
-  const { readJsonFile, writeFileAtomic } = await import('@taktflow/core')
+  const { readJsonFile, writeFileAtomic } = await import('@meshonal/core')
   for (const entry of await readdir(root, { withFileTypes: true })) {
     if (!entry.isDirectory()) continue
     const file = join(root, entry.name, 'kb.json')
-    const base = await readJsonFile<import('@taktflow/core').KnowledgeBase>(file)
+    const base = await readJsonFile<import('@meshonal/core').KnowledgeBase>(file)
     if (!base) continue
     base.status = 'draft'
     base.version = 0

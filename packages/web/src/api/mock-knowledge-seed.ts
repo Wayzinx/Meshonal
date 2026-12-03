@@ -2,7 +2,7 @@
  * 知识库演示数据（docs/design/23）：5 个知识库——商城文档（rag，ready）、业务 Wiki（llm-wiki，构建中）、
  * 订单库（database，ready）、开放平台接口（api，草稿）、提交历史（history，ready）。
  */
-import type { Actor, KnowledgeBaseSummary, KnowledgeBinding, KnowledgeBuild, KnowledgeEvalCase, KnowledgeEvalRun, KnowledgeKindInfo, KnowledgeTestResult } from '@taktflow/core'
+import type { Actor, KnowledgeBaseSummary, KnowledgeBinding, KnowledgeBuild, KnowledgeEvalCase, KnowledgeEvalRun, KnowledgeKindInfo, KnowledgeTestResult } from '@meshonal/core'
 
 const MIN = 60_000
 const ago = (min: number) => new Date(Date.now() - min * MIN).toISOString()

@@ -3,7 +3,7 @@
  * items.ts 经 api / router / theme 在加载时读 location、document，先放假的再动态导入（同 lib/router.test.ts）。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { CommandInfo } from '@taktflow/core'
+import type { CommandInfo } from '@meshonal/core'
 import { Search } from 'lucide-react'
 import type { Item } from './items'
 

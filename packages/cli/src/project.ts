@@ -1,6 +1,6 @@
 import { processBridge } from './bridge.js'
 import { cliActor } from './actor.js'
-import { sha256 } from '@taktflow/core'
+import { sha256 } from '@meshonal/core'
 import { access, readFile } from 'node:fs/promises'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -18,10 +18,10 @@ import {
   type ModelProvider,
   type ProjectStores,
   type WorkflowDefinition,
-} from '@taktflow/core'
-import { createHarnesses, createMockHarness, loadMockScript, type MockScript } from '@taktflow/harness'
-import { createRepoManager } from '@taktflow/sandbox'
-import { attachKnowledge, attachLessons } from '@taktflow/server'
+} from '@meshonal/core'
+import { createHarnesses, createMockHarness, loadMockScript, type MockScript } from '@meshonal/harness'
+import { createRepoManager } from '@meshonal/sandbox'
+import { attachKnowledge, attachLessons } from '@meshonal/server'
 import { knowledgeFromConfig } from './knowledge.js'
 import { tsImport } from 'tsx/esm/api'
 import { UsageError } from './args.js'

@@ -1,4 +1,4 @@
-import type { KnowledgeBase, KnowledgeBaseSummary, KnowledgeEvalCase, KnowledgeIntent, KnowledgeMissDiagnosis } from '@taktflow/core'
+import type { KnowledgeBase, KnowledgeBaseSummary, KnowledgeEvalCase, KnowledgeIntent, KnowledgeMissDiagnosis } from '@meshonal/core'
 import {
   AlertTriangle,
   ArrowDownWideNarrow,

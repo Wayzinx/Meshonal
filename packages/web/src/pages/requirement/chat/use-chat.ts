@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { Actor, LeadPresence, Room, RoomMember, RoomMessage } from '@taktflow/core'
+import type { Actor, LeadPresence, Room, RoomMember, RoomMessage } from '@meshonal/core'
 import { useSource } from '../../../api'
 
 /** 消息作者对应的群成员 id：真人用 id，Lead 是 'lead'，子 Agent 用角色名。 */

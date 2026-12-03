@@ -1,4 +1,4 @@
-import type { QualityStatus, StewardDelegation } from '@taktflow/core'
+import type { QualityStatus, StewardDelegation } from '@meshonal/core'
 import type { MockDb } from './mock-data'
 import type { M5Source } from './source-m5'
 

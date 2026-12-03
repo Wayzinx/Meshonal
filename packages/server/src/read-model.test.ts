@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import type { RunState } from '@taktflow/core'
+import type { RunState } from '@meshonal/core'
 import { dailyActivity } from './read-model.js'
 
 const run = (runId: string, startedAt: string): RunState => ({ runId, workflowId: 'wf', workflowVersion: '1', requirementId: 'REQ-1', status: 'succeeded', startedAt, args: {}, nodes: {}, expansions: [] })

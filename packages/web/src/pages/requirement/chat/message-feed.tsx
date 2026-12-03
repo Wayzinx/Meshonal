@@ -1,7 +1,7 @@
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from 'react'
 import { ArrowDown } from 'lucide-react'
 import { LeadMark } from '../../../components/identity'
-import type { RoomMessage } from '@taktflow/core'
+import type { RoomMessage } from '@meshonal/core'
 import { TaktRuler } from '../../../components/takt'
 import { attachLeadReceipts, isRedundantLeadFailure } from './lead-receipts'
 import { MessageItem, type MessageCtx } from './message-item'

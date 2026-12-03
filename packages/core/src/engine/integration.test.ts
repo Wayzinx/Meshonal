@@ -4,12 +4,12 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
 import { initProject } from '../store/project.js'
-import { createRepoManager, createLocalSandboxProvider } from '@taktflow/sandbox'
+import { createRepoManager, createLocalSandboxProvider } from '@meshonal/sandbox'
 import { createEngine } from './index.js'
 import { diffPath } from './execution.js'
 import type { AgentProfile, HarnessRequest, SandboxProvider, SandboxSpec, WorkflowDefinition } from '../types.js'
-import { integrate, mergeToDefault } from '../../../../templates/workflows/taktflow-standard.integration.js'
-import { runCases } from '../../../../templates/workflows/taktflow-standard.hooks.js'
+import { integrate, mergeToDefault } from '../../../../templates/workflows/meshonal-standard.integration.js'
+import { runCases } from '../../../../templates/workflows/meshonal-standard.hooks.js'
 
 const roots: string[] = []
 afterEach(async () => { await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true }))) })

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import type { KnowledgeBaseSummary, KnowledgeEvalCase, KnowledgeIntent, KnowledgeQueryResponse } from '@taktflow/core'
+import type { KnowledgeBaseSummary, KnowledgeEvalCase, KnowledgeIntent, KnowledgeQueryResponse } from '@meshonal/core'
 import { Search, SearchX, ShieldBan } from 'lucide-react'
 import { useAsync, useSource } from '../../api'
 import { EmptyState, ErrorState, Segmented, SkeletonRows, toast } from '../../components/ui'

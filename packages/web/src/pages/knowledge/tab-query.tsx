@@ -1,4 +1,4 @@
-import type { KnowledgeBaseDetail } from '@taktflow/core'
+import type { KnowledgeBaseDetail } from '@meshonal/core'
 import { useAsync } from '../../api'
 import { useLocation } from '../../lib/router'
 import { QueryPanel } from './query-panel'

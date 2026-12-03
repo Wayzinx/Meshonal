@@ -84,7 +84,7 @@
 6. **手动触发与重试**：
    - `trigger`：立即执行一次，`trigger: 'manual'`，有事件依赖的占位符留空；
    - `retry`：只允许 `failed` 的记录，按原 `event` 重跑，写 `retryOf`。
-7. **渠道测试**：`POST /api/space/channels/:id/test` 发一条"takt 渠道测试：<空间名>"，返回 `AutomationDelivery`，不写执行记录。
+7. **渠道测试**：`POST /api/space/channels/:id/test` 发一条"Meshonal 渠道测试：<空间名>"，返回 `AutomationDelivery`，不写执行记录。
 
 ## 测试
 

@@ -81,10 +81,10 @@ it('重启中断、回复失败、重试清理状态，按会话选择运行配�
     deps.resolveRuntime = async () => ({ run: async turn => {
       const current = await store.thread(thread.id)
       expect(current.status).toBe('replying'); expect(current.error).toBeUndefined()
-      // takt 自己的工具经 MCP 回到 turn.call，harness 事件里同一次调用不能再记一遍；harness 自带的工具照记
+      // Meshonal 自己的工具经 MCP 回到 turn.call，harness 事件里同一次调用不能再记一遍；harness 自带的工具照记
       turn.onEvent({ type: 'message', role: 'assistant', text: '先查一下空间。' })
       await turn.call('list_spaces', {})
-      turn.onEvent({ type: 'tool_call', callId: 'c', tool: 'mcp__takt__list_spaces', input: '{}', ok: true })
+      turn.onEvent({ type: 'tool_call', callId: 'c', tool: 'mcp__meshonal__list_spaces', input: '{}', ok: true })
       turn.onEvent({ type: 'tool_call', callId: 'r', tool: 'Read', input: '{"path":"README.md"}', ok: true })
       turn.onEvent({ type: 'message', role: 'assistant', text: '完成' })
       return '完成'

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { ReviewFacets } from '@taktflow/core'
+import type { ReviewFacets } from '@meshonal/core'
 import { outcomeView } from './review-meta'
 
 const facets = (outcome: ReviewFacets['outcome'], open: Partial<ReviewFacets['open']> = {}): ReviewFacets => ({

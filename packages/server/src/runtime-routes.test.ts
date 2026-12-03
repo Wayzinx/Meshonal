@@ -4,7 +4,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { afterEach, expect, it, vi } from 'vitest'
-import { initProject, resolveSecret, type AgentProfile, type RuntimeConfig, type HarnessAdapter, type TaktConfig } from '@taktflow/core'
+import { initProject, resolveSecret, type AgentProfile, type RuntimeConfig, type HarnessAdapter, type TaktConfig } from '@meshonal/core'
 import { createServer, type ServerOptions } from './index.js'
 import { configuredChat } from './knowledge-runtime.js'
 
@@ -183,9 +183,9 @@ it('密钥 PUT/DELETE 的空间审计保留 reason、操作者、密钥名与操
 })
 
 it('搭配矩阵与最小任务路由：embedding 排除、停用原因、计费门禁、只读和实际 pairing 摘要', async () => {
-  const { createProviderBridge } = await import('@taktflow/harness')
+  const { createProviderBridge } = await import('@meshonal/harness')
   const bridge = createProviderBridge(); cleanups.push(() => bridge.close())
-  const run = vi.fn(async (req: import('@taktflow/core').HarnessRequest) => {
+  const run = vi.fn(async (req: import('@meshonal/core').HarnessRequest) => {
     expect(req.prompt).toBe('只回复 OK'); expect(req.readOnly).toBe(true)
     expect(req.tools).toEqual({ writeScope: [], allowBash: false })
     expect(req.provider?.baseURL).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/r\//)

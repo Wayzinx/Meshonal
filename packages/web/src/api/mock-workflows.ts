@@ -3,7 +3,7 @@
  * PATCH 按 WorkflowEdit 修改模型并重新打印源码；baseRev 过期时，若改动的节点在对方修订里没动过就自动合并，否则 409。
  * 第一次订阅 sdlc 的变更流后，约 9 秒时模拟一次"Lead 修改了 workflow"。
  */
-import type { Actor, EditableWorkflow, WorkflowChangedEvent, WorkflowDiagnostic, WorkflowDocument, WorkflowEdit, WorkflowLayout, WorkflowRevision, WorkflowSummary } from '@taktflow/core'
+import type { Actor, EditableWorkflow, WorkflowChangedEvent, WorkflowDiagnostic, WorkflowDocument, WorkflowEdit, WorkflowLayout, WorkflowRevision, WorkflowSummary } from '@meshonal/core'
 import { conflictText, hashSource, printWorkflow, snapshotOf, unifiedDiff, validateWorkflow } from './mock-workflow-print'
 import { convertedModel, workflowSeeds, type WorkflowSeed } from './mock-workflow-seed'
 import { WorkflowConflictError, type DataSource } from './source'
@@ -68,7 +68,7 @@ function history(id: string, seed: WorkflowSeed): Array<{ model: EditableWorkflo
   const m1 = applyWorkflowEdits(seed.model, [{ op: 'removeNode', id: 'review-scripts' }])
   const m0 = applyWorkflowEdits(m1, [{ op: 'setProp', id: 'review-prd', key: 'maxRounds', value: { kind: 'literal', value: 2 } }])
   return [
-    { model: m0, author: { type: 'human', id: 'wayne' }, reason: '从模板 taktflow-standard 创建', summary: '创建 workflow', ageMin: seed.ageMin + 3 * 24 * 60 },
+    { model: m0, author: { type: 'human', id: 'wayne' }, reason: '从模板 meshonal-standard 创建', summary: '创建 workflow', ageMin: seed.ageMin + 3 * 24 * 60 },
     { model: m1, author: { type: 'human', id: 'lin' }, reason: 'PRD 两轮经常不够，放宽到三轮', summary: '修改 review-prd.maxRounds', ageMin: seed.ageMin + 26 * 60 },
     { model: seed.model, author: LEAD, reason: '自动化脚本也要经测分评审，防止弱化断言（群聊里 wayne 的要求）', summary: '新增节点 review-scripts；修改 dev-test-loop 的依赖', ageMin: seed.ageMin },
   ]

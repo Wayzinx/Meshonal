@@ -1,7 +1,7 @@
 /**
  * Solo 的演示接口（docs/design/28）：find 与 picks 按演示空间里的需求现算，口径与服务端一致（编号 > 标题 > 最近；等你 > 失败 > 刚变化 > 在跑）。
  */
-import type { RequirementSummary, StewardFindResult, StewardFindType, StewardPick } from '@taktflow/core'
+import type { RequirementSummary, StewardFindResult, StewardFindType, StewardPick } from '@meshonal/core'
 import { requirementLook } from '../lib/entity-look'
 
 export interface SoloSpace {

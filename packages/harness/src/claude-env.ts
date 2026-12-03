@@ -1,4 +1,4 @@
-import type { HarnessRequest } from '@taktflow/core'
+import type { HarnessRequest } from '@meshonal/core'
 
 /**
  * Claude Code（CLI 与 ACP 适配）接另一家 anthropic-messages 协议的 API：地址、令牌、各档模型都指过去，不再用本机登录。

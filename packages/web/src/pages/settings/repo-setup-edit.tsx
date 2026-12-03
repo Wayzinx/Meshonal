@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { SpaceDetail } from '@taktflow/core'
+import type { SpaceDetail } from '@meshonal/core'
 import { useSource } from '../../api'
 import { ReasonDialog, toast } from '../../components/ui'
 

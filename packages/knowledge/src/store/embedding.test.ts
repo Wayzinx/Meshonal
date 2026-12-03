@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { createServer } from 'node:http'
-import type { ProjectStores } from '@taktflow/core'
+import type { ProjectStores } from '@meshonal/core'
 import { configuredEmbedding } from './embedding.js'
 it('从模型配置调用 embeddings，按 index 排序并校验维度', async () => {
   let payload: unknown

@@ -1,4 +1,4 @@
-import type { SpaceMember, Viewer } from '@taktflow/core'
+import type { SpaceMember, Viewer } from '@meshonal/core'
 
 /** 设置页的前端规则：表单即时校验（与服务端一致，不合法时返回一句给人看的原因，undefined 表示没问题）和按角色只读。 */
 

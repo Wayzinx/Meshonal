@@ -1,6 +1,6 @@
 import { MarkerType, type Edge, type Node } from '@xyflow/react'
 import type { FlowEdge, ReworkEdge } from './dag-edges'
-import type { Expansion, GraphEdge, GraphNode, StageDef, StageProgress, Usage } from '@taktflow/core'
+import type { Expansion, GraphEdge, GraphNode, StageDef, StageProgress, Usage } from '@meshonal/core'
 import { VERDICT } from '../../lib/status'
 import { nodeLabel, type NodeLabel } from './node-label'
 

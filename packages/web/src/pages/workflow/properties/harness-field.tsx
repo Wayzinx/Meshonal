@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import type { HarnessSelector } from '@taktflow/core'
+import type { HarnessSelector } from '@meshonal/core'
 import { useAsync } from '../../../api'
 import { HarnessPicker } from '../../../components/harness-picker/harness-picker'
 import { useRuntimeCatalog } from '../../../components/harness-picker/use-catalog'

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { History, X } from 'lucide-react'
-import type { WorkflowRevision } from '@taktflow/core'
+import type { WorkflowRevision } from '@meshonal/core'
 import { useAsync } from '../../../api'
 import { EmptyState, ErrorState, Segmented, SkeletonRows, SkeletonText } from '../../../components/ui'
 import { fmtDate, fmtRelative } from '../../../lib/format'

@@ -39,11 +39,11 @@ jobs:
         if: runner.os == 'Linux'
       - run: npm run demo:quick
         if: runner.os == 'Linux'
-      - run: npm run build -w @taktflow/web
-      - run: npm run motion:audit -w @taktflow/web
-      - run: npm run ux:audit -w @taktflow/web
+      - run: npm run build -w @meshonal/web
+      - run: npm run motion:audit -w @meshonal/web
+      - run: npm run ux:audit -w @meshonal/web
   docker:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: docker build --tag taktflow:ci .
+      - run: docker build --tag meshonal:ci .

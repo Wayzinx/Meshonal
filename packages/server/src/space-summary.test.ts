@@ -2,7 +2,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
-import { initProject, snapshotWorkflow, type RunState, type WorkflowDefinition } from '@taktflow/core'
+import { initProject, snapshotWorkflow, type RunState, type WorkflowDefinition } from '@meshonal/core'
 import { overview } from './read-model.js'
 import { spaceSummary } from './space.js'
 

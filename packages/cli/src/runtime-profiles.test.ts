@@ -2,7 +2,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
-import { selectHarness } from '@taktflow/core'
+import { selectHarness } from '@meshonal/core'
 import { loadRuntimeProfiles } from './runtime-profiles.js'
 
 const dirs: string[] = []

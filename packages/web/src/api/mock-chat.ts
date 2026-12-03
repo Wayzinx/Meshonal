@@ -2,7 +2,7 @@
  * 需求群聊演示：每个需求一个群（真人 + Lead + 临时出现的子 Agent）。
  * REQ-002 第一次被订阅时，用定时器播放一段 Lead 对话：有人 @lead → Lead 派发临时任务 → dev 实现 → reviewer 评审 → Lead 请求审批合入。
  */
-import type { Actor, AttentionItem, ChatPostRequest, LeadPresence, Room, RoomMember, RoomMessage } from '@taktflow/core'
+import type { Actor, AttentionItem, ChatPostRequest, LeadPresence, Room, RoomMember, RoomMessage } from '@meshonal/core'
 import type { MockDb } from './mock-data'
 import { createTaskRun } from './mock-task-run'
 

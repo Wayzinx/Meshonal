@@ -1,6 +1,6 @@
 import { Handle, Position, type Node, type NodeProps } from '@xyflow/react'
 import { AlertTriangle, Code2, PencilLine, Repeat } from 'lucide-react'
-import type { EditableNode } from '@taktflow/core'
+import type { EditableNode } from '@meshonal/core'
 import { literalOf } from '../../../api/workflow-edit'
 import { KindIcon } from '../../../components/ui'
 import { NODE_KIND } from '../../../lib/status'

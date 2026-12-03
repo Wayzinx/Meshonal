@@ -13,7 +13,7 @@ import {
   Wrench,
   Zap,
 } from 'lucide-react'
-import type { RsiQuickActionKind, RsiTargetCategory } from '@taktflow/core'
+import type { RsiQuickActionKind, RsiTargetCategory } from '@meshonal/core'
 import { invalidate, useAsync, useSource } from '../../api'
 import { askSteward } from '../../lib/ui-store'
 import { EmptyState, ErrorState, Segmented, Skeleton, toast } from '../../components/ui'

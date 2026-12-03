@@ -1,4 +1,4 @@
-import type { ModelConfig, ModelProvider, ProviderConfig, HarnessRequest } from '@taktflow/core'
+import type { ModelConfig, ModelProvider, ProviderConfig, HarnessRequest } from '@meshonal/core'
 
 export interface NativeHarnessOptions {
   providers: Record<string, ModelProvider | ProviderConfig>

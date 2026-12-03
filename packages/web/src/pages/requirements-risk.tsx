@@ -1,5 +1,5 @@
 import { TriangleAlert } from 'lucide-react'
-import type { Risk, SpaceSummary } from '@taktflow/core'
+import type { Risk, SpaceSummary } from '@meshonal/core'
 import { useAsync } from '../api'
 import { askSteward } from '../lib/ui-store'
 import { Link, useLocation } from '../lib/router'

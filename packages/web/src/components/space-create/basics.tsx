@@ -1,5 +1,5 @@
 import { Check, CircleAlert } from 'lucide-react'
-import type { SpaceSummary } from '@taktflow/core'
+import type { SpaceSummary } from '@meshonal/core'
 import { SpaceMark } from '../space-switcher'
 import { SPACE_COLORS, checkId, checkName, slugify, type SpaceForm } from './model'
 

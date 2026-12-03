@@ -2,7 +2,7 @@
 
 每个组只改自己名下的文件（可以在名下目录新建文件）。名下没有、又必须改的共享文件，写进交付说明的 knownIssues，由汇总合入。路径都相对 `packages/web/src/`。只用演示数据（`?mock=1`）。
 
-**体验基线是验收项**（docs/dev/m4-web.md「体验基线」）：页头用 `PageHeader`、四种状态用骨架 / `EmptyState` / `ErrorState` / `toast`、列表首屏 `useStagger`、新行 `useFlashRows`、数字 `CountUp`、Tab 用 `Tabs` + `TabPanel`。`npm run ux:audit -w @taktflow/web` 检查"…""加载中"、CLI 指引、身份图标、自拼空态与裸色值。**先看 `/ui` 陈列页和 DESIGN.md「组件清单」**，那里没有的写法先补进组件库再用（docs/design/30 §1）。
+**体验基线是验收项**（docs/dev/m4-web.md「体验基线」）：页头用 `PageHeader`、四种状态用骨架 / `EmptyState` / `ErrorState` / `toast`、列表首屏 `useStagger`、新行 `useFlashRows`、数字 `CountUp`、Tab 用 `Tabs` + `TabPanel`。`npm run ux:audit -w @meshonal/web` 检查"…""加载中"、CLI 指引、身份图标、自拼空态与裸色值。**先看 `/ui` 陈列页和 DESIGN.md「组件清单」**，那里没有的写法先补进组件库再用（docs/design/30 §1）。
 
 | 组 | 负责文件 |
 |---|---|

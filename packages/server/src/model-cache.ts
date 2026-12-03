@@ -1,7 +1,7 @@
 import { mkdir, readFile, rename, writeFile, rm } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { randomUUID } from 'node:crypto'
-import type { CatalogList } from '@taktflow/core'
+import type { CatalogList } from '@meshonal/core'
 
 export const MODEL_CACHE_TTL = 6 * 60 * 60 * 1000
 

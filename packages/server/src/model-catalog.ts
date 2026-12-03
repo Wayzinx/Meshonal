@@ -1,6 +1,6 @@
 import { join } from 'node:path'
-import { collectSecrets, createRedactor, resolveSecret, sha256, type CatalogList, type CatalogModel, type HarnessAdapter, type TaktConfig } from '@taktflow/core'
-import { providerConfig, PROVIDER_PRESETS } from '@taktflow/harness'
+import { collectSecrets, createRedactor, resolveSecret, sha256, type CatalogList, type CatalogModel, type HarnessAdapter, type TaktConfig } from '@meshonal/core'
+import { providerConfig, PROVIDER_PRESETS } from '@meshonal/harness'
 import { ModelCache, modelDeadline } from './model-cache.js'
 import { createModelsDev, enrichModel, modelKey, modelKind, modelMetadata, modelObject, reasoningDefaults, unionEfforts, type ModelsDevData } from './model-metadata.js'
 import { listProviderModels } from './provider-request.js'

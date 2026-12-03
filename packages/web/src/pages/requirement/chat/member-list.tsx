@@ -1,4 +1,4 @@
-import type { LeadPresence, RoomMember } from '@taktflow/core'
+import type { LeadPresence, RoomMember } from '@meshonal/core'
 import { LeadLight } from '../../../components/lead-light'
 import { StatusDot } from '../../../components/ui'
 import { MemberAvatar } from './message-item'

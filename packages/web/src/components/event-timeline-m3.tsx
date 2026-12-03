@@ -1,5 +1,5 @@
 import { BookCheck, BookMarked, BookOpen, Gauge, GitBranch, Gavel, ListChecks, MessageSquareWarning, Repeat2, Route } from 'lucide-react'
-import type { EventEnvelope, EventPayloads, RunBudget } from '@taktflow/core'
+import type { EventEnvelope, EventPayloads, RunBudget } from '@meshonal/core'
 import { actorName, fmtDuration, fmtTokens } from '../lib/format'
 import { toneVar } from '../lib/status'
 import type { Described } from './event-timeline'

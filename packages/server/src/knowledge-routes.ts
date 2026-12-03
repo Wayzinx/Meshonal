@@ -14,8 +14,8 @@ import {
   type KnowledgeUploadRequest,
   type ProjectStores,
   type SecretResolver,
-} from '@taktflow/core'
-import { knowledgeUsage, createProjectSecretResolver } from '@taktflow/knowledge'
+} from '@meshonal/core'
+import { knowledgeUsage, createProjectSecretResolver } from '@meshonal/knowledge'
 import { actor, authorize, body, HttpError, json, safeId, text } from './http.js'
 import { auditSpace } from './space.js'
 import { STREAMING, type Handler, type RequestContext } from './routes.js'

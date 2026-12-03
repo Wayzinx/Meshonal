@@ -1,6 +1,6 @@
 import { lstat, realpath, stat } from 'node:fs/promises'
 import { isAbsolute, relative, resolve, sep, dirname, basename } from 'node:path'
-import { matchGlob } from '@taktflow/core'
+import { matchGlob } from '@meshonal/core'
 import { checkAbort } from './abort.js'
 
 function inside(root: string, path: string): string {

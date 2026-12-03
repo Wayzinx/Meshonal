@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process'
 import { resolve } from 'node:path'
-import type { KnowledgeHit, KnowledgeSource } from '@taktflow/core'
+import type { KnowledgeHit, KnowledgeSource } from '@meshonal/core'
 
 function git(root: string, args: string[]): Promise<string> {
   return new Promise((accept, reject) => {

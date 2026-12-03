@@ -42,9 +42,9 @@
   - 内置的 `claude-code` 走 CLI（`claude -p --output-format stream-json`）。
   - 本空间加的 ACP 条目走官方的 Claude Agent ACP 适配器。
   - 两个都是 Claude Code，只是接法不同。界面上看起来像两个不同的 harness。
-- **mock 和 native 都是 taktflow 自己的实现，不是第三方 harness**：
+- **mock 和 native 都是 Meshonal 自己的实现，不是第三方 harness**：
   - mock：测试替身，按脚本回放事件，不调模型。
-  - native：taktflow 自带的最小 agent 循环，直接调 LLM API，没有外部 CLI。
+  - native：Meshonal 自带的最小 agent 循环，直接调 LLM API，没有外部 CLI。
 
 ## 3. 模型目录
 

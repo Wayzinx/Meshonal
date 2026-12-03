@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react'
 import { ChevronLeft, CornerDownLeft } from 'lucide-react'
-import type { CommandInfo, CommandRunResponse } from '@taktflow/core'
+import type { CommandInfo, CommandRunResponse } from '@meshonal/core'
 import { invalidate, useSource } from '../../api'
 import { JsonView } from '../../lib/json-view'
 import { RiskTag, ReasonField, reasonOk } from '../ui/reason-dialog'

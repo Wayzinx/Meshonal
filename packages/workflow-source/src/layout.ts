@@ -1,5 +1,5 @@
 import { join } from 'node:path'
-import type { WorkflowLayout } from '@taktflow/core'
+import type { WorkflowLayout } from '@meshonal/core'
 import { assertId, readOptional, writeAtomic } from './files.js'
 
 export async function readWorkflowLayout(dir: string, id: string): Promise<WorkflowLayout> {

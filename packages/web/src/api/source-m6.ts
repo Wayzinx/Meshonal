@@ -1,4 +1,4 @@
-import type { CatalogList, PairingInfo, RuntimeCatalog, RuntimeConfig, RuntimeConfigPatch, RuntimeTestRequest, RuntimeTestResult, SecretStatus } from '@taktflow/core'
+import type { CatalogList, PairingInfo, RuntimeCatalog, RuntimeConfig, RuntimeConfigPatch, RuntimeTestRequest, RuntimeTestResult, SecretStatus } from '@meshonal/core'
 
 /** 运行配置 PATCH 时 baseRevision 不一致（409）：别人刚改过，需要重新载入。 */
 export class RuntimeConflictError extends Error {

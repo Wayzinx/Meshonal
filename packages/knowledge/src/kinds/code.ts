@@ -1,4 +1,4 @@
-import type { KnowledgeKind } from '@taktflow/core'
+import type { KnowledgeKind } from '@meshonal/core'
 import { createGrepSource } from '../grep.js'
 import { createCodeGraphSource } from '../stubs.js'
 import { repositoryPath, safePath } from '../store/files.js'

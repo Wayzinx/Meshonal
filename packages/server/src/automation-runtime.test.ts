@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
-import { AutomationRecords, FsEventStore, initProject, openProject, type AutomationConfig, type RunState } from '@taktflow/core'
+import { AutomationRecords, FsEventStore, initProject, openProject, type AutomationConfig, type RunState } from '@meshonal/core'
 import { AutomationRuntime } from './automation-runtime.js'
 const cleanup: Array<() => Promise<unknown>> = []
 afterEach(async () => { vi.useRealTimers(); for (const fn of cleanup.splice(0).reverse()) await fn(); vi.unstubAllEnvs() })

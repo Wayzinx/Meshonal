@@ -18,7 +18,7 @@ import {
   Wrench,
   XCircle,
 } from 'lucide-react'
-import type { RunExecutionTrace, TraceAttempt, TraceBottleneck, TraceInvocation, TraceNode, TraceSignal, TraceToolSpan } from '@taktflow/core'
+import type { RunExecutionTrace, TraceAttempt, TraceBottleneck, TraceInvocation, TraceNode, TraceSignal, TraceToolSpan } from '@meshonal/core'
 import { useAsync, useSource } from '../../api'
 import { harnessHue } from '../../components/agent-mark'
 import { EmptyState, ErrorState, Segmented, Skeleton, toast } from '../../components/ui'

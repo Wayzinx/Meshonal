@@ -2,7 +2,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
-import { initProject, type HarnessInfo, type ModelInfo, type TaktConfig } from '@taktflow/core'
+import { initProject, type HarnessInfo, type ModelInfo, type TaktConfig } from '@meshonal/core'
 import { createServer, type ServerOptions } from './index.js'
 
 const cleanups: Array<() => Promise<unknown>> = []

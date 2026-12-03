@@ -1,5 +1,5 @@
 import { join } from 'node:path'
-import type { CatalogModel, Effort, ProviderConfig } from '@taktflow/core'
+import type { CatalogModel, Effort, ProviderConfig } from '@meshonal/core'
 import { ModelCache, modelDeadline } from './model-cache.js'
 
 export const modelObject = (value: unknown): Record<string, unknown> => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {}

@@ -3,7 +3,7 @@
     "name": "作者版标准交付示例"
   },
   "workflows": [
-    "workflows/taktflow-standard.workflow.ts"
+    "workflows/meshonal-standard.workflow.ts"
   ],
   "repos": [
     {

@@ -1,6 +1,6 @@
 import { join } from 'node:path'
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { openProject, type ProjectStores } from '@taktflow/core'
+import { openProject, type ProjectStores } from '@meshonal/core'
 import { ChannelQueue, type ChannelEnvelope } from './feishu-queue.js'
 import { commandFrom, githubEvent, object, type GithubApp, type GithubBinding, type GithubComment } from './github-wire.js'
 import { HttpError, json } from './http.js'
@@ -77,7 +77,7 @@ export function githubChannel(root: string, app: GithubApp | undefined, spaces: 
       const issue = await liveIssue(binding, event)
       if (!issue) return
       // GitHub 新建评论没有幂等键。遇到网络超时或进程重启，先核对同一 issue 中由本 bot 留下的回执。
-      const marker = `<!-- taktflow:github:${event.repoId}:${event.commentId} -->`
+      const marker = `<!-- meshonal:github:${event.repoId}:${event.commentId} -->`
       const since = encodeURIComponent(new Date(Date.parse(event.createdAt) - 1000).toISOString())
       for (let page = 1; ; page++) {
         const comments = await call(`${issue.comments}?per_page=100&page=${page}&since=${since}`)

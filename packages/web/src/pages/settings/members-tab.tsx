@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Plus, Trash2, TriangleAlert, Users } from 'lucide-react'
-import type { SpaceDetail, SpaceMember } from '@taktflow/core'
+import type { SpaceDetail, SpaceMember } from '@meshonal/core'
 import { useAsync, useSource } from '../../api'
 import { uncoveredDuties } from '../attention-assign'
 import { Avatar, EmptyState, ReasonDialog, SkeletonRows, toast, useFlashRows, useStagger } from '../../components/ui'

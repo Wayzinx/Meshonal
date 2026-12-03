@@ -1,4 +1,4 @@
-import type { RequirementSummary } from '@taktflow/core'
+import type { RequirementSummary } from '@meshonal/core'
 import { StatusDot } from '../components/ui'
 import { Link } from '../lib/router'
 import { NODE_STATUS } from '../lib/status'

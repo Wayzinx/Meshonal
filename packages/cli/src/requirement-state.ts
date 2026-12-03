@@ -1,4 +1,4 @@
-import { deriveRequirementState, type ProjectStores, type Requirement, type RunState } from '@taktflow/core'
+import { deriveRequirementState, type ProjectStores, type Requirement, type RunState } from '@meshonal/core'
 
 export function latestRun(runs: RunState[], requirementId: string): RunState | undefined {
   return runs.filter((run) => run.requirementId === requirementId)

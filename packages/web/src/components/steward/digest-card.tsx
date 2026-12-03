@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { ArrowRight, CircleCheck, CirclePlus, CircleX, Inbox, OctagonPause, Play, TrendingDown, TrendingUp, type LucideIcon } from 'lucide-react'
-import type { Digest, Risk, StewardContextRef } from '@taktflow/core'
+import type { Digest, Risk, StewardContextRef } from '@meshonal/core'
 import { useAsync, useSource } from '../../api'
 import { fmtRelative, summaryLine } from '../../lib/format'
 import { hm, since } from './fmt'

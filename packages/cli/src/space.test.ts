@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
-import { openProject } from '@taktflow/core'
+import { openProject } from '@meshonal/core'
 import { main } from './index.js'
 import { loadRuntime } from './project.js'
 
@@ -28,10 +28,10 @@ it.each(['space', 'legacy'])('init %s 按 stores.paths 复制完整模板且运�
   await cli(root, args)
   let stores = await openProject(root)
   expect(stores.paths.agents).toBe(join(root, layout === 'space' ? 'agents' : '.takt/agents'))
-  for (const name of ['sdlc.workflow.ts', 'taktflow-standard.workflow.ts', 'taktflow-standard.hooks.ts', 'taktflow-standard.integration.ts']) expect(await readFile(join(stores.paths.workflows, name), 'utf8')).toBeTruthy()
+  for (const name of ['sdlc.workflow.ts', 'meshonal-standard.workflow.ts', 'meshonal-standard.hooks.ts', 'meshonal-standard.integration.ts']) expect(await readFile(join(stores.paths.workflows, name), 'utf8')).toBeTruthy()
   await writeFile(join(root, 'package.json'), '{"type":"module"}')
   await symlink(resolve('node_modules'), join(root, 'node_modules'), 'dir')
-  expect((await loadRuntime(root)).workflows.map((workflow) => workflow.id).sort()).toEqual(['quick-fix', 'sdlc', 'taktflow-standard'])
+  expect((await loadRuntime(root)).workflows.map((workflow) => workflow.id).sort()).toEqual(['meshonal-standard', 'quick-fix', 'sdlc'])
   // 自定义路径是加载来源，不退回写死的 .takt/agents。
   const custom = join(root, 'custom-roles'); await mkdir(custom)
   await writeFile(join(custom, 'custom.md'), '---\nharness: mock\n---\n定制角色')
@@ -89,7 +89,7 @@ it('workflow ls/lint/show/edit/revisions/rollback 通过 workflow-source 保留�
   const stores = await openProject(root)
   await writeFile(join(root, 'package.json'), '{"type":"module"}')
   await symlink(resolve('node_modules'), join(root, 'node_modules'), 'dir')
-  await writeFile(join(stores.paths.workflows, 'small.workflow.ts'), `import { defineWorkflow, script } from '@taktflow/core'\nexport default defineWorkflow({ id: 'small', title: '小流程', version: '1', stages: [], nodes: [script({ id: 'work', title: '工作', run: async () => {} })] })\n`)
+  await writeFile(join(stores.paths.workflows, 'small.workflow.ts'), `import { defineWorkflow, script } from '@meshonal/core'\nexport default defineWorkflow({ id: 'small', title: '小流程', version: '1', stages: [], nodes: [script({ id: 'work', title: '工作', run: async () => {} })] })\n`)
   expect((await cli(root, ['workflow', 'ls'])).map((value: { id: string }) => value.id)).toContain('small')
   expect((await cli(root, ['workflow', 'lint', 'small'])).diagnostics).toEqual([])
   const first = await cli(root, ['workflow', 'show', 'small'])

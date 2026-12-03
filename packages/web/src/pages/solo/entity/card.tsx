@@ -1,4 +1,4 @@
-import type { AttentionItem, RequirementDetail, RunDetail, StewardEntitySnapshot } from '@taktflow/core'
+import type { AttentionItem, RequirementDetail, RunDetail, StewardEntitySnapshot } from '@meshonal/core'
 import { useAsync } from '../../../api'
 import { ActivityLine, useSteadyActivity } from '../../../components/activity-line'
 import { actOf, AgentMark, markOf } from '../../../components/agent-mark'

@@ -1,4 +1,4 @@
-import type { HarnessAdapter } from '@taktflow/core'
+import type { HarnessAdapter } from '@meshonal/core'
 import { number, object, promptWithInstructions, string } from '../parse.js'
 import type { EventSink, StreamParser } from '../parse.js'
 import { createStreamCliHarness, StreamState } from './stream-cli.js'

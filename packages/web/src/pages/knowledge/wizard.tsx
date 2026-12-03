@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { KnowledgeBaseSummary, KnowledgeIntent, KnowledgeKindInfo, KnowledgeTestResult } from '@taktflow/core'
+import type { KnowledgeBaseSummary, KnowledgeIntent, KnowledgeKindInfo, KnowledgeTestResult } from '@meshonal/core'
 import { ArrowLeft, ArrowRight, Check } from 'lucide-react'
 import { useAsync, useSource } from '../../api'
 import { Dialog, ErrorState, SkeletonGrid, toast } from '../../components/ui'

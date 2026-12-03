@@ -1,9 +1,9 @@
 import { resolve } from 'node:path'
-import type { KnowledgeSource, ProjectStores } from '@taktflow/core'
+import type { KnowledgeSource, ProjectStores } from '@meshonal/core'
 import {
   createApiRegistrySource, createCodeGraphSource, createDatabaseSource, createDefaultSources,
   createGitHistorySource, createGrepSource, createWikiSource, createWorkspaceSource,
-} from '@taktflow/knowledge'
+} from '@meshonal/knowledge'
 import { UsageError } from './args.js'
 
 export function knowledgeFromConfig(stores: ProjectStores): KnowledgeSource[] {

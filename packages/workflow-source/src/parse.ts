@@ -1,6 +1,6 @@
 import ts from 'typescript'
 import { lintModel } from './lint.js'
-import type { EditableNode, EditableValue, EditableWorkflow, NodeKind, WorkflowDiagnostic } from '@taktflow/core'
+import type { EditableNode, EditableValue, EditableWorkflow, NodeKind, WorkflowDiagnostic } from '@meshonal/core'
 
 export interface SourceSpan { start: number; end: number }
 export interface PropertySpan extends SourceSpan { value: SourceSpan }

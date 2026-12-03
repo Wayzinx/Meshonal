@@ -59,9 +59,9 @@ function InstallLink({ pairing }: { pairing: Pairing }) {
     {remote && (local || !linkHub(hub) ? editAddress : <details className="device-hub-options"><summary>更改 Hub 地址</summary>{editAddress}</details>)}
     {target && !mustSetAddress && <>
       <div className="device-install">
-        <h3>下载 Taktflow Link</h3>
+        <h3>下载 Meshonal Link</h3>
         <p>在目标{platform === 'mac' ? ' Mac' : ' Linux 电脑'}上准备 Node.js 20.12 或更高版本，并安装、登录 Codex。</p>
-        <a className="btn btn-sm" href={LINK_DOWNLOAD} download="taktflow-link.mjs"><Download aria-hidden /> 下载 Link 文件</a>
+        <a className="btn btn-sm" href={LINK_DOWNLOAD} download="meshonal-link.mjs"><Download aria-hidden /> 下载 Link 文件</a>
         {remote && local && <p>先在目标电脑执行下方的 curl 下载命令，成功后再启动 Link。</p>}
         <details open={platform === 'linux' || (remote && local)}><summary>在目标电脑用终端下载</summary><CopyValue label="下载命令" value={linkDownloadCommand(target)} /></details>
       </div>

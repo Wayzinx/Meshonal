@@ -2,7 +2,7 @@ import { mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from 'node:f
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
-import { createEngine, initProject, openProject, systemWrite, WriteGuard, type LeadPresence, type Lesson, type AgentProfile } from '@taktflow/core'
+import { createEngine, initProject, openProject, systemWrite, WriteGuard, type LeadPresence, type Lesson, type AgentProfile } from '@meshonal/core'
 import { attachLessons, createServer, type RunningServer } from './index.js'
 import { workflowSource, workflowStore } from './space.js'
 
@@ -17,8 +17,8 @@ async function setup() {
   await writeFile(join(root, 'package.json'), '{"type":"module"}')
   await symlink(resolve('node_modules'), join(root, 'node_modules'), 'dir')
   const file = join(stores.paths.workflows, 'quick.workflow.ts')
-  await writeFile(file, `import { defineWorkflow, human } from '@taktflow/core'\nexport default defineWorkflow({ id: 'quick', title: '轻量', version: '1', tiers: ['T0','T1'], stages: [], nodes: [human({ id: 'confirm', title: '确认', ask: '继续？', form: 'approve' })] })`)
-  await writeFile(join(stores.paths.workflows, 'standard.workflow.ts'), `import { defineWorkflow, human } from '@taktflow/core'\nexport default defineWorkflow({ id: 'standard', title: '标准', version: '1', tiers: ['T2','T3'], stages: [], nodes: [human({ id: 'confirm', title: '确认', ask: '继续？', form: 'approve' })] })`)
+  await writeFile(file, `import { defineWorkflow, human } from '@meshonal/core'\nexport default defineWorkflow({ id: 'quick', title: '轻量', version: '1', tiers: ['T0','T1'], stages: [], nodes: [human({ id: 'confirm', title: '确认', ask: '继续？', form: 'approve' })] })`)
+  await writeFile(join(stores.paths.workflows, 'standard.workflow.ts'), `import { defineWorkflow, human } from '@meshonal/core'\nexport default defineWorkflow({ id: 'standard', title: '标准', version: '1', tiers: ['T2','T3'], stages: [], nodes: [human({ id: 'confirm', title: '确认', ask: '继续？', form: 'approve' })] })`)
   const req = await stores.workspaces.createRequirement({ title: '修复 src 模块 bug', owner: 'alice' })
   attachLessons(stores)
   return { root, stores, req, file }

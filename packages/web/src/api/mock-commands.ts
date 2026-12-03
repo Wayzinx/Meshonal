@@ -9,7 +9,7 @@
  * 改了真实 schema 记得同步这里，否则 mock 会掩盖参数形状的错误。
  * 执行由 mock.ts 分派到对应的演示接口；业务失败返回 ok: false，不抛错。
  */
-import type { CommandInfo, CommandRunRequest, CommandRunResponse } from '@taktflow/core'
+import type { CommandInfo, CommandRunRequest, CommandRunResponse } from '@meshonal/core'
 
 export const MOCK_COMMANDS: CommandInfo[] = [
   {"id":"requirement.status","title":"需求状态","risk":"read","kind":"query","minRole":"viewer","input":{"type":"object","properties":{"requirementId":{"type":"string"}},"required":["requirementId"]}},
@@ -30,7 +30,7 @@ export const MOCK_COMMANDS: CommandInfo[] = [
   {"id":"requirement.archive","title":"归档需求","input":{"type":"object","properties":{"requirementId":{"type":"string"}},"required":["requirementId"]},"kind":"command","risk":"write","minRole":"member"},
   {"id":"requirement.restore","title":"恢复需求","input":{"type":"object","properties":{"requirementId":{"type":"string"}},"required":["requirementId"]},"kind":"command","risk":"write","minRole":"member"},
   {"id":"workflow.edit","title":"编辑流程","input":{"type":"object","properties":{"workflowId":{"type":"string"},"baseRev":{"type":"string"},"edits":{"type":"array"}},"required":["workflowId","baseRev","edits"]},"kind":"command","risk":"write","minRole":"maintainer"},
-  {"id":"workflow.create","title":"新建流程","input":{"type":"object","properties":{"workflowId":{"type":"string"},"title":{"type":"string"},"template":{"type":"string","enum":["blank","taktflow-standard","quick-fix"]},"edits":{"type":"array"}},"required":["workflowId"]},"kind":"command","risk":"write","minRole":"maintainer"},
+  {"id":"workflow.create","title":"新建流程","input":{"type":"object","properties":{"workflowId":{"type":"string"},"title":{"type":"string"},"template":{"type":"string","enum":["blank","meshonal-standard","quick-fix"]},"edits":{"type":"array"}},"required":["workflowId"]},"kind":"command","risk":"write","minRole":"maintainer"},
   {"id":"workflow.convert","title":"转换流程","input":{"type":"object","properties":{"workflowId":{"type":"string"}},"required":["workflowId"]},"kind":"command","risk":"write","minRole":"maintainer"},
   {"id":"file.write","title":"写入文件","input":{"type":"object","properties":{"path":{"type":"string"},"content":{"type":"string"},"baseHash":{"type":"string"}},"required":["path","content"]},"kind":"command","risk":"write","minRole":"maintainer"},
   {"id":"config.patch","title":"修改配置","input":{"type":"object","properties":{"patch":{"type":"object"}},"required":["patch"]},"kind":"command","risk":"write","minRole":"maintainer"},

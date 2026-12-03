@@ -1,5 +1,5 @@
 import { join } from 'node:path'
-import type { KnowledgeSource } from '@taktflow/core'
+import type { KnowledgeSource } from '@meshonal/core'
 import { directoryEntries, markdownPages, rankMarkdown } from './markdown.js'
 
 export function createWorkspaceSource({ taktDir }: { taktDir: string }): KnowledgeSource {

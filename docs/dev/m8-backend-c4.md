@@ -4,14 +4,14 @@
 
 **协议**：本轮只新增 `RunSummary.interrupted` 和 `RunDetail.interrupted`（已写好，在 `api.ts`）。不要再改 `packages/core/src/{types,interfaces,api}.ts`。
 
-**通用要求**：中文错误信息、不调用付费模型、不发真实网络请求、三个 demo 不变红。**不要动 `packages/web/`**。本机 4870 端口有 serve，另有一个 `takt resume` 进程在跑真实运行，不要停它们、不要发请求、不要碰 `~/taktflow-playground`。
+**通用要求**：中文错误信息、不调用付费模型、不发真实网络请求、三个 demo 不变红。**不要动 `packages/web/`**。本机 4870 端口有 serve，另有一个 `meshonal resume` 进程在跑真实运行，不要停它们、不要发请求、不要碰 另外保存运行数据的独立目录。
 
 ---
 
 ## 背景（真实发生的）
 
-1. 停掉 serve 后，它持有的两个文件锁（`.takt/runs/.locks/*.lock`，内容 `{"pid":88355}`）留在磁盘上。之后 `takt resume` 等 10 秒报"等待文件锁超时（请确认持有进程已退出后清理）"，只能手动删锁。
-2. 运行的 `state.json` 停在 `status: running`，节点停在 `running`，但没有任何进程在执行。界面上调 `run.resume` 被 lead 拒绝："运行仍在执行"。只能去命令行跑 `takt resume`（引擎层的 `resume` 本身接受 running 状态，能正常续跑）。
+1. 停掉 serve 后，它持有的两个文件锁（`.takt/runs/.locks/*.lock`，内容 `{"pid":88355}`）留在磁盘上。之后 `meshonal resume` 等 10 秒报"等待文件锁超时（请确认持有进程已退出后清理）"，只能手动删锁。
+2. 运行的 `state.json` 停在 `status: running`，节点停在 `running`，但没有任何进程在执行。界面上调 `run.resume` 被 lead 拒绝："运行仍在执行"。只能去命令行跑 `meshonal resume`（引擎层的 `resume` 本身接受 running 状态，能正常续跑）。
 
 ## 任务 1：遗留锁按持有进程判活回收（`store/file-lock.ts`）
 
@@ -42,7 +42,7 @@
 
 - `lead/index.ts` 的 `resume_run`：把 `if (state.status === 'running') throw` 改成只有 `runLiveness` 为 `active`（或本进程 `engines` 里正在跑）时才拒绝；`interrupted` 时照常 `engine.resume`。
 - `run.resume` 命令的其他入口（非 lead 路径，如果有）同样处理。
-- CLI `takt resume` 不变（引擎租约已经防止两个进程同时执行同一运行）。
+- CLI `meshonal resume` 不变（引擎租约已经防止两个进程同时执行同一运行）。
 - 测试：模拟崩溃（写一个 `running` 状态 + 死 pid 的租约）后，`run.resume` 命令能续跑到下一个节点；活租约时拒绝。
 
 ## 任务 4：服务端把 interrupted 带给前端

@@ -1,4 +1,4 @@
-import type { HarnessAdapter } from '@taktflow/core'
+import type { HarnessAdapter } from '@meshonal/core'
 import { createClaudeCodeParser } from '../claude-code.js'
 import { promptWithInstructions } from '../parse.js'
 import type { EventSink, StreamParser } from '../parse.js'

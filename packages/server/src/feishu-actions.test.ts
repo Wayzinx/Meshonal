@@ -1,7 +1,7 @@
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { openProject, type ArtifactRef, type AttentionItem, type CommandHandlers, type ProjectStores, type SpaceMember } from '@taktflow/core'
+import { openProject, type ArtifactRef, type AttentionItem, type CommandHandlers, type ProjectStores, type SpaceMember } from '@meshonal/core'
 import { afterEach, expect, it, vi } from 'vitest'
 import { answerAttention, projectCommands } from './commands.js'
 import { feishuAttentionCard, handleFeishuEvent, type FeishuActionContext, type FeishuMessage } from './feishu-actions.js'

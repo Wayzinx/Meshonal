@@ -1,4 +1,4 @@
-import type { DefectDetail } from '@taktflow/core'
+import type { DefectDetail } from '@meshonal/core'
 import { ArrowUpRight, FlaskConical } from 'lucide-react'
 import { useAsync } from '../../api'
 import { SkeletonRows } from '../../components/ui'

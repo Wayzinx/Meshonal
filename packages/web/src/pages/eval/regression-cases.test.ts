@@ -1,6 +1,6 @@
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import type { DefectDetail, EvalCase } from '@taktflow/core'
+import type { DefectDetail, EvalCase } from '@meshonal/core'
 import { afterEach, expect, it, vi } from 'vitest'
 
 const state = vi.hoisted(() => ({ data: undefined as EvalCase[] | undefined }))

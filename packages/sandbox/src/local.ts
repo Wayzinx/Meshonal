@@ -1,4 +1,4 @@
-import type { SandboxProvider } from '@taktflow/core'
+import type { SandboxProvider } from '@meshonal/core'
 import { launch, managedSandbox, sandboxEnv } from './runtime.js'
 
 export function createLocalSandboxProvider(): SandboxProvider {

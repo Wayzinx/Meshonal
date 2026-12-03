@@ -1,6 +1,6 @@
 import { useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { ChevronDown, type LucideIcon } from 'lucide-react'
-import type { NodeKind } from '@taktflow/core'
+import type { NodeKind } from '@meshonal/core'
 import { NODE_KIND, toneSoftVar, toneVar, type StatusMeta, type Tone } from '../lib/status'
 import { Menu } from './ui/menu'
 import './ui.css'

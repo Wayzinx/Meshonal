@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { assertNoSymlinks, sha256 } from '@taktflow/core'
+import { assertNoSymlinks, sha256 } from '@meshonal/core'
 import { HttpError } from './http.js'
 import { atomicWrite } from './space.js'
 import { spaceLock } from './space-lock.js'

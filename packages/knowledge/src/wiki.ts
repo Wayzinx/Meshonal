@@ -1,4 +1,4 @@
-import type { KnowledgeSource } from '@taktflow/core'
+import type { KnowledgeSource } from '@meshonal/core'
 import { markdownPages, rankMarkdown } from './markdown.js'
 
 export function createWikiSource({ root }: { root: string }): KnowledgeSource {

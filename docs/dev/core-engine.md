@@ -43,7 +43,7 @@
 ### 产物收集
 节点结束后，对 outputs 每项在存放区里按 glob 找文件 → `writeArtifact`（derivedFrom = 节点开始时的 inputs 版本，producedBy = {runId,nodeId}，author = agent/system actor）→ 记 `artifact.written`；必需产物缺失 → 节点失败；.json 产物有 schema 时校验。节点开始时把 inputs 解析到的产物版本写入 NodeState.inputs。
 
-## 测试（vitest，临时目录 + 进程内 mock harness，测试文件里自己写一个最小 HarnessAdapter，不要依赖 @taktflow/harness）
+## 测试（vitest，临时目录 + 进程内 mock harness，测试文件里自己写一个最小 HarnessAdapter，不要依赖 @meshonal/harness）
 
 1. 线性 script → agent → gate 跑通，事件链 verify 通过，产物有版本和溯源；
 2. human 节点：start 返回 waiting_human → answer → resume 后完成；

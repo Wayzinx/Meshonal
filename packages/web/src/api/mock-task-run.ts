@@ -2,7 +2,7 @@
  * 临时任务运行（Lead 的 dispatch_task）：`task` 小 workflow，默认 实现 → 评审 两个节点。
  * 演示数据里它就是一次普通运行，运行页、节点抽屉都能打开；状态由群聊脚本推进。
  */
-import type { Actor, ArtifactRef, EventEnvelope, EventPayloads, EventType, GraphNode, NodeStatus, Usage } from '@taktflow/core'
+import type { Actor, ArtifactRef, EventEnvelope, EventPayloads, EventType, GraphNode, NodeStatus, Usage } from '@meshonal/core'
 import type { MockDb, MockRun, TplNode } from './mock-data'
 
 const ENGINE: Actor = { type: 'system', id: 'engine' }

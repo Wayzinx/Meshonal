@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
-import type { KnowledgeBuild, KnowledgeBuildStage } from '@taktflow/core'
+import type { KnowledgeBuild, KnowledgeBuildStage } from '@meshonal/core'
 import { Ban, CircleCheck, CircleDashed, CircleSlash, CircleX, ExternalLink, LoaderCircle } from 'lucide-react'
 import { useSource } from '../../api'
 import { toast } from '../../components/ui'

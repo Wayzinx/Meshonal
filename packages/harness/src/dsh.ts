@@ -1,4 +1,4 @@
-import type { HarnessAdapter, HarnessRequest, HarnessResult, Usage } from '@taktflow/core'
+import type { HarnessAdapter, HarnessRequest, HarnessResult, Usage } from '@meshonal/core'
 import { ParseState, object, string, number, readUsage, addUsage, promptWithInstructions } from './parse.js'
 import type { EventSink, StreamParser } from './parse.js'
 import { dshProvider, type ProviderInjection } from './provider-injection.js'

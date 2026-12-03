@@ -1,10 +1,10 @@
 {
-  "name": "@taktflow/cli",
+  "name": "@meshonal/cli",
   "version": "0.0.0",
   "type": "module",
   "license": "MIT",
   "bin": {
-    "takt": "./dist/index.js"
+    "meshonal": "./dist/index.js"
   },
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -21,12 +21,12 @@
     "build": "tsc -b"
   },
   "dependencies": {
-    "@taktflow/core": "0.0.0",
-    "@taktflow/harness": "0.0.0",
-    "@taktflow/knowledge": "0.0.0",
-    "@taktflow/server": "0.0.0",
+    "@meshonal/core": "0.0.0",
+    "@meshonal/harness": "0.0.0",
+    "@meshonal/knowledge": "0.0.0",
+    "@meshonal/server": "0.0.0",
     "tsx": "^4.23.15",
-    "@taktflow/workflow-source": "0.0.0",
-    "@taktflow/sandbox": "0.0.0"
+    "@meshonal/workflow-source": "0.0.0",
+    "@meshonal/sandbox": "0.0.0"
   }
 }

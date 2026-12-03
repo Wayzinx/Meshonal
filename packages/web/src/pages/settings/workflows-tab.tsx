@@ -1,4 +1,4 @@
-import type { SpaceDetail } from '@taktflow/core'
+import type { SpaceDetail } from '@meshonal/core'
 import { useState } from 'react'
 import { Plus } from 'lucide-react'
 import { WorkflowCreateDialog, WorkflowTable } from '../workflows-list-table'

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { openProject, sha256, withAttentionStaleness, type AttentionItem, type ProjectStores } from '@taktflow/core'
+import { openProject, sha256, withAttentionStaleness, type AttentionItem, type ProjectStores } from '@meshonal/core'
 import { feishuActionStore, type FeishuCard, type FeishuScope } from './feishu-actions-store.js'
 import type { FeishuEvent } from './feishu-wire.js'
 import { HttpError } from './http.js'

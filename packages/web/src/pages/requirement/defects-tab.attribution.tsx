@@ -1,5 +1,5 @@
 import { Check, CircleSlash, X } from 'lucide-react'
-import type { DefectAttribution, GraphNode, RequirementDetail } from '@taktflow/core'
+import type { DefectAttribution, GraphNode, RequirementDetail } from '@meshonal/core'
 import { Link } from '../../lib/router'
 import { MISS, ORIGIN, SUGGESTION } from '../eval/labels'
 

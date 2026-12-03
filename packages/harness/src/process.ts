@@ -4,10 +4,10 @@ import { spawn } from 'node:child_process'
 import { mkdir, open } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { createInterface } from 'node:readline'
-import { childEnv, extractStructured } from '@taktflow/core'
-import type { HarnessRequest, HarnessResult } from '@taktflow/core'
+import { childEnv, extractStructured } from '@meshonal/core'
+import type { HarnessRequest, HarnessResult } from '@meshonal/core'
 
-export { extractJsonBlock } from '@taktflow/core'
+export { extractJsonBlock } from '@meshonal/core'
 
 export interface ProcessOptions {
   stdin?: string

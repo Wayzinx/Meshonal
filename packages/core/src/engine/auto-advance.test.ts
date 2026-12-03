@@ -38,7 +38,7 @@ it('human 节点审批/回答后自动物化 decisions/human/*.json 并注入下
   expect(second.status, second.nodes.execute?.error).toBe('succeeded')
   const decisionPath = `decisions/human/${first.runId}/confirm-scope.json`
   const saved = JSON.parse((await stores.workspaces.readArtifact({ workspace: requirementId, path: decisionPath }))!.toString())
-  expect(saved).toMatchObject({ schema: 'taktflow.human-decision', nodeId: 'confirm-scope', decision: 'approve', answer: '确认执行 QA 环境' })
+  expect(saved).toMatchObject({ schema: 'meshonal.human-decision', nodeId: 'confirm-scope', decision: 'approve', answer: '确认执行 QA 环境' })
   expect(seenPrompts[0]).toContain('本运行已确认的人工决策')
   expect(seenPrompts[0]).toContain('confirm-scope')
   expect(seenPrompts[0]).toContain('确认执行 QA 环境')

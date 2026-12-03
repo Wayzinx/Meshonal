@@ -33,7 +33,7 @@ export function convertWorkflowSource(source: string): { ok: boolean; source?: s
       const bindings = clause?.namedBindings
       if (bindings && ts.isNamespaceImport(bindings) && bindings.name.text === 'defineWorkflow') bindingConflict = true
       if (bindings && ts.isNamedImports(bindings)) for (const item of bindings.elements) {
-        if (item.name.text === 'defineWorkflow' && (clause?.isTypeOnly || item.isTypeOnly || !ts.isStringLiteral(statement.moduleSpecifier) || statement.moduleSpecifier.text !== '@taktflow/core' || (item.propertyName?.text ?? item.name.text) !== 'defineWorkflow')) bindingConflict = true
+        if (item.name.text === 'defineWorkflow' && (clause?.isTypeOnly || item.isTypeOnly || !ts.isStringLiteral(statement.moduleSpecifier) || statement.moduleSpecifier.text !== '@meshonal/core' || (item.propertyName?.text ?? item.name.text) !== 'defineWorkflow')) bindingConflict = true
       }
     }
   }
@@ -47,7 +47,7 @@ export function convertWorkflowSource(source: string): { ok: boolean; source?: s
   }
   let imported = false
   for (const statement of file.statements) {
-    if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier) || statement.moduleSpecifier.text !== '@taktflow/core' || statement.importClause?.isTypeOnly) continue
+    if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier) || statement.moduleSpecifier.text !== '@meshonal/core' || statement.importClause?.isTypeOnly) continue
     const bindings = statement.importClause?.namedBindings
     if (bindings && ts.isNamedImports(bindings)) {
       const existing = bindings.elements.find((item) => item.name.text === 'defineWorkflow' && !item.isTypeOnly)
@@ -56,7 +56,7 @@ export function convertWorkflowSource(source: string): { ok: boolean; source?: s
       imported = true; break
     }
   }
-  if (!imported) edits.push({ start: 0, end: 0, text: "import { defineWorkflow } from '@taktflow/core'\n" })
+  if (!imported) edits.push({ start: 0, end: 0, text: "import { defineWorkflow } from '@meshonal/core'\n" })
   let converted = source
   for (const edit of edits.sort((a, b) => b.start - a.start)) converted = converted.slice(0, edit.start) + edit.text + converted.slice(edit.end)
   const parsed = parseWorkflowSource(converted)

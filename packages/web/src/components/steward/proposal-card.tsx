@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Ban, Check, CircleAlert, Hourglass, RotateCcw, Shield, ShieldAlert, ShieldCheck, Undo2, X } from 'lucide-react'
-import type { Proposal, ProposalStep } from '@taktflow/core'
+import type { Proposal, ProposalStep } from '@meshonal/core'
 import { invalidate, useSource } from '../../api'
 import { toast } from '../ui'
 import { askSteward, previewWorkflowProposal } from '../../lib/ui-store'

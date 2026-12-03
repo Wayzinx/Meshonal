@@ -19,7 +19,7 @@ import type {
   RuntimeSystemRole,
   RuntimeTestResult,
   SecretSource,
-} from '@taktflow/core'
+} from '@meshonal/core'
 import { RuntimeConflictError, type M6Source } from './source-m6'
 
 const MASK = '[REDACTED]'

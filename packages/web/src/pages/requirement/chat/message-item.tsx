@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Activity, CircleAlert, CircleCheck, Cog, CornerUpLeft, Info, UserRoundCheck, type LucideIcon } from 'lucide-react'
-import type { AttentionItem, RoomMember, RoomMessage } from '@taktflow/core'
+import type { AttentionItem, RoomMember, RoomMessage } from '@meshonal/core'
 import { AgentMark } from '../../../components/agent-mark'
 import { LeadMark } from '../../../components/identity'
 import { RouteCard } from '../../../components/route-card'

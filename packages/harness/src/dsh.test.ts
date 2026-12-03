@@ -1,7 +1,7 @@
 import { readFile, access } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { HarnessEvent, HarnessRequest } from '@taktflow/core'
+import type { HarnessEvent, HarnessRequest } from '@meshonal/core'
 import { createDshHarness, createDshParser } from './dsh.js'
 import { runProcess } from './process.js'
 import type { ProcessResult } from './process.js'

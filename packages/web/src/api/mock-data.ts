@@ -34,7 +34,7 @@ import type {
   TraceGraph,
   Usage,
   VerdictCategory,
-} from '@taktflow/core'
+} from '@meshonal/core'
 import * as C from './mock-content'
 
 const MIN = 60_000
@@ -752,7 +752,7 @@ export function createMockDb(): MockDb {
   const v = (content: string, x: number, author: Actor, node?: string, reason?: string, derivedFrom?: string[]): VersionSpec => ({ content, at: m1(x), author, node, runId: node ? RUN1 : undefined, reason, derivedFrom })
 
   const req1Specs: ArtSpec[] = [
-    { path: 'inputs/prd.md', kind: 'input', title: 'PRD · 问候语支持空名字', tags: ['prd'], versions: [{ content: C.PRD, at: r1 - 22 * MIN, author: human('wayne'), reason: 'takt ws put 导入 PRD' }] },
+    { path: 'inputs/prd.md', kind: 'input', title: 'PRD · 问候语支持空名字', tags: ['prd'], versions: [{ content: C.PRD, at: r1 - 22 * MIN, author: human('wayne'), reason: 'meshonal ws put 导入 PRD' }] },
     { path: 'inputs/meeting-1103.md', kind: 'input', title: '需求评审会纪要 11-03', tags: ['纪要'], versions: [{ content: C.MEETING, at: r1 - 20 * MIN, author: human('lin'), reason: '同步评审结论' }] },
     { path: 'inputs/greet-flow.svg', kind: 'input', title: '交互稿 · 空名字态', tags: ['设计稿'], versions: [{ content: C.SKETCH_SVG, at: r1 - 19 * MIN, author: human('wayne'), reason: '从设计稿导出' }] },
     { path: 'spec/clarify.md', kind: 'clarification', title: '需求澄清', versions: [v(C.CLARIFY_V1, 3.5, pm, 'clarify', '列出待确认问题', ['inputs/prd.md@1', 'inputs/meeting-1103.md@1']), v(C.CLARIFY_V2, 20.5, human('wayne'), undefined, '逐条回答澄清问题')] },

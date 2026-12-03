@@ -1,7 +1,7 @@
 import { resolve } from 'node:path'
 import { createAcpHarness } from './acp/index.js'
 import { acpCommand } from './acp/presets.js'
-import type { HarnessAdapter, ModelProvider, TaktConfig } from '@taktflow/core'
+import type { HarnessAdapter, ModelProvider, TaktConfig } from '@meshonal/core'
 import { createGeminiCliHarness } from './adapters/gemini-cli.js'
 import { createCursorAgentHarness } from './adapters/cursor-agent.js'
 import { createQwenCodeHarness } from './adapters/qwen-code.js'

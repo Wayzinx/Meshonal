@@ -12,7 +12,7 @@ const git = async (cwd: string, args: string[]) =>
 /**
  * 运行做出来的东西在哪、怎么打开（docs/design/17 §代码仓库）。
  * 任务分支由集成节点合进 `takt/<run>/integration`，成品只在集成工作树里，默认分支上没有；
- * 网页成品（改动里的 .html）要经 HTTP 打开（ESM 模块在 file:// 下被浏览器拦下），由 takt serve 的预览端口提供。
+ * 网页成品（改动里的 .html）要经 HTTP 打开（ESM 模块在 file:// 下被浏览器拦下），由 meshonal serve 的预览端口提供。
  */
 export interface RunDelivery {
   runId: string

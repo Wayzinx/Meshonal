@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Check, RotateCcw, X } from 'lucide-react'
-import type { ReviewDisposition } from '@taktflow/core'
+import type { ReviewDisposition } from '@meshonal/core'
 import { invalidate, useSource } from '../../../api'
 import { toast } from '../../../components/ui'
 import { actorName, fmtRelative } from '../../../lib/format'

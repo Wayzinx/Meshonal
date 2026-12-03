@@ -1,7 +1,7 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { posix, resolve } from 'node:path'
-import type { Sandbox, SandboxMount, SandboxSpec } from '@taktflow/core'
+import type { Sandbox, SandboxMount, SandboxSpec } from '@meshonal/core'
 
 const inherited = ['PATH', 'HOME', 'LANG', 'LC_ALL', 'LC_CTYPE', 'TMPDIR', 'TMP', 'TEMP', 'SHELL', 'USER', 'LOGNAME', 'TERM', 'TZ']
 

@@ -21,7 +21,7 @@ import type {
   RunTimeline,
   SnapshotManifest,
   StewardDelegation,
-} from '@taktflow/core'
+} from '@meshonal/core'
 
 /** 回退执行时 token 与当前状态不符（409）：预览之后状态变了，需要重新预览。 */
 export class RewindConflictError extends Error {

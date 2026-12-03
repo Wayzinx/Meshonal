@@ -1,6 +1,6 @@
 import { useState, type CSSProperties, type ReactNode } from 'react'
 import { Anchor, ArrowUpRight, Check, Copy, History, Link2, Link2Off, RefreshCw, ShieldAlert, ShieldCheck, ShieldQuestion, Wrench } from 'lucide-react'
-import type { QualityStatus } from '@taktflow/core'
+import type { QualityStatus } from '@meshonal/core'
 import { invalidate, useAsync, useSource } from '../../api'
 import { EmptyState, ErrorState, ReasonDialog, SkeletonRows, toast } from '../../components/ui'
 import { fmtDate, fmtRelative } from '../../lib/format'

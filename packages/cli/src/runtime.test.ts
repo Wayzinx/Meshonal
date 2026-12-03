@@ -2,8 +2,8 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
-import { openProject, type TaktConfig, type EventPayloads } from '@taktflow/core'
-import { createHarnesses } from '@taktflow/harness'
+import { openProject, type TaktConfig, type EventPayloads } from '@meshonal/core'
+import { createHarnesses } from '@meshonal/harness'
 import { main } from './index.js'
 import { createRunEngine, loadRuntime, resolveWorkflow, withMock } from './project.js'
 import { createRuntimeCatalog, getRuntimeCatalog } from './catalog.js'
@@ -224,7 +224,7 @@ it.each([
 })
 
 it('允许空 workflow title；server getCatalog 回调使用运行时插件且重新读取配置', async () => {
-  const { createServer } = await import('@taktflow/server')
+  const { createServer } = await import('@meshonal/server')
   const dir = await fixture({ plugins: ['./empty.ts'] })
   await writeFile(join(dir, 'empty.ts'), `export default { name: 'empty', apiVersion: 1, workflows: [{ id: 'empty', title: '', version: '1', stages: [], nodes: [] }], harnesses: [{ id: 'live-plugin', displayName: 'Live', available: async () => ({ ok: true }), run: async () => ({ ok: true, finalText: '' }) }] }`)
   vi.stubEnv('PATH', '')
@@ -252,7 +252,7 @@ it('角色空 description/title/role 保持 core loadProfiles 的兼容回退', 
 it('models ls 与独立 models HTTP 回调均不调用 harness/provider available', async () => {
   vi.stubEnv('PATH', '')
   vi.stubEnv('DSH_BIN', '/missing-dsh')
-  const { createServer } = await import('@taktflow/server')
+  const { createServer } = await import('@meshonal/server')
   const dir = await fixture({
     plugins: ['./no-probe.ts'], providers: { demo: { protocol: 'plugin-protocol' } },
     models: { fast: { provider: 'demo', id: 'fast' } },
@@ -311,7 +311,7 @@ it('requiresProvider 插件可自行消费连接配置，无需 CLI ModelProvide
   expect(state.nodes.work?.result).toBe('consumed provider config')
 })
 
-it('takt retry 支持多个 --node，继承 mock 配置并前台等待到结束', async () => {
+it('meshonal retry 支持多个 --node，继承 mock 配置并前台等待到结束', async () => {
   const dir = await fixture()
   await writeFile(join(dir, 'retry.workflow.ts'), `export default { id: 'retry', title: '重试', version: '1', stages: [], nodes: [
     { id: 'a', kind: 'agent', title: '执行 A', role: 'worker', prompt: '执行' },

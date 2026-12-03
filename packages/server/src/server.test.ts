@@ -12,7 +12,7 @@ import {
   type NodeDetail, type ProjectOverview, type ProjectStores, type RequirementDetail,
   type RequirementMetrics, type RequirementSummary, type RunDetail, type RunState, type RunSummary,
   type TraceGraph, type WorkflowDefinition,
-} from '@taktflow/core'
+} from '@meshonal/core'
 import { createServer, type ServerOptions } from './index.js'
 import { routes } from './routes.js'
 
@@ -394,14 +394,14 @@ it('无 webDir 时根路径 404，webDir 存在时托管静态文件并回退 SP
 
   const webDir = join(fixture.root, 'web')
   await mkdir(join(webDir, 'assets'), { recursive: true })
-  await writeFile(join(webDir, 'index.html'), '<!doctype html><title>takt web</title>')
+  await writeFile(join(webDir, 'index.html'), '<!doctype html><title>Meshonal Web</title>')
   await writeFile(join(webDir, 'assets/app.js'), 'console.log("app")')
   const server = await startServer({ projectDir: fixture.root, webDir })
 
   const index = await fetch(`${server.url}/`)
   expect(index.status).toBe(200)
   expect(index.headers.get('content-type')).toContain('text/html')
-  expect(await index.text()).toContain('takt web')
+  expect(await index.text()).toContain('Meshonal Web')
 
   const asset = await fetch(`${server.url}/assets/app.js`)
   expect(asset.status).toBe(200)
@@ -409,7 +409,7 @@ it('无 webDir 时根路径 404，webDir 存在时托管静态文件并回退 SP
 
   const spa = await fetch(`${server.url}/requirements/${fixture.requirementId}/detail`)
   expect(spa.status).toBe(200)
-  expect(await spa.text()).toContain('takt web')
+  expect(await spa.text()).toContain('Meshonal Web')
 
   const api = await getJson<ProjectOverview>(`${server.url}/api/project`)
   expect(api.status).toBe(200)

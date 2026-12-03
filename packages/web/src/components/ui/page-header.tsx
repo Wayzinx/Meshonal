@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 
-import type { StewardContextRef } from '@taktflow/core'
+import type { StewardContextRef } from '@meshonal/core'
 import { currentSpaceId } from '../../lib/space'
 import { useAsync } from '../../api'
 import { askSteward } from '../../lib/ui-store'

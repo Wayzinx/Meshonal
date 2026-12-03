@@ -37,7 +37,7 @@ export const GLOSSARY = {
   已校验: { en: 'verified', hint: '通过的门禁检查（含交付校验）与通过的评审轮次' },
   拦截: { en: 'intercepted', hint: '交付前被门禁、评审、判决或完成标准挡下的问题' },
   失败指纹: { en: 'failure fingerprint', hint: '同一节点、同一失败原因、同一输入的签名；同一指纹第二次出现就停止重试，避免空转' },
-  演示数据: { en: 'mock', hint: '内置的示例空间和需求，不是你的 takt serve 数据' },
+  演示数据: { en: 'mock', hint: '内置的示例空间和需求，不是你的 meshonal serve 数据' },
 } satisfies Record<string, GlossaryEntry>
 
 export type Term = keyof typeof GLOSSARY

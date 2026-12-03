@@ -2,7 +2,7 @@ import { afterEach, expect, it } from 'vitest'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { initProject } from '@taktflow/core'
+import { initProject } from '@meshonal/core'
 import { appendQuery } from './store/query-log.js'
 import { knowledgeUsage } from './usage.js'
 const roots: string[] = []

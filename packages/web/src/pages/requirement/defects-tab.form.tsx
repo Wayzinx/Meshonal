@@ -1,6 +1,6 @@
 import { LoaderCircle } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import type { Defect, DefectDetail, Observation } from '@taktflow/core'
+import type { Defect, DefectDetail, Observation } from '@meshonal/core'
 import { invalidate, useSource } from '../../api'
 import { Dialog, toast } from '../../components/ui'
 import { OBS_KIND, OBS_SOURCE, SEVERITY } from '../eval/labels'
@@ -55,7 +55,7 @@ export function DefectForm({ open, requirementId, from, onClose, onCreated }: { 
       onClose={onClose}
       dismissible={!dirty}
       title={from?.length ? `从 ${from.length} 条观察创建缺陷` : '录入缺陷'}
-      description={from?.length ? '观察本身不可变；缺陷记有效性与处理状态，之后可以合并或改判。' : '交付后发现的问题，同时记一条人工缺陷单观察。也可以用 takt defect report 录入。'}
+      description={from?.length ? '观察本身不可变；缺陷记有效性与处理状态，之后可以合并或改判。' : '交付后发现的问题，同时记一条人工缺陷单观察。也可以用 meshonal defect report 录入。'}
       footer={
         <>
           <button className="btn btn-sm" onClick={onClose}>

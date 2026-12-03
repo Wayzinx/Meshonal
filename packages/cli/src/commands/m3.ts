@@ -1,6 +1,6 @@
 import { cliActor } from '../actor.js'
-import { waitEvalRun, waitDefectAttribution, type DefectDetail, type EvalRun } from '@taktflow/core'
-import { projectCommands, attachLessons } from '@taktflow/server'
+import { waitEvalRun, waitDefectAttribution, type DefectDetail, type EvalRun } from '@meshonal/core'
+import { projectCommands, attachLessons } from '@meshonal/server'
 import { expectPositionals, UsageError, type ParsedCli } from '../args.js'
 import { loadRuntime, openStores } from '../project.js'
 import { createProjectLead } from '../lead.js'

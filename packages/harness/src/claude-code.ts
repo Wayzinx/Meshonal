@@ -2,8 +2,8 @@ import { mkdtemp, writeFile, rm } from 'node:fs/promises'
 import { listClaudeModels } from './model-list.js'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { HarnessCapabilities } from '@taktflow/core'
-import type { HarnessAdapter } from '@taktflow/core'
+import type { HarnessCapabilities } from '@meshonal/core'
+import type { HarnessAdapter } from '@meshonal/core'
 import { ParseState, object, string, number, readUsage, readProviderApiKey } from './parse.js'
 import type { EventSink, JsonObject, StreamParser } from './parse.js'
 import { claudeProviderEnv } from './claude-env.js'
@@ -131,7 +131,7 @@ export function createClaudeCodeHarness(options: ClaudeCodeOptions = {}): Harnes
           mcpDir = await mkdtemp(join(tmpdir(), 'takt-mcp-'))
           const file = join(mcpDir, 'mcp.json')
           await writeFile(file, JSON.stringify({ mcpServers: Object.fromEntries(req.mcpServers.map(server => [server.name, { type: 'http', url: server.url, headers: server.headers }])) }), { mode: 0o600 })
-          args.push('--mcp-config', file, '--strict-mcp-config', '--allowedTools', 'mcp__takt__*', '--tools', '')
+          args.push('--mcp-config', file, '--strict-mcp-config', '--allowedTools', 'mcp__meshonal__*', '--tools', '')
         }
         proc = await runProcess(bin, args, processReq, { stdin: req.prompt, onLine: parser.onLine })
       } finally {

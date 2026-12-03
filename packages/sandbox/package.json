@@ -1,5 +1,5 @@
 {
-  "name": "@taktflow/sandbox",
+  "name": "@meshonal/sandbox",
   "version": "0.0.0",
   "type": "module",
   "license": "MIT",
@@ -8,5 +8,5 @@
   "exports": { ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" } },
   "files": ["dist"],
   "scripts": { "build": "tsc -b" },
-  "dependencies": { "@taktflow/core": "0.0.0" }
+  "dependencies": { "@meshonal/core": "0.0.0" }
 }

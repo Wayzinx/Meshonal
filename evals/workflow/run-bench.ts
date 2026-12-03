@@ -16,7 +16,7 @@ import {
   type AgentProfile,
   type HarnessAdapter,
   type WorkflowBenchCase,
-} from '@taktflow/core'
+} from '@meshonal/core'
 
 const execFileAsync = promisify(execFile)
 const here = dirname(fileURLToPath(import.meta.url))

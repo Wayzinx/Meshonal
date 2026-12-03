@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { KnowledgeBaseSummary, KnowledgeEvalRun, KnowledgeEvalSet, KnowledgeEvalVariant } from '@taktflow/core'
+import type { KnowledgeBaseSummary, KnowledgeEvalRun, KnowledgeEvalSet, KnowledgeEvalVariant } from '@meshonal/core'
 import { Plus, X } from 'lucide-react'
 import { useSource } from '../../api'
 import { Dialog, Segmented } from '../../components/ui'

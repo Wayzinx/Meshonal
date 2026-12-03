@@ -28,7 +28,7 @@ import {
   type KnowledgeStore,
   type ProjectStores,
   type SecretResolver,
-} from '@taktflow/core'
+} from '@meshonal/core'
 import { createProjectSecretResolver, validateSecretFields } from './secrets.js'
 import { entries, safeKey, safePath } from './files.js'
 import { builtinKinds } from '../kinds/index.js'
@@ -910,7 +910,7 @@ export function createKnowledgeStore(
       )
       const merged = new Map<
         string,
-        { hit: import('@taktflow/core').KnowledgeHit; score: number; priority: number }
+        { hit: import('@meshonal/core').KnowledgeHit; score: number; priority: number }
       >()
       for (const result of results)
         result.hits.forEach((hit, rank) => {

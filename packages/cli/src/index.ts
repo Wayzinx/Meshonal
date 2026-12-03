@@ -55,9 +55,9 @@ async function dispatch(cli: ParsedCli): Promise<number> {
   switch (command) {
     case 'wechat': {
       if (args.length !== 1 || args[0] !== 'listen' || !options.project || !options.config || !options.by) {
-        throw new UsageError('用法：takt wechat listen --project <空间目录> --by <成员ID> --config <腾讯微信账号文件>')
+        throw new UsageError('用法：meshonal wechat listen --project <空间目录> --by <成员ID> --config <腾讯微信账号文件>')
       }
-      const { listenWeChat } = await import('@taktflow/server')
+      const { listenWeChat } = await import('@meshonal/server')
       const controller = new AbortController()
       const stop = () => controller.abort()
       process.once('SIGINT', stop)

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mkdtemp, readFile, writeFile, mkdir, symlink, link, rm, access } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { ChatRequest, ChatResponse, HarnessEvent, HarnessRequest, ModelProvider, ModelConfig } from '@taktflow/core'
+import type { ChatRequest, ChatResponse, HarnessEvent, HarnessRequest, ModelProvider, ModelConfig } from '@meshonal/core'
 import { createNativeHarness } from './index.js'
 
 const dirs: string[] = []

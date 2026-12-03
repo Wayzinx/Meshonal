@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { ChevronRight, CornerDownRight, EyeOff, Lightbulb, MapPin } from 'lucide-react'
-import type { ReviewContinuity, ReviewDisposition, ReviewIssue, ReviewIssueEntry, ReviewRecord, ReviewResponse } from '@taktflow/core'
+import type { ReviewContinuity, ReviewDisposition, ReviewIssue, ReviewIssueEntry, ReviewRecord, ReviewResponse } from '@meshonal/core'
 import { StatusBadge } from '../../../components/ui'
 import { OBSERVATION, RESPONSE, SEVERITY_ORDER, type ObservationKey } from './review-meta'
 import type { RoundView } from './review-rounds'

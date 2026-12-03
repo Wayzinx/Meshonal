@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { ChevronDown, X } from 'lucide-react'
-import type { Digest } from '@taktflow/core'
+import type { Digest } from '@meshonal/core'
 import { useAsync, useSource } from '../api'
 import { fmtRelative } from '../lib/format'
 import { Link, useLocation } from '../lib/router'
@@ -8,7 +8,7 @@ import { openSteward } from '../lib/ui-store'
 import { markDigestSeen, peekDigest } from '../components/steward/digest-session'
 import { StewardMark } from '../components/identity'
 
-const SEEN_KEY = 'taktflow.digest.seen'
+const SEEN_KEY = 'meshonal.digest.seen'
 
 function readSeen(space: string): string | undefined {
   try {

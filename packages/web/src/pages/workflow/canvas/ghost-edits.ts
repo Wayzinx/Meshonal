@@ -1,4 +1,4 @@
-import type { EditableValue, WorkflowEdit } from '@taktflow/core'
+import type { EditableValue, WorkflowEdit } from '@meshonal/core'
 import { literalOf } from '../../../api/workflow-edit'
 import type { WorkflowPreview } from '../../../lib/ui-store'
 

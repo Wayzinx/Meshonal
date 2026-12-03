@@ -1,5 +1,5 @@
 import type { CSSProperties, ReactNode } from 'react'
-import type { GraphNode, QualityMetrics } from '@taktflow/core'
+import type { GraphNode, QualityMetrics } from '@meshonal/core'
 import { useAsync } from '../../api'
 import { ErrorState, Skeleton } from '../../components/ui'
 import { fmtCost, fmtPct, fmtTokens, totalTokens } from '../../lib/format'

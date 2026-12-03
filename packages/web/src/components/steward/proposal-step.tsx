@@ -1,5 +1,5 @@
 import { Eye, EyeOff, FileText, SquareTerminal, Workflow } from 'lucide-react'
-import type { Proposal, ProposalStep } from '@taktflow/core'
+import type { Proposal, ProposalStep } from '@meshonal/core'
 import { navigate, useLocation } from '../../lib/router'
 import { previewWorkflowProposal, useWorkflowPreview } from '../../lib/ui-store'
 import { DiffView } from './tool-card'

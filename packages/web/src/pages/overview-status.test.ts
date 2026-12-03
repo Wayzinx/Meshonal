@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { ProjectOverview, RequirementSummary, Risk } from '@taktflow/core'
+import type { ProjectOverview, RequirementSummary, Risk } from '@meshonal/core'
 import { describeOverview, groupRisks, isStuck } from './overview-status'
 
 const risk = (key: string, requirementId?: string, level: Risk['level'] = 'medium'): Risk => ({

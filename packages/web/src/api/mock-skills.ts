@@ -2,7 +2,7 @@
  * 演示数据：技能文件夹与导入（docs/design/14 §技能）。SKILL.md 仍在 MockSpace.files 的 skill:<name>，
  * 其余文件（references / scripts / assets）放在这里；导入的来源只模拟出候选列表，不真的拉仓库。
  */
-import type { SkillFileContent, SkillFileEntry, SkillImportCandidate, SkillImportSource, SkillRecord } from '@taktflow/core'
+import type { SkillFileContent, SkillFileEntry, SkillImportCandidate, SkillImportSource, SkillRecord } from '@meshonal/core'
 import type { MockSpace } from './mock-space'
 import type { M8Source } from './source-m8'
 

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import type { KnowledgeBaseDetail, KnowledgeIntent, KnowledgeRetrieval } from '@taktflow/core'
+import type { KnowledgeBaseDetail, KnowledgeIntent, KnowledgeRetrieval } from '@meshonal/core'
 import { Trash2 } from 'lucide-react'
 import { useAsync, useSource } from '../../api'
 import { ReasonDialog, SkeletonText, toast } from '../../components/ui'

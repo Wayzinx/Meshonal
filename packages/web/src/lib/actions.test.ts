@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { StewardToolCall } from '@taktflow/core'
+import type { StewardToolCall } from '@meshonal/core'
 import { actionKind, diffStat, groupActions, shortTarget, stewardAction, toolAction } from './actions'
 
 describe('动作行：动词表', () => {

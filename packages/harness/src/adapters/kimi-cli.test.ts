@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { HarnessEvent } from '@taktflow/core'
+import type { HarnessEvent } from '@meshonal/core'
 import { createKimiCliParser } from './kimi-cli.js'
 
 // 以下两类均为合成格式样例，不是 Kimi CLI 录制或版本兼容性证明。

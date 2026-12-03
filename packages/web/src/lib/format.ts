@@ -1,4 +1,4 @@
-import type { Actor, Usage } from '@taktflow/core'
+import type { Actor, Usage } from '@meshonal/core'
 
 export function fmtTokens(n: number | undefined): string {
   if (n === undefined) return '—'

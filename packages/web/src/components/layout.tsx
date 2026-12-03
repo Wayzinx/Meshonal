@@ -49,7 +49,7 @@ function useCrumbState() {
 
 /** 品牌标：节拍蜂，只做轻量动作（张望、天线、伸翅膀、小跳、绕圈），间隔拉长。 */
 function Logo() {
-  return <Bee className="logo" size={28} logo gapScale={1.8} interactive label="taktflow" />
+  return <Bee className="logo" size={28} logo gapScale={1.8} interactive label="Meshonal" />
 }
 
 const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform)
@@ -147,7 +147,7 @@ function Sidebar({ open, onClose, mode }: { open: boolean; onClose: () => void; 
     <aside className={`sidebar${open ? ' open' : ''}${collapsed ? ' collapsed' : ''}`} data-mode={mode} aria-label="主导航">
       <div className="sb-brand">
         <Logo />
-        <span className="sb-product">taktflow</span>
+        <span className="sb-product">Meshonal</span>
         <RailTools collapsed={collapsed} mode={mode} />
         <button className="sb-close btn-icon" onClick={onClose} aria-label="收起导航">
           <X aria-hidden />
@@ -368,7 +368,7 @@ function DemoBanner() {
     <div className="demo-banner" role="status">
       <TriangleAlert aria-hidden />
       <span>
-        <strong>演示数据</strong>：这里是内置的示例空间和需求，不是你的 takt serve 数据。写操作已禁用。
+        <strong>演示数据</strong>：这里是内置的示例空间和需求，不是你的 meshonal serve 数据。写操作已禁用。
       </span>
       {fromUrl && (
         <a className="demo-banner-exit" href={real.pathname + real.search + real.hash}>

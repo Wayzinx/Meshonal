@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { RequirementDetail, RoomMessage } from '@taktflow/core'
+import type { RequirementDetail, RoomMessage } from '@meshonal/core'
 import { MessagesSquare, RotateCw, Settings2, TriangleAlert } from 'lucide-react'
 import { useAsync } from '../../api'
 import { EmptyState, ErrorState, SkeletonRows, toast } from '../../components/ui'

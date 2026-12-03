@@ -1,4 +1,4 @@
-import type { KnowledgeKind } from '@taktflow/core'
+import type { KnowledgeKind } from '@meshonal/core'
 import { createGitHistorySource } from '../git-history.js'
 import { createWorkspaceSource } from '../workspace.js'
 import { createWikiSource } from '../wiki.js'

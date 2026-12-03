@@ -1,6 +1,6 @@
 # workflow-source
 
-`.workflow.ts` 的结构解析、最小文本编辑、运行校验及修订存储。所有公共函数从 `@taktflow/workflow-source` 导出；协议类型使用 `@taktflow/core`。
+`.workflow.ts` 的结构解析、最小文本编辑、运行校验及修订存储。所有公共函数从 `@meshonal/workflow-source` 导出；协议类型使用 `@meshonal/core`。
 
 ```ts
 const store = createWorkflowStore({

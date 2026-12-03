@@ -1,6 +1,6 @@
 import { useEffect, useState, type CSSProperties } from 'react'
 import { Info, LoaderCircle, RefreshCw, TriangleAlert } from 'lucide-react'
-import type { RewindPreview } from '@taktflow/core'
+import type { RewindPreview } from '@meshonal/core'
 import { invalidate, RewindConflictError, useSource } from '../../../api'
 import { Dialog, ReasonField, reasonOk, Skeleton, toast } from '../../../components/ui'
 import { setQuery } from '../../../lib/router'

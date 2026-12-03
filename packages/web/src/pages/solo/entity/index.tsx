@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { CornerDownRight } from 'lucide-react'
-import type { StewardBlock, StewardContextRef } from '@taktflow/core'
+import type { StewardBlock, StewardContextRef } from '@meshonal/core'
 import { SpaceScope, useAsync } from '../../../api'
 import { encodeFocus, fileFocus, focusOf, useEntityFocus, type FocusTarget } from '../../../components/steward/focus'
 import { SkeletonRows } from '../../../components/ui'

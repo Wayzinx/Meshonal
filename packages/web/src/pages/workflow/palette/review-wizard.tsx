@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Check, ChevronLeft, ChevronRight, Plus, Trash2, X } from 'lucide-react'
-import type { EditableValue } from '@taktflow/core'
+import type { EditableValue } from '@meshonal/core'
 import { findNode, lit, literalOf } from '../../../api/workflow-edit'
 import { useRoleOptions, withCurrent } from '../properties/options'
 import type { WorkflowDocState } from '../state'

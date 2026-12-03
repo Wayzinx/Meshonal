@@ -1,4 +1,4 @@
-import type { SpaceMember } from '@taktflow/core'
+import type { SpaceMember } from '@meshonal/core'
 import { describe, expect, it } from 'vitest'
 import { bindingUpdate, feishuDraft } from './feishu-draft.js'
 

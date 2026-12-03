@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react'
 import { ArrowLeftRight, ArrowRight, House, Minus, ServerOff, TriangleAlert } from 'lucide-react'
-import type { HarnessInfo, ModelInfo, PairingInfo, ProviderProtocol, RuntimeTestResult } from '@taktflow/core'
+import type { HarnessInfo, ModelInfo, PairingInfo, ProviderProtocol, RuntimeTestResult } from '@meshonal/core'
 import { useAsync } from '../../../api'
 import { EmptyState, ErrorState, Popover, Skeleton } from '../../../components/ui'
 import { PROTOCOL_SHORT, TestButton, TestOutcome, type RuntimeApi } from './shared'

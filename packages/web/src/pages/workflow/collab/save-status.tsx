@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { AlertTriangle, Check, CircleAlert, GitMerge, Lock, Redo2, RotateCw, TriangleAlert, Undo2 } from 'lucide-react'
-import type { WorkflowDiagnostic } from '@taktflow/core'
+import type { WorkflowDiagnostic } from '@meshonal/core'
 import { StatusDot } from '../../../components/ui'
 import { fmtRelative } from '../../../lib/format'
 import type { WorkflowDocState } from '../state'

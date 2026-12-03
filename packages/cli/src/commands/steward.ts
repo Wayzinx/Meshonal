@@ -1,6 +1,6 @@
 import { join } from 'node:path'
-import { StewardAgent, buildDigest, refreshRisks, openProject, type StewardDeps, type CommandRegistry, type Proposal } from '@taktflow/core'
-import { discoverSpaces, spaceId, projectCommands } from '@taktflow/server'
+import { StewardAgent, buildDigest, refreshRisks, openProject, type StewardDeps, type CommandRegistry, type Proposal } from '@meshonal/core'
+import { discoverSpaces, spaceId, projectCommands } from '@meshonal/server'
 import { type ParsedCli, expectPositionals, UsageError } from '../args.js'
 import { currentUser } from './ws.js'
 import { cliActor } from '../actor.js'
@@ -16,8 +16,8 @@ export async function runStewardCommand(cli: StewardCli): Promise<number> {
   const stores = options.spaces ? await discoverSpaces(options.spaces) : [await openProject(options.project ?? process.cwd())]
   const by = stores[0] ? cliActor(stores[0]) : { type: 'human' as const, id: currentUser(options.spaces) }
   if (by.type !== 'human') throw new UsageError('管家命令需要用户身份')
-  const { attachKnowledge, createStewardDeps, stewardModel } = await import('@taktflow/server')
-  const { knowledgeRisks } = await import('@taktflow/knowledge')
+  const { attachKnowledge, createStewardDeps, stewardModel } = await import('@meshonal/server')
+  const { knowledgeRisks } = await import('@meshonal/knowledge')
   const { loadRuntime } = await import('../project.js')
   const { createProjectLead } = await import('../lead.js')
   const leads = new Map<string, Promise<Awaited<ReturnType<typeof createProjectLead>>>>()
@@ -29,7 +29,7 @@ export async function runStewardCommand(cli: StewardCli): Promise<number> {
   const deps: StewardDeps = cli.stewardDeps ?? createStewardDeps({ spacesDir: options.spaces, projectDir: options.project ?? stores[0]?.projectDir,
     serverCommands: cli.serverCommands, prepareStores: async stores => attachKnowledge(stores, options.spaces),
     commands: stores => {
-      const invoke = async (id: string, input: Record<string, unknown>, context: import('@taktflow/core').CommandContext) => {
+      const invoke = async (id: string, input: Record<string, unknown>, context: import('@meshonal/core').CommandContext) => {
         const result = await (await lead(stores.projectDir)).commands.run(id, input, context)
         if (!result.ok) throw new Error(result.message)
         return result.result

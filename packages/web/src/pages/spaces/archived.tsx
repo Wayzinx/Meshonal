@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { ArchiveRestore, ChevronRight, Trash2 } from 'lucide-react'
-import type { SpaceSummary } from '@taktflow/core'
+import type { SpaceSummary } from '@meshonal/core'
 import { SpaceMark } from '../../components/space-switcher'
 import { fmtRelative } from '../../lib/format'
 

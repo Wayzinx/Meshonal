@@ -1,4 +1,4 @@
-import { agent, defineWorkflow, gate, review } from '@taktflow/core'
+import { agent, defineWorkflow, gate, review } from '@meshonal/core'
 import { needsSpec, runQuickTests } from './quick-fix.hooks.js'
 
 export default defineWorkflow({

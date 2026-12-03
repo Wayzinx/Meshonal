@@ -1,6 +1,6 @@
 import { lazy, Suspense, type CSSProperties } from 'react'
 import { ArrowUpRight, CircleAlert, CircleCheck, Info, MessageCircleQuestion, SquareTerminal, TriangleAlert } from 'lucide-react'
-import type { StewardAction, StewardBlock, StewardContextRef, StewardTone } from '@taktflow/core'
+import type { StewardAction, StewardBlock, StewardContextRef, StewardTone } from '@meshonal/core'
 import { openCommand } from '../command-palette'
 import { Bars, Checklist, LaneTrack, StatTiles, Timeline, currentCell, LANE_LABEL, refPath } from '../viz'
 import { Skeleton } from '../ui'

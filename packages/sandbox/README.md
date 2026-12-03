@@ -1,6 +1,6 @@
 # 沙箱、仓库与技能
 
-从 `@taktflow/sandbox` 导入三个 provider 工厂、`selectSandboxProvider`、`createRepoManager`、`syncSkills`。
+从 `@meshonal/sandbox` 导入三个 provider 工厂、`selectSandboxProvider`、`createRepoManager`、`syncSkills`。
 
 - `selectSandboxProvider(config.sandbox, platform)` 返回 Promise；缺省选择 local，显式选择的提供方不可用时抛错，docker 必须配置 image。network/image 配置作为 create 的默认值。
 - local 不隔离文件和网络；只过滤继承环境。bwrap 使用只读宿主根、指定挂载及可选断网；宿主文件仍可读，这不是密钥文件读取隔离。docker 为每个任务建容器，exec 前清除镜像 ENV，按白名单和显式配置注入环境。

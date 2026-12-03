@@ -3,7 +3,7 @@
  * - hello-delivery：和运行演示数据（mock-data.ts）同一个业务，成员、角色、harness 与之保持一致；
  * - growth-lab：刚创建的空间，还没有需求，用来展示首次使用的空状态。
  */
-import type { SpaceDetail } from '@taktflow/core'
+import type { SpaceDetail } from '@meshonal/core'
 
 const MIN = 60_000
 const ago = (min: number) => new Date(Date.now() - min * MIN).toISOString()

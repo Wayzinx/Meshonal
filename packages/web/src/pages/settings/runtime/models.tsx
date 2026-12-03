@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import { Boxes, MoreHorizontal, Pencil, Plus, Trash2 } from 'lucide-react'
-import type { ModelConfig, ModelInfo, RuntimeConfig, RuntimeTestResult } from '@taktflow/core'
+import type { ModelConfig, ModelInfo, RuntimeConfig, RuntimeTestResult } from '@meshonal/core'
 import { useRuntimeDraft } from './use-runtime-draft'
 import { optionalNumber, invalidNumber } from './numeric'
 import { EmptyState, ErrorState, Menu, ReasonDialog, Segmented, SkeletonRows, toast, useFlashRows, useStagger } from '../../../components/ui'

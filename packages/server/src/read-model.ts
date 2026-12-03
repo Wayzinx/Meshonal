@@ -1,6 +1,6 @@
-import { runLiveness, nodeQuality, nodeChanges, recipeOf, currentNode, enrichAttentionItems, reviewDetail, addUsage, deriveRequirementState, loadRunGraph, buildRunGraph, createInsights, runDigest, stageProgress, summarizeRun, classifyRunRole, isBtwRun, resolvePrimaryLifecycleStatus, resolvePrimaryWorkflow, type NodeDetail, type DailyActivity, type ProjectOverview, type ProjectStores, type Requirement, type RequirementSummary, type RunSpark, type RunState, type SnapshotNode, type Usage, type EventPayloads, type WorkflowSnapshot } from '@taktflow/core'
+import { runLiveness, nodeQuality, nodeChanges, recipeOf, currentNode, enrichAttentionItems, reviewDetail, addUsage, deriveRequirementState, loadRunGraph, buildRunGraph, createInsights, runDigest, stageProgress, summarizeRun, classifyRunRole, isBtwRun, resolvePrimaryLifecycleStatus, resolvePrimaryWorkflow, type NodeDetail, type DailyActivity, type ProjectOverview, type ProjectStores, type Requirement, type RequirementSummary, type RunSpark, type RunState, type SnapshotNode, type Usage, type EventPayloads, type WorkflowSnapshot } from '@meshonal/core'
 import { HttpError, relativePath, runId as validRunId, safeId } from './http.js'
-import { readGoalView, type RequirementSummaryWithGoal } from '@taktflow/core'
+import { readGoalView, type RequirementSummaryWithGoal } from '@meshonal/core'
 
 export async function requirement(stores: ProjectStores, id: string): Promise<Requirement> {
   const value = await stores.workspaces.getRequirement(safeId(id))
@@ -193,7 +193,7 @@ export async function runSummaries(
       })),
       stores.runs.getWorkflow(state.runId).catch(() => undefined),
     ])
-    const explicit = state as RunState & Pick<import('@taktflow/core').RunSummary, 'kind' | 'origin'>
+    const explicit = state as RunState & Pick<import('@meshonal/core').RunSummary, 'kind' | 'origin'>
     const messages = messagesByReq.get(state.requirementId) ?? []
     const taskMessage = messages.find((message) => message.refs?.taskRunId === state.runId && message.replyTo)
     const trigger = messages.find((message) => message.id === taskMessage?.replyTo)

@@ -1,6 +1,6 @@
 import { useState, type CSSProperties } from 'react'
 import { ClipboardCheck, Undo2 } from 'lucide-react'
-import type { ReviewSummary } from '@taktflow/core'
+import type { ReviewSummary } from '@meshonal/core'
 import { useAsync } from '../../api'
 import { EmptyState, ErrorState, SkeletonRows, StatusBadge } from '../../components/ui'
 import { Link, navigate } from '../../lib/router'

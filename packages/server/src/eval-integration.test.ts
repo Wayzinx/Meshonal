@@ -3,7 +3,7 @@ import { mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
-import { createEngine, initProject, openProject, waitDefectAttribution, waitEvalRun, type AgentProfile, type EngineDeps, type HarnessAdapter } from '@taktflow/core'
+import { createEngine, initProject, openProject, waitDefectAttribution, waitEvalRun, type AgentProfile, type EngineDeps, type HarnessAdapter } from '@meshonal/core'
 import { createServer, type RunningServer } from './index.js'
 
 const roots: string[] = [], servers: RunningServer[] = []

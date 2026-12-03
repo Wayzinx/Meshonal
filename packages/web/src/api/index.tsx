@@ -14,7 +14,7 @@ const SourceContext = createContext<DataSource | null>(null)
 
 /**
  * 只有显式要求（?mock=1 / VITE_MOCK=1，见 ./demo）才用演示数据；否则连真实 API，慢就退避重试（connectApi），
- * 最终连不上返回 undefined，由外壳显示"连不上 takt serve"。演示数据单独分包，连真实后端时不下载。
+ * 最终连不上返回 undefined，由外壳显示"连不上 meshonal serve"。演示数据单独分包，连真实后端时不下载。
  */
 async function pickSource(onRetry: (attempt: number) => void): Promise<DataSource | undefined> {
   const demo = demoMode()

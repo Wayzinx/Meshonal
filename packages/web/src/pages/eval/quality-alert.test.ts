@@ -1,6 +1,6 @@
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import type { QualityStatus } from '@taktflow/core'
+import type { QualityStatus } from '@meshonal/core'
 import { afterEach, expect, it, vi } from 'vitest'
 
 const state = vi.hoisted(() => ({ data: undefined as QualityStatus | undefined, error: undefined as Error | undefined }))

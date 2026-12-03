@@ -3,14 +3,14 @@ import { promisify } from 'node:util'
 import { access, copyFile, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, relative, resolve } from 'node:path'
-import { bindCrudServices, systemWrite, type CommandHandlers, type EngineDeps, type TaktConfig as Config } from '@taktflow/core'
+import { bindCrudServices, systemWrite, type CommandHandlers, type EngineDeps, type TaktConfig as Config } from '@meshonal/core'
 import { projectCommands as baseProjectCommands } from './commands.js'
 import { convertWorkflow, createWorkflow, discardWorkflow, draftWorkflow } from './workflow-routes.js'
 import { spaceLock } from './space-lock.js'
 import { randomUUID } from 'node:crypto'
-import { assertRequirementId, FsEventStore, deriveRequirementState, listSkills, loadProfiles, openProject, type Actor, type ProjectStores, type RepoBinding, type Requirement, type RequirementStatus, type RunState, type SpaceDetail, type SpaceFile, type SpaceMember, type SpaceSummary, type TaktConfig } from '@taktflow/core'
-import { createRepoManager } from '@taktflow/sandbox'
-import { createWorkflowStore, type WorkflowStore } from '@taktflow/workflow-source'
+import { assertRequirementId, FsEventStore, deriveRequirementState, listSkills, loadProfiles, openProject, type Actor, type ProjectStores, type RepoBinding, type Requirement, type RequirementStatus, type RunState, type SpaceDetail, type SpaceFile, type SpaceMember, type SpaceSummary, type TaktConfig } from '@meshonal/core'
+import { createRepoManager } from '@meshonal/sandbox'
+import { createWorkflowStore, type WorkflowStore } from '@meshonal/workflow-source'
 import { HttpError, safeId, text } from './http.js'
 
 const execute = promisify(execFile)
@@ -100,8 +100,8 @@ export async function spaceDetail(stores: ProjectStores): Promise<SpaceDetail> {
     knowledge: (stores.config.knowledge ?? []).map(({ id, kind }) => ({ id, kind, description: '' })) }
 }
 
-export { auditKnowledge as auditSpace, changeKnowledgeConfig as changeConfig, writeFileAtomic as atomicWrite } from '@taktflow/core'
-import { auditKnowledge as auditSpace, changeKnowledgeConfig as changeConfig, writeFileAtomic as atomicWrite } from '@taktflow/core'
+export { auditKnowledge as auditSpace, changeKnowledgeConfig as changeConfig, writeFileAtomic as atomicWrite } from '@meshonal/core'
+import { auditKnowledge as auditSpace, changeKnowledgeConfig as changeConfig, writeFileAtomic as atomicWrite } from '@meshonal/core'
 const validId = (id: string) => { try { assertRequirementId(id); return true } catch { return false } }
 export function members(value: unknown): SpaceMember[] {
   if (!Array.isArray(value)) throw new HttpError(400, 'members 必须是数组')

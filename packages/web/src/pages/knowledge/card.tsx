@@ -1,5 +1,5 @@
 import { useEffect, useState, type CSSProperties } from 'react'
-import type { KnowledgeBaseSummary, KnowledgeBuild } from '@taktflow/core'
+import type { KnowledgeBaseSummary, KnowledgeBuild } from '@meshonal/core'
 import { useSource } from '../../api'
 import { CountUp, StatusBadge, vtName } from '../../components/ui'
 import { fmtRelative } from '../../lib/format'

@@ -2,7 +2,7 @@
  * M8 演示数据：角色结构化读写、自动化与通知渠道（docs/design/30 §3、§4）。
  * 角色以空间的档案文件（MockSpace.files 的 agent:<role>）为准，读写都落回那份 Markdown，"切到源码"看到的是同一份。
  */
-import type { AgentRoleView, AgentRoleWrite, AutomationConfig, AutomationDelivery, AutomationRunRecord, AutomationsView, AutomationView, ChannelConfig, ChannelView, HarnessSelector, RuntimeConfig, SecretSource } from '@taktflow/core'
+import type { AgentRoleView, AgentRoleWrite, AutomationConfig, AutomationDelivery, AutomationRunRecord, AutomationsView, AutomationView, ChannelConfig, ChannelView, HarnessSelector, RuntimeConfig, SecretSource } from '@meshonal/core'
 import { nextCron, parseCron } from '../lib/cron'
 import type { MockSpace } from './mock-space'
 import type { WorkflowApi } from './mock-workflows'

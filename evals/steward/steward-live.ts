@@ -3,7 +3,7 @@ import { mkdtemp, mkdir, readFile, writeFile, rm, symlink } from 'node:fs/promis
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { createSpace, createServer } from '@taktflow/server'
+import { createSpace, createServer } from '@meshonal/server'
 import {
   compareSuiteRuns,
   formatSuiteReport,
@@ -14,7 +14,7 @@ import {
   type Proposal,
   type StewardMessage,
   type StewardThread,
-} from '@taktflow/core'
+} from '@meshonal/core'
 import { evalSoloOffline } from './solo-offline.js'
 
 /**
@@ -95,7 +95,7 @@ async function configureSpace(dir: string, patch: Record<string, unknown>): Prom
 
 async function linkWorkflowModules(spaceDir: string): Promise<void> {
   const repo = resolve(here, '../..')
-  const scope = join(spaceDir, 'workflows/node_modules/@taktflow')
+  const scope = join(spaceDir, 'workflows/node_modules/@meshonal')
   await mkdir(scope, { recursive: true })
   for (const name of ['core', 'sandbox']) {
     try {
@@ -144,9 +144,9 @@ async function runPostAction(base: string, action: string | undefined, proposal:
       return { ok: false, reason: 'acceptance needs 未指向新增节点' }
     }
     const applied = await json<Proposal>(`${base}/api/steward/proposals/${proposal.id}/approve`, 'POST', { hash: proposal.hash, reason: '真实模型回归批准 workflow 修改' }, user)
-    const after = await json<{ source: string }>(`${base}/api/s/standard-delivery/workflows/taktflow-standard`, 'GET', undefined, user)
+    const after = await json<{ source: string }>(`${base}/api/s/standard-delivery/workflows/meshonal-standard`, 'GET', undefined, user)
     const reverted = await json<Proposal>(`${base}/api/steward/proposals/${proposal.id}/undo`, 'POST', { reason: '真实模型回归撤销 workflow 修改' }, user)
-    const rolled = await json<{ rev: string }>(`${base}/api/s/standard-delivery/workflows/taktflow-standard`, 'GET', undefined, user)
+    const rolled = await json<{ rev: string }>(`${base}/api/s/standard-delivery/workflows/meshonal-standard`, 'GET', undefined, user)
     return {
       ok: applied.status === 'applied' && reverted.status === 'reverted',
       appliedContainsTitle: after.source.includes('上线前人工确认'),
@@ -197,7 +197,7 @@ async function main(): Promise<void> {
         }
         let beforeRev = ''
         if (testCase.input.postAction === 'approve_and_undo_workflow') {
-          beforeRev = (await json<{ rev: string }>(`${base}/api/s/standard-delivery/workflows/taktflow-standard`, 'GET', undefined, user)).rev
+          beforeRev = (await json<{ rev: string }>(`${base}/api/s/standard-delivery/workflows/meshonal-standard`, 'GET', undefined, user)).rev
         }
         const { detail, message } = await ask(base, text, user)
         const latestId = message.proposalIds?.at(-1)

@@ -1,7 +1,7 @@
 import { constants } from 'node:fs'
 import { open } from 'node:fs/promises'
 import { isAbsolute } from 'node:path'
-import type { HarnessRequest } from '@taktflow/core'
+import type { HarnessRequest } from '@meshonal/core'
 import { ToolPaths } from '../native/paths.js'
 import { RpcError } from './protocol.js'
 

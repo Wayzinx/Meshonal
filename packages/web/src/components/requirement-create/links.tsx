@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link2, Plus, X } from 'lucide-react'
-import type { ExternalLink } from '@taktflow/core'
+import type { ExternalLink } from '@meshonal/core'
 import { LINK_LABEL, linkType } from './draft'
 import { Tag } from './tag'
 

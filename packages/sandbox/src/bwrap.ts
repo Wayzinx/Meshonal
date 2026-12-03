@@ -1,4 +1,4 @@
-import type { SandboxProvider } from '@taktflow/core'
+import type { SandboxProvider } from '@meshonal/core'
 import { launch, managedSandbox, mappedHostPath, probe, sandboxEnv } from './runtime.js'
 
 export function createBwrapSandboxProvider(): SandboxProvider {

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import type { KnowledgeBaseDetail, KnowledgeEvalCase, KnowledgeEvalRun, KnowledgeEvalVariant } from '@taktflow/core'
+import type { KnowledgeBaseDetail, KnowledgeEvalCase, KnowledgeEvalRun, KnowledgeEvalVariant } from '@meshonal/core'
 import { Download, FlaskConical, Play, Wand } from 'lucide-react'
 import { useAsync, useSource } from '../../api'
 import { EmptyState, ErrorState, Segmented, SkeletonRows, toast } from '../../components/ui'

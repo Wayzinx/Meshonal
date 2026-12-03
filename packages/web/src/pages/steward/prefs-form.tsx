@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { Bell, BellOff, Eye, Plus } from 'lucide-react'
-import type { SpaceSummary, StewardPrefs, StewardRuntimeChoice } from '@taktflow/core'
+import type { SpaceSummary, StewardPrefs, StewardRuntimeChoice } from '@meshonal/core'
 import { Chips, Segmented, toast } from '../../components/ui'
 
 type Watch = 'watch' | 'normal' | 'mute'

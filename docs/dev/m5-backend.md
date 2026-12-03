@@ -41,7 +41,7 @@
 - 新建 `packages/core/src/engine/{checkpoints.ts,snapshots.ts,invocations.ts,issues.ts}`；
 - `packages/core/src/review/**`；`packages/core/src/insights/{reviews.ts,review-rounds.ts}`；
 - 新建 `packages/core/src/insights/node-quality.ts`：`nodeQuality(stores, runId, nodeId) → { checkpoints: CheckpointDetail[]; invocations: Invocation[]; issues?: ReviewIssueEntry[] }`（第三批 server 直接调用）；
-- `templates/workflows/taktflow-standard*.ts`、`templates/agents/*.md`（只加职责条目与比较依据）；
+- `templates/workflows/meshonal-standard*.ts`、`templates/agents/*.md`（只加职责条目与比较依据）；
 - 以上文件的测试。
 
 **不要碰**：`engine/runtime.ts`（m5-runtime）、`packages/harness/**`（m5-runtime）、`core/src/{quality,defects,eval,lead,steward}/**`、server、cli。
@@ -70,7 +70,7 @@
    - 状态规则：作者回应 fixed → `claimed_fixed`；评审者 `previous` 给 resolved → `verified_fixed`；still_open → `open`；没给复查结论 → 保持原状态并记 `not_checked`；人工处置 dismissed / resolved 分别记 `dismissed` / `waived`（来自现有 disposition）。每次变化发 `review.issue`。
    - facets 的 `open` 与问题延续改按问题键计算；`groupKey` 保留作跨运行合并建议。
 6. **门禁三态**：command 退出码非 0 为 fail，起不来 / 超时为 error；function 抛错为 error；rubric 模型调用失败或输出解析失败为 error；acceptance 读追溯图出错为 error。`pass` 仍 fail-closed（error 时 false），`status` 写三态，并带 `checkpointId`。
-7. **标准流水线**（`templates/workflows/taktflow-standard*.ts`）：PRD 评审 `references: ['clarify/**']`；系分评审 `['spec/prd.md']`；测分评审 `['spec/prd.md', 'design/contracts*']`；每个评审者补 3–5 条职责条目（例："每条验收标准都可验证""契约字段与 PRD 一致"）。路径以模板实际产物为准。
+7. **标准流水线**（`templates/workflows/meshonal-standard*.ts`）：PRD 评审 `references: ['clarify/**']`；系分评审 `['spec/prd.md']`；测分评审 `['spec/prd.md', 'design/contracts*']`；每个评审者补 3–5 条职责条目（例："每条验收标准都可验证""契约字段与 PRD 一致"）。路径以模板实际产物为准。
 8. **node-quality 读模型**：从事件组装 `CheckpointDetail`（状态、快照清单、调用 id、评审记录或门禁结果）、`Invocation`（started 与 finished 合并）、问题台账（按 `review.issue` 重放）；M3 旧运行没有这些事件时返回空数组。
 
 **验收**：
@@ -192,7 +192,7 @@
    - `eval-routes.ts`：样本、重复、报告；
    - 管家转达重发路由；
    - serve：订阅事件实时 `quality.sync`；每分钟 `tickAttention`（多空间各自串行）。
-2. **CLI 与命令**：`takt quality sync | verify | repair --reason`、`takt attention tick`、`takt eval run --repeats`、`takt defect` 的观察 / 合并 / 改判子命令；`core/src/commands/eval-commands.ts` 补对应命令；`takt run` 结束时同步入账。
+2. **CLI 与命令**：`meshonal quality sync | verify | repair --reason`、`meshonal attention tick`、`meshonal eval run --repeats`、`meshonal defect` 的观察 / 合并 / 改判子命令；`core/src/commands/eval-commands.ts` 补对应命令；`meshonal run` 结束时同步入账。
 3. **演示**：`demo:standard` 增加断言：检查点与快照存在、问题键 claimed → verified 的完整路径、质量日志可校验；新增一个回退的小演示（可并进 demo:quick）。
 4. **全量验收**：`npm run typecheck`、`npx vitest run`、全部 demo、`npm run build`。
 

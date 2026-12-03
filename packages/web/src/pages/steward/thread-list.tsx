@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
 import { Archive, ArchiveRestore, ChevronRight, Hourglass, ListFilter, MoreHorizontal, OctagonAlert, Pause, Pencil, Pin, PinOff, Search, Trash2, X } from 'lucide-react'
-import type { StewardThread } from '@taktflow/core'
+import type { StewardThread } from '@meshonal/core'
 import { useAsync, useSource } from '../../api'
 import { StewardMark } from '../../components/identity'
 import { plainSummary } from '../../components/steward/cite-text'
@@ -15,7 +15,7 @@ const GROUPS: Array<{ id: GroupBy; label: string }> = [
   { id: 'requirement', label: '按需求' },
   { id: 'status', label: '按状态' },
 ]
-const GROUP_KEY = 'taktflow.solo.threadGroup'
+const GROUP_KEY = 'meshonal.solo.threadGroup'
 function readGroup(): GroupBy {
   try {
     const v = localStorage.getItem(GROUP_KEY)

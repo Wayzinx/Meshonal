@@ -1,4 +1,4 @@
-import type { ChatRequest, ChatResponse, ModelProvider, ProviderConfig, ToolCall, Usage } from '@taktflow/core'
+import type { ChatRequest, ChatResponse, ModelProvider, ProviderConfig, ToolCall, Usage } from '@meshonal/core'
 import { endpoint, HttpOperation, invalidResponse, probe, ProviderHttpError, record, token } from './http.js'
 import type { ProviderHttpOptions } from './http.js'
 import { schemaPrompt } from './openai-chat.js'

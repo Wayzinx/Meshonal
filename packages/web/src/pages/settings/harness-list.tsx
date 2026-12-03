@@ -1,6 +1,6 @@
 import { useState, type CSSProperties, type ReactNode } from 'react'
 import { Check, ChevronRight, CircleAlert, CircleCheck, Minus, PowerOff } from 'lucide-react'
-import type { HarnessInfo } from '@taktflow/core'
+import type { HarnessInfo } from '@meshonal/core'
 import { CAPABILITIES, HARNESS_SOURCE } from '../../lib/capabilities'
 import { PROTOCOL_SHORT } from './runtime/shared'
 import { BrandIcon } from '../../components/brand/brand-icon'

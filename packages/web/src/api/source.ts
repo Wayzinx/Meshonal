@@ -61,7 +61,7 @@ import type {
   JudgeCalibrationSample,
   NodeScorecard,
   Viewer,
-} from '@taktflow/core'
+} from '@meshonal/core'
 import type { CrudSource, KnowledgeSource, StewardSource } from './source-m4'
 import type { M5Source } from './source-m5'
 import type { M6Source } from './source-m6'

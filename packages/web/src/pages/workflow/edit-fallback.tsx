@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Check, Lock, Wand2 } from 'lucide-react'
-import type { WorkflowConvertResult } from '@taktflow/core'
+import type { WorkflowConvertResult } from '@meshonal/core'
 import { useSource } from '../../api'
 import { WorkflowConflictError } from '../../api/source'
 import { DiffView } from '../../components/steward/tool-card'

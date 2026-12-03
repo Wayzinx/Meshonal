@@ -10,7 +10,7 @@ import {
   sha256,
   type KnowledgeBuild,
   type KnowledgeKind,
-} from '@taktflow/core'
+} from '@meshonal/core'
 import { createKnowledgeStore } from './index.js'
 import { createSecretResolver } from './secrets.js'
 import { createWikiKind } from '../kinds/llm-wiki.js'

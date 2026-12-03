@@ -82,7 +82,7 @@ const textOk = (text: string): HarnessResult => ({ ok: true, finalText: text })
 
 type HarnessScript = (req: HarnessRequest, onEvent: (e: HarnessEvent) => void) => Promise<HarnessResult> | HarnessResult
 
-/** 进程内最小 HarnessAdapter：记录调用，行为由脚本决定；不依赖 @taktflow/harness。 */
+/** 进程内最小 HarnessAdapter：记录调用，行为由脚本决定；不依赖 @meshonal/harness。 */
 class TestHarness implements HarnessAdapter {
   readonly id: string
   readonly displayName: string

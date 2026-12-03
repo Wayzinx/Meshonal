@@ -4,7 +4,7 @@
 
 这是新布局空间：`agents/` 角色、`workflows/` 流程、`skills/` 技能、`knowledge/` 知识、`requirements/` 需求物料；`.takt/` 只放运行状态、对象版本、聊天和待办。复制本目录即可作为自己的空间起点。
 
-流水线与 `templates/workflows/taktflow-standard.workflow.ts` 保持一致，包含需求澄清、PRD 评审、系分评审、测分评审、追溯冻结、任务实现与代码评审、脚本评审、测试与修复循环、影响面、人工准出和知识回流。
+流水线与 `templates/workflows/meshonal-standard.workflow.ts` 保持一致，包含需求澄清、PRD 评审、系分评审、测分评审、追溯冻结、任务实现与代码评审、脚本评审、测试与修复循环、影响面、人工准出和知识回流。
 
 演示使用 `mock.json` 预设模型输出，自动确认人工节点；产品用例仍由 Node 实际执行 `src/greet.js`，核对每条用例的输入、期望和实际返回值。Mock 评审结论用于演示流程，不代表真实模型评审或正式准出。
 

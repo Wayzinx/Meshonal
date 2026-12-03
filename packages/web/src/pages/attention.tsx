@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { History, Inbox, UserRound } from 'lucide-react'
-import type { AttentionItem, SpaceMember } from '@taktflow/core'
+import type { AttentionItem, SpaceMember } from '@meshonal/core'
 import { useAsync } from '../api'
 import { AttentionCard } from '../components/attention-card'
 import { useCrumbs } from '../components/layout'
@@ -14,7 +14,7 @@ import './overview.css'
 type View = 'pending' | 'done'
 type Scope = 'all' | 'mine'
 
-const SCOPE_KEY = 'taktflow.attention.scope'
+const SCOPE_KEY = 'meshonal.attention.scope'
 
 function readPref(key: string): string | undefined {
   try {

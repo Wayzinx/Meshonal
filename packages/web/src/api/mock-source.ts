@@ -1,4 +1,4 @@
-import type { SpaceDetail } from '@taktflow/core'
+import type { SpaceDetail } from '@meshonal/core'
 import { currentSpaceId } from '../lib/space'
 import { actingUser } from '../lib/acting-user'
 import { createProjectMock, type ProjectSource } from './mock'

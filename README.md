@@ -1,4 +1,4 @@
-# taktflow
+# Meshonal
 
 **按节拍走的 AI 交付流水线。** 需求进来，多个 Agent 按代码定义的 DAG 分工完成澄清、设计、编码、测试、判决修复和准出；每个节点的输入、产物、上下文和判决都落盘、可追溯、可审计、可人工修改后重跑。
 
@@ -19,9 +19,16 @@
 npm install
 npm run build
 npm run demo            # 用 mock harness 跑示例需求：失败 → 判决 → 修复 → 通过
-npm run takt -- serve --project examples/hello-delivery   # 打开 Web 控制台（默认 http://127.0.0.1:4870）
-npm run takt -- doctor --project examples/hello-delivery  # 检查 harness / 模型 / 插件
+npm run meshonal -- serve --project examples/hello-delivery   # 打开 Web 控制台（默认 http://127.0.0.1:4870）
+npm run meshonal -- doctor --project examples/hello-delivery  # 检查 harness / 模型 / 插件
 ```
+
+## 从旧版本升级
+
+- CLI 入口与 npm 脚本现在都叫 `meshonal`。更新部署脚本，并把自定义工作流、插件里的包导入改成 `@meshonal/*`。
+- 已有项目的 `takt.config.json`、`.takt/`、`TAKT_*` 环境变量和 `X-Takt-User` 身份头不变，不必搬迁项目数据或修改网关。新建空间使用 `meshonal-standard` 模板；不要为改名重写历史运行或审计日志。
+- 已部署的 Link 请从新版控制台重新下载 `meshonal-link.mjs`，并更新引用下载地址或脚本路径的部署配置。使用个人微信渠道的部署请先[迁移接收进度文件](examples/team-delivery/wechat.md#保留接收进度)。
+- 如果现有 Docker Compose 部署依赖原来的项目名，升级时用 `docker compose -p <原项目名>` 继续管理同一组容器。
 
 ## 团队 Agent
 
@@ -37,12 +44,12 @@ npm run takt -- doctor --project examples/hello-delivery  # 检查 harness / 模
 | LLM API | OpenAI 兼容（OpenAI、DeepSeek、Kimi、智谱 GLM、通义千问、火山方舟、MiniMax、硅基流动、OpenRouter、Azure、Ollama、vLLM、LM Studio、LiteLLM）、Anthropic 兼容 |
 | harness × 模型 | Claude Code / Codex 可以把模型指到别家 API（如 Claude Code + GLM），按角色或节点配置 |
 
-`takt doctor` 检查每个 harness、provider、模型和插件是否可用；`takt harness ls` / `takt models ls` 查看能力矩阵。扩展方式（插件、能力声明、一致性测试）见 [docs/design/13](docs/design/13-扩展性与生态.md)。
+`meshonal doctor` 检查每个 harness、provider、模型和插件是否可用；`meshonal harness ls` / `meshonal models ls` 查看能力矩阵。扩展方式（插件、能力声明、一致性测试）见 [docs/design/13](docs/design/13-扩展性与生态.md)。
 
 ## 定义一条流水线
 
 ```ts
-import { defineWorkflow, agent, human, judge, loop, script } from '@taktflow/core'
+import { defineWorkflow, agent, human, judge, loop, script } from '@meshonal/core'
 
 export default defineWorkflow({
   id: 'mini', title: '最小流水线', version: '0.1.0',
@@ -72,7 +79,7 @@ packages/core       类型契约、DSL、引擎、文件存储、读模型
 packages/harness    Claude Code / Codex / DeepSeek Harness / mock 适配器
 packages/knowledge  存量项目知识源与路由
 packages/server     HTTP API + SSE
-packages/cli        takt 命令
+packages/cli        meshonal 命令
 packages/web        Web 控制台（React + React Flow）
 templates/          默认流水线与角色档案
 examples/           示例项目

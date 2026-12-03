@@ -18,7 +18,7 @@ const READ_ANYWAY = new Set(['rewindPreview'])
 const WRITE_ANYWAY = new Set(['stewardFeedback', 'revokeDevice', 'exportTraceToSuiteCase'])
 export const isWriteMethod = (name: string): boolean => WRITE_ANYWAY.has(name) || (WRITE.test(name) && !READ_ANYWAY.has(name) && !/Preview(Draft)?$/.test(name))
 
-export const DEMO_READONLY_MESSAGE = '演示数据是只读的，这次改动没有保存。连上 takt serve 后再操作。'
+export const DEMO_READONLY_MESSAGE = '演示数据是只读的，这次改动没有保存。连上 meshonal serve 后再操作。'
 
 /** 只读演示：写方法直接拒绝（405），读方法和订阅照常；forSpace 绑定出来的数据源同样只读。 */
 export function readOnlyDemo(source: DataSource): DataSource {

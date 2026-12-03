@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent } from 'react'
 import { ClipboardCheck, FileDiff, FileInput, Fingerprint, Layers, ListChecks, ListTree, MessageSquareText, Scale, ScanSearch, ScrollText, ShieldCheck, X } from 'lucide-react'
-import type { Expansion, GraphNode } from '@taktflow/core'
+import type { Expansion, GraphNode } from '@meshonal/core'
 import { useAsync } from '../../api'
 import { ErrorState, KindIcon, Skeleton, StatusBadge, TabPanel, Tabs, type TabDef } from '../../components/ui'
 import { askSteward } from '../../lib/ui-store'

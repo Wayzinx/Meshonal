@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import type { HarnessCapabilities, HarnessEvent } from '@taktflow/core'
+import type { HarnessCapabilities, HarnessEvent } from '@meshonal/core'
 import { AcpEvents } from './events.js'
 
 it('压缩按 ID 合并、summary 替换/清空/追加，不虚构 token 和触发原因', () => {

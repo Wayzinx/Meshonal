@@ -1,5 +1,5 @@
 import { Check, Gavel, PenLine, Undo2, Unplug } from 'lucide-react'
-import type { EventPayloads } from '@taktflow/core'
+import type { EventPayloads } from '@meshonal/core'
 import { fmtTime } from '../../../lib/format'
 import { avgScore, issueCount, revisionsOf, type RoundView } from './review-rounds'
 

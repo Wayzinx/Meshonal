@@ -1,1 +1,1 @@
-export { createKnowledgeRouter } from '@taktflow/core'
+export { createKnowledgeRouter } from '@meshonal/core'

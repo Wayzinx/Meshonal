@@ -1,6 +1,6 @@
 import { useEffect, type CSSProperties } from 'react'
 import { ArrowLeft, Ban, CircleX, ShieldAlert } from 'lucide-react'
-import type { EvalCase, EvalRun } from '@taktflow/core'
+import type { EvalCase, EvalRun } from '@meshonal/core'
 import { useAsync } from '../../api'
 import { ErrorState, Meter, Skeleton, StatusBadge } from '../../components/ui'
 import { TaktLoader } from '../../components/takt'

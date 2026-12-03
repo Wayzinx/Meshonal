@@ -1,6 +1,6 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { createInterface, type Interface } from 'node:readline'
-import { childEnv, type HarnessRequest } from '@taktflow/core'
+import { childEnv, type HarnessRequest } from '@meshonal/core'
 import { object, RpcError, type ObjectValue } from './protocol.js'
 
 interface Pending { resolve: (value: ObjectValue) => void; reject: (error: Error) => void; timer?: ReturnType<typeof setTimeout> }

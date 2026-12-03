@@ -1,4 +1,4 @@
-import type { NodeScorecard } from '@taktflow/core'
+import type { NodeScorecard } from '@meshonal/core'
 import { pct, shortHash } from './labels'
 
 /**

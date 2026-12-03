@@ -1,6 +1,6 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
-import type { HarnessAdapter, HarnessEvent, HarnessResult, Usage } from '@taktflow/core'
+import type { HarnessAdapter, HarnessEvent, HarnessResult, Usage } from '@meshonal/core'
 import { collectSecrets, createRedactor, finalizeResult } from './process.js'
 
 export interface MockStep {

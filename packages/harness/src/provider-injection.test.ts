@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, expect, it } from 'vitest'
 import { createAcpHarness, createDshHarness, createHarnesses, createOpenCodeHarness, createQwenCodeHarness, harnessCommand } from './index.js'
-import type { HarnessRequest } from '@taktflow/core'
+import type { HarnessRequest } from '@meshonal/core'
 
 const dirs: string[] = []
 afterEach(async () => { await Promise.all(dirs.splice(0).map(dir => rm(dir, { recursive: true, force: true }))) })

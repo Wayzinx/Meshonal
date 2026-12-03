@@ -1,8 +1,8 @@
 import { execFile } from 'node:child_process'
 import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
-import { listFiles, matchGlob } from '@taktflow/core'
-import type { KnowledgeHit, KnowledgeQuery, KnowledgeSource } from '@taktflow/core'
+import { listFiles, matchGlob } from '@meshonal/core'
+import type { KnowledgeHit, KnowledgeQuery, KnowledgeSource } from '@meshonal/core'
 
 const defaultIgnore = ['.git', 'node_modules', 'dist', '.takt/objects', '.takt/runs']
 

@@ -1,5 +1,5 @@
-import type { ProjectStores } from '@taktflow/core'
-import type { KnowledgeBaseDetail, KnowledgeBaseSummary } from '@taktflow/core'
+import type { ProjectStores } from '@meshonal/core'
+import type { KnowledgeBaseDetail, KnowledgeBaseSummary } from '@meshonal/core'
 import { readQueries } from './store/query-log.js'
 
 /** 按服务端本地时区分日，与总览的每日活动同口径（UTC 分日会把北京时间凌晨的查询算到前一天）。 */

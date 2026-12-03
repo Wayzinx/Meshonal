@@ -1,4 +1,4 @@
-import type { CliHarnessConfig } from '@taktflow/core'
+import type { CliHarnessConfig } from '@meshonal/core'
 import type { MockScript } from '../mock.js'
 import type { ConformanceFixtures, FixtureSource, SuccessFixture } from './conformance.js'
 

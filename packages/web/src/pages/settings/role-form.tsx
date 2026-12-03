@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ArrowDown, ArrowUpRight, Copy, MoreHorizontal, OctagonAlert, Plus, RotateCw, Save, Trash2, X } from 'lucide-react'
-import type { AgentRoleView, AgentRoleWrite, HarnessSelector, SpaceDetail } from '@taktflow/core'
+import type { AgentRoleView, AgentRoleWrite, HarnessSelector, SpaceDetail } from '@meshonal/core'
 import { RoleConflictError, useAsync, useSource } from '../../api'
 import { AgentMark } from '../../components/agent-mark'
 import { ErrorState, Menu, ReasonDialog, Segmented, SkeletonRows, TagInput, ToggleChips, toast } from '../../components/ui'

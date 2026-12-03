@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { ChevronRight, GitBranch, MessageSquareMore, Layers, Workflow } from 'lucide-react'
-import type { RunSummary } from '@taktflow/core'
+import type { RunSummary } from '@meshonal/core'
 import { invalidate, useSource } from '../../api'
 import { TierGlyph } from '../../components/tier-glyph'
 import { EmptyState, Segmented, SkeletonRows, StatusBadge, toast, useFlashRows, useStagger } from '../../components/ui'

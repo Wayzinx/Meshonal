@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { QualityStatus } from '@taktflow/core'
+import type { QualityStatus } from '@meshonal/core'
 import { qualityAlertOf } from './overview-quality-alert'
 
 const base: QualityStatus = { ok: true, entries: 12, cursors: {} }

@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
-import { canonicalJson, initProject, patchedConfig, sha256 } from '@taktflow/core'
+import { canonicalJson, initProject, patchedConfig, sha256 } from '@meshonal/core'
 import { stewardConfigPatch } from './steward-config-patch.js'
 
 const roots: string[] = []

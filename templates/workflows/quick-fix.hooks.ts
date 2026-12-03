@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { readdir, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
-import { openProject, type NodeContext } from '@taktflow/core'
+import { openProject, type NodeContext } from '@meshonal/core'
 
 const execute = promisify(execFile)
 async function given(ctx: NodeContext, directory: string, pattern: RegExp): Promise<boolean> {

@@ -182,7 +182,7 @@ function ConnectFailed({ retry }: { retry: () => void }) {
       <div role="alert" className="card" style={{ maxWidth: 640, margin: '40px auto' }}>
         <EmptyState
           mascot="ask"
-          title="连不上 takt serve"
+          title="连不上 meshonal serve"
           body="等了十几秒仍没有响应：服务可能没启动、已经退出，或者正忙。确认服务在运行后点重试。"
           action={
             <>
@@ -216,7 +216,7 @@ export function App() {
     <DataProvider
       fallback={(attempt) => (
         <Boot>
-          <TaktLoader label={attempt ? `服务响应较慢，正在重试（第 ${attempt} 次）` : '正在连接 taktflow'} />
+          <TaktLoader label={attempt ? `服务响应较慢，正在重试（第 ${attempt} 次）` : '正在连接 Meshonal'} />
         </Boot>
       )}
       failed={(retry) => <ConnectFailed retry={retry} />}

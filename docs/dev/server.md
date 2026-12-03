@@ -1,6 +1,6 @@
 # 开发简报：server（HTTP API + SSE）
 
-**负责范围**：`packages/server/src/**`。依赖 `@taktflow/core`（存储与 insights 已实现，直接复用）。
+**负责范围**：`packages/server/src/**`。依赖 `@meshonal/core`（存储与 insights 已实现，直接复用）。
 
 **背景**：`packages/core/src/api.ts` 顶部的接口表就是你要实现的全部路由；`docs/design/11-项目总览与度量.md`。
 

@@ -99,7 +99,7 @@ export async function callHarness(host: HarnessHost, node: AgentNodeDef, ctx: No
     if (stores.kb && spec && spec.mode !== 'prefetch') {
       const bindings = await stores.kb.bindings()
       const bases = (await stores.kb.list()).filter(kb => kb.version && (!spec.bases || spec.bases.includes(kb.id)) && bindings.some(b => b.baseId === kb.id && b.enabled && (!b.roles || b.roles.includes(node.role))))
-      knowledgeTools = `知识库：\n${bases.map(kb => `${kb.id} — ${kb.name}：${kb.description}；intents=${kb.intents.join(',')}`).join('\n')}\n按需查询：takt kb query "<问题>" --base <id> --project "${stores.projectDir}"`
+      knowledgeTools = `知识库：\n${bases.map(kb => `${kb.id} — ${kb.name}：${kb.description}；intents=${kb.intents.join(',')}`).join('\n')}\n按需查询：meshonal kb query "<问题>" --base <id> --project "${stores.projectDir}"`
       add('knowledge', '可用知识库', knowledgeTools)
     }
 

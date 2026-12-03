@@ -1,5 +1,5 @@
-import { canonicalJson, sha256, type HarnessAdapter, type TaktConfig } from '@taktflow/core'
-import { createHarnesses, harnessCommand } from '@taktflow/harness'
+import { canonicalJson, sha256, type HarnessAdapter, type TaktConfig } from '@meshonal/core'
+import { createHarnesses, harnessCommand } from '@meshonal/harness'
 
 type Availability = Awaited<ReturnType<HarnessAdapter['available']>>
 interface Entry<T> { value?: T; expires: number; pending?: Promise<T>; forced?: boolean }

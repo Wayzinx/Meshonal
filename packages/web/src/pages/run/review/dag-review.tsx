@@ -1,5 +1,5 @@
 import { Undo2 } from 'lucide-react'
-import type { GraphNode } from '@taktflow/core'
+import type { GraphNode } from '@meshonal/core'
 import { useAsync } from '../../../api'
 import { matchPath, useLocation } from '../../../lib/router'
 import { roundViews } from './review-rounds'
