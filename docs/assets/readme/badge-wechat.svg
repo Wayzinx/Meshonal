@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="140" height="24" viewBox="0 0 140 24" role="img" aria-label="channel: WeChat">
+<title>channel: WeChat</title>
+<rect x="0.5" y="0.5" width="139" height="23" rx="6" fill="#24211E" stroke="#453E37"/>
+<circle cx="11" cy="12" r="3" fill="#49BA7E"/>
+<g font-family="Verdana, 'DejaVu Sans', Geneva, sans-serif" font-size="11">
+  <text x="19" y="16" fill="#AEA499">channel</text>
+  <text x="72" y="16" fill="#F5F2EC" font-weight="bold">WeChat</text>
+</g>
+</svg>

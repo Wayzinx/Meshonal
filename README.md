@@ -1,104 +1,313 @@
-<h1 align="center"><img src="docs/readme/delivery-trace.svg" width="100%" alt="Meshonal · 验证优先的 AI 交付流水线。一次示例：测试失败 → 判决为代码缺陷 → 修复后两条用例通过。"></h1>
+<div align="center">
 
-<p align="center"><strong>把需求交给一组 Agent，把验收留给测试和证据。</strong><br>
-Meshonal 用 TypeScript 定义交付流程：产品、开发和测试 Agent 按节点分工。<br>
-测试失败时，先判定该改代码、脚本还是用例；需要人做决定时，流水线停下来等你。</p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/banner-dark.svg">
+  <img src="docs/assets/readme/banner-light.svg" alt="Meshonal — Verification-first AI delivery control room. COMPLETED != PASS." width="100%">
+</picture>
 
-<p align="center"><a href="#快速开始"><strong>运行本地 Demo</strong></a> · <a href="#一次失败如何走到交付">跟读一次交付</a> · <a href="#流程即代码">查看工作流</a> · <a href="examples/team-delivery/README.md">接入团队</a> · <a href="docs/design/README.md">设计文档</a></p>
+**English** · [简体中文](README.zh-CN.md)
 
-## 快速开始
+### AI writing code is no longer the bottleneck — proving it actually works is.<br>Run specialized coding agents on a shared beat, verify every gate with evidence, and step in only for exceptions.
 
-推荐使用 macOS 或 Linux、Git 和 Node.js 22 LTS。第一个示例不需要 API Key，也不用先安装 Claude Code 或 Codex。
+[![agent: Claude Code](docs/assets/readme/badge-claude-code.svg)](#reference) [![agent: Codex](docs/assets/readme/badge-codex.svg)](#reference) [![agent: Antigravity](docs/assets/readme/badge-antigravity.svg)](#reference) [![agent: Cursor](docs/assets/readme/badge-cursor.svg)](#reference) [![agent: Gemini CLI](docs/assets/readme/badge-gemini-cli.svg)](#reference) [![agent: OpenCode](docs/assets/readme/badge-opencode.svg)](#reference) [![agent: DeepSeek](docs/assets/readme/badge-deepseek.svg)](#reference) [![protocol: ACP / Custom CLI](docs/assets/readme/badge-acp.svg)](#reference)<br>
+[![surface: Control Room UI](docs/assets/readme/badge-web.svg)](#why-meshonal) [![channel: Feishu / Lark](docs/assets/readme/badge-feishu.svg)](examples/team-delivery/feishu.md) [![channel: WeChat](docs/assets/readme/badge-wechat.svg)](examples/team-delivery/wechat.md) [![channel: GitHub Issues](docs/assets/readme/badge-github.svg)](examples/team-delivery/github.md) [![fleet: Mac · Linux Link](docs/assets/readme/badge-devices.svg)](examples/team-delivery/README.md)<br>
+[![engine: TS DAG](docs/assets/readme/badge-dag.svg)](#pipeline-as-code) [![verify: Judge V1-V6](docs/assets/readme/badge-judge.svg)](docs/design/05-判决Agent与修复Loop.md) [![routing: Protocol Bridge](docs/assets/readme/badge-bridge.svg)](docs/design/31-Harness与LLM自由搭配和严格结构化输出.md) [![quality: Eval · Pass^k · RSI](docs/assets/readme/badge-eval.svg)](docs/design/34-统一评测与基准体系.md) [![license: MIT](docs/assets/readme/badge-mit.svg)](LICENSE)
+
+[Quick Start](#quick-start) · [Why Meshonal](#why-meshonal) · [Architecture](#architecture) · [Pipeline as Code](#pipeline-as-code) · [Reference](#reference) · [Docs](#docs)
+
+</div>
+
+<br>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/screen-overview-dark.png">
+  <img src="docs/assets/readme/screen-overview-light.png" alt="Meshonal Control Room Overview: delivery swimlanes, verification readouts, 14-day sparklines, and live requirement status" width="100%">
+</picture>
+
+<p align="center"><sub>The <b>Meshonal Control Room</b> (live built-in <code>?mock=1</code> demo, auto-switches Light / Dark) — quiet until live. Every requirement advances station by station through deterministic gates while humans focus exclusively on exceptions.</sub></p>
+
+> **`COMPLETED ≠ PASS`.** A process exiting `0` does not mean a requirement was delivered. **Meshonal** is an open-source, file-first AI software delivery control room: requirements enter a shared workspace, role-specialized agents (our **Meshonal Bees**) execute TypeScript-defined DAGs or hybrid multi-machine dispatches across your Macs and Linux boxes, a read-only **Judge Agent** attributes every failure before routing isolated fixes, and every artifact, context ledger, review round, and SHA-256 hash-chained event lands on disk for full auditability.
+
+---
+
+## Why Meshonal
+
+- **Verification-first (`COMPLETED ≠ PASS`).** Generators and verifiers are strictly isolated: `dev` cannot edit `tests/`, `test-designer` writes black-box cases from PRD & contracts without reading source code, and `WriteGuard` reverts out-of-scope edits automatically. Failed tests go to a read-only **Judge Agent** (`product_bug`, `case_defect`, `script_defect`, `env_issue`, `flaky`, `requirement_gap`...) before routing targeted fixes through **V1–V6 anti-fake-pass validators** and fail-closed acceptance gates. [Judge & Fix Loop](docs/design/05-判决Agent与修复Loop.md)
+- **Meshonal Bees with clear roles, moving on one beat.** Every role in the console is an animated Meshonal Bee carrying its craft tool — PM (sticky note), Architect (ruler), Dev (wrench), QA (test tube), Reviewer (lens), Judge (gavel), Lead (baton), and Steward (bell). Cross-review enforces independent sessions, bans self-review at compile time, and pairs heterogeneous models. [Review & Standard Pipeline](docs/design/18-评审机制与默认流水线.md)
+- **Super Agent Steward + 3-tier hybrid dispatch.** Talk to the **Steward** in Solo mode or a shared Team Space (Web, Feishu / Lark, WeChat, GitHub Issues). Replies stay under 3 sentences paired with server-verified **Generative UI blocks** (`StewardBlocks`), and write operations follow *Steward proposes (SHA-256 bound) → Human approves → 24h undoable*. Dispatch scales smoothly by change shape (**T0–T3**): single-machine direct dispatch, 2–8 parallel fan-out, or formal gated DAGs. [Steward UX](docs/design/22-管家与操作体验.md)
+- **Requirement-level shared workspace & hash-chain audit.** PRDs, specs, designs, test cases, evidence, reviews, and reports live in a versioned, content-addressed directory per requirement (`.meshonal/`). Human edits outside the engine are detected (`semantic` changes propagate `stale`; `cosmetic` edits don't trigger reruns), and every execution builds a tamper-evident SHA-256 event chain and `Requirement → AC → Case → Evidence → Verdict` traceability graph. [Shared Workspace](docs/design/04-公共存放区.md) · [Audit & Trace](docs/design/06-追溯与审计.md)
+- **Any Harness × any LLM API — zero config pollution.** Mix Claude Code, Codex, Antigravity, Cursor, Gemini CLI, OpenCode, DeepSeek Harness, Kimi, Qwen, Pi, TRAE, or any custom CLI with any OpenAI/Anthropic-compatible provider per role or node. Native per-process injection never modifies `~/.claude` or `~/.codex`; mismatched protocols route through a built-in `127.0.0.1` **in-process protocol bridge** with one-time ephemeral tokens and fallback chains. [Harness × LLM Pairing](docs/design/31-Harness与LLM自由搭配和严格结构化输出.md)
+- **Multi-machine fleet & team collaboration.** Pair Macs and cloud Linux servers with zero-dependency `meshonal-link.mjs` or managed SSH reverse tunnels — multi-slot `git worktree` isolation, automatic local agent discovery, and seamless `RemoteHarnessAdapter` scheduling from the same DAG or Steward. [Multi-Machine Fleet](docs/design/35-多机设备池与混合Agent编排.md)
+- **6-kind knowledge layer, unified Eval (`Pass^k`) & RSI.** Ground agents on existing codebases via pluggable `RAG`, `LLM-Wiki`, read-only `DB`, `OpenAPI`, `Code`, and `History` knowledge bases. Capture OTel-compatible `AgentTrace` runs into Git-versioned benchmark suites with 3-tier hybrid graders (deterministic → trajectory → calibrated LLM rubric), **6-dimension zero-token RSI** bottleneck mining, and guarded `Lessons` with a 15% holdout control group. [Knowledge Bases](docs/design/23-知识库体系.md) · [Unified Eval & RSI](docs/design/34-统一评测与基准体系.md)
+
+<table>
+<tr>
+<td width="50%">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/screen-run-dag-dark.png">
+  <img src="docs/assets/readme/screen-run-dag-light.png" alt="Live React Flow DAG execution canvas with StageRail and Judge attribution loop">
+</picture>
+<br><sub><b>Live DAG &amp; Judge Loop</b>: StageRail progress, interactive React Flow canvas, context ledger &amp; isolated fix routing</sub>
+</td>
+<td width="50%">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/screen-steward-dark.png">
+  <img src="docs/assets/readme/screen-steward-light.png" alt="Space Steward Super Agent with Generative Domain UI blocks and SHA-256 proposals">
+</picture>
+<br><sub><b>Space Steward</b>: &le;3-sentence briefs with server-verified Generative UI blocks &amp; human-approved proposals</sub>
+</td>
+</tr>
+<tr>
+<td width="50%">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/screen-requirement-dark.png">
+  <img src="docs/assets/readme/screen-requirement-light.png" alt="Requirement shared workspace with versioned artifacts, reviews, and traceability">
+</picture>
+<br><sub><b>Requirement Workspace</b>: shared versioned artifacts, cross-review threads &amp; AC-to-evidence traceability</sub>
+</td>
+<td width="50%">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/screen-eval-dark.png">
+  <img src="docs/assets/readme/screen-eval-light.png" alt="Unified Eval benchmark scorecards, Pass^k stability, and 6-dimension RSI">
+</picture>
+<br><sub><b>Unified Eval &amp; RSI</b>: node/skill scorecards, <code>Pass^k</code> stability suites &amp; 6-dimension bottleneck evolution</sub>
+</td>
+</tr>
+</table>
+
+---
+
+## Quick Start
+
+Requires **Node.js ≥ 20.12** (monorepo with zero external database required).
 
 ```bash
-git clone https://github.com/Wayzinx/Meshonal.git
-cd Meshonal
-npm ci
+git clone https://github.com/Wayzinx/Meshonal.git && cd Meshonal
+npm install
 npm run build
-npm run demo
+npm run demo                                                   # Run mock requirement: fail → judge → fix → pass
+npm run meshonal -- serve --project examples/hello-delivery    # Launch Web Control Room at http://127.0.0.1:4870
 ```
 
-看到 **「演示校验全部通过。」** 就跑通了。启动 Web 控制台，打开 <http://127.0.0.1:4870>，进入需求 `REQ-001`，查看它的运行和逐条用例证据：
+Check detected local CLIs, LLM providers, and plugin readiness anytime:
 
 ```bash
-npm run meshonal -- serve --project examples/hello-delivery
+npm run meshonal -- doctor --project examples/hello-delivery
 ```
 
-> Demo 用 mock 模拟 Agent 的判决和修改，并自动确认人工节点；测试执行器会真正调用产品函数。重复运行会重置 `examples/hello-delivery` 的示例数据，退出时恢复带缺陷的源码，保留本次证据。
+> [!TIP]
+> **Just want to inspect the Control Room UI?** Start `npm run dev:web` and open `http://localhost:5173/?mock=1` — the frontend ships with built-in demo data (6 requirements, runs, verdicts, reviews, and metrics) in both Light and Dark themes.
 
-## 一次失败如何走到交付
+<details>
+<summary><b>Ask your local AI assistant to set up &amp; verify Meshonal for you</b></summary>
 
-[hello-delivery](examples/hello-delivery/README.md) 的需求很小：`greet("Alice")` 仍然返回 `Hello, Alice!`，但没填名字时，要称呼对方为 `stranger`。它故意从一个不满足第二条要求的版本开始。
+Paste this prompt into Claude Code, Codex, Cursor, or any local coding agent:
 
-| 这一站 | 发生了什么 | 去哪里核对 |
-| :--- | :--- | :--- |
-| **01 · 测试** | 普通名字通过；空名字实际返回 `Hello, !`，与预期不符。 | 用例 `TC-GREET-002` 的输入、预期和实际值 |
-| **02 · 判决** | 判决节点把失败归为 `product_bug`，交给开发节点 `fix-code`，不改测试预期。 | 运行事件 `judge.verdict` 的类别、证据引用和路由 |
-| **03 · 复验** | 修复后重跑同一组用例：空名字返回 `Hello, stranger!`，两条均通过。 | 需求存放区里的 `evidence/summary.json` 和 `reports/quality.md` |
+```text
+Set up and verify Meshonal in this workspace:
+1. Check Node.js version (requires >= 20.12).
+2. Run `npm install && npm run build`.
+3. Run `npm run demo` to verify the fail -> judge -> fix -> pass loop end to end.
+4. Run `npm run meshonal -- doctor --project examples/hello-delivery` and summarize which local harnesses and providers were detected.
+5. Never modify my global ~/.claude, ~/.codex, or ~/.pi configuration files.
+```
 
-想知道为什么两条绿灯还不等于「没有缺陷」？[标准交付示例](examples/standard-delivery/README.md#交付后的逃逸归因演示) 再喂一个**两边带空格的名字**：原有用例都过了，这个输入却暴露出错误的 `trim()`。示例会沿着当时的需求和评审记录，找出在哪引入、在哪漏检，并留下回归用例。
+</details>
 
-## 控制台里看什么
+<details>
+<summary><b>Try more interactive demos (Standard SDLC, Lead Chat, Quick Fix, Steward)</b></summary>
 
-- **卡在哪，轮到谁？** 打开运行画布，看各节点的状态和依赖。遇到人工评审，可以先读对应版本的产物和评审意见，再决定放行还是打回。
-- **凭什么判通过？** 从验收标准（AC）找到覆盖它的用例、执行证据和判决。每个需求有自己的公共存放区；产物可看版本，运行事件可用哈希链校验。
-- **Agent 当时知道什么？** 点开节点，查看注入的上下文、token 用量和压缩记录。排查错误时，不必从整段聊天里猜它读的是哪份材料。
-- **同事怎么接手？** 在项目空间的「管家」里继续同一段讨论，从讨论创建需求、启动流水线，或派给已连接的 Mac / Linux 开发机。[连接 Worker](examples/team-delivery/README.md) · [飞书群](examples/team-delivery/feishu.md) · [GitHub Issue](examples/team-delivery/github.md) · [个人微信](examples/team-delivery/wechat.md)
+```bash
+npm run demo:standard     # Full gated SDLC workflow (spec → design → cases → freeze → dev/test loop → acceptance)
+npm run demo:chat         # Requirement group chat with Lead Agent actions
+npm run demo:quick        # T0/T1 lightweight quick-fix path
+npm run demo:steward      # Steward Q&A with Generative UI blocks & proposal workflow
+```
 
-## 流程即代码
+</details>
 
-上面的分工不是写在提示词里碰运气。示例在 `.workflow.ts` 中声明了下面这个判决节点：依赖哪个测试、不同失败该交给谁，都能在代码评审时看到。
+---
+
+## Architecture
+
+<p align="center">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/architecture-dark.svg">
+  <img src="docs/assets/readme/architecture-light.svg" alt="Meshonal layered architecture: Surfaces & Channels, Steward & Lead Control Plane, Verification-First Core Engine, Knowledge & Multi-Machine Execution Base" width="100%">
+</picture>
+</p>
+
+### How a Requirement Moves on the Beat
+
+```text
+  Requirement (Web / CLI / Steward / Feishu · WeChat · GitHub)
+        │
+        ▼
+  T0–T3 Change-Shape Router ──▶ T0/T1: quick-fix (spec → dev → review → delivery-check)
+        │
+        ▼ T2 serial / T3 parallel
+  [1. Clarify & PRD] ──▶ [2. Design & Contracts] ──▶ [3. Black-Box Cases] ──▶ [4. Trace Gate & Freeze]
+                                                                                       │
+                              ┌────────────────────────────────────────────────────────┘
+                              ▼
+                  ┌─── Dev-Test Judge Loop (max 5 rounds · failure fingerprint anti-spin) ───┐
+                  │  run-cases ──▶ fail? ──▶ Judge (read-only) ──▶ route by root cause:      │
+                  │    • product_bug   → dev (src/ only) → CR → integrate                    │
+                  │    • script_defect → automation (no weakened assertions)                 │
+                  │    • case_defect   → test-designer (semantic diff requires human signoff)│
+                  │    • env / req_gap → human inbox (version-bound approval)                │
+                  │  V1–V6 anti-fake-fix validator ──▶ re-run until green                    │
+                  └──────────────────────────────────────────────────────────────────────────┘
+                              │
+                              ▼
+        [Impact Analysis] ──▶ [Delivery Check (fail-closed)] ──▶ [Human Acceptance] ──▶ [Merge + Knowledge Writeback]
+```
+
+> [!NOTE]
+> **Deterministic code owns safety; models own reasoning.** DAG scheduling, `WriteGuard` diff enforcement, Ajv strict JSON Schema validation, failure-fingerprint suppression, SHA-256 hash chains, budget caps, and L1/L2 eval assertions are all executed by deterministic TypeScript code — never left to prompt compliance.
+
+---
+
+## Pipeline as Code
+
+`.workflow.ts` is the single source of truth. Dragging nodes on the React Flow canvas performs minimal TypeScript AST range edits (preserving comments and expressions), while AI or engineers can edit the exact same file with optimistic locking and 3-way merge.
 
 ```ts
-judge({
-  id: 'judge', title: '失败判决', role: 'judge',
-  needs: ['run-cases'], target: 'run-cases',
-  routes: {
-    product_bug: 'fix-code', script_defect: 'fix-script', case_defect: 'fix-case',
-    env_issue: 'human', requirement_gap: 'human', unknown: 'human', flaky: 'ignore',
-  },
+import { defineWorkflow, agent, human, judge, loop, script } from '@meshonal/core'
+
+export default defineWorkflow({
+  id: 'mini',
+  title: 'Minimal Verified Pipeline',
+  version: '0.1.0',
+  stages: [
+    { id: 'spec', title: 'Spec' },
+    { id: 'loop', title: 'Dev & Verify' },
+  ],
+  nodes: [
+    agent({
+      id: 'spec', title: 'Author Spec', stage: 'spec', role: 'pm',
+      prompt: 'Draft acceptance criteria from the requirement inputs.',
+      outputs: [{ path: 'spec/spec.md', kind: 'spec' }],
+    }),
+    human({
+      id: 'review', title: 'Spec Sign-off', stage: 'spec',
+      needs: ['spec'], form: 'approve', ask: 'Approve spec before coding',
+    }),
+    loop({
+      id: 'dev-test', title: 'Dev-Test Loop', stage: 'loop',
+      needs: ['review'], maxIterations: 5,
+      until: (ctx) => (ctx.resultOf('run') as { failures: unknown[] }).failures.length === 0,
+      body: [
+        script({ id: 'run', title: 'Run Test Suite', run: 'npm test' }),
+        judge({
+          id: 'judge', title: 'Root-Cause Verdict', role: 'judge',
+          needs: ['run'], target: 'run', routes: { product_bug: 'fix' },
+        }),
+        agent({ id: 'fix', title: 'Isolated Fix', role: 'dev', needs: ['judge'], prompt: 'Fix root cause within src/.' }),
+      ],
+    }),
+  ],
 })
 ```
 
-[读这个示例的完整工作流](examples/hello-delivery/.takt/workflows/sdlc.workflow.ts) · [从标准模板开始](templates/workflows/meshonal-standard.workflow.ts) · [工作流画布如何编辑同一份源文件](docs/design/16-工作流协同编辑.md)
+Full production templates: [meshonal-standard.workflow.ts](templates/workflows/meshonal-standard.workflow.ts) · [quick-fix.workflow.ts](templates/workflows/quick-fix.workflow.ts) · [sdlc.workflow.ts](templates/workflows/sdlc.workflow.ts)
 
-## 接入自己的 Agent 和模型
+---
 
-**Harness** 是执行节点任务的工具，例如 Claude Code 或 Codex；**模型**是它调用的推理服务。可以按角色或节点配置两者，也可以配置降级路径。先用 `npm run meshonal -- doctor --project examples/hello-delivery` 检查本机有哪些工具可用。
+## Reference
 
 <details>
-<summary><strong>展开接入方式和模型兼容范围</strong></summary>
+<summary><b>Supported Harnesses, LLM Providers &amp; In-Process Protocol Bridge</b></summary>
 
-| 接入方式 | 选择 |
-| :--- | :--- |
-| 内置适配器 | Claude Code、Codex、DeepSeek Harness、Gemini CLI、Cursor Agent、Qwen Code、Kimi CLI、OpenCode、mock 等 |
-| 自定义 CLI | 在 `takt.config.json` 的 `harnesses` 中声明命令模板与输出映射，例如 Aider、Goose |
-| 内置轻量 Agent | `native` 可直接调用模型 API；工具先校验写权限，默认不开启 bash |
-| 模型服务 | OpenAI 兼容或 Anthropic 兼容 API，包括 DeepSeek、Kimi、GLM、通义千问、火山方舟、MiniMax、硅基流动、OpenRouter、Azure 和本地 Ollama、vLLM、LM Studio 等 |
+| Category | Supported |
+|---|---|
+| **Built-in Agent Harnesses** | Claude Code (CLI & ACP), Codex, Antigravity (ACP), Cursor Agent, Gemini CLI, TRAE, DeepSeek Harness, Qwen Code, Kimi CLI, OpenCode, Pi, Goose, Copilot, Hermes, OpenClaw, `mock` |
+| **Zero-Code Custom CLI** | Declare command templates & output mappings in `meshonal.config.json` `harnesses` (e.g., Aider or internal CLIs) |
+| **LLM API Providers** | OpenAI-compatible (OpenAI, DeepSeek, Kimi / Moonshot, Zhipu GLM, Qwen / Bailian, Volcengine Ark, MiniMax, SiliconFlow, OpenRouter, Azure, Ollama, vLLM, LM Studio, LiteLLM) & Anthropic-compatible |
+| **Free Pairing (Harness × Model)** | Mix any harness with any provider per role or node (e.g., Claude Code backed by GLM or DeepSeek). Matching protocols inject natively per child process; mismatched protocols route through the built-in `127.0.0.1` protocol bridge using one-time tokens (API keys never enter child process env) |
 
-不同 harness 支持的模型组合不同。用 `meshonal harness ls` / `meshonal models ls` 查看目录，或读[运行时与模型搭配](docs/design/31-Harness与LLM自由搭配和严格结构化输出.md)和[插件扩展指南](docs/design/13-扩展性与生态.md)。
+Inspect live availability and capabilities via `meshonal doctor`, `meshonal harness ls`, and `meshonal models ls`.
 
 </details>
 
-## 仓库导航
-
-| 想做什么 | 从这里开始 |
-| :--- | :--- |
-| 跑一个例子 | [最小交付](examples/hello-delivery/README.md) · [带交叉评审的标准交付](examples/standard-delivery/README.md) · [团队开发机](examples/team-delivery/README.md) |
-| 定制角色与流程 | [角色档案](templates/agents/) · [工作流模板](templates/workflows/) · [工作流源码编辑器](packages/workflow-source/) |
-| 理解引擎与执行环境 | [引擎与存储](packages/core/) · [Agent 适配器](packages/harness/) · [知识源](packages/knowledge/) · [沙箱](packages/sandbox/) |
-| 开发控制台和工具 | [Web](packages/web/) · [HTTP / SSE 服务](packages/server/) · [CLI](packages/cli/) · [模块开发简报](docs/dev/) |
-
 <details>
-<summary><strong>从 Taktflow 旧版本升级</strong></summary>
+<summary><b>Multi-Machine Team Fleet &amp; Collaboration Channels (Feishu / WeChat / GitHub)</b></summary>
 
-- CLI 入口和 npm 脚本现在都叫 `meshonal`；自定义工作流、插件里的包导入改为 `@meshonal/*`。
-- 已有项目的 `takt.config.json`、`.takt/`、`TAKT_*` 环境变量和 `X-Takt-User` 身份头不变，不必迁移数据或修改网关。新空间使用 `meshonal-standard` 模板；不要为改名重写历史运行或审计日志。
-- 已部署的 Link 请从新版控制台重新下载 `meshonal-link.mjs`，并更新下载地址或脚本路径。个人微信渠道先[迁移接收进度文件](examples/team-delivery/wechat.md#保留接收进度)。
-- 现有 Docker Compose 部署如依赖旧项目名，升级时用 `docker compose -p <原项目名>` 继续管理同一组容器。
+Open **Steward** inside a project space so teammates share one session list, create requirements from discussions, trigger workflows, or dispatch directly to online devboxes.
+
+- **Add a Mac or Linux machine**: Go to **Devices & Agents → Add Computer**, choose Mac or Linux, download zero-dependency `meshonal-link.mjs`, and pair via one-time code (or use managed SSH reverse tunnels for cloud Linux boxes).
+- **Team Channels**: Connect [Feishu / Lark](examples/team-delivery/feishu.md) (WebSocket long connection + interactive cards), [GitHub Issues](examples/team-delivery/github.md), or [Personal WeChat](examples/team-delivery/wechat.md). Full walkthrough: [Team Delivery Guide](examples/team-delivery/README.md).
+
+> [!WARNING]
+> `meshonal serve` binds `127.0.0.1:4870` by default. When exposing across a LAN or team network with `--host`, place it behind HTTPS / Tailscale / VPN and configure space RBAC (`owner` / `member` / `viewer`).
 
 </details>
+
+<details>
+<summary><b>CLI Cheatsheet</b></summary>
+
+```bash
+# Project, Spaces & Requirements
+meshonal init [dir] [--layout space|legacy]
+meshonal space new <id> --name <name> --spaces <root> [--template standard|quick|blank]
+meshonal req new "<title>" [--workflow <id>] [--start]
+meshonal ws ls <REQ> | ws put <REQ> <path> <file> | ws log <REQ> <path>
+
+# Execution, Audit & Diagnostics
+meshonal run <workflowId|auto> --req <REQ> [--budget-tokens N]
+meshonal status [--req <REQ>]
+meshonal trace <REQ>
+meshonal audit verify <runId>
+meshonal doctor | harness ls | models ls
+
+# Steward, Knowledge, Eval & Fleet
+meshonal steward ask "<question>" [--space <id>]
+meshonal steward risks | proposals | approve <id> | undo <id>
+meshonal kb ls | kb build <id> | kb query "<question>"
+meshonal eval scorecards | eval run <target> --repeats 3
+meshonal serve [--spaces <dir>] [--port 4870]
+meshonal link --hub <URL> --space <ID> --node <ID> --project <dir> --worktree
+```
+
+</details>
+
+<details>
+<summary><b>Monorepo &amp; File-First Storage Layout (<code>.meshonal/</code>)</b></summary>
+
+8-package TypeScript ESM monorepo with strictly acyclic dependencies (`@meshonal/core` has only 2 runtime deps: `yaml` + `ajv`; `@meshonal/server` runs on native `node:http` with zero web-framework bloat):
+
+```text
+packages/core             Protocol contracts, TS DSL, DAG runtime, file store, hash-chain audit, Steward, Lead, Goal-Drive, Eval & RSI
+packages/harness          12+ CLI/ACP adapters, in-process OpenAI↔Anthropic protocol bridge, quota & circuit breaker
+packages/knowledge        6-kind knowledge bases (RAG / LLM-Wiki / DB / API / Code / History) + hybrid RRF retrieval
+packages/workflow-source  TS AST subset parser, minimal text-range edits, layout sidecar, optimistic 3-way merge
+packages/sandbox          local / bwrap / docker sandboxes, repo mirrors, stacked git worktrees, skill sync
+packages/server           Native node:http REST + SSE, multi-space RBAC, Team Worker Hub, Feishu / WeChat / GitHub channels
+packages/cli              meshonal CLI entrypoint, doctor, standalone zero-dep meshonal-link.mjs
+packages/web              Meshonal Control Room SPA (React 19 + React Flow + OKLCH light/dark + Generative UI)
+templates/                Default workflows, role profiles, and git forge presets
+examples/                 hello-delivery, standard-delivery, team-delivery
+docs/design/              43 architecture & design specifications (00–42)
+```
+
+</details>
+
+---
+
+## Docs
+
+[Full Architecture](ARCHITECTURE.md) · [Design System](DESIGN.md) · [Product Spec](PRODUCT.md) · [Design Docs Index (00–42)](docs/design/README.md) · [Vision & Problems](docs/design/00-愿景与问题.md) · [Competitor Matrix](docs/design/01-竞品对比.md) · [Extensibility & Ecosystem](docs/design/13-扩展性与生态.md) · [Team Delivery](examples/team-delivery/README.md)
+
+## Star History
+
+<a href="https://www.star-history.com/#Wayzinx/Meshonal&Date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=Wayzinx/Meshonal&type=Date&theme=dark" />
+    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=Wayzinx/Meshonal&type=Date" />
+    <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=Wayzinx/Meshonal&type=Date" />
+  </picture>
+</a>
 
 ## License
 
-[MIT](LICENSE)
+Meshonal is released under the [MIT License](LICENSE).

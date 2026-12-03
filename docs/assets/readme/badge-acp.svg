@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="223" height="24" viewBox="0 0 223 24" role="img" aria-label="protocol: ACP / Custom CLI">
+<title>protocol: ACP / Custom CLI</title>
+<rect x="0.5" y="0.5" width="222" height="23" rx="6" fill="#24211E" stroke="#453E37"/>
+<circle cx="11" cy="12" r="3" fill="#DFA23E"/>
+<g font-family="Verdana, 'DejaVu Sans', Geneva, sans-serif" font-size="11">
+  <text x="19" y="16" fill="#AEA499">protocol</text>
+  <text x="79" y="16" fill="#F5F2EC" font-weight="bold">ACP / Custom CLI</text>
+</g>
+</svg>
