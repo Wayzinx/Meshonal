@@ -5,7 +5,7 @@ export function Ok() {
   return (
     <div>
       <input placeholder="加载中" />
-      <p>需要在 takt.config.json 里配置模型</p>
+      <p>需要在 meshonal.config.json 里配置模型</p>
       <button type="button">让管家帮我改</button>
       {opts.data?.map((x) => <option key={x}>{x}</option>)}
     </div>

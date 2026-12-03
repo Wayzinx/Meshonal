@@ -30,7 +30,7 @@ export interface WorkflowCanvasProps {
 }
 
 /** 画布视口是个人的浏览位置：只记在本机，不写进共享的 layout（否则一个人拖动画布，所有人下次打开都停在那里）。 */
-const viewportKey = (id: string) => `takt:wf-viewport:${currentSpaceId() ?? ''}:${id}`
+const viewportKey = (id: string) => `meshonal:wf-viewport:${currentSpaceId() ?? ''}:${id}`
 function readViewport(id?: string): Viewport | undefined {
   if (!id) return undefined
   try {

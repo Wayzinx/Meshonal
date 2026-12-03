@@ -56,7 +56,7 @@ function recording() {
 }
 
 async function inTemp(run: (dir: string) => Promise<void>) {
-  const dir = await mkdtemp(join(tmpdir(), 'takt-pi-'))
+  const dir = await mkdtemp(join(tmpdir(), 'meshonal-pi-'))
   try { await run(dir) } finally { await rm(dir, { recursive: true, force: true }) }
 }
 
@@ -213,18 +213,18 @@ next();
 `, { mode: 0o700 })
     const events: HarnessEvent[] = []
     const transcript = join(dir, 'transcript.jsonl')
-    const result = await createPiHarness({ bin }).run({ cwd: dir, prompt: 'test', env: { TAKT_TRANSCRIPT: transcript } }, event => events.push(event))
+    const result = await createPiHarness({ bin }).run({ cwd: dir, prompt: 'test', env: { MESHONAL_TRANSCRIPT: transcript } }, event => events.push(event))
     expect(result).toMatchObject({ ok: true, finalText: text, transcriptPath: transcript })
     expect(events).toContainEqual({ type: 'message', role: 'assistant', text })
     expect(await readFile(transcript, 'utf8')).toContain(text.replaceAll('\r', '\\r'))
   }))
 
   it('缺少可执行文件报告不可用；不静默忽略 provider 连接配置', async () => {
-    const harness = createPiHarness({ bin: '/nonexistent-takt-pi' })
+    const harness = createPiHarness({ bin: '/nonexistent-meshonal-pi' })
     expect(await harness.available()).toMatchObject({ ok: false, reason: expect.stringContaining('ENOENT') })
     expect(await harness.run({ cwd: tmpdir(), prompt: '', provider: { id: 'custom', protocol: 'openai-chat' } }, () => {}))
       .toMatchObject({ ok: false, error: expect.stringContaining('需要 model') })
-    expect(await createPiHarness({ bin: '/nonexistent-takt-pi', provider: 'anthropic' }).run({ cwd: tmpdir(), prompt: '' }, () => {}))
+    expect(await createPiHarness({ bin: '/nonexistent-meshonal-pi', provider: 'anthropic' }).run({ cwd: tmpdir(), prompt: '' }, () => {}))
       .toMatchObject({ ok: false, error: expect.stringContaining('需要 model') })
   })
 
@@ -235,7 +235,7 @@ next();
     const events: HarnessEvent[] = []
     const transcript = join(dir, 'transcript.jsonl')
     const result = await createPiHarness({ bin }).run({ cwd: dir, prompt: '',
-      env: { PI_API_KEY: secret, TAKT_TRANSCRIPT: transcript } }, event => events.push(event))
+      env: { PI_API_KEY: secret, MESHONAL_TRANSCRIPT: transcript } }, event => events.push(event))
     expect(result.ok).toBe(true)
     expect(JSON.stringify({ result, events })).not.toContain(secret)
     expect(await readFile(transcript, 'utf8')).not.toContain(secret)
@@ -245,7 +245,7 @@ next();
     const bin = join(dir, 'pi-fixture')
     const marker = join(dir, 'started')
     await writeFile(bin, `#!${process.execPath}\nrequire('node:fs').writeFileSync(${JSON.stringify(marker)}, 'started');\n`, { mode: 0o700 })
-    const result = await createPiHarness({ bin }).run({ cwd: dir, prompt: '', env: { TAKT_TRANSCRIPT: dir } }, () => {})
+    const result = await createPiHarness({ bin }).run({ cwd: dir, prompt: '', env: { MESHONAL_TRANSCRIPT: dir } }, () => {})
     expect(result).toMatchObject({ ok: false, error: expect.stringContaining('transcript failed') })
     await expect(readFile(marker)).rejects.toMatchObject({ code: 'ENOENT' })
   }))

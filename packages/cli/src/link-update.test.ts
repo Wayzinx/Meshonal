@@ -12,7 +12,7 @@ afterEach(async () => {
 
 describe('link-update', () => {
   it('校验 SHA-256、通过 node --check 并原子替换且保留备份', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'takt-link-upd-'))
+    const dir = await mkdtemp(join(tmpdir(), 'meshonal-link-upd-'))
     dirs.push(dir)
     const target = join(dir, 'meshonal-link.mjs')
     await writeFile(target, 'console.log("old")\n', 'utf8')
@@ -28,7 +28,7 @@ describe('link-update', () => {
   })
 
   it('SHA-256 不匹配或语法损坏时拒绝替换并保持旧文件完好', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'takt-link-upd-'))
+    const dir = await mkdtemp(join(tmpdir(), 'meshonal-link-upd-'))
     dirs.push(dir)
     const target = join(dir, 'meshonal-link.mjs')
     await writeFile(target, 'console.log("good")\n', 'utf8')

@@ -30,7 +30,7 @@ function stores(input: {
   requirement?: Requirement
 } = {}): ProjectStores {
   return {
-    projectDir: '/unused', taktDir: '/unused/.takt', config: { project: { name: 'test' }, workflows: [] },
+    projectDir: '/unused', meshonalDir: '/unused/.meshonal', config: { project: { name: 'test' }, workflows: [] },
     workspaces: {
       listRequirements: vi.fn(async () => [input.requirement ?? requirement]),
       getRequirement: vi.fn(async () => input.requirement ?? requirement),

@@ -169,7 +169,7 @@ function matchesAuthError(patterns: string[] | undefined, stdout: string, stderr
 }
 
 function stateFilePath(stores: ProjectStores, forgeId: string): string {
-  return join(stores.taktDir, 'runs', '.gitforge-state', `${forgeId}.json`)
+  return join(stores.meshonalDir, 'runs', '.gitforge-state', `${forgeId}.json`)
 }
 
 export async function pollGitForgeOnce(

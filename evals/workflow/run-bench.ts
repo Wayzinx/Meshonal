@@ -99,8 +99,8 @@ function createBenchMockHarness(): HarnessAdapter {
     available: async () => ({ ok: true }),
     run: async (req, onEvent) => {
       onEvent?.({ type: 'started', model: 'bench-mock' })
-      const role = req.env?.TAKT_ROLE ?? 'dev'
-      const workspaceDir = req.env?.TAKT_WORKSPACE ?? req.cwd
+      const role = req.env?.MESHONAL_ROLE ?? 'dev'
+      const workspaceDir = req.env?.MESHONAL_WORKSPACE ?? req.cwd
       if (role === 'pm') {
         const specPath = join(workspaceDir, 'spec/spec.md')
         await mkdir(dirname(specPath), { recursive: true })
@@ -130,11 +130,11 @@ function createBenchMockHarness(): HarnessAdapter {
 
 export async function evalWorkflowBench(options: { repeats?: number; outDir?: string; baseline?: string } = {}) {
   const cases = (await loadSuiteCasesJsonl(casesFile)) as WorkflowBenchCase[]
-  const repeats = options.repeats ?? (process.env.TAKT_EVAL_REPEATS ? Number(process.env.TAKT_EVAL_REPEATS) : 1)
-  const outDir = options.outDir ?? process.env.TAKT_EVAL_OUT_DIR
+  const repeats = options.repeats ?? (process.env.MESHONAL_EVAL_REPEATS ? Number(process.env.MESHONAL_EVAL_REPEATS) : 1)
+  const outDir = options.outDir ?? process.env.MESHONAL_EVAL_OUT_DIR
   const profiles: Record<string, AgentProfile> = {
-    pm: { role: 'pm', title: '产品经理', description: '拆解规格', instructions: '只输出清晰 AC', harness: { harness: 'mock', model: 'bench-mock' }, skills: [], writeScope: ['.takt/workspaces/**', 'requirements/**'] },
-    dev: { role: 'dev', title: '研发工程师', description: '编码实现', instructions: '只修改 src/**', harness: { harness: 'mock', model: 'bench-mock' }, skills: [], writeScope: ['src/**', '.takt/workspaces/**', 'requirements/**'] },
+    pm: { role: 'pm', title: '产品经理', description: '拆解规格', instructions: '只输出清晰 AC', harness: { harness: 'mock', model: 'bench-mock' }, skills: [], writeScope: ['.meshonal/workspaces/**', 'requirements/**'] },
+    dev: { role: 'dev', title: '研发工程师', description: '编码实现', instructions: '只修改 src/**', harness: { harness: 'mock', model: 'bench-mock' }, skills: [], writeScope: ['src/**', '.meshonal/workspaces/**', 'requirements/**'] },
   }
   const report = await runWorkflowBenchmark({
     suiteId: 'mini-delivery',
@@ -147,7 +147,7 @@ export async function evalWorkflowBench(options: { repeats?: number; outDir?: st
     targetLabel: 'mini-delivery@v1 (mock)',
     outDir: outDir ? join(outDir, 'mini-delivery') : undefined,
   })
-  const baselinePath = options.baseline ?? process.env.TAKT_EVAL_BASELINE
+  const baselinePath = options.baseline ?? process.env.MESHONAL_EVAL_BASELINE
   const comparison = baselinePath ? compareSuiteRuns(await loadSuiteRun(baselinePath), report.run) : undefined
   console.log(formatSuiteReport(report.run, comparison))
   console.log(

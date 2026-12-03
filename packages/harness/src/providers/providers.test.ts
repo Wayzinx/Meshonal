@@ -106,8 +106,8 @@ describe('Anthropic messages', () => {
       stop_reason: 'tool_use', usage: { input_tokens: 10, output_tokens: 5, cache_read_input_tokens: 30, cache_creation_input_tokens: 20 } })
       else json(res, anthropic('done'))
     })
-    vi.stubEnv('TAKT_PROVIDER_TEST_KEY', 'fake-anthropic-key')
-    const provider = local(api.baseURL, 'anthropic-messages', { apiKeyEnv: 'TAKT_PROVIDER_TEST_KEY' })
+    vi.stubEnv('MESHONAL_PROVIDER_TEST_KEY', 'fake-anthropic-key')
+    const provider = local(api.baseURL, 'anthropic-messages', { apiKeyEnv: 'MESHONAL_PROVIDER_TEST_KEY' })
     const first = await provider.chat({ ...request, messages: [{ role: 'system', content: 's1' }, ...request.messages, { role: 'system', content: 's2' }], tools: [tool], maxOutputTokens: 99, temperature: 0.3 })
     expect(api.requests[0]?.url).toBe('/v1/messages')
     expect(api.requests[0]?.headers['x-api-key']).toBe('fake-anthropic-key')
@@ -150,16 +150,16 @@ describe('Anthropic messages', () => {
 
   it('allows ordinary tools alongside schema and avoids reserved-name collisions', async () => {
     const api = await serve((_body, _req, res, count) => json(res, {
-      content: [{ type: 'tool_use', id: `call${count}`, name: count === 1 ? 'takt_structured_result' : 'takt_structured_result_',
+      content: [{ type: 'tool_use', id: `call${count}`, name: count === 1 ? 'meshonal_structured_result' : 'meshonal_structured_result_',
         input: count === 1 ? { path: 'a' } : { result: { ok: true } } }], stop_reason: 'tool_use',
     }))
     const provider = local(api.baseURL, 'anthropic-messages')
-    const req = { ...request, responseSchema: schema, tools: [{ ...tool, name: 'takt_structured_result' }] }
+    const req = { ...request, responseSchema: schema, tools: [{ ...tool, name: 'meshonal_structured_result' }] }
     const first = await provider.chat(req)
     expect(api.bodies[0]?.tool_choice).toEqual({ type: 'auto', disable_parallel_tool_use: true })
-    expect(api.bodies[0]?.tools.map((value: Body) => value.name)).toEqual(['takt_structured_result', 'takt_structured_result_'])
+    expect(api.bodies[0]?.tools.map((value: Body) => value.name)).toEqual(['meshonal_structured_result', 'meshonal_structured_result_'])
     expect(first.stopReason).toBe('tool_calls')
-    expect(first.message.toolCalls).toEqual([{ id: 'call1', name: 'takt_structured_result', arguments: '{"path":"a"}' }])
+    expect(first.message.toolCalls).toEqual([{ id: 'call1', name: 'meshonal_structured_result', arguments: '{"path":"a"}' }])
     const final = await provider.chat({ ...req, messages: [...request.messages, first.message, { role: 'tool', toolCallId: 'call1', content: 'A' }] })
     expect(api.bodies[1]?.tool_choice).toEqual({ type: 'auto', disable_parallel_tool_use: true })
     expect(final).toEqual({ message: { role: 'assistant', content: '{"ok":true}' }, stopReason: 'end' })
@@ -189,13 +189,13 @@ describe('Anthropic messages', () => {
   it('preserves ordinary tools when references require prompt fallback', async () => {
     const schema = { $defs: { result: { type: 'object' } }, $ref: '#/$defs/result' }
     const api = await serve((_body, _req, res) => json(res, {
-      content: [{ type: 'tool_use', id: 'a', name: 'takt_structured_result', input: { path: 'a' } }], stop_reason: 'tool_use',
+      content: [{ type: 'tool_use', id: 'a', name: 'meshonal_structured_result', input: { path: 'a' } }], stop_reason: 'tool_use',
     }))
-    const result = await local(api.baseURL, 'anthropic-messages').chat({ ...request, responseSchema: schema, tools: [{ ...tool, name: 'takt_structured_result' }] })
-    expect(api.bodies[0]?.tools).toEqual([{ name: 'takt_structured_result', description: tool.description, input_schema: tool.parameters }])
+    const result = await local(api.baseURL, 'anthropic-messages').chat({ ...request, responseSchema: schema, tools: [{ ...tool, name: 'meshonal_structured_result' }] })
+    expect(api.bodies[0]?.tools).toEqual([{ name: 'meshonal_structured_result', description: tool.description, input_schema: tool.parameters }])
     expect(api.bodies[0]?.tool_choice).toBeUndefined()
     expect(api.bodies[0]?.system).toContain(JSON.stringify(schema))
-    expect(result.message.toolCalls).toEqual([{ id: 'a', name: 'takt_structured_result', arguments: '{"path":"a"}' }])
+    expect(result.message.toolCalls).toEqual([{ id: 'a', name: 'meshonal_structured_result', arguments: '{"path":"a"}' }])
     expect(result.stopReason).toBe('tool_calls')
   })
 
@@ -276,10 +276,10 @@ describe('shared transport', () => {
 
   it('reads keys on each request and permits explicit header overrides', async () => {
     const api = await serve((_body, _req, res) => json(res, openai()))
-    const provider = local(api.baseURL, 'openai-chat', { apiKeyEnv: 'TAKT_PROVIDER_TEST_KEY' })
-    vi.stubEnv('TAKT_PROVIDER_TEST_KEY', 'fake-one')
+    const provider = local(api.baseURL, 'openai-chat', { apiKeyEnv: 'MESHONAL_PROVIDER_TEST_KEY' })
+    vi.stubEnv('MESHONAL_PROVIDER_TEST_KEY', 'fake-one')
     await provider.chat(request)
-    vi.stubEnv('TAKT_PROVIDER_TEST_KEY', 'fake-two')
+    vi.stubEnv('MESHONAL_PROVIDER_TEST_KEY', 'fake-two')
     await provider.chat(request)
     expect(api.requests.map(req => req.headers.authorization)).toEqual(['Bearer fake-one', 'Bearer fake-two'])
     await local(api.baseURL, 'openai-chat', { headers: { authorization: 'custom-value', 'x-test': 'header' } }).chat(request)
@@ -289,8 +289,8 @@ describe('shared transport', () => {
 
   it('fails before network when the configured key is missing', async () => {
     const api = await serve((_body, _req, res) => json(res, openai()))
-    vi.stubEnv('TAKT_PROVIDER_TEST_KEY', '')
-    const provider = local(api.baseURL, 'openai-chat', { apiKeyEnv: 'TAKT_PROVIDER_TEST_KEY' })
+    vi.stubEnv('MESHONAL_PROVIDER_TEST_KEY', '')
+    const provider = local(api.baseURL, 'openai-chat', { apiKeyEnv: 'MESHONAL_PROVIDER_TEST_KEY' })
     await expect(provider.chat(request)).rejects.toThrow('API key environment variable is missing')
     expect((await provider.available()).ok).toBe(false)
     expect(api.bodies).toHaveLength(0)
@@ -298,8 +298,8 @@ describe('shared transport', () => {
 
   it.each(['openai-chat', 'anthropic-messages'])('custom auth headers cannot bypass a missing configured key (%s)', async protocol => {
     const api = await serve((_body, _req, res) => json(res, openai()))
-    vi.stubEnv('TAKT_PROVIDER_TEST_KEY', '')
-    const provider = local(api.baseURL, protocol, { apiKeyEnv: 'TAKT_PROVIDER_TEST_KEY',
+    vi.stubEnv('MESHONAL_PROVIDER_TEST_KEY', '')
+    const provider = local(api.baseURL, protocol, { apiKeyEnv: 'MESHONAL_PROVIDER_TEST_KEY',
       headers: { authorization: 'Bearer fake-header', 'x-api-key': 'fake-header' } })
     await expect(provider.chat(request)).rejects.toThrow('API key environment variable is missing')
     expect((await provider.available()).ok).toBe(false)
@@ -438,8 +438,8 @@ describe('configuration and resolution', () => {
 
   it('merges presets and honors explicit endpoint, protocol, key and headers', async () => {
     const api = await serve((_body, _req, res) => json(res, openai()))
-    vi.stubEnv('TAKT_PROVIDER_TEST_KEY', 'fake-key')
-    const provider = createProvider('alias', { protocol: 'openai-chat', preset: 'anthropic', baseURL: `${api.baseURL}/api/v3`, apiKeyEnv: 'TAKT_PROVIDER_TEST_KEY', headers: { 'x-test': 'yes' } })
+    vi.stubEnv('MESHONAL_PROVIDER_TEST_KEY', 'fake-key')
+    const provider = createProvider('alias', { protocol: 'openai-chat', preset: 'anthropic', baseURL: `${api.baseURL}/api/v3`, apiKeyEnv: 'MESHONAL_PROVIDER_TEST_KEY', headers: { 'x-test': 'yes' } })
     await provider.chat(request)
     expect(provider.protocol).toBe('openai-chat')
     expect(api.requests[0]?.url).toBe('/api/v3/chat/completions')

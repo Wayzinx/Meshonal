@@ -59,7 +59,7 @@
   /* 求助 / 长步骤：符号每 2 拍轻跳一次 */
   .amark[data-state='ask'] .amark-sign,
   .amark-sign[data-sign='…'] {
-    animation: amark-hop calc(var(--takt) * 2) var(--ease-out-soft) infinite;
+    animation: amark-hop calc(var(--beat) * 2) var(--ease-out-soft) infinite;
   }
 }
 @keyframes amark-hop {

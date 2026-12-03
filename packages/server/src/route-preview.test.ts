@@ -8,10 +8,10 @@ import { createServer, type RunningServer } from './index.js'
 const roots: string[] = []; const servers: RunningServer[] = []
 afterEach(async () => { await Promise.all(servers.splice(0).map((server) => server.close())); await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true }))) })
 async function setup(workflows: Record<string, string> = {}) {
-  const root = await mkdtemp(join(tmpdir(), 'takt-route-preview-')); roots.push(root)
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-route-preview-')); roots.push(root)
   const stores = await initProject(root)
   stores.config.members = [{ id: 'alice', name: 'Alice', role: 'owner' }]
-  await writeFile(join(root, 'takt.config.json'), JSON.stringify(stores.config))
+  await writeFile(join(root, 'meshonal.config.json'), JSON.stringify(stores.config))
   await writeFile(join(root, 'package.json'), '{"type":"module"}')
   await symlink(resolve('node_modules'), join(root, 'node_modules'), 'dir')
   for (const [id, tiers] of Object.entries(workflows)) {

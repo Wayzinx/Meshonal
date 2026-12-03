@@ -1,11 +1,11 @@
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { resolveHarnessSelector, resolveSecret, type HarnessAdapter, type ProviderBridge, type RuntimeTestRequest, type RuntimeTestResult, type TaktConfig, type BridgeRoute, type Pairing } from '@meshonal/core'
+import { resolveHarnessSelector, resolveSecret, type HarnessAdapter, type ProviderBridge, type RuntimeTestRequest, type RuntimeTestResult, type MeshonalConfig, type BridgeRoute, type Pairing } from '@meshonal/core'
 import { collectSecrets, createRedactor, withProviderPresets } from '@meshonal/harness'
 import { HttpError } from './http.js'
 
-export async function testPairing(config: TaktConfig, request: RuntimeTestRequest, harnesses: () => Promise<Record<string, HarnessAdapter>>, bridge?: ProviderBridge): Promise<RuntimeTestResult> {
+export async function testPairing(config: MeshonalConfig, request: RuntimeTestRequest, harnesses: () => Promise<Record<string, HarnessAdapter>>, bridge?: ProviderBridge): Promise<RuntimeTestResult> {
   if (request.allowBilled !== true) throw new HttpError(400, '搭配测试会计费；请显式设置 allowBilled: true')
   const target = request.target
   if (target.kind !== 'pairing' || typeof target.harness !== 'string' || !target.harness.trim()) throw new HttpError(400, '请填写 harness')
@@ -25,7 +25,7 @@ export async function testPairing(config: TaktConfig, request: RuntimeTestReques
     })
     const available = selected.harness.id === 'native' && pairing?.mode === 'bridge' ? { ok: true, reason: undefined } : await Promise.race([selected.harness.available(), deadline])
     if (!available.ok) return result(false, available.reason ?? 'Harness 不可用')
-    directory = await mkdtemp(join(tmpdir(), 'takt-pairing-'))
+    directory = await mkdtemp(join(tmpdir(), 'meshonal-pairing-'))
     let provider = selected.provider
     const env: Record<string, string> = {}
     if (selected.pairing?.mode === 'bridge') {

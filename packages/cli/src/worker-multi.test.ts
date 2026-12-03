@@ -22,7 +22,7 @@ const nodeShebang = `#!${process.execPath}\n`
 
 describe('设备端多 Agent 自动发现、纯 Node ACP（Antigravity）与 Git Worktree 隔离', () => {
   it('扫描安全 PATH 自动发现 claude-code / codex / pi / antigravity 及自定义 Agent，并拒绝项目目录内同名投毒二进制', async () => {
-    root = await mkdtemp(join(tmpdir(), 'takt-worker-multi-'))
+    root = await mkdtemp(join(tmpdir(), 'meshonal-worker-multi-'))
     const project = join(root, 'repo')
     const bin = join(root, 'trusted-bin')
     const poisonedBin = join(project, 'evil-bin')
@@ -132,7 +132,7 @@ process.stdout.write('Custom:' + fs.readFileSync(0, 'utf8').trim());
   })
 
   it('ACP fs/write_text_file 拒绝越界路径并在只读模式下拒绝写入', async () => {
-    root = await mkdtemp(join(tmpdir(), 'takt-worker-acp-ro-'))
+    root = await mkdtemp(join(tmpdir(), 'meshonal-worker-acp-ro-'))
     const cwd = join(root, 'ws')
     await mkdir(cwd)
     const fakeAcp = join(root, 'fake-acp.cjs')
@@ -163,11 +163,11 @@ rl.on('line', (line) => {
   })
 
   it('worktree 模式在项目外隔离运行、注入输入文件、采集改动与产出并自动清理 worktree', async () => {
-    root = await mkdtemp(join(tmpdir(), 'takt-worker-wt-'))
+    root = await mkdtemp(join(tmpdir(), 'meshonal-worker-wt-'))
     const repo = join(root, 'repo')
     const home = join(root, 'home')
     await Promise.all([mkdir(repo), mkdir(home)])
-    vi.stubEnv('TAKT_LINK_DIR', join(home, '.takt-link'))
+    vi.stubEnv('MESHONAL_LINK_DIR', join(home, '.meshonal-link'))
     await execFileAsync('git', ['init', '-b', 'main'], { cwd: repo })
     await execFileAsync('git', ['config', 'user.email', 'test@meshonal.dev'], { cwd: repo })
     await execFileAsync('git', ['config', 'user.name', 'Test'], { cwd: repo })
@@ -222,11 +222,11 @@ rl.on('line', (line) => {
 
   it('install-service 在 Mac(launchd) 和 Linux(systemd --user) 下生成正确的后台常驻服务文件', async () => {
     const { installLinkService, uninstallLinkService } = await import('./link-service.js')
-    root = await mkdtemp(join(tmpdir(), 'takt-link-svc-'))
+    root = await mkdtemp(join(tmpdir(), 'meshonal-link-svc-'))
     const home = join(root, 'home')
     const project = join(root, 'proj')
     await Promise.all([mkdir(home), mkdir(project)])
-    vi.stubEnv('TAKT_LINK_DIR', join(home, '.takt-link'))
+    vi.stubEnv('MESHONAL_LINK_DIR', join(home, '.meshonal-link'))
 
     const mac = await installLinkService({
       hub: 'https://hub.example', space: 'ddt', node: 'mac-1', project,

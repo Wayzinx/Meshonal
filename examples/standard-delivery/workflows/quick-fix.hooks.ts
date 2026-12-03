@@ -23,7 +23,7 @@ export async function runQuickTests(ctx: NodeContext) {
   let pass = true; let message = ''
   try {
     const result = await execute('/bin/sh', ['-c', 'npm test'], {
-      cwd: tree.path, signal: ctx.signal, env: { ...process.env, TAKT_WORKSPACE: ctx.workspaceDir }, maxBuffer: 16 * 1024 * 1024,
+      cwd: tree.path, signal: ctx.signal, env: { ...process.env, MESHONAL_WORKSPACE: ctx.workspaceDir }, maxBuffer: 16 * 1024 * 1024,
     })
     message = result.stdout + result.stderr
   } catch (error) { ctx.signal.throwIfAborted(); pass = false; message = (error as Error).message }

@@ -5,7 +5,7 @@ import { build } from 'vite'
 const entry = fileURLToPath(new URL('../../cli/src/standalone-link.ts', import.meta.url))
 const name = 'downloads/meshonal-link.mjs'
 const metaName = 'downloads/meshonal-link.meta.json'
-const PLACEHOLDER = '__TAKT_LINK_BUILD_ID__'
+const PLACEHOLDER = '__MESHONAL_LINK_BUILD_ID__'
 
 // Build from the same client as the CLI. The downloaded file uses only Node built-ins.
 async function bundle() {
@@ -46,8 +46,8 @@ export function linkDownload() {
           const { code, meta } = await bundle()
           response.setHeader('Content-Type', 'text/javascript; charset=utf-8')
           response.setHeader('Cache-Control', 'no-cache')
-          response.setHeader('X-Takt-Link-Build', meta.buildId)
-          response.setHeader('X-Takt-Link-SHA256', meta.sha256)
+          response.setHeader('X-Meshonal-Link-Build', meta.buildId)
+          response.setHeader('X-Meshonal-Link-SHA256', meta.sha256)
           response.end(request.method === 'HEAD' ? undefined : code)
         } catch (error) { next(error) }
       })

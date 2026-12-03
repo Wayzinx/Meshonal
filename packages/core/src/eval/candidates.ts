@@ -55,8 +55,8 @@ export async function freezeEvalCandidate(deps: EngineDeps, variant: EvalVariant
   if (await fileExists(skills)) await collect(skills, 'skills', files)
   for (const field of ['promptFile', 'profileFile'] as const) if (variant[field]) await collect(variant[field], field, files)
   const entries = [...files].sort(([a], [b]) => a.localeCompare(b)).map(([path, content]) => ({ path, sha256: sha256(content) }))
-  const id = sha256(canonicalJson(entries)), root = join(deps.stores.taktDir, 'quality', 'candidates'), dir = join(root, id)
-  await assertNoSymlinks(deps.stores.taktDir, dir)
+  const id = sha256(canonicalJson(entries)), root = join(deps.stores.meshonalDir, 'quality', 'candidates'), dir = join(root, id)
+  await assertNoSymlinks(deps.stores.meshonalDir, dir)
   const candidate: EvalCandidate = { id, dir, variant: { ...variant, skillsDir: join(dir, 'skills'),
     promptFile: variant.promptFile ? join(dir, 'promptFile') : undefined, profileFile: variant.profileFile ? join(dir, 'profileFile') : undefined } }
   await withFileLock(dir, async () => {

@@ -9,7 +9,7 @@ import type { AgentProfile, HarnessAdapter } from '../types.js'
 const roots: string[] = []
 afterEach(async () => { await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true }))) })
 it('实际技能内容改变改变 recipeKey，经验变化不改变，动态 prompt 取函数源码', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'takt-recipe-')); roots.push(root)
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-recipe-')); roots.push(root)
   const stores = await initProject(root), req = await stores.workspaces.createRequirement({ title: 'recipe' })
   const profile: AgentProfile = { role: 'dev', title: 'dev', description: '', instructions: 'dev', harness: { harness: 'mock', model: 'one' }, skills: ['skill'], writeScope: ['**'] }
   const harness: HarnessAdapter = { id: 'mock', displayName: 'mock', available: async () => ({ ok: true }), run: async () => ({ ok: true, finalText: 'done' }) }
@@ -37,12 +37,12 @@ it('实际技能内容改变改变 recipeKey，经验变化不改变，动态 pr
   expect(a.promptHash).toBe(b.promptHash)
   expect(await loadedSkills(root, 'mock')).toEqual([{ name: 'skill', hash: await skillContentHash(join(root, '.agents/skills/skill')) }])
   expect((await resolvePaths(root, stores.config)).evals).toBe(join(root, 'evals'))
-  const legacy = await mkdtemp(join(tmpdir(), 'takt-eval-legacy-')); roots.push(legacy)
-  expect((await initProject(legacy, { layout: 'legacy' })).paths.evals).toBe(join(legacy, '.takt/evals'))
+  const legacy = await mkdtemp(join(tmpdir(), 'meshonal-eval-legacy-')); roots.push(legacy)
+  expect((await initProject(legacy, { layout: 'legacy' })).paths.evals).toBe(join(legacy, '.meshonal/evals'))
 })
 
 it('m3-fix 7/23：fallback 配方记录实际后继 harness 与模型，读取取最后一条', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'takt-recipe-fallback-')); roots.push(root)
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-recipe-fallback-')); roots.push(root)
   const stores = await initProject(root), req = await stores.workspaces.createRequirement({ title: 'fallback' })
   const adapter = (id: string, ok: boolean): HarnessAdapter => ({ id, displayName: id, available: async () => ({ ok: true }), run: async () => ({ ok, error: ok ? undefined : '429', finalText: 'done' }) })
   const profile: AgentProfile = { role: 'dev', title: '', description: '', instructions: '', skills: [], writeScope: ['**'], harness: { harness: 'first', model: 'one', fallback: [{ harness: 'second', model: 'two' }] } }

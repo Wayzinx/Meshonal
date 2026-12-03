@@ -154,7 +154,7 @@ function staticAdmissions(raw: string | undefined): Map<string, Map<string, Stat
     }
     return spaces
   } catch {
-    throw new Error('TAKT_TEAM_NODES 必须是合法的 [{spaceId,nodeId,harness,token}]，节点与 32–256 字符的 URL-safe token 不可重复')
+    throw new Error('MESHONAL_TEAM_NODES 必须是合法的 [{spaceId,nodeId,harness,token}]，节点与 32–256 字符的 URL-safe token 不可重复')
   }
 }
 

@@ -15,12 +15,12 @@ export { createKnowledgeRouter } from './router.js'
 
 export function createDefaultSources(options: {
   projectDir: string
-  taktDir: string
+  meshonalDir: string
   wikiDir?: string
 }): KnowledgeSource[] {
   const sources = [
     createGrepSource({ root: options.projectDir }),
-    createWorkspaceSource({ taktDir: options.taktDir }),
+    createWorkspaceSource({ meshonalDir: options.meshonalDir }),
     createGitHistorySource({ root: options.projectDir }),
     createCodeGraphSource(),
     createDatabaseSource(),

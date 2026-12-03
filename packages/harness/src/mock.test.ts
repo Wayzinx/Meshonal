@@ -8,10 +8,10 @@ import type { MockScript } from './mock.js'
 
 let dir: string
 function request(overrides: Partial<HarnessRequest> = {}): HarnessRequest {
-  return { cwd: dir, prompt: 'implement feature', env: { TAKT_ROLE: 'dev', TAKT_NODE: 'build', TAKT_WORKSPACE: join(dir, 'workspace') }, ...overrides }
+  return { cwd: dir, prompt: 'implement feature', env: { MESHONAL_ROLE: 'dev', MESHONAL_NODE: 'build', MESHONAL_WORKSPACE: join(dir, 'workspace') }, ...overrides }
 }
 const ignore = () => {}
-beforeEach(async () => { dir = await mkdtemp(join(tmpdir(), 'takt-mock-')) })
+beforeEach(async () => { dir = await mkdtemp(join(tmpdir(), 'meshonal-mock-')) })
 afterEach(async () => { await rm(dir, { recursive: true, force: true }) })
 
 describe('createMockHarness', () => {
@@ -65,7 +65,7 @@ describe('createMockHarness', () => {
 
   it('workspace 未配置或写盘错误返回失败', async () => {
     const harness = createMockHarness({ steps: [{ writes: { '{{workspace}}/x': 'data' } }] })
-    expect(await harness.run(request({ env: {} }), ignore)).toMatchObject({ ok: false, error: expect.stringContaining('TAKT_WORKSPACE') })
+    expect(await harness.run(request({ env: {} }), ignore)).toMatchObject({ ok: false, error: expect.stringContaining('MESHONAL_WORKSPACE') })
     await writeFile(join(dir, 'file'), 'content')
     expect(await createMockHarness({ steps: [{ writes: { 'file/x': 'data' } }] }).run(request(), ignore)).toMatchObject({ ok: false, error: expect.stringContaining('Mock failed') })
   })

@@ -9,7 +9,7 @@ import { failureCode, inputIdentity, recordFailure, scopesOverlap } from './fing
 const roots: string[] = []
 afterEach(async () => { await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true }))) })
 it('指纹按输入版本与 HEAD 区分，输入顺序不影响身份，重复计数持久可序列化', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'takt-fingerprint-')); roots.push(root)
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-fingerprint-')); roots.push(root)
   const git = (...args: string[]) => execFileSync('git', args, { cwd: root, stdio: 'pipe' })
   git('init'); git('config', 'user.name', 'test'); git('config', 'user.email', 'test@example.test')
   await writeFile(join(root, 'file'), 'v1'); git('add', '.'); git('commit', '-m', 'v1')

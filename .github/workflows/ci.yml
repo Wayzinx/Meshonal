@@ -30,7 +30,7 @@ jobs:
       - name: Require working bubblewrap
         if: runner.os == 'Linux'
         env:
-          TAKT_REQUIRE_BWRAP: '1'
+          MESHONAL_REQUIRE_BWRAP: '1'
         run: npx vitest run packages/sandbox/src/providers.test.ts packages/harness/src/native/linux-bash.test.ts
       - run: npm run demo
       - run: npm run demo:standard

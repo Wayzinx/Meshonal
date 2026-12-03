@@ -14,7 +14,7 @@ vi.mock('node:fs/promises', async importOriginal => ({ ...await importOriginal<t
 vi.mock('node:child_process', async importOriginal => ({ ...await importOriginal<typeof import('node:child_process')>() }))
 
 let dir: string
-const keyName = 'TAKT_REDACTION_TEST_VALUE'
+const keyName = 'MESHONAL_REDACTION_TEST_VALUE'
 const secret = 'fake-only-credential'
 function request(overrides: Partial<HarnessRequest> = {}): HarnessRequest {
   return { cwd: dir, prompt: '', provider: { id: 'test', protocol: 'anthropic-messages', apiKeyEnv: keyName }, env: { [keyName]: secret }, ...overrides }
@@ -22,7 +22,7 @@ function request(overrides: Partial<HarnessRequest> = {}): HarnessRequest {
 function run(code: string, req: HarnessRequest = request(), onLine?: (line: string) => void) {
   return runProcess(process.execPath, ['-e', code], req, { onLine })
 }
-beforeEach(async () => { dir = await fs.mkdtemp(join(tmpdir(), 'takt-existing-redaction-')) })
+beforeEach(async () => { dir = await fs.mkdtemp(join(tmpdir(), 'meshonal-existing-redaction-')) })
 afterEach(async () => {
   vi.restoreAllMocks()
   vi.unstubAllEnvs()
@@ -35,7 +35,7 @@ describe('process redaction', () => {
     const raw = [JSON.stringify({ text: `prefix ${value} suffix` }), JSON.stringify({ nested: [value] })].join('\r\n')
     const lines: string[] = []
     const result = await run(`process.stdout.write(${JSON.stringify(raw)}); process.stderr.write(process.env[${JSON.stringify(keyName)}]); process.exitCode = 2`,
-      request({ env: { [keyName]: value, TAKT_TRANSCRIPT: path } }), line => lines.push(line))
+      request({ env: { [keyName]: value, MESHONAL_TRANSCRIPT: path } }), line => lines.push(line))
     expect(result.ok).toBe(false)
     expect(lines.map(line => JSON.parse(line))).toEqual([{ text: 'prefix [REDACTED] suffix' }, { nested: ['[REDACTED]'] }])
     expect(result.stdout.split('\r\n').map(line => JSON.parse(line))).toEqual(lines.map(line => JSON.parse(line)))
@@ -49,7 +49,7 @@ describe('process redaction', () => {
     const text = `中文🙂 ${secret} 结束`
     const code = `const b = Buffer.from(${JSON.stringify(text)}); let i = 0; const timer = setInterval(() => { process.stdout.write(b.subarray(i, ++i)); if (i === b.length) clearInterval(timer) }, 1)`
     const lines: string[] = []
-    const result = await run(code, request({ env: { [keyName]: secret, TAKT_TRANSCRIPT: path } }), line => lines.push(line))
+    const result = await run(code, request({ env: { [keyName]: secret, MESHONAL_TRANSCRIPT: path } }), line => lines.push(line))
     expect(result).toMatchObject({ ok: true, stdout: '中文🙂 [REDACTED] 结束' })
     expect(lines).toEqual(['中文🙂 [REDACTED] 结束'])
     expect(await fs.readFile(path, 'utf8')).toBe('中文🙂 [REDACTED] 结束\n')
@@ -60,7 +60,7 @@ describe('process redaction', () => {
     const path = join(dir, 'transcript')
     const lines: string[] = []
     const result = await run(`process.stdout.write(${JSON.stringify(value)}); process.stderr.write(${JSON.stringify(value)})`,
-      request({ env: { [keyName]: value, TAKT_TRANSCRIPT: path } }), line => lines.push(line))
+      request({ env: { [keyName]: value, MESHONAL_TRANSCRIPT: path } }), line => lines.push(line))
     expect(result.stdout).toBe('[REDACTED]\n[REDACTED]')
     expect(result.stderr).toBe('[REDACTED]\n[REDACTED]')
     expect(lines).toEqual(['[REDACTED]', '[REDACTED]'])
@@ -69,10 +69,10 @@ describe('process redaction', () => {
 
   it('从 process.env 和 req.env 同时收集敏感值及自定义 provider 变量', async () => {
     vi.stubEnv(keyName, 'inherited-private')
-    vi.stubEnv('TAKT_TEST_API_KEY', 'inherited-api-value')
+    vi.stubEnv('MESHONAL_TEST_API_KEY', 'inherited-api-value')
     const values = [secret, 'inherited-private', 'inherited-api-value', 'req-token', 'req-password', 'req-secret']
     const result = await run(`console.log(${JSON.stringify(values.join(' '))})`, request({ env: {
-      [keyName]: secret, TAKT_TEST_AUTH_TOKEN: 'req-token', TAKT_TEST_DB_PASSWORD: 'req-password', TAKT_TEST_CLIENT_SECRET: 'req-secret',
+      [keyName]: secret, MESHONAL_TEST_AUTH_TOKEN: 'req-token', MESHONAL_TEST_DB_PASSWORD: 'req-password', MESHONAL_TEST_CLIENT_SECRET: 'req-secret',
     } }))
     expect(result.stdout.trim()).toBe(values.map(() => '[REDACTED]').join(' '))
   })
@@ -85,7 +85,7 @@ describe('process redaction', () => {
     const raw = JSON.stringify({ values })
     const lines: string[] = []
     const result = await run(`process.stdout.write(${JSON.stringify(raw)}); process.stderr.write(${JSON.stringify(raw)})`,
-      { cwd: dir, prompt: '', env: { TAKT_TRANSCRIPT: path } }, line => lines.push(line))
+      { cwd: dir, prompt: '', env: { MESHONAL_TRANSCRIPT: path } }, line => lines.push(line))
     for (const output of [result.stdout, result.stderr, ...lines, await fs.readFile(path, 'utf8')]) {
       expect(JSON.parse(output)).toEqual({ values: values.map(() => '[REDACTED]') })
     }
@@ -119,7 +119,7 @@ describe('process redaction', () => {
     const blocker = join(dir, secret)
     await fs.writeFile(blocker, 'file')
     const spawn = vi.spyOn(childProcess, 'spawn')
-    const result = await run('', request({ env: { [keyName]: secret, TAKT_TRANSCRIPT: join(blocker, 'log') } }))
+    const result = await run('', request({ env: { [keyName]: secret, MESHONAL_TRANSCRIPT: join(blocker, 'log') } }))
     expect(result).toMatchObject({ ok: false, error: expect.stringContaining('Transcript open failed') })
     expect(result.error).toContain('[REDACTED]')
     expect(result.error).not.toContain(secret)
@@ -135,7 +135,7 @@ describe('process redaction', () => {
       else vi.spyOn(handle, 'appendFile').mockRejectedValue(new Error(`write ${secret}`))
       return handle
     })
-    const result = await run('console.log("done")', request({ env: { [keyName]: secret, TAKT_TRANSCRIPT: join(dir, 'log') } }))
+    const result = await run('console.log("done")', request({ env: { [keyName]: secret, MESHONAL_TRANSCRIPT: join(dir, 'log') } }))
     expect(result).toMatchObject({ ok: false, error: expect.stringContaining('[REDACTED]') })
     expect(result.error).not.toContain(secret)
   })

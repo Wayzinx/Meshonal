@@ -16,7 +16,7 @@ const js = `console.log(${JSON.stringify('x'.repeat(4000))})\n`
 const json = JSON.stringify({ items: Array.from({ length: 200 }, (_, i) => ({ id: i, title: `需求 ${i}` })) })
 
 beforeAll(async () => {
-  dir = await mkdtemp(path.join(tmpdir(), 'takt-static-'))
+  dir = await mkdtemp(path.join(tmpdir(), 'meshonal-static-'))
   await mkdir(path.join(dir, 'assets'))
   await writeFile(path.join(dir, 'index.html'), `<!doctype html><title>t</title>${'<!-- pad -->'.repeat(200)}`)
   await writeFile(path.join(dir, 'assets', 'index-BHTDS7wW.js'), js)

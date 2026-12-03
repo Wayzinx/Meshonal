@@ -9,7 +9,7 @@ const cleanups: Array<() => Promise<unknown>> = []
 afterEach(async () => { for (const fn of cleanups.splice(0).reverse()) await fn() })
 
 it('需求页接口按主流程隔离阶段与终态、分层标记运行角色，并支持文档最终版标签与草稿隔离', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'takt-primary-final-'))
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-primary-final-'))
   cleanups.push(() => rm(root, { recursive: true, force: true }))
   const stores = await initProject(root)
   const req = await stores.workspaces.createRequirement({ id: 'REQ-99', title: 'OpenAPI 测试需求' })
@@ -58,7 +58,7 @@ it('需求页接口按主流程隔离阶段与终态、分层标记运行角色�
   await stores.runs.create(mainRun, mainSnap)
   await stores.runs.create(subRun, subSnap)
   await stores.runs.create(leadRun, subSnap)
-  await writeFile(join(stores.taktDir, `runs/${mainRun.runId}/engine.json`), JSON.stringify({
+  await writeFile(join(stores.meshonalDir, `runs/${mainRun.runId}/engine.json`), JSON.stringify({
     nodes: [{ id: 'n-review', needs: [] }, { id: 'n-exec', needs: ['n-review'] }], requests: {},
   }))
 

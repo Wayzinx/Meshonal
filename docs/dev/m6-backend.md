@@ -4,7 +4,7 @@
 
 **协议已经加好**，不要改 `packages/core/src/{types,interfaces,api}.ts`；确需改动写进交付说明的"协议变更请求"。本轮新增：
 
-- **types.ts**：`AcpHarnessConfig`、`HarnessOverride`；`TaktConfig.harnesses` 改为 `Array<CliHarnessConfig | AcpHarnessConfig>`，加 `harnessOverrides`；`TaktConfig.lead.receiptTimeoutMinutes`；`HarnessAdapter.available()` 返回值加 `detail`；事件 `task.dispatched` 加 `resendOf / reason`。
+- **types.ts**：`AcpHarnessConfig`、`HarnessOverride`；`MeshonalConfig.harnesses` 改为 `Array<CliHarnessConfig | AcpHarnessConfig>`，加 `harnessOverrides`；`MeshonalConfig.lead.receiptTimeoutMinutes`；`HarnessAdapter.available()` 返回值加 `detail`；事件 `task.dispatched` 加 `resendOf / reason`。
 - **api.ts**：路由表"模型与 Harness 配置"一节；`HarnessInfo.source` 加 `acp`，加 `command / override / custom`；`ModelInfo.kind`；`RuntimeConfig`、`RuntimeSystemRole`、`SecretSource`、`RuntimeConfigPatch`、`RuntimeTestRequest / RuntimeTestResult`、`ProviderPresetInfo`、`AcpPresetInfo`、`SecretStatus`。
 
 **批次**：第一批 m6-acp ∥ m6-receipts（范围不重叠）；第二批 m6-runtime-config（要用到 m6-acp 的预设与探测）。
@@ -41,8 +41,8 @@
 **负责范围**：`packages/core/src/runtime-config/`（新）、`packages/core/src/secrets/`（新）、`packages/core/src/engine/harness.ts` 与 `packages/core/src/eval/read-only-call.ts` 里取密钥的那几行、`packages/cli/src/catalog.ts` 的 `runtimeModels`、server 新路由文件与注册、`packages/cli/src/commands/serve.ts` 的热加载、命令注册表（如需 `runtime.patch` 命令供管家提案使用）。
 
 1. **读视图**：`GET /api/space/runtime` → `RuntimeConfig`；`revision` 为这几段的规范化 JSON 哈希；`keys` 列出所有 provider 的 apiKeyEnv 来源；`presets` 来自 harness 包的 provider 预设与 `ACP_PRESETS`。
-2. **写**：`PATCH /api/space/runtime`（owner）：baseRevision 不一致 409；按段应用（null 删除）；校验（模型指向的 provider 存在、协议合法、角色 / 系统角色用的 harness 存在且未停用、自定义 harness id 不与内置冲突、ACP 有 preset 或 command、embedding 模型有维度……）失败 400 并指出字段与下一步；takt.config.json 原子写、保留其他段与键顺序；进空间审计（只记改了哪些键，不记密钥）。
+2. **写**：`PATCH /api/space/runtime`（owner）：baseRevision 不一致 409；按段应用（null 删除）；校验（模型指向的 provider 存在、协议合法、角色 / 系统角色用的 harness 存在且未停用、自定义 harness id 不与内置冲突、ACP 有 preset 或 command、embedding 模型有维度……）失败 400 并指出字段与下一步；meshonal.config.json 原子写、保留其他段与键顺序；进空间审计（只记改了哪些键，不记密钥）。
 3. **热加载**：写成功后 serve 重建该空间的运行时（harness 注册表、模型解析、目录缓存失效）；正在跑的节点继续用旧的；新节点、Lead、管家用新的。
 4. **测试连通**：`POST /api/space/runtime/test`：provider 调列模型接口（不计费，超时 10s）；model 只有 `allowBilled` 才发一次 1 token 请求，否则 400 说明；harness 调 `available()` 并带回 `detail`。结果如实写 `billed`。
-5. **密钥**：本机密钥库 `~/.config/takt/secrets.json`（路径可由环境变量覆盖以便测试；目录 0700、文件 0600；原子写）；`PUT / DELETE /api/secrets/:name`（owner，名字只允许环境变量名格式）；取值顺序：进程环境变量 → 本机密钥库；engine 与只读调用注入密钥改走这个解析；`runtimeModels` 的 `keyPresent` 与 `kind` 同步；redact 能覆盖本机密钥值。
+5. **密钥**：本机密钥库 `~/.config/meshonal/secrets.json`（路径可由环境变量覆盖以便测试；目录 0700、文件 0600；原子写）；`PUT / DELETE /api/secrets/:name`（owner，名字只允许环境变量名格式）；取值顺序：进程环境变量 → 本机密钥库；engine 与只读调用注入密钥改走这个解析；`runtimeModels` 的 `keyPresent` 与 `kind` 同步；redact 能覆盖本机密钥值。
 6. **测试**：读视图、补丁与校验、409、热加载后新节点用新 harness、测试连通（假 provider / 假 harness）、密钥库权限与不回传、redact。

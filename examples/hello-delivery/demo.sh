@@ -6,7 +6,7 @@
 #   2. 从 fixtures/greet.buggy.js 恢复 src/greet.js 的缺陷版本（可重复运行）；
 #   3. 创建需求、导入 PRD、用 mock harness 跑完整 sdlc 流水线；
 #   4. 校验运行 succeeded、dev-test-loop 恰好 2 轮、judge.verdict 事件 1 条、审计链通过。
-# 退出时恢复 src/greet.js 的缺陷版本，运行证据保留在 .takt/ 里。
+# 退出时恢复 src/greet.js 的缺陷版本，运行证据保留在 .meshonal/ 里。
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -17,8 +17,8 @@ MESHONAL=(npx tsx packages/cli/src/index.ts --project "$PROJECT")
 REQ=REQ-001
 
 clean_generated() {
-  git ls-files --others --exclude-standard -z -- "$PROJECT/knowledge/lessons" "$PROJECT/.takt/space-events.jsonl" "$PROJECT/.takt/workflow-revisions" | while IFS= read -r -d '' file; do rm -f -- "$ROOT/$file"; done
-  git ls-files --others --ignored --exclude-standard -z -- "$PROJECT/knowledge/lessons" "$PROJECT/.takt/space-events.jsonl" "$PROJECT/.takt/workflow-revisions" | while IFS= read -r -d '' file; do rm -f -- "$ROOT/$file"; done
+  git ls-files --others --exclude-standard -z -- "$PROJECT/knowledge/lessons" "$PROJECT/.meshonal/space-events.jsonl" "$PROJECT/.meshonal/workflow-revisions" | while IFS= read -r -d '' file; do rm -f -- "$ROOT/$file"; done
+  git ls-files --others --ignored --exclude-standard -z -- "$PROJECT/knowledge/lessons" "$PROJECT/.meshonal/space-events.jsonl" "$PROJECT/.meshonal/workflow-revisions" | while IFS= read -r -d '' file; do rm -f -- "$ROOT/$file"; done
 }
 
 restore_bug() {
@@ -28,9 +28,9 @@ restore_bug() {
 trap restore_bug EXIT
 
 echo "==> 清理运行产物"
-rm -rf "$EXAMPLE/.takt/workspaces" "$EXAMPLE/.takt/runs" "$EXAMPLE/.takt/objects" "$EXAMPLE/.takt/chat"
-rm -f "$EXAMPLE/.takt/attention.jsonl"
-mkdir -p "$EXAMPLE/.takt/workspaces"
+rm -rf "$EXAMPLE/.meshonal/workspaces" "$EXAMPLE/.meshonal/runs" "$EXAMPLE/.meshonal/objects" "$EXAMPLE/.meshonal/chat"
+rm -f "$EXAMPLE/.meshonal/attention.jsonl"
+mkdir -p "$EXAMPLE/.meshonal/workspaces"
 
 echo "==> 恢复带缺陷的 src/greet.js"
 restore_bug
@@ -62,7 +62,7 @@ NODE
 
 echo "==> 校验演示结果"
 CHECK_STATUS=0
-node - "$TMP/run.json" "$TMP/audit.json" "$EXAMPLE/.takt/runs/$RUN_ID/events.jsonl" "$EXAMPLE/.takt/workspaces/$REQ" "$TMP/metrics.json" <<'NODE' || CHECK_STATUS=$?
+node - "$TMP/run.json" "$TMP/audit.json" "$EXAMPLE/.meshonal/runs/$RUN_ID/events.jsonl" "$EXAMPLE/.meshonal/workspaces/$REQ" "$TMP/metrics.json" <<'NODE' || CHECK_STATUS=$?
 const fs = require('node:fs')
 const path = require('node:path')
 const [runFile, auditFile, eventsFile, workspace, metricsFile] = process.argv.slice(2)
@@ -110,7 +110,7 @@ echo "==> 需求状态"
 "${MESHONAL[@]}" status
 
 echo
-echo "演示执行结束（校验退出码：${CHECK_STATUS}）。运行证据保留在 $PROJECT/.takt/runs/$RUN_ID/。"
+echo "演示执行结束（校验退出码：${CHECK_STATUS}）。运行证据保留在 $PROJECT/.meshonal/runs/$RUN_ID/。"
 echo "打开 Web 控制台：npx tsx packages/cli/src/index.ts --project $PROJECT serve"
 echo "退出时已恢复 src/greet.js 的缺陷版本；想保留修复可自行执行：cp $PROJECT/fixtures/greet.fixed.js $PROJECT/src/greet.js"
 exit "$CHECK_STATUS"

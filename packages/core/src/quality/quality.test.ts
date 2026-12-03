@@ -21,14 +21,14 @@ const roots: string[] = []
 afterEach(async () => { vi.restoreAllMocks(); await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true }))) })
 
 async function setup() {
-  const root = await mkdtemp(join(tmpdir(), 'takt-quality-')); roots.push(root)
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-quality-')); roots.push(root)
   const stores = await initProject(root)
   const requirement = await stores.workspaces.createRequirement({ title: '质量日志' })
   const quality = stores.quality!
   const run: RunState = { runId: 'run-quality', requirementId: requirement.id, workflowId: 'test', workflowVersion: '1',
     status: 'succeeded', startedAt: new Date().toISOString(), args: {}, nodes: {}, expansions: [] }
   await stores.runs.create(run, { id: 'test', title: '测试', version: '1', nodes: [], stages: [] })
-  const dir = join(stores.taktDir, 'quality')
+  const dir = join(stores.meshonalDir, 'quality')
   const log = async () => (await readFile(join(dir, 'log.jsonl'), 'utf8')).trim().split('\n').map((line) => JSON.parse(line) as QualityLogEntry)
   const defect: Defect = { id: 'D-1', requirementId: requirement.id, title: '字段缺失', description: '输出漏掉字段', severity: 'major',
     foundAt: run.startedAt, reportedBy: human, status: 'open' }
@@ -406,10 +406,10 @@ it('实时质量同步元数据不归因给模型，候选包与快照写入仍�
   expect(await finish()).toMatchObject({ paths: [] })
   const malicious = await guard.begin({ profile: [] })
   for (const path of ['quality/candidates/unsafe', 'snapshots/unsafe']) {
-    await mkdir(join(stores.taktDir, path), { recursive: true })
-    await writeFile(join(stores.taktDir, path, 'content.txt'), '不应豁免')
+    await mkdir(join(stores.meshonalDir, path), { recursive: true })
+    await writeFile(join(stores.meshonalDir, path, 'content.txt'), '不应豁免')
   }
-  expect((await malicious()).paths.sort()).toEqual(['.takt/quality/candidates/unsafe/content.txt', '.takt/snapshots/unsafe/content.txt'])
+  expect((await malicious()).paths.sort()).toEqual(['.meshonal/quality/candidates/unsafe/content.txt', '.meshonal/snapshots/unsafe/content.txt'])
 })
 
 it('等待提交锁前冻结 baseRevision，调用者后改 options 不改变本次比较', async () => {

@@ -1,6 +1,6 @@
 import { access, mkdir, writeFile } from 'node:fs/promises'
 import { dirname, join, relative } from 'node:path'
-import type { AgentNodeDef, EventPayloads, NodeContext, NodeState, SandboxProvider, SandboxMount, TaktConfig, SnapshotManifest, Actor } from '../types.js'
+import type { AgentNodeDef, EventPayloads, NodeContext, NodeState, SandboxProvider, SandboxMount, MeshonalConfig, SnapshotManifest, Actor } from '../types.js'
 import { BlockedError, type HarnessHost } from './harness.js'
 import { systemWrite, WriteGuard } from './guard.js'
 import { sha256 } from '../util/hash.js'
@@ -10,8 +10,8 @@ import { gateEditKey, scanGateEdits, summarizeGateEdits, type GateEditFinding } 
 
 // 执行面由独立包提供；延迟加载避免 core 初始化时反向加载依赖 core 的适配器。
 interface ExecutionAdapters {
-  createRepoManager(options: { projectDir: string; taktDir: string; repos: NonNullable<TaktConfig['repos']> }): import('../interfaces.js').RepoManager
-  selectSandboxProvider(config: TaktConfig['sandbox']): Promise<SandboxProvider>
+  createRepoManager(options: { projectDir: string; meshonalDir: string; repos: NonNullable<MeshonalConfig['repos']> }): import('../interfaces.js').RepoManager
+  selectSandboxProvider(config: MeshonalConfig['sandbox']): Promise<SandboxProvider>
   syncSkills(options: { skillsDir: string; targetRoot: string; harness: string }): Promise<unknown>
 }
 let adapters: Promise<ExecutionAdapters> | undefined
@@ -31,7 +31,7 @@ export async function workingDirectory(host: HarnessHost, node: AgentNodeDef, ct
     const events = await host.deps.stores.events.read(ctx.runId, { nodeId: node.id, types: ['worktree.created'] })
     const previous = host.state.nodes[node.id]?.worktree ?? events.map((event) => event.data as EventPayloads['worktree.created']).filter((tree) => tree.repo === node.repo).at(-1)
     if (previous?.repo === node.repo) { ns.worktree = previous; host.state.nodes[node.id]!.worktree = previous; await host.save(); return previous.path }
-    const tree = await systemWrite(host.deps.stores.projectDir, ['.takt/worktrees/**'], async () => repos.createWorktree({ repoId: node.repo!, runId: ctx.runId, nodeId: node.id, ...await stackOn(host, node, ctx) }))
+    const tree = await systemWrite(host.deps.stores.projectDir, ['.meshonal/worktrees/**'], async () => repos.createWorktree({ repoId: node.repo!, runId: ctx.runId, nodeId: node.id, ...await stackOn(host, node, ctx) }))
       .catch((error: unknown) => { throw new BlockedError(`worktree 引导失败：${error instanceof Error ? error.message : String(error)}`) })
     if (tree.bootstrap) {
       await host.emit('worktree.bootstrapped', { ...tree.bootstrap, repo: node.repo, path: tree.path }, node.id)
@@ -93,9 +93,9 @@ export async function saveWorktreeDiff(host: HarnessHost, nodeId: string, ns: No
  * diff 是累计的，同一节点多次调用只报新出现的发现。
  */
 export async function recordGateEdits(host: HarnessHost, nodeId: string, patch: string, actor?: Actor): Promise<void> {
-  const { taktDir } = host.deps.stores
-  const file = join(runDir(taktDir, host.state.runId), 'gate-edit', `${nodeId}.json`)
-  await assertNoSymlinks(taktDir, file)
+  const { meshonalDir } = host.deps.stores
+  const file = join(runDir(meshonalDir, host.state.runId), 'gate-edit', `${nodeId}.json`)
+  await assertNoSymlinks(meshonalDir, file)
   const findings = scanGateEdits(patch)
   const previous = new Set((await readJsonFile<{ findings: GateEditFinding[] }>(file))?.findings.map(gateEditKey))
   const current = new Set(findings.map(gateEditKey))
@@ -109,25 +109,25 @@ export async function recordGateEdits(host: HarnessHost, nodeId: string, patch: 
 export async function sandboxCall(host: HarnessHost, cwd: string, harness: string, ctx: NodeContext, env: Record<string, string>, timeoutMs?: number, directories: string[] = [], snapshot?: SnapshotManifest) {
   const { stores } = host.deps
   const adapters = await executionAdapters()
-  if (host.deps.skillsDir) await systemWrite(stores.projectDir, ['.agents/skills/**', '.claude/skills/**', '.takt/worktrees/**'],
+  if (host.deps.skillsDir) await systemWrite(stores.projectDir, ['.agents/skills/**', '.claude/skills/**', '.meshonal/worktrees/**'],
     () => adapters.syncSkills({ skillsDir: host.deps.skillsDir!, targetRoot: cwd, harness }))
   const provider = host.deps.sandbox ?? await adapters.selectSandboxProvider(stores.config.sandbox)
   const mounts: SandboxMount[] = [{ source: cwd, target: cwd, mode: 'rw' as const }, { source: ctx.workspaceDir, target: ctx.workspaceDir, mode: 'rw' as const }]
   for (const path of directories) if (path !== cwd) mounts.push({ source: path, target: path, mode: 'rw' })
-  if (env.TAKT_TRANSCRIPT) mounts.push({ source: dirname(env.TAKT_TRANSCRIPT), target: dirname(env.TAKT_TRANSCRIPT), mode: 'rw' })
+  if (env.MESHONAL_TRANSCRIPT) mounts.push({ source: dirname(env.MESHONAL_TRANSCRIPT), target: dirname(env.MESHONAL_TRANSCRIPT), mode: 'rw' })
   for (const source of [host.deps.skillsDir ?? stores.paths.skills, stores.paths.knowledge]) {
     try { await access(source) } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue; throw error }
     mounts.push({ source, target: source, mode: 'ro' })
   }
   if (snapshot) {
-    const source = join(stores.taktDir, snapshot.dir)
+    const source = join(stores.meshonalDir, snapshot.dir)
     mounts.push({ source, target: source, mode: 'ro' })
   }
   const sandbox = await provider.create({ workdir: cwd, mounts, env, network: stores.config.sandbox?.network, image: stores.config.sandbox?.image,
     limits: timeoutMs ? { timeoutMs } : undefined })
   if (snapshot && ['bwrap', 'docker'].includes(sandbox.provider)) {
     snapshot.readOnly = 'sandbox'
-    await host.guard.system([`.takt/${snapshot.dir}/**`], () => writeFile(join(stores.taktDir, snapshot.dir, 'manifest.json'), JSON.stringify(snapshot, null, 2)))
+    await host.guard.system([`.meshonal/${snapshot.dir}/**`], () => writeFile(join(stores.meshonalDir, snapshot.dir, 'manifest.json'), JSON.stringify(snapshot, null, 2)))
     await host.emit('snapshot.created', snapshot, ctx.nodeId)
   }
   return sandbox

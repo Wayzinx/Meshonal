@@ -105,10 +105,10 @@ export interface EvalSuiteOverviewItem {
   runs: EvalSuiteRun[]
 }
 
-export const suitesRoot = (stores: ProjectStores) => join(stores.taktDir, 'evals', 'suites')
+export const suitesRoot = (stores: ProjectStores) => join(stores.meshonalDir, 'evals', 'suites')
 export const compactSuiteRun = (run: EvalSuiteRun): EvalSuiteRun => ({ ...run, trials: [] })
 
-const jobsFile = (stores: ProjectStores) => join(stores.taktDir, 'evals', 'suite-jobs.json')
+const jobsFile = (stores: ProjectStores) => join(stores.meshonalDir, 'evals', 'suite-jobs.json')
 const MAX_JOBS = 40
 
 /** 进程内活跃任务表（key = `${projectDir}::${jobId}`），用于实时进度查询，结束后同时持久化到磁盘。 */
@@ -128,7 +128,7 @@ async function persistJob(stores: ProjectStores, job: EvalSuiteJob): Promise<voi
   const existing = await loadPersistedJobs(stores)
   const filtered = existing.filter((j) => j.id !== job.id)
   const next = [job, ...filtered].slice(0, MAX_JOBS)
-  await mkdir(join(stores.taktDir, 'evals'), { recursive: true })
+  await mkdir(join(stores.meshonalDir, 'evals'), { recursive: true })
   await atomicWrite(jobsFile(stores), `${JSON.stringify(next, null, 2)}\n`)
 }
 
@@ -165,7 +165,7 @@ function inferKind(suiteId: string, manifest?: EvalSuiteManifest, latest?: EvalS
   return 'workflow'
 }
 
-/** 扫描 .takt/evals/suites 与 skills/<name>/evals 自动汇总全部基准套件。 */
+/** 扫描 .meshonal/evals/suites 与 skills/<name>/evals 自动汇总全部基准套件。 */
 export async function listEvalSuiteOverviews(stores: ProjectStores): Promise<EvalSuiteOverviewItem[]> {
   const root = suitesRoot(stores)
   const suiteIds = new Set<string>()
@@ -299,7 +299,7 @@ async function runStewardSuiteInServer(
   return runEvalSuite(
     { id: suiteId, title: suiteTitle, kind: 'steward', defaultRepeats: repeats, cases },
     async (testCase) => {
-      const tempRoot = await mkdtemp(join(tmpdir(), 'takt-web-steward-eval-'))
+      const tempRoot = await mkdtemp(join(tmpdir(), 'meshonal-web-steward-eval-'))
       const spaceName = 'eval-space'
       const spaceDir = join(tempRoot, spaceName)
       const sandboxStores = await initProject(spaceDir, { name: spaceName })
@@ -539,10 +539,10 @@ export async function startEvalSuiteJob(
         job.gate = { passed: gate.passed, warnings: gate.warnings }
 
         if (input.autoEnqueueAnnotations) {
-          await enqueueAnnotationsFromSuiteRun(stores.taktDir, candidateRun, { limit: 6 }).catch(() => {})
+          await enqueueAnnotationsFromSuiteRun(stores.meshonalDir, candidateRun, { limit: 6 }).catch(() => {})
         }
         if (input.changeEventId) {
-          await updateChangeEventSuite(stores.taktDir, input.changeEventId, suiteId, {
+          await updateChangeEventSuite(stores.meshonalDir, input.changeEventId, suiteId, {
             jobId: job.id,
             status: gate.passed ? 'passed' : gate.verdict === 'inconclusive' || !candidateRun.summary.passedTrials && !candidateRun.summary.failedTrials ? 'inconclusive' : gate.verdict === 'worse' || gate.regressionCount > 0 ? 'regressed' : 'below_threshold',
             baselineRunId: baseline?.id,
@@ -566,7 +566,7 @@ export async function startEvalSuiteJob(
       job.error = error instanceof Error ? error.message : String(error)
       job.progress = { ...job.progress, message: '执行失败' }
       if (input.changeEventId) {
-        await updateChangeEventSuite(stores.taktDir, input.changeEventId, suiteId, {
+        await updateChangeEventSuite(stores.meshonalDir, input.changeEventId, suiteId, {
           jobId: job.id,
           status: 'failed',
           error: job.error,
@@ -598,7 +598,7 @@ export async function notifyEvalChange(
   const matches = await discoverBoundSuites(stores, change.targetKind, change.targetId)
   if (!matches.length) return undefined
 
-  const event = await recordChangeEvent(stores.taktDir, {
+  const event = await recordChangeEvent(stores.meshonalDir, {
     actor: change.actor,
     reason: change.reason,
     targetKind: change.targetKind,
@@ -624,7 +624,7 @@ export async function notifyEvalChange(
       changeEventId: event.id,
       policy: { minPassPowK: m.minPassPowK, maxRegressionCases: m.maxRegressionCases },
     })
-    await updateChangeEventSuite(stores.taktDir, event.id, m.suiteId, { jobId: job.id, status: 'running' })
+    await updateChangeEventSuite(stores.meshonalDir, event.id, m.suiteId, { jobId: job.id, status: 'running' })
   }
 
   return event

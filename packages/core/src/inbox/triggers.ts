@@ -9,20 +9,20 @@ import { withFileLock } from '../store/file-lock.js'
 const DEFAULT_SPILL_THRESHOLD = 700
 const INLINE_PREVIEW_CHARS = 400
 
-function inboxDir(taktDir: string): string {
-  return join(taktDir, 'inbox')
+function inboxDir(meshonalDir: string): string {
+  return join(meshonalDir, 'inbox')
 }
 
-export async function listThreadSubscriptions(taktDir: string): Promise<ThreadSubscription[]> {
-  const data = await readJsonFile<{ subscriptions: ThreadSubscription[] }>(join(inboxDir(taktDir), 'subscriptions.json'))
+export async function listThreadSubscriptions(meshonalDir: string): Promise<ThreadSubscription[]> {
+  const data = await readJsonFile<{ subscriptions: ThreadSubscription[] }>(join(inboxDir(meshonalDir), 'subscriptions.json'))
   return Array.isArray(data?.subscriptions) ? data.subscriptions : []
 }
 
-export async function subscribeThread(taktDir: string, sub: Omit<ThreadSubscription, 'createdAt'>): Promise<ThreadSubscription> {
-  const file = join(inboxDir(taktDir), 'subscriptions.json')
-  await mkdir(inboxDir(taktDir), { recursive: true })
+export async function subscribeThread(meshonalDir: string, sub: Omit<ThreadSubscription, 'createdAt'>): Promise<ThreadSubscription> {
+  const file = join(inboxDir(meshonalDir), 'subscriptions.json')
+  await mkdir(inboxDir(meshonalDir), { recursive: true })
   return withFileLock(file, async () => {
-    const list = (await listThreadSubscriptions(taktDir)).filter((item) => item.threadKey !== sub.threadKey)
+    const list = (await listThreadSubscriptions(meshonalDir)).filter((item) => item.threadKey !== sub.threadKey)
     const created: ThreadSubscription = { ...sub, createdAt: new Date().toISOString() }
     list.push(created)
     await writeFileAtomic(file, `${JSON.stringify({ subscriptions: list }, null, 2)}\n`)
@@ -30,19 +30,19 @@ export async function subscribeThread(taktDir: string, sub: Omit<ThreadSubscript
   })
 }
 
-export async function unsubscribeThread(taktDir: string, threadKey: string): Promise<void> {
-  const file = join(inboxDir(taktDir), 'subscriptions.json')
+export async function unsubscribeThread(meshonalDir: string, threadKey: string): Promise<void> {
+  const file = join(inboxDir(meshonalDir), 'subscriptions.json')
   await withFileLock(file, async () => {
-    const list = (await listThreadSubscriptions(taktDir)).filter((item) => item.threadKey !== threadKey)
-    await mkdir(inboxDir(taktDir), { recursive: true })
+    const list = (await listThreadSubscriptions(meshonalDir)).filter((item) => item.threadKey !== threadKey)
+    await mkdir(inboxDir(meshonalDir), { recursive: true })
     await writeFileAtomic(file, `${JSON.stringify({ subscriptions: list }, null, 2)}\n`)
   })
 }
 
-export async function readSpillPayload(taktDir: string, spillId: string): Promise<string | undefined> {
+export async function readSpillPayload(meshonalDir: string, spillId: string): Promise<string | undefined> {
   if (!/^[A-Za-z0-9_-]{6,64}$/.test(spillId)) throw new Error(`无效的 spillId：${spillId}`)
   try {
-    return await readFile(join(inboxDir(taktDir), 'spills', `${spillId}.txt`), 'utf8')
+    return await readFile(join(inboxDir(meshonalDir), 'spills', `${spillId}.txt`), 'utf8')
   } catch (err) {
     if (isEnoent(err)) return undefined
     throw err
@@ -60,8 +60,8 @@ export async function ingestTrigger(
   stores: ProjectStores,
   input: { source: string; text: string; threadKey?: string; idempotencyKey?: string; from?: string },
 ): Promise<{ item: TriggerItem; duplicate: boolean; bypassedSteward: boolean }> {
-  const file = join(inboxDir(stores.taktDir), 'triggers.jsonl')
-  await mkdir(inboxDir(stores.taktDir), { recursive: true })
+  const file = join(inboxDir(stores.meshonalDir), 'triggers.jsonl')
+  await mkdir(inboxDir(stores.meshonalDir), { recursive: true })
 
   return withFileLock(file, async () => {
     const existing = await readJsonLines<TriggerItem>(file)
@@ -78,13 +78,13 @@ export async function ingestTrigger(
     let spillId: string | undefined
     if (input.text.length > spillThreshold) {
       spillId = `spl_${randomUUID().slice(0, 12)}`
-      const spillsDir = join(inboxDir(stores.taktDir), 'spills')
+      const spillsDir = join(inboxDir(stores.meshonalDir), 'spills')
       await mkdir(spillsDir, { recursive: true })
       await writeFileAtomic(join(spillsDir, `${spillId}.txt`), input.text)
       preview = `${input.text.slice(0, INLINE_PREVIEW_CHARS)}…\n[已溢写全文 ${input.text.length} 字符，执行 meshonal show ${spillId} 查看]`
     }
 
-    const subs = await listThreadSubscriptions(stores.taktDir)
+    const subs = await listThreadSubscriptions(stores.meshonalDir)
     const sub = input.threadKey ? subs.find((s) => s.threadKey === input.threadKey) : undefined
     const routedTo = policy === 'ignore' ? undefined : sub ? `${sub.targetKind}:${sub.targetId}` : policy === 'respond' ? 'steward' : undefined
 
@@ -137,12 +137,12 @@ interface CheckoutLease {
 
 /** 原子认领需求执行锁（docs/design/41 §3.3），防多源并发双跑。 */
 export async function checkoutRequirementLease(
-  taktDir: string,
+  meshonalDir: string,
   requirementId: string,
   holder: string,
   ttlMs = 120_000,
 ): Promise<{ token: string; expiresAt: string }> {
-  const dir = join(taktDir, 'checkouts')
+  const dir = join(meshonalDir, 'checkouts')
   const file = join(dir, `${requirementId}.json`)
   await mkdir(dir, { recursive: true })
   return withFileLock(file, async () => {
@@ -158,8 +158,8 @@ export async function checkoutRequirementLease(
   })
 }
 
-export async function releaseRequirementLease(taktDir: string, requirementId: string, token: string): Promise<void> {
-  const file = join(taktDir, 'checkouts', `${requirementId}.json`)
+export async function releaseRequirementLease(meshonalDir: string, requirementId: string, token: string): Promise<void> {
+  const file = join(meshonalDir, 'checkouts', `${requirementId}.json`)
   await withFileLock(file, async () => {
     const existing = await readJsonFile<CheckoutLease>(file)
     if (!existing || existing.token !== token) return

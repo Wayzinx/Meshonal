@@ -1,14 +1,14 @@
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import type { TaktConfig } from '@meshonal/core'
+import type { MeshonalConfig } from '@meshonal/core'
 import { createHarnesses, harnessCommand } from '../index.js'
 import { runProcess } from '../process.js'
 
 vi.mock('../process.js', async original => ({ ...await original<typeof import('../process.js')>(), runProcess: vi.fn() }))
 beforeEach(() => { vi.mocked(runProcess).mockReset(); vi.mocked(runProcess).mockResolvedValue({ ok: true, stdout: '', stderr: '', exitCode: 0 }) })
 afterEach(() => vi.unstubAllEnvs())
-const config = (): TaktConfig => ({ project: { name: 'test' }, workflows: [] })
+const config = (): MeshonalConfig => ({ project: { name: 'test' }, workflows: [] })
 const builtins = ['claude-code', 'codex', 'dsh', 'gemini-cli', 'cursor-agent', 'qwen-code', 'kimi-cli', 'opencode', 'pi']
 
 it.each(builtins)('%s 的命令与环境覆盖同时用于探测和运行', async id => {

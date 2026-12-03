@@ -2,21 +2,21 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { afterEach, expect, it, vi } from 'vitest'
-import { initProject, parseFrontmatter, createEngine, defineWorkflow, agent, type AgentRoleView, type TaktConfig } from '@meshonal/core'
+import { initProject, parseFrontmatter, createEngine, defineWorkflow, agent, type AgentRoleView, type MeshonalConfig } from '@meshonal/core'
 import { createServer } from './index.js'
 const cleanups: Array<() => Promise<unknown>> = []
 afterEach(async () => { for (const cleanup of cleanups.splice(0).reverse()) await cleanup(); vi.unstubAllEnvs() })
 async function fixture() {
-  const dir = await mkdtemp(join(tmpdir(), 'takt-agent-api-'))
-  cleanups.push(() => rm(dir, { recursive: true, force: true })); vi.stubEnv('TAKT_SECRETS_FILE', join(dir, 'keys.json'))
+  const dir = await mkdtemp(join(tmpdir(), 'meshonal-agent-api-'))
+  cleanups.push(() => rm(dir, { recursive: true, force: true })); vi.stubEnv('MESHONAL_SECRETS_FILE', join(dir, 'keys.json'))
   const stores = await initProject(dir)
-  const config: TaktConfig = { ...stores.config, members: [{ id: 'owner', name: 'Owner', role: 'owner' }, { id: 'member', name: 'Member', role: 'member' }], roles: { custom: { harness: 'mock' } }, plugins: ['./roles.mjs'], knowledgeBindings: [{ baseId: 'docs', scope: 'space', enabled: true, priority: 0 }] }
-  await writeFile(join(dir, 'takt.config.json'), JSON.stringify(config))
+  const config: MeshonalConfig = { ...stores.config, members: [{ id: 'owner', name: 'Owner', role: 'owner' }, { id: 'member', name: 'Member', role: 'member' }], roles: { custom: { harness: 'mock' } }, plugins: ['./roles.mjs'], knowledgeBindings: [{ baseId: 'docs', scope: 'space', enabled: true, priority: 0 }] }
+  await writeFile(join(dir, 'meshonal.config.json'), JSON.stringify(config))
   await writeFile(join(dir, 'roles.mjs'), `export default { name: 'roles', apiVersion: 1, roles: { plugin: '---\\ntitle: 插件\\nharness: mock\\n---\\n原插件正文\\n', fallback: '---\\ntitle: 默认\\n---\\n正文\\n' } }`)
   await writeFile(join(stores.paths.agents, 'custom.md'), '---\n# 原注释\ntitle: 原标题\nextra: { nested: true }\nknowledge: [docs]\nwriteScope: ["src/**"]\n---\n\n正文保留  \n\n')
   await mkdir(join(stores.paths.skills, 'git'), { recursive: true }); await writeFile(join(stores.paths.skills, 'git/SKILL.md'), '---\nname: git\n---\ngit')
   const server = await createServer({ projectDir: dir, port: 0 }); cleanups.push(() => server.close())
-  const request = (path: string, method = 'GET', input?: unknown, user = 'owner') => fetch(server.url + path, { method, headers: { 'content-type': 'application/json', 'x-takt-user': user }, ...(input ? { body: JSON.stringify(input) } : {}) })
+  const request = (path: string, method = 'GET', input?: unknown, user = 'owner') => fetch(server.url + path, { method, headers: { 'content-type': 'application/json', 'x-meshonal-user': user }, ...(input ? { body: JSON.stringify(input) } : {}) })
   const get = async (role: string) => (await request(`/api/space/agents/${role}`)).json() as Promise<AgentRoleView>
   const put = (role: string, input: object) => request(`/api/space/agents/${role}`, 'PUT', { reason: '测试角色', ...input })
   return { dir, stores, request, get, put }
@@ -65,9 +65,9 @@ it('非法 role、scope、harness、model、技能与知识库返回字段错误
 
 it('保存角色按补全预设后的 provider 与协议桥判断搭配：预设入口直连、协议对不上经桥都能存', async () => {
   const f = await fixture()
-  const config = JSON.parse(await readFile(join(f.dir, 'takt.config.json'), 'utf8')) as TaktConfig
+  const config = JSON.parse(await readFile(join(f.dir, 'meshonal.config.json'), 'utf8')) as MeshonalConfig
   // 只写了 preset：Anthropic 入口来自预设，配置里没有
-  await writeFile(join(f.dir, 'takt.config.json'), JSON.stringify({ ...config, providers: { deepseek: { preset: 'deepseek' } }, models: { ds: { id: 'deepseek-flash', provider: 'deepseek' } } }))
+  await writeFile(join(f.dir, 'meshonal.config.json'), JSON.stringify({ ...config, providers: { deepseek: { preset: 'deepseek' } }, models: { ds: { id: 'deepseek-flash', provider: 'deepseek' } } }))
   for (const harness of ['claude-code', 'codex']) {
     const response = await f.put('custom', { harness: { harness, model: 'ds' } })
     expect(response.status, harness).toBe(200)

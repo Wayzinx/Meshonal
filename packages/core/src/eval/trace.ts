@@ -393,9 +393,9 @@ export function exportOtelSpans(trace: AgentTrace): OtelSpanRecord[] {
     endTimeUnixNano: toUnixNano(trace.endedAt ?? trace.startedAt),
     status: { code: trace.status === 'error' ? 'ERROR' : 'OK' },
     attributes: {
-      'takt.source': trace.source,
-      'takt.trace_id': trace.traceId,
-      ...(trace.recipeKey ? { 'takt.recipe_key': trace.recipeKey } : {}),
+      'meshonal.source': trace.source,
+      'meshonal.trace_id': trace.traceId,
+      ...(trace.recipeKey ? { 'meshonal.recipe_key': trace.recipeKey } : {}),
       ...(trace.model ? { 'gen_ai.request.model': trace.model } : {}),
       'gen_ai.usage.input_tokens': trace.usage.inputTokens,
       'gen_ai.usage.output_tokens': trace.usage.outputTokens,
@@ -414,9 +414,9 @@ export function exportOtelSpans(trace: AgentTrace): OtelSpanRecord[] {
     endTimeUnixNano: toUnixNano(span.endedAt ?? span.startedAt),
     status: { code: span.status === 'error' ? 'ERROR' : 'OK', ...(span.error ? { message: span.error } : {}) },
     attributes: {
-      'takt.span_kind': span.kind,
+      'meshonal.span_kind': span.kind,
       ...(span.model ? { 'gen_ai.request.model': span.model } : {}),
-      ...(span.harness ? { 'takt.harness': span.harness } : {}),
+      ...(span.harness ? { 'meshonal.harness': span.harness } : {}),
       ...(span.usage ? {
         'gen_ai.usage.input_tokens': span.usage.inputTokens,
         'gen_ai.usage.output_tokens': span.usage.outputTokens,

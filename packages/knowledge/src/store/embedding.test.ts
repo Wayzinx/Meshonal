@@ -21,7 +21,7 @@ it('从模型配置调用 embeddings，按 index 排序并校验维度', async (
     )
   })
   await new Promise<void>((record) => server.listen(0, '127.0.0.1', record))
-  process.env.TAKT_EMBED_TEST_KEY = 'fixture'
+  process.env.MESHONAL_EMBED_TEST_KEY = 'fixture'
   try {
     const stores = {
       config: {
@@ -33,7 +33,7 @@ it('从模型配置调用 embeddings，按 index 排序并校验维度', async (
           local: {
             protocol: 'openai-chat',
             baseURL: `http://127.0.0.1:${(server.address() as { port: number }).port}/v1`,
-            apiKeyEnv: 'TAKT_EMBED_TEST_KEY',
+            apiKeyEnv: 'MESHONAL_EMBED_TEST_KEY',
           },
         },
       },
@@ -48,7 +48,7 @@ it('从模型配置调用 embeddings，按 index 排序并校验维度', async (
     stores.config.sandbox = { provider: 'local', network: 'none' }
     await expect(embed(['a', 'b'])).rejects.toThrow('网络')
   } finally {
-    delete process.env.TAKT_EMBED_TEST_KEY
+    delete process.env.MESHONAL_EMBED_TEST_KEY
     server.closeAllConnections()
     await new Promise<void>((record2) => server.close(() => record2()))
   }

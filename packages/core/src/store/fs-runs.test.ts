@@ -39,13 +39,13 @@ const snapshot = (nodeId: string, at: string): ContextSnapshot => ({
 
 describe('FsRunStore', () => {
   let root: string
-  let taktDir: string
+  let meshonalDir: string
   let store: FsRunStore
 
   beforeEach(async () => {
-    root = await mkdtemp(path.join(tmpdir(), 'takt-store-run-'))
-    taktDir = path.join(root, '.takt')
-    store = new FsRunStore(taktDir)
+    root = await mkdtemp(path.join(tmpdir(), 'meshonal-store-run-'))
+    meshonalDir = path.join(root, '.meshonal')
+    store = new FsRunStore(meshonalDir)
   })
 
   afterEach(async () => {
@@ -97,13 +97,13 @@ describe('FsRunStore', () => {
     expect(context.snapshots.map((s) => s.at)).toEqual(['2026-11-04T01:01:00.000Z', '2026-11-04T01:02:00.000Z'])
     expect(context.compactions).toHaveLength(1)
     expect(context.compactions[0]?.summary).toBe('压掉历史')
-    expect(existsSync(path.join(taktDir, 'runs', runId, 'context', 'planner__1__dev.json'))).toBe(true)
+    expect(existsSync(path.join(meshonalDir, 'runs', runId, 'context', 'planner__1__dev.json'))).toBe(true)
     expect((await store.getContext(runId, 'planner/1/dev')).snapshots).toHaveLength(1)
     expect(await store.getContext(runId, 'nobody')).toEqual({ snapshots: [], compactions: [] })
   })
 
   it('并发保存不同节点的上下文不会互相覆盖', async () => {
-    const other = new FsRunStore(taktDir)
+    const other = new FsRunStore(meshonalDir)
     await Promise.all(
       Array.from({ length: 10 }, (_, i) =>
         (i % 2 === 0 ? store : other).saveContext(runId, snapshot(`node-${i}`, `2026-11-04T01:0${i}:00.000Z`)),
@@ -121,7 +121,7 @@ describe('FsRunStore', () => {
   })
 
   it('同一节点并发追加上下文与压缩记录不丢数据', async () => {
-    const other = new FsRunStore(path.relative(process.cwd(), taktDir))
+    const other = new FsRunStore(path.relative(process.cwd(), meshonalDir))
     await Promise.all(Array.from({ length: 10 }, (_, i) => (i % 2 ? store : other).saveContext(runId, snapshot('planner/a/dev', `${i}`))))
     await Promise.all(Array.from({ length: 10 }, (_, i) => (i % 2 ? store : other).saveCompaction(runId, {
       nodeId: 'planner/a/dev', at: `${i}`, trigger: 'auto', beforeTokens: 100, afterTokens: 50, summary: `${i}`, dropped: [],
@@ -141,9 +141,9 @@ describe('FsRunStore', () => {
   })
   it('新实例普通更新、多次读取更新和交错的旧快照均保留外部字段', async () => {
     await store.create(state({ nodes: { a: { id: 'a', attempts: 1, status: 'running', outputs: [] } } }), workflow)
-    const writer = new FsRunStore(taktDir)
+    const writer = new FsRunStore(meshonalDir)
     const cached = (await writer.get(runId))!
-    const external = new FsRunStore(taktDir)
+    const external = new FsRunStore(meshonalDir)
     const update = (await external.get(runId))!
     update.args.external = 'new'
     update.nodes.a!.error = 'external note'

@@ -25,7 +25,7 @@ const message = (error: unknown) => error instanceof Error ? error.message : Str
 export async function candidateProfile(candidate: EvalCandidate, role: string): Promise<AgentProfile> {
   await verifyCandidate(candidate)
   if (candidate.variant.profileFile) {
-    const root = await mkdtemp(join(tmpdir(), 'takt-replay-profile-'))
+    const root = await mkdtemp(join(tmpdir(), 'meshonal-replay-profile-'))
     try {
       // 文件名固定，角色名仅由加载器解析，不拼接为路径。
       await cp(candidate.variant.profileFile, join(root, 'profile.md'))
@@ -50,7 +50,7 @@ export function replaySelector(source: ReplaySource, candidate: EvalCandidate, p
 
 async function provisionSkills(candidate: EvalCandidate, cwd: string, selector: HarnessSelector): Promise<void> {
   const adapters = await executionAdapters()
-  const staging = await mkdtemp(join(tmpdir(), 'takt-replay-skills-'))
+  const staging = await mkdtemp(join(tmpdir(), 'meshonal-replay-skills-'))
   try {
     // syncSkills 会在目标副本写来源标记；先做可写临时副本，不能松开候选包权限。
     await cp(candidate.variant.skillsDir!, staging, { recursive: true })
@@ -71,7 +71,7 @@ async function invoke(deps: EngineDeps, plan: { candidate: EvalCandidate; profil
 }
 
 export async function executeReplay(deps: EngineDeps, runId: string, plan: ReplayPlan, repeat: number): Promise<ReplayOutput> {
-  const start = Date.now(), cwd = await mkdtemp(join(tmpdir(), 'takt-replay-'))
+  const start = Date.now(), cwd = await mkdtemp(join(tmpdir(), 'meshonal-replay-'))
   const row: ReplayOutput = { caseId: plan.value.id, variant: plan.candidate.variant.id, repeat,
     invocations: [], verdict: { outcome: 'insufficient' }, result: { caseId: plan.value.id, variant: plan.candidate.variant.id, pass: false,
       usage: { inputTokens: 0, outputTokens: 0 }, durationMs: 0 } }
@@ -79,7 +79,7 @@ export async function executeReplay(deps: EngineDeps, runId: string, plan: Repla
     await verifyCandidate(plan.candidate)
     // 每次重复有自己的存储；调用只接收本次目录与冻结材料，不挂接正式空间。
     await initProject(cwd)
-    const materials = await snapshotMaterials(deps.stores.taktDir, plan.source.snapshot)
+    const materials = await snapshotMaterials(deps.stores.meshonalDir, plan.source.snapshot)
     row.materials = materials.map(m => ({ path: m.path, role: m.role, content: m.content.toString() }))
     for (const material of materials) {
       const path = join(cwd, 'materials', material.path)
@@ -113,7 +113,7 @@ export async function judgeReplay(deps: EngineDeps, runId: string, row: ReplayOu
   candidate: EvalCandidate; profile: AgentProfile; selector: HarnessSelector; recipeKey: string
 }): Promise<void> {
   if (row.result.error) return
-  const start = Date.now(), cwd = await mkdtemp(join(tmpdir(), 'takt-replay-judge-'))
+  const start = Date.now(), cwd = await mkdtemp(join(tmpdir(), 'meshonal-replay-judge-'))
   try {
     await verifyCandidate(judge.candidate)
     await initProject(cwd)

@@ -11,9 +11,9 @@
   - 评审：`ReviewNodeDef.references`；`ReviewIssue.key / duty`；`ReviewRecord.checkpointId / invocationId / checklist / previous`；`ReviewResponse.key`；`ReviewIssueEntry`（问题台账）；事件 `review.result / review.issue`。
   - 门禁：`GateCheckResult.status`（pass / fail / error）`/ checkpointId`。
   - 观察与缺陷：`Observation(Source / Kind)`、`MissVerdict`、`MissAssessment`、`DefectMergeSuggestion`；`Defect.observations / validity / resolution / duplicateOf / revision`；`DefectAttribution.checkpoints`。
-  - 评测：`EvalCase.sample`；`EvalRun.status` 加 `refused`、`isolation / candidates / repeats / report`；`EvalGate`、`EvalReport`；`TaktConfig.eval`。
+  - 评测：`EvalCase.sample`；`EvalRun.status` 加 `refused`、`isolation / candidates / repeats / report`；`EvalGate`、`EvalReport`；`MeshonalConfig.eval`。
   - 质量日志：`QualityLogKind`、`QualityLogEntry`。
-  - 运行透明（doc 26）：`harness.tool_call` 加 `phase / callId / durationMs`；`harness.started` 加 `contextWindow / skills`；`node.started.rewindPoint`（`RewindPoint`）；事件 `node.rewound / human.reminded / human.handed_back`；`HumanNodeDef.timebox / assumption`、`HumanTimebox`、`TaktConfig.human`；`human.requested` 加 `assumption / timebox`；`DelegationStatus`、`RoomMessage.receipt`、`RunState.origin.hops / chain`、`TaktConfig.lead.maxHops`。
+  - 运行透明（doc 26）：`harness.tool_call` 加 `phase / callId / durationMs`；`harness.started` 加 `contextWindow / skills`；`node.started.rewindPoint`（`RewindPoint`）；事件 `node.rewound / human.reminded / human.handed_back`；`HumanNodeDef.timebox / assumption`、`HumanTimebox`、`MeshonalConfig.human`；`human.requested` 加 `assumption / timebox`；`DelegationStatus`、`RoomMessage.receipt`、`RunState.origin.hops / chain`、`MeshonalConfig.lead.maxHops`。
 - **interfaces.ts**：`AttentionItem.kind` 加 `assumption`，加 `timebox / assumption / remindedAt / handedBack / assumedFor`；`QualityStore`、`QualityStatus`、`ProjectStores.quality`。
 - **api.ts**：路由表新增"归因可信度""运行透明与回退"两节；`GraphNode.activity`（`NodeActivity`）；`NodeDetail.checkpoints / invocations / issues / changes`、`CheckpointDetail`；`RunTimeline`；`NodeChanges`、`RewindPreview / RewindRequest / RewindResult`；`DefectDetail.observationsDetail`、`DefectUpdateRequest`、`MissDecisionRequest`、`EvalSampleRequest`、`DefectReportRequest.observations`、`EvalRunRequest.repeats`；`StewardDelegation.status` 改用 `DelegationStatus`（旧值 answered / failed 兼容）。
 
@@ -51,7 +51,7 @@
    - 没执行的也要有身份：本轮还没轮到就因前一位出错而中止的评审者记 `skipped`；裁决者只在冲突时调度。
    - `duties`：评审者的 `checklist`；rubric 检查项拆成条目（按行 / 编号拆，拆不开就整段一条）；command / acceptance 检查项用标题。
 2. **只读快照**（`engine/snapshots.ts`）：
-   - 评审者、裁决者、rubric 调用前，把被评审对象（`target`）和比较依据（`references`）的**指定版本**写进 `.takt/snapshots/<runId>/<safeNodeName(检查点 id)>/files/`，清单写 `manifest.json` 并发 `snapshot.created`。同一修订同一轮的评审者共用内容相同的文件也各自一份清单（快照目录可以硬链接或复制，自己选简单可靠的）。
+   - 评审者、裁决者、rubric 调用前，把被评审对象（`target`）和比较依据（`references`）的**指定版本**写进 `.meshonal/snapshots/<runId>/<safeNodeName(检查点 id)>/files/`，清单写 `manifest.json` 并发 `snapshot.created`。同一修订同一轮的评审者共用内容相同的文件也各自一份清单（快照目录可以硬链接或复制，自己选简单可靠的）。
    - 代码评审：快照里放统一 diff 与改动文件在当时的内容（`source: 'diff' | 'file'`，记 `repo / commit`）。任务改动要到集成时才提交，所以取的是当时的工作区（含未跟踪文件，不含同步的技能），用临时 index 写成以 HEAD 为父的游离提交，`commit` 记这个提交；评审者仍可在工作树里读上下文，但 prompt 只指向快照，清单如实记 readOnly。
    - 只读：沙箱 provider 为 bwrap / docker 时把快照目录 `ro` 挂载并记 `sandbox`；否则 chmod 只读并记 `permissions`；都做不到记 `none`。
    - 评审者 prompt 改为列出快照路径与每个文件的角色；不再给存放区当前文件路径。
@@ -130,10 +130,10 @@
 
 **不要碰**：归因逻辑与 `defects/precheck.ts`（m5-attribution）、`core/src/eval/**`、engine、server、cli。
 
-1. **日志**：`.takt/quality/log.jsonl`，复用 `store/fs-events.ts` 的哈希链规则（抽一个共用的链工具，不要复制粘贴）；锚点文件与事件存储同一做法。
+1. **日志**：`.meshonal/quality/log.jsonl`，复用 `store/fs-events.ts` 的哈希链规则（抽一个共用的链工具，不要复制粘贴）；锚点文件与事件存储同一做法。
 2. **提交**：查重（幂等键）→ 检查 baseRevision（缺陷的 `revision`）→ 追加 → 更新锚点，在同一把文件锁里完成（复用 server 已有的锁工具或在 core 里提供一个，跨进程有效）。人工确认或改判过的结论，自动结果不覆盖（读模型里人工结论优先，日志照样记）。
-3. **读模型**（`.takt/quality/views/`）：观察、缺陷（带 revision）、归因、合并建议、样本、评测运行；可删可重建（`rebuild`）。
-4. **观察入账**（`sync`）：按运行读事件，从 `.takt/quality/cursors.json` 的游标继续，提交成功才推进；幂等键 `<来源>:<runId>:<seq>:<序号>`。映射：
+3. **读模型**（`.meshonal/quality/views/`）：观察、缺陷（带 revision）、归因、合并建议、样本、评测运行；可删可重建（`rebuild`）。
+4. **观察入账**（`sync`）：按运行读事件，从 `.meshonal/quality/cursors.json` 的游标继续，提交成功才推进；幂等键 `<来源>:<runId>:<seq>:<序号>`。映射：
    - `review.issue`：raised → finding；claimed_fixed；verified_fixed；dismissed → declined；waived；
    - `judge.verdict`：每个失败对象一条 failure；路由 ignore → ignored；flaky → flaky；
    - `gate.result`：status fail → gate_fail，error → gate_error（只按 `status` 判断；旧事件没有 status 时按 pass 记 fail）；
@@ -172,7 +172,7 @@
 1. 样本：从确认的漏检生成 must_catch（期望提出某问题），从人确认无问题的评审调用生成 clean；样本绑定检查点与快照。
 2. 只回放只读检查点（评审者、裁决者、rubric、auditor、evaluator）；写代码节点的回放请求直接拒绝并说明。
 3. 隔离前置校验，任一不满足 → `status: 'refused'` 与原因：沙箱 bwrap / docker + 快照只读挂载 + 网络关闭；或 harness 声明 readOnly 并以 `readOnly: true` 调用；mock harness 记 `simulated`。
-4. 候选包：变体的技能目录 / prompt 文件 / 角色档案在开始时复制到 `.takt/quality/candidates/<内容哈希>/`，报告绑定候选包 id；永不写回空间。每个样本独立临时目录与存储，材料来自原快照按清单重映射。
+4. 候选包：变体的技能目录 / prompt 文件 / 角色档案在开始时复制到 `.meshonal/quality/candidates/<内容哈希>/`，报告绑定候选包 id；永不写回空间。每个样本独立临时目录与存储，材料来自原快照按清单重映射。
 5. 每个样本每个变体重复 N 次（请求 > 配置 > 3）；结论 pass / fail / insufficient（环境错误、无法回放、评委判不了都是 insufficient）；clean 样本提出 blocker / major 记误报。
 6. 评委：两组同一评委配方；隐藏组别、按哈希打乱展示顺序；评委调用记调用身份。
 7. 报告：Wilson 95% 区间（分母不含 insufficient）、误报、证据不足、探索性标记、门槛结论（报告存门槛快照）。

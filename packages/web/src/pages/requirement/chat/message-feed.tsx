@@ -2,7 +2,7 @@ import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type
 import { ArrowDown } from 'lucide-react'
 import { LeadMark } from '../../../components/identity'
 import type { RoomMessage } from '@meshonal/core'
-import { TaktRuler } from '../../../components/takt'
+import { MeshonalRuler } from '../../../components/meshonal'
 import { attachLeadReceipts, isRedundantLeadFailure } from './lead-receipts'
 import { MessageItem, type MessageCtx } from './message-item'
 
@@ -159,7 +159,7 @@ export function MessageFeed({ messages, ctx, leadThinking, apiRef }: { messages:
             <div className="chat-thinking" role="status">
               <LeadMark size={28} state="work" label="Lead" />
               <span>Lead 正在看进度</span>
-              <TaktRuler ticks={8} running className="chat-thinking-ruler" />
+              <MeshonalRuler ticks={8} running className="chat-thinking-ruler" />
             </div>
           )}
         </div>

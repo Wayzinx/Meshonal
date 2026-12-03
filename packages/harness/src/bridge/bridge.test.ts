@@ -47,7 +47,7 @@ async function setup(accept: string, upstream: string, handler?: (body: Wire, re
   cleanups.push(() => bridge.close())
   const route = await bridge.open({ id: 'test', protocol: upstream, baseURL: `http://127.0.0.1:${(server.address() as { port: number }).port}`, apiKeyEnv: 'TEST_KEY' }, accept, { model: 'actual-model' })
   const url = route.provider.baseURL + (accept === 'anthropic-messages' ? '/v1/messages?beta=true' : '/responses')
-  const send = (body: Wire, token = route.env.TAKT_BRIDGE_TOKEN!) => fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` }, body: JSON.stringify(body) })
+  const send = (body: Wire, token = route.env.MESHONAL_BRIDGE_TOKEN!) => fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` }, body: JSON.stringify(body) })
   return { route, bridge, url, seen, auth, send }
 }
 function events(raw: string): Wire[] { return raw.split('\n').filter(s => s.startsWith('data:')).map(s => JSON.parse(s.slice(5))) }
@@ -164,14 +164,14 @@ it('令牌、路由关闭、models/count_tokens、本地密钥缺失与端口释
   expect(f.route.env.NO_PROXY).toBe('old-host,127.0.0.1,localhost')
   expect(f.route.env.no_proxy).toBe('lower-host,127.0.0.1,localhost')
   expect((await f.send(codexRequest, 'bad')).status).toBe(401)
-  const models = await fetch(f.route.provider.baseURL + '/models', { headers: { 'x-api-key': f.route.env.TAKT_BRIDGE_TOKEN! } })
+  const models = await fetch(f.route.provider.baseURL + '/models', { headers: { 'x-api-key': f.route.env.MESHONAL_BRIDGE_TOKEN! } })
   expect(await models.json()).toMatchObject({ data: [{ id: 'actual-model' }] })
   await f.route.close(); expect((await f.send(codexRequest)).status).toBe(404)
   await f.bridge.close()
   const server = createServer(); server.listen(Number(new URL(f.url).port), '127.0.0.1'); await once(server, 'listening'); await new Promise<void>(resolve => server.close(() => resolve()))
   const bridge = createProviderBridge({ resolveSecret: () => undefined }); cleanups.push(() => bridge.close())
   const route = await bridge.open({ id: 'missing', protocol: 'openai-chat', apiKeyEnv: 'NO_KEY' }, 'anthropic-messages')
-  const call = (suffix: string) => fetch(route.provider.baseURL + suffix, { method: 'POST', headers: { 'x-api-key': route.env.TAKT_BRIDGE_TOKEN! }, body: JSON.stringify(claudeRequest) })
+  const call = (suffix: string) => fetch(route.provider.baseURL + suffix, { method: 'POST', headers: { 'x-api-key': route.env.MESHONAL_BRIDGE_TOKEN! }, body: JSON.stringify(claudeRequest) })
   expect(await (await call('/v1/messages/count_tokens?beta=true')).json()).toMatchObject({ input_tokens: expect.any(Number) })
   const denied = await call('/v1/messages'); expect(denied.status).toBe(401); expect(await denied.json()).toMatchObject({ error: { message: '缺少密钥 NO_KEY' } })
 })
@@ -195,7 +195,7 @@ it.each(['signal', 'disconnect', 'route', 'bridge'])('取消 %s 会中止上游�
   const bridge = createProviderBridge(); cleanups.push(() => bridge.close())
   const controller = new AbortController(), requestController = new AbortController()
   const route = await bridge.open({ id: 'cancel', protocol: 'openai-chat', baseURL: `http://127.0.0.1:${(server.address() as { port: number }).port}` }, 'openai-responses', { signal: controller.signal })
-  const pending = fetch(route.provider.baseURL + '/responses', { method: 'POST', headers: { 'x-api-key': route.env.TAKT_BRIDGE_TOKEN! }, body: JSON.stringify({ input: 'OK', stream: true }), signal: requestController.signal }).then(r => r.text()).catch(() => '')
+  const pending = fetch(route.provider.baseURL + '/responses', { method: 'POST', headers: { 'x-api-key': route.env.MESHONAL_BRIDGE_TOKEN! }, body: JSON.stringify({ input: 'OK', stream: true }), signal: requestController.signal }).then(r => r.text()).catch(() => '')
   await received
   if (kind === 'signal') controller.abort()
   if (kind === 'disconnect') requestController.abort()

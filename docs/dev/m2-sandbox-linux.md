@@ -14,7 +14,7 @@
 - 所有提供方的 spawn 都返回真正的 `ChildProcess`，harness 适配器无需区分。
 
 ### 2. 代码仓库（packages/sandbox/src/repos.ts，实现 interfaces.ts 的 RepoManager）
-- `createRepoManager({ projectDir, taktDir, repos })`：镜像在 `.takt/repos/<id>`（有 url 时 `git clone --mirror` 后 fetch；只有本地 path 时直接用该仓库）；worktree 在 `.takt/worktrees/<runId>/<nodeId 安全化>`，分支 `takt/<runId>/<nodeId>`，基于 base（默认 defaultBranch 的最新提交）；diff 返回统一 diff 与文件列表；removeWorktree 用 `git worktree remove --force` 并 prune。
+- `createRepoManager({ projectDir, meshonalDir, repos })`：镜像在 `.meshonal/repos/<id>`（有 url 时 `git clone --mirror` 后 fetch；只有本地 path 时直接用该仓库）；worktree 在 `.meshonal/worktrees/<runId>/<nodeId 安全化>`，分支 `meshonal/<runId>/<nodeId>`，基于 base（默认 defaultBranch 的最新提交）；diff 返回统一 diff 与文件列表；removeWorktree 用 `git worktree remove --force` 并 prune。
 - 并发安全：同一仓库的 git 操作串行（进程内锁）。
 
 ### 3. 技能同步（packages/sandbox/src/skills.ts）

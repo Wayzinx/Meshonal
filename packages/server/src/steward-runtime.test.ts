@@ -18,15 +18,15 @@ function adapter(id: string, protocols: string[], available = true, customProvid
     available: async () => ({ ok: available }), run: vi.fn(async () => ({ ok: true, finalText: 'done' })) }
 }
 async function fixture() {
-  const root = await mkdtemp(join(tmpdir(), 'takt-runtime-')); cleanup.push(() => rm(root, { recursive: true, force: true }))
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-runtime-')); cleanup.push(() => rm(root, { recursive: true, force: true }))
   const stores = await initProject(root, { name: '商店' })
   stores.config.models = { good: { id: 'g', provider: 'chat' }, missing: { id: 'm', provider: 'key' }, incompatible: { id: 'i', provider: 'other' } }
   stores.config.providers = {
     chat: { protocol: 'openai-chat', baseURL: 'http://example.invalid' },
-    key: { protocol: 'openai-chat', baseURL: 'http://example.invalid', apiKeyEnv: 'TAKT_M8_TEST_MISSING' },
+    key: { protocol: 'openai-chat', baseURL: 'http://example.invalid', apiKeyEnv: 'MESHONAL_M8_TEST_MISSING' },
     other: { protocol: 'unsupported', baseURL: 'http://example.invalid' },
   }
-  vi.stubEnv('TAKT_M8_TEST_MISSING', '')
+  vi.stubEnv('MESHONAL_M8_TEST_MISSING', '')
   const deps = createStewardDeps({ projectDir: root }, 'alice')
   const open = deps.open
   deps.open = async id => ({ ...await open(id), stores })
@@ -44,7 +44,7 @@ async function fixture() {
   const url = `http://127.0.0.1:${(server.address() as { port: number }).port}/api/steward/mcp`
   cleanup.push(async () => { mcp.close(); await new Promise<void>((resolve, reject) => { server.close(error => error ? reject(error) : resolve()); server.closeAllConnections() }) })
   const runtime = stewardRuntime(deps, 'alice', mcp, () => url, () => adapters)
-  const request = (token?: string, method = 'tools/list', params?: unknown, user?: string) => fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(user ? { 'x-takt-user': user } : {}) }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) })
+  const request = (token?: string, method = 'tools/list', params?: unknown, user?: string) => fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(user ? { 'x-meshonal-user': user } : {}) }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) })
   return { root, stores, deps, adapters, mcp, runtime, request, url }
 }
 it('运行组合展示可用、缺密钥、协议不匹配和未安装原因，默认只认默认空间', async () => {
@@ -108,7 +108,7 @@ it('协议对不上的外部 harness 经协议桥：列为可用并标出桥接�
   const direct = await f.runtime.runtimeChoices!(prefs)
   expect(direct.find(c => c.harness === 'codex' && c.model === 'good')).toMatchObject({ available: false, reason: expect.stringContaining('协议不匹配') })
   const close = vi.fn(async () => {})
-  const open = vi.fn<ProviderBridge['open']>(async (target, accept) => ({ provider: { id: target.id, protocol: accept, baseURL: 'http://127.0.0.1:1/bridge', apiKeyEnv: 'TAKT_BRIDGE_TOKEN' }, env: { TAKT_BRIDGE_TOKEN: 'one-time' }, close }))
+  const open = vi.fn<ProviderBridge['open']>(async (target, accept) => ({ provider: { id: target.id, protocol: accept, baseURL: 'http://127.0.0.1:1/bridge', apiKeyEnv: 'MESHONAL_BRIDGE_TOKEN' }, env: { MESHONAL_BRIDGE_TOKEN: 'one-time' }, close }))
   const bridge: ProviderBridge = { supports: (accept, upstream) => accept === 'openai-responses' && upstream === 'openai-chat', open, close: async () => {} }
   const runtime = stewardRuntime(f.deps, 'alice', f.mcp, () => f.url, () => f.adapters, bridge)
   const choices = await runtime.runtimeChoices!(prefs)
@@ -118,7 +118,7 @@ it('协议对不上的外部 harness 经协议桥：列为可用并标出桥接�
   const { run } = await runtime.resolveRuntime!(prefs, { harness: 'codex', model: 'good' })
   await run!({ threadId: 'thread-a', messages: [{ role: 'user', content: '你好' }], specs: [], call: async () => ({}), onEvent: () => {} })
   expect(open).toHaveBeenCalledWith(expect.objectContaining({ id: 'chat', protocol: 'openai-chat' }), 'openai-responses', { model: 'g' })
-  expect(vi.mocked(f.adapters.codex.run).mock.calls[0]![0]).toMatchObject({ model: 'g', provider: { protocol: 'openai-responses', baseURL: 'http://127.0.0.1:1/bridge' }, env: { TAKT_BRIDGE_TOKEN: 'one-time' } })
+  expect(vi.mocked(f.adapters.codex.run).mock.calls[0]![0]).toMatchObject({ model: 'g', provider: { protocol: 'openai-responses', baseURL: 'http://127.0.0.1:1/bridge' }, env: { MESHONAL_BRIDGE_TOKEN: 'one-time' } })
   expect(close).toHaveBeenCalledOnce()
 })
 it('MCP initialize/list/call 往返、用户与会话绑定、过期与非本机拒绝', async () => {
@@ -165,7 +165,7 @@ it.each([false, true])('mock harness 经真实 MCP 工具产生实体和提案�
     expect(captured).toMatchObject({ cwd: f.root, readOnly: true, model: 'g', mcpServers: [{ name: 'meshonal', url: f.url }], systemAppend: expect.any(String), prompt: expect.stringContaining('帮我看看') })
     expect(f.adapters.codex.run).toHaveBeenCalledOnce()
     expect((await f.request(captured.mcpServers![0]!.headers!.Authorization!.slice(7))).status).toBe(401)
-    // 经 MCP 真调用的工具记一次；harness 事件里的 takt 工具不再重复记
+    // 经 MCP 真调用的工具记一次；harness 事件里的 meshonal 工具不再重复记
     if (!failure) {
       expect(message.tools).toContainEqual(expect.objectContaining({ tool: 'show', ok: true }))
       expect(message.tools!.filter((t) => t.tool === 'show')).toHaveLength(1)

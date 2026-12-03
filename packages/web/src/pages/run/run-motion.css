@@ -1,5 +1,5 @@
 /*
- * 运行页动效：全部围绕一拍（--takt）。
+ * 运行页动效：全部围绕一拍（--beat）。
  * - 运行中的节点：每两拍从卡片边缘放出一圈淡光环（一拍一圈太密，和蜂、动作行叠在一起像在闪）；
  * - 数据流过的边：光点两拍走完一条边（一拍出发、一拍到站），见 dag-edges.tsx；
  * - 阶段条：运行中阶段的进度轨像传送带，每拍向前步进一格；
@@ -20,7 +20,7 @@
   box-shadow: 0 0 0 1.5px var(--st-running);
   pointer-events: none;
   opacity: 0;
-  animation: node-beat calc(var(--takt) * 2) var(--ease) infinite;
+  animation: node-beat calc(var(--beat) * 2) var(--ease) infinite;
 }
 @keyframes node-beat {
   0% {
@@ -34,7 +34,7 @@
   }
 }
 .dag-node.st-running .dag-status {
-  animation: icon-beat calc(var(--takt) * 2) var(--ease) infinite;
+  animation: icon-beat calc(var(--beat) * 2) var(--ease) infinite;
 }
 @keyframes icon-beat {
   0% {
@@ -51,7 +51,7 @@
 
 /* 分组框里有节点在跑：标题的状态图标同拍轻跳，不让整个框闪 */
 .dag-group.st-running .dag-group-status svg {
-  animation: takt-beat var(--takt) var(--ease-in-out) infinite;
+  animation: meshonal-beat var(--beat) var(--ease-in-out) infinite;
 }
 
 /* ---------- 数据流过的边 ---------- */
@@ -169,7 +169,7 @@
     animation: edge-sweep 760ms var(--ease-in-out) var(--d, 0ms) both;
   }
   .edge-hl {
-    animation: edge-march var(--takt) linear infinite;
+    animation: edge-march var(--beat) linear infinite;
   }
   .edge-comet {
     animation: edge-comet 620ms var(--ease-in-out) both;
@@ -232,7 +232,7 @@
     box-shadow: 0 0 0 1.5px var(--st-running);
     pointer-events: none;
     opacity: 0;
-    animation: node-beat calc(var(--takt) / 2) var(--ease) infinite;
+    animation: node-beat calc(var(--beat) / 2) var(--ease) infinite;
   }
   .run-canvas.is-replay .react-flow__node-dag.rp-done .dag-node {
     animation: rp-settle 320ms var(--ease) both;

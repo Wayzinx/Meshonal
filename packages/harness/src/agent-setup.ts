@@ -95,7 +95,7 @@ export const AGENT_SETUP: Record<string, AgentSetupSpec> = {
 
 /** Meshonal 自己装 agent 的目录：npm 前缀，可执行文件在 bin 下。 */
 export function managedAgentsDir(env: NodeJS.ProcessEnv = process.env): string {
-  return env.TAKT_AGENTS_DIR || join(homedir(), '.meshonal', 'agents')
+  return env.MESHONAL_AGENTS_DIR || join(homedir(), '.meshonal', 'agents')
 }
 
 /**
@@ -111,7 +111,7 @@ export function agentSearchPath(env: NodeJS.ProcessEnv = process.env): string {
 
 /** 在本机密钥库里给某个 agent 存密钥用的名字：按 agent 隔开，provider 的 ANTHROPIC_API_KEY 不会把 Claude Code 悄悄切到按量计费。 */
 export function agentSecretName(harness: string, env: string): string {
-  return `TAKT_${harness.toUpperCase().replace(/[^A-Z0-9]+/g, '_')}_${env}`
+  return `MESHONAL_${harness.toUpperCase().replace(/[^A-Z0-9]+/g, '_')}_${env}`
 }
 
 /** 本机密钥库里给这个 agent 填过的密钥，按 agent 自己读的变量名注入。 */

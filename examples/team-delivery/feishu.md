@@ -14,12 +14,12 @@
 
 | 环境变量 | 来源 |
 | --- | --- |
-| `TAKT_FEISHU_APP_ID`、`TAKT_FEISHU_APP_SECRET` | 飞书应用凭证 |
-| `TAKT_FEISHU_VERIFICATION_TOKEN`、`TAKT_FEISHU_ENCRYPT_KEY` | 事件与回调的安全配置 |
-| `TAKT_FEISHU_TENANT_KEY`、`TAKT_FEISHU_BOT_OPEN_ID` | 企业租户和本应用机器人身份 |
-| `TAKT_FEISHU_PUBLIC_URL` | 团队成员手机可访问的 Meshonal Web HTTPS 源地址，如 `https://takt.example.com` |
+| `MESHONAL_FEISHU_APP_ID`、`MESHONAL_FEISHU_APP_SECRET` | 飞书应用凭证 |
+| `MESHONAL_FEISHU_VERIFICATION_TOKEN`、`MESHONAL_FEISHU_ENCRYPT_KEY` | 事件与回调的安全配置 |
+| `MESHONAL_FEISHU_TENANT_KEY`、`MESHONAL_FEISHU_BOT_OPEN_ID` | 企业租户和本应用机器人身份 |
+| `MESHONAL_FEISHU_PUBLIC_URL` | 团队成员手机可访问的 Meshonal Web HTTPS 源地址，如 `https://meshonal.example.com` |
 
-按现有方式运行 `npm run meshonal -- serve --spaces ./spaces`。反向代理将公开的 `POST /api/feishu/events` 转发到 Hub，保留原始请求体和 `X-Lark-*` 请求头。Web 深链走团队的身份网关，网关验证登录用户、限制空间访问、覆盖客户端传入的 `X-Takt-User`。原有单向自动化通知仍使用独立的 Webhook 配置。
+按现有方式运行 `npm run meshonal -- serve --spaces ./spaces`。反向代理将公开的 `POST /api/feishu/events` 转发到 Hub，保留原始请求体和 `X-Lark-*` 请求头。Web 深链走团队的身份网关，网关验证登录用户、限制空间访问、覆盖客户端传入的 `X-Meshonal-User`。原有单向自动化通知仍使用独立的 Webhook 配置。
 
 ## 绑定群并开始对话
 
@@ -35,4 +35,4 @@ Owner 可修改映射或解绑，旧版本的卡片随即失效。系统从当�
 
 Hub 验证事件签名、时间、应用、租户和加密正文，并在处理及回发前复核空间绑定。回调持久化后即应答。消息收发可在单 Hub 重启后继续，发送重试复用同一个飞书消息 UUID。连续失败或超过可安全重发的时间窗口时，会记录停止原因。已完成及停止的队列回执保留约七天。
 
-多空间 Hub 的绑定与收发队列保存在空间根目录的 `.takt-feishu/`，单空间模式保存在 `.takt/runs/.feishu-hub/`。项目级卡片和通知进度分别在 `.takt/chat/.feishu-actions/` 和 `.takt/runs/.feishu-sync/`。备份空间时一并保留 Hub 目录。当前使用单进程 Hub。
+多空间 Hub 的绑定与收发队列保存在空间根目录的 `.meshonal-feishu/`，单空间模式保存在 `.meshonal/runs/.feishu-hub/`。项目级卡片和通知进度分别在 `.meshonal/chat/.feishu-actions/` 和 `.meshonal/runs/.feishu-sync/`。备份空间时一并保留 Hub 目录。当前使用单进程 Hub。

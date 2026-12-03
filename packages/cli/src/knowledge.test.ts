@@ -9,7 +9,7 @@ import { UsageError } from './args.js'
 const roots: string[] = []
 afterEach(async () => { await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true }))) })
 async function fixture() {
-  const root = await mkdtemp(join(tmpdir(), 'takt-knowledge-config-'))
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-knowledge-config-'))
   roots.push(root)
   return initProject(root)
 }
@@ -25,7 +25,7 @@ it('每个配置源保留 ID，使用各自路径和选项，显式空列表不�
     { id: 'a', kind: 'wiki', options: { root: 'wiki-a' } },
     { id: 'b', kind: 'wiki', options: { root: 'wiki-b' } },
     { id: 'code', kind: 'grep', options: { root: 'code', ignore: ['skip.js'] } },
-    { id: 'past', kind: 'workspace', options: { taktDir: '.takt' } },
+    { id: 'past', kind: 'workspace', options: { meshonalDir: '.meshonal' } },
     { id: 'history', kind: 'git-history', options: { root: '.' } },
     ...['codegraph', 'database', 'api-registry'].map((kind) => ({ id: kind, kind })),
   ]

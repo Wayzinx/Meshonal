@@ -29,7 +29,7 @@ function member({ request, stores }: RequestContext, owner = false): void {
 
 function edit<T>(context: RequestContext, fn: (space: string) => Promise<T>): Promise<T> {
   const expected = spaceId(context.stores)
-  return teamFileLock(storagePath(join(context.stores.projectDir, 'takt.config.json')), async () => {
+  return teamFileLock(storagePath(join(context.stores.projectDir, 'meshonal.config.json')), async () => {
     const fresh = await openProject(context.stores.projectDir)
     if (fresh.projectDir !== context.stores.projectDir || spaceId(fresh) !== expected) throw new HttpError(404, '空间不存在')
     member({ ...context, stores: fresh }, true)

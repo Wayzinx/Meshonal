@@ -45,10 +45,10 @@ const fixture: KnowledgeKind = {
   },
 }
 async function setup(config: Record<string, unknown> = {}, options: KnowledgeStoreOptions = {}) {
-  const root = await mkdtemp(join(tmpdir(), 'takt-eval-'))
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-eval-'))
   roots.push(root)
   await writeFile(
-    join(root, 'takt.config.json'),
+    join(root, 'meshonal.config.json'),
     JSON.stringify({ project: { name: 'eval' }, workflows: [] }),
   )
   const stores = await openProject(root)
@@ -141,7 +141,7 @@ it('后台运行、四类诊断、active 过滤、指定版本与参数覆盖、
   expect(result.comparison).toMatchObject({ wins: 3, ties: 1, losses: 0, verdict: 'inconclusive' })
   expect(
     JSON.parse(
-      await readFile(join(root, `.takt/knowledge/docs/evals/runs/${run.id}.json`), 'utf8'),
+      await readFile(join(root, `.meshonal/knowledge/docs/evals/runs/${run.id}.json`), 'utf8'),
     ),
   ).toEqual(result)
   expect((await readQueries(stores)).every((query3) => query3.via === 'eval')).toBe(true)
@@ -222,7 +222,7 @@ it('发布门槛覆盖全部集合：回退超过阈值且显著 worse 被拒绝
   await expect(kb.publish('docs', { by, reason: ' ', force: true })).rejects.toThrow('reason')
   const forced = await kb.publish('docs', { by, reason: '已确认影响，强制发布', force: true })
   expect(forced).toMatchObject({ base: { version: 2 }, gate: { pass: false } })
-  const audit = await readFile(join(stores.taktDir, 'space-events.jsonl'), 'utf8')
+  const audit = await readFile(join(stores.meshonalDir, 'space-events.jsonl'), 'utf8')
   expect(audit).toContain('knowledge.publish.force:docs:')
   expect(audit).toContain('已确认影响，强制发布')
   expect(audit).toContain('defects/q0')
@@ -396,7 +396,7 @@ it('显式 caller 并发隔离，route 返回同一 queryId 且每路由只记�
 it('stale 起点持久化，编辑配置不会重置三天计时，发布后清除', async () => {
   const { kb, root, stores } = await setup()
   await kb.update('docs', { retrieval: { topK: 4, budgetTokens: 1500 } }, by, '修改')
-  const file = join(root, '.takt/knowledge/docs/stale.json')
+  const file = join(root, '.meshonal/knowledge/docs/stale.json')
   const since = '2026-01-01T00:00:00Z'
   await writeFile(file, JSON.stringify({ since, version: 1 }))
   await kb.update('docs', { retrieval: { topK: 5, budgetTokens: 1500 } }, by, '再次修改')
@@ -418,10 +418,10 @@ it('真实 SQLite 评测贯通 executed：成功、空结果、守卫拦截、�
     ctx.skip()
     return
   }
-  const root = await mkdtemp(join(tmpdir(), 'takt-eval-sql-'))
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-eval-sql-'))
   roots.push(root)
   await writeFile(
-    join(root, 'takt.config.json'),
+    join(root, 'meshonal.config.json'),
     JSON.stringify({ project: { name: 'eval-db' }, workflows: [] }),
   )
   const file = join(root, 'data.db')

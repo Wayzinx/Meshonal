@@ -31,11 +31,11 @@ export function readRecipeInputs(events: EventEnvelope[]): RecipeInputs | undefi
 
 type RecipeContext = Pick<RecipeInputs, 'prompt' | 'resultSchema'>
 function contextFile(stores: ProjectStores, runId: string, nodeId: string, startSeq: number, key: string): string {
-  return join(runDir(stores.taktDir, runId), 'recipe-context', `${sha256(nodeId)}-${startSeq}-${sha256(key)}.json`)
+  return join(runDir(stores.meshonalDir, runId), 'recipe-context', `${sha256(nodeId)}-${startSeq}-${sha256(key)}.json`)
 }
 export async function saveRecipeContext(stores: ProjectStores, runId: string, nodeId: string, startSeq: number, key: string, value: RecipeContext): Promise<void> {
   const file = contextFile(stores, runId, nodeId, startSeq, key)
-  await assertNoSymlinks(stores.taktDir, file)
+  await assertNoSymlinks(stores.meshonalDir, file)
   await writeFileAtomic(file, toJsonText(value))
 }
 export async function readRecipeContext(stores: ProjectStores, runId: string, nodeId: string, events: EventEnvelope[]): Promise<RecipeContext | undefined> {
@@ -43,6 +43,6 @@ export async function readRecipeContext(stores: ProjectStores, runId: string, no
   if (!recipe) return undefined
   const start = events.filter((event) => event.type === 'node.started' && event.seq < recipe.seq).at(-1)
   const file = contextFile(stores, runId, nodeId, start?.seq ?? 0, (recipe.data as NodeRecipe).recipeKey)
-  await assertNoSymlinks(stores.taktDir, file)
+  await assertNoSymlinks(stores.meshonalDir, file)
   return readJsonFile<RecipeContext>(file)
 }

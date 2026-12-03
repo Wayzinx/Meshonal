@@ -7,7 +7,7 @@ import * as runtime from './runtime.js'
 
 let root: string
 beforeEach(async () => {
-  root = await mkdtemp(join(tmpdir(), 'takt-bootstrap-'))
+  root = await mkdtemp(join(tmpdir(), 'meshonal-bootstrap-'))
   await mkdir(join(root, 'source')); await mkdir(join(root, 'target'))
 })
 afterEach(async () => { vi.restoreAllMocks(); await rm(root, { recursive: true, force: true }) })

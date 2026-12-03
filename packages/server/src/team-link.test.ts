@@ -19,8 +19,8 @@ let root: string
 let servers: RunningServer[]
 
 beforeEach(async () => {
-  vi.stubEnv('TAKT_TEAM_NODES', undefined)
-  root = await mkdtemp(join(tmpdir(), 'takt-team-link-'))
+  vi.stubEnv('MESHONAL_TEAM_NODES', undefined)
+  root = await mkdtemp(join(tmpdir(), 'meshonal-team-link-'))
   servers = []
 })
 
@@ -38,7 +38,7 @@ async function project(id: string, dir = join(root, id)) {
     { id: 'reader', name: 'Reader', role: 'viewer' },
     { id: 'maintainer', name: 'Maintainer', role: 'maintainer' },
   ]
-  await writeFile(join(dir, 'takt.config.json'), JSON.stringify({ ...stores.config, space: { id }, members }))
+  await writeFile(join(dir, 'meshonal.config.json'), JSON.stringify({ ...stores.config, space: { id }, members }))
   return openProject(dir)
 }
 
@@ -49,7 +49,7 @@ async function start(single = false) {
 }
 
 function device(server: RunningServer, path = dev, method = 'GET', user: string | null = 'owner', input?: object) {
-  return fetch(server.url + path, { method, headers: { ...jsonHeaders, ...(user !== null ? { 'x-takt-user': user } : {}) },
+  return fetch(server.url + path, { method, headers: { ...jsonHeaders, ...(user !== null ? { 'x-meshonal-user': user } : {}) },
     body: input ? JSON.stringify(input) : undefined })
 }
 
@@ -77,7 +77,7 @@ async function enroll(server: RunningServer) {
 }
 
 it('只向显式空间成员提供只读库存，静态设备只从环境变量管理', async () => {
-  vi.stubEnv('TAKT_TEAM_NODES', JSON.stringify([{ spaceId: 'alpha', nodeId: 'env-box', harness: 'codex', token: ENV_TOKEN }]))
+  vi.stubEnv('MESHONAL_TEAM_NODES', JSON.stringify([{ spaceId: 'alpha', nodeId: 'env-box', harness: 'codex', token: ENV_TOKEN }]))
   await project('alpha')
   await project('beta')
   const server = await start()
@@ -90,8 +90,8 @@ it('只向显式空间成员提供只读库存，静态设备只从环境变量�
     { nodeId: 'env-box', harness: 'codex', source: 'env', status: 'offline' },
   ] })
   expect(await (await device(server, '/api/s/beta/space/devices')).json()).toEqual({ spaceId: 'beta', devices: [] })
-  await expect(lstat(join(root, '.takt-team-link'))).rejects.toMatchObject({ code: 'ENOENT' })
-  await expect(lstat(join(root, 'alpha', '.takt', 'runs', '.team-hub'))).rejects.toMatchObject({ code: 'ENOENT' })
+  await expect(lstat(join(root, '.meshonal-team-link'))).rejects.toMatchObject({ code: 'ENOENT' })
+  await expect(lstat(join(root, 'alpha', '.meshonal', 'runs', '.team-hub'))).rejects.toMatchObject({ code: 'ENOENT' })
   expect((await device(server, `${dev}/link`, 'POST', 'owner', { ...linkInput, nodeId: 'env-box' })).status).toBe(409)
   expect((await device(server, `${dev}/env-box`, 'DELETE')).status).toBe(409)
   expect((await device(server, `${dev}/link`, 'POST', 'owner', { ...linkInput, harness: 'other' })).status).toBe(400)
@@ -154,7 +154,7 @@ it('连接码按空间与节点隔离，并发只兑现一次，凭据重启后�
   expect((await worker(server, 'link', { code: invite.code, harness: 'bad' }, { space })).status).toBe(400)
   expect((await worker(server, 'link', { code: invite.code }, { space, origin: 'http://localhost:5173' })).status).toBe(403)
 
-  const privateRoot = join(root, '.takt-team-link')
+  const privateRoot = join(root, '.meshonal-team-link')
   const file = join(privateRoot, `${sha256(space)}.json`)
   const pending = await readFile(file, 'utf8')
   expect(pending.includes(invite.code)).toBe(false)
@@ -194,7 +194,7 @@ it('连接码十分钟失效，替换和撤销 pending 都使旧码不可用', a
   vi.spyOn(Date, 'now').mockImplementation(() => now)
   const first = await issue(server)
   expect(Date.parse(first.expiresAt) - now).toBe(10 * 60_000)
-  expect(await readdir(join(root, '.takt', 'runs', '.team-link'))).toHaveLength(1)
+  expect(await readdir(join(root, '.meshonal', 'runs', '.team-link'))).toHaveLength(1)
   const second = await issue(server)
   expect((await worker(server, 'link', { code: first.code })).status).toBe(401)
   now += LINK_TTL_MS
@@ -207,7 +207,7 @@ it('连接码十分钟失效，替换和撤销 pending 都使旧码不可用', a
 })
 
 it('动态和静态设备并存，撤销同时移除排队和在途工作，复用 ID 不能接管旧任务', async () => {
-  vi.stubEnv('TAKT_TEAM_NODES', JSON.stringify([{ spaceId: 'alpha', nodeId: 'env-box', harness: 'codex', token: ENV_TOKEN }]))
+  vi.stubEnv('MESHONAL_TEAM_NODES', JSON.stringify([{ spaceId: 'alpha', nodeId: 'env-box', harness: 'codex', token: ENV_TOKEN }]))
   const stores = await project('alpha')
   const server = await start()
   const token = await enroll(server)
@@ -250,8 +250,8 @@ it('撤销持有登记锁直到清除作业，等待中的工作请求不能拿�
   const token = await enroll(hub)
   expect((await worker(hub, 'poll', { poll: 1 }, { token })).status).toBe(200)
   await enqueueTeamJob(stores, { ...jobInput, id: 'waiting' })
-  const workFile = join(stores.taktDir, 'runs', '.team-hub', 'state.json')
-  const linkLock = join(root, '.takt-team-link', `${sha256('alpha')}.json.lock`)
+  const workFile = join(stores.meshonalDir, 'runs', '.team-hub', 'state.json')
+  const linkLock = join(root, '.meshonal-team-link', `${sha256('alpha')}.json.lock`)
   let revoke!: Promise<Response>
   let poll!: Promise<Response>
   await teamFileLock(storagePath(workFile), async () => {
@@ -269,7 +269,7 @@ it('撤销持有登记锁直到清除作业，等待中的工作请求不能拿�
 })
 
 it('切换未登记的旧节点 ID 到 Link 时不接管环境变量时代的运行和排队记录', async () => {
-  vi.stubEnv('TAKT_TEAM_NODES', JSON.stringify([{ spaceId: 'alpha', nodeId: 'desktop', harness: 'codex', token: ENV_TOKEN }]))
+  vi.stubEnv('MESHONAL_TEAM_NODES', JSON.stringify([{ spaceId: 'alpha', nodeId: 'desktop', harness: 'codex', token: ENV_TOKEN }]))
   const stores = await project('alpha')
   let server = await start()
   expect((await worker(server, 'poll', { poll: 1 }, { token: ENV_TOKEN })).status).toBe(200)
@@ -277,7 +277,7 @@ it('切换未登记的旧节点 ID 到 Link 时不接管环境变量时代的运
   await enqueueTeamJob(stores, { ...jobInput, id: 'legacy-queued' })
   const { job } = await (await worker(server, 'poll', { poll: 2 }, { token: ENV_TOKEN })).json()
   await server.close()
-  vi.stubEnv('TAKT_TEAM_NODES', undefined)
+  vi.stubEnv('MESHONAL_TEAM_NODES', undefined)
   server = await start()
   expect(await (await device(server)).json()).toEqual({ spaceId: 'alpha', devices: [] })
   const token = await enroll(server)
@@ -289,7 +289,7 @@ it('切换未登记的旧节点 ID 到 Link 时不接管环境变量时代的运
 it('配置破坏或符号链接时关闭私有注册表，不写入链接目标', async () => {
   await project('alpha')
   const hub = await start()
-  const registry = join(root, '.takt-team-link')
+  const registry = join(root, '.meshonal-team-link')
   const outside = join(root, 'outside')
   await mkdir(outside, { mode: 0o700 })
   await symlink(outside, registry, 'dir')
@@ -315,11 +315,11 @@ it('配置破坏或符号链接时关闭私有注册表，不写入链接目标'
 it('在写入登记前按同一配置锁重新检查 owner 权限', async () => {
   const stores = await project('alpha', root)
   const server = await start(true)
-  const path = join(root, 'takt.config.json')
+  const path = join(root, 'meshonal.config.json')
   let reply!: Promise<number | undefined>
   await teamFileLock(storagePath(path), async () => {
     reply = new Promise((resolve, reject) => {
-      const client = httpRequest(server.url + `${dev}/link`, { method: 'POST', headers: { ...jsonHeaders, 'x-takt-user': 'owner' } }, response => {
+      const client = httpRequest(server.url + `${dev}/link`, { method: 'POST', headers: { ...jsonHeaders, 'x-meshonal-user': 'owner' } }, response => {
         response.resume()
         resolve(response.statusCode)
       })
@@ -332,5 +332,5 @@ it('在写入登记前按同一配置锁重新检查 owner 权限', async () => 
     await writeFile(path, JSON.stringify({ ...config, members }))
   })
   expect(await reply).toBe(403)
-  await expect(lstat(join(root, '.takt', 'runs', '.team-link'))).rejects.toMatchObject({ code: 'ENOENT' })
+  await expect(lstat(join(root, '.meshonal', 'runs', '.team-link'))).rejects.toMatchObject({ code: 'ENOENT' })
 })

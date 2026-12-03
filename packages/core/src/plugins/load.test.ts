@@ -3,12 +3,12 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
 import { loadPlugins } from './load.js'
-import type { TaktConfig, TaktPlugin } from '../types.js'
+import type { MeshonalConfig, MeshonalPlugin } from '../types.js'
 
 const roots: string[] = []
 afterEach(async () => { await Promise.all(roots.splice(0).map((dir) => rm(dir, { recursive: true, force: true }))) })
-async function root() { const dir = await mkdtemp(join(tmpdir(), 'takt-plugin-')); roots.push(dir); return dir }
-const config = (...plugins: string[]): TaktConfig => ({ project: { name: 'test' }, workflows: [], plugins })
+async function root() { const dir = await mkdtemp(join(tmpdir(), 'meshonal-plugin-')); roots.push(dir); return dir }
+const config = (...plugins: string[]): MeshonalConfig => ({ project: { name: 'test' }, workflows: [], plugins })
 
 it('从项目 node_modules 按 import 条件解析 ESM 包，不要求 require 出口', async () => {
   const dir = await root()
@@ -31,7 +31,7 @@ it('TS 必须使用注入 importer，core 不依赖 tsx；工厂得到项目与�
       expect(config).toBe(input)
       expect(projectDir).toBe(dir)
       return { id: 'custom', displayName: 'Custom', available: async () => ({ ok: true }), run: async () => ({ ok: true, finalText: 'done' }) }
-    }] } satisfies TaktPlugin }
+    }] } satisfies MeshonalPlugin }
   })
   expect(result.harnesses.custom?.id).toBe('custom')
 })
@@ -46,7 +46,7 @@ it.each(['plugin', 'harness', 'provider', 'knowledge', 'workflow', 'role'])('拒
   const dir = await root()
   let count = 0
   await expect(loadPlugins(config('./a.js', './b.js'), dir, async () => {
-    const plugin: TaktPlugin = { name: kind === 'plugin' ? 'same' : `p${count++}`, apiVersion: 1 }
+    const plugin: MeshonalPlugin = { name: kind === 'plugin' ? 'same' : `p${count++}`, apiVersion: 1 }
     if (kind === 'harness') plugin.harnesses = [{ id: 'same', displayName: 'Same', available: async () => ({ ok: true }), run: async () => ({ ok: true, finalText: '' }) }]
     if (kind === 'provider') plugin.providers = { same: () => ({ id: 'same', protocol: 'custom', available: async () => ({ ok: true }), chat: async () => ({ message: { role: 'assistant', content: '' }, stopReason: 'end' }) }) }
     if (kind === 'knowledge') plugin.knowledge = [() => ({ id: 'same', kind: 'custom', intents: [], describe: () => '', query: async () => [] })]

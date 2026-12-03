@@ -81,8 +81,8 @@ interface Auto {
 function seedAuto(seeded: boolean, spaceId: string): Auto {
   if (!seeded) return { automations: [], channels: [], runs: [], secrets: new Set() }
   const channels: ChannelConfig[] = [
-    { id: 'team-feishu', title: '交付群', kind: 'feishu', urlEnv: 'TAKT_FEISHU_DELIVERY', secretEnv: 'TAKT_FEISHU_DELIVERY_SECRET' },
-    { id: 'oncall-slack', title: 'oncall', kind: 'slack', urlEnv: 'TAKT_SLACK_ONCALL' },
+    { id: 'team-feishu', title: '交付群', kind: 'feishu', urlEnv: 'MESHONAL_FEISHU_DELIVERY', secretEnv: 'MESHONAL_FEISHU_DELIVERY_SECRET' },
+    { id: 'oncall-slack', title: 'oncall', kind: 'slack', urlEnv: 'MESHONAL_SLACK_ONCALL' },
   ]
   const automations: AutomationConfig[] = [
     { id: 'daily-digest', title: '每日进展', enabled: true, trigger: { schedule: '30 18 * * 1-5' }, action: { kind: 'digest' }, notify: { channels: ['team-feishu'] } },
@@ -97,7 +97,7 @@ function seedAuto(seeded: boolean, spaceId: string): Auto {
     { id: 'ar-3', automationId: 'daily-digest', at: ago(60 * 48 - 30), trigger: 'schedule', status: 'skipped', summary: '这段时间没有变化，没发消息', deliveries: [], durationMs: 140 },
     { id: 'ar-2', automationId: 'daily-digest', at: ago(60 * 72 - 30), trigger: 'schedule', status: 'failed', summary: '执行失败：飞书返回失败：sign match fail or timestamp is not within one hour from current time，请检查机器人配置', error: '飞书返回失败：sign match fail', deliveries: [{ channel: 'team-feishu', ok: false, status: 200, error: '飞书返回失败：sign match fail or timestamp is not within one hour from current time，请检查机器人配置', at: ago(60 * 72 - 30) }], durationMs: 2210 },
   ]
-  return { automations, channels, runs, secrets: new Set(['TAKT_FEISHU_DELIVERY', 'TAKT_FEISHU_DELIVERY_SECRET']) }
+  return { automations, channels, runs, secrets: new Set(['MESHONAL_FEISHU_DELIVERY', 'MESHONAL_FEISHU_DELIVERY_SECRET']) }
 }
 
 const ID = /^[a-z0-9][a-z0-9-]{0,39}$/

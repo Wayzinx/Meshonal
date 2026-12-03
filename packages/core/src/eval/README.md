@@ -5,7 +5,7 @@
 1. **样本**：`addEvalSample` 从原检查点、成功调用与快照创建样本。`must_catch` 要求有效缺陷、人工确认的五项漏检条件，并在日志追加时检查缺陷 `baseRevision`。`clean` 必须由人明确确认，来源为已完成且无 blocker / major 的评审调用。支持人工退役、版本冲突和幂等添加。旧节点用例仍可读取，不能执行整节点回放。
 2. **回放范围**：只允许 reviewer、arbiter、rubric、auditor、evaluator。producer、author、command、acceptance、judge、planner，以及没有检查点的旧整节点用例，都在调用模型前返回 `refused`。
 3. **隔离**：候选及评委的全部 fallback 先检查可用性与隔离。允许声明 `readOnly` 的 harness（实际请求传 `readOnly: true`，禁用写工具 / shell），或支持沙箱的 harness 使用 bwrap / docker、临时环境只读挂载、网络 none。验证 provider 返回的实际 spec，拒绝额外、可写或外部挂载；真正调用前再次检查。mock 明确记 simulated，不作为发布依据。
-4. **候选与材料**：技能、prompt、角色档案按内容哈希冻结到 `.takt/quality/candidates/<id>/`，只读权限保护，复用前和执行前验证哈希。每次重复与评委都有独立临时目录及存储；快照按清单校验哈希、角色与路径后重映射。技能同步使用临时副本，避免来源标记写入不可变候选包。不把候选文件写回正式空间。
+4. **候选与材料**：技能、prompt、角色档案按内容哈希冻结到 `.meshonal/quality/candidates/<id>/`，只读权限保护，复用前和执行前验证哈希。每次重复与评委都有独立临时目录及存储；快照按清单校验哈希、角色与路径后重映射。技能同步使用临时副本，避免来源标记写入不可变候选包。不把候选文件写回正式空间。
 5. **重复与结论**：重复数按请求、空间配置、3 的优先级选择。环境错误、无效输出、评委缺证据均为 insufficient；无缺陷样本提出 blocker / major 记录误报。逐次输出、结论、完整调用身份与 frozenCases 保存在评测日志数据中，并由质量读模型回读。
 6. **评委**：两组使用冻结的同一评委角色、技能、模型选择器与 recipeKey；按哈希稳定打乱评判顺序。评委载荷不包含组别、label、模型、候选路径、重复序号或被测调用身份。每次 fallback 与评委调用独立记身份，requested / resolved / reported 分开记录。
 7. **报告**：逐样本、逐变体统计 pass / fail / insufficient / falsePositive；Wilson 95% 分母不含 insufficient，0/0 为 n=0、区间 [0,1]。门槛在启动前冻结，报告保留配置；不足样本 / 重复次数、模拟隔离、缺少对照返回 not_applicable。证据不足、回归未全部通过或超出降幅 / 误报增量返回 fail。旧 comparison 先汇总全部重复，探索性或未达门槛时不宣称 better。
@@ -44,7 +44,7 @@
 - `npm run demo`：通过；运行 `run-20261108-180200-ebef`，完整演示校验通过。
 - `npm run demo:standard`：退出码 1。主流程、知识库、评审记录、审计链与真实脚本修复循环校验通过；在 `examples/standard-delivery/demo.ts:123` 的旧断言 `regressions.length === 2` 失败，实际 0。该示例仅确认 M3 的节点级归因，没有人工确认的检查点漏检五条件。按 M5 不应据此生成回放样本。示例属于 m5-integrate 范围，未修改；需改用 M5 漏检确认及样本入口，不应把生成旧写节点样本的行为恢复回来。
 
-标准 demo 证据目录：`/var/folders/v1/n6z6msv922g3jqc1ylnmb2qm0000gn/T/takt-standard-delivery-cmUTS5`，运行 `run-20261108-180315-00ea`。
+标准 demo 证据目录：`/var/folders/v1/n6z6msv922g3jqc1ylnmb2qm0000gn/T/meshonal-standard-delivery-cmUTS5`，运行 `run-20261108-180315-00ea`。
 
 原 eval 测试中依赖 M3 写节点回放的断言已按新契约调整；没有跳过这些测试。真实模型、真实 bwrap / docker 环境未执行；harness_readonly 和 sandbox 的集成断言使用测试替身，不能作为真实隔离验收。未运行其他执行者目录的测试。
 

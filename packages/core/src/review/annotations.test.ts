@@ -55,7 +55,7 @@ describe('docs/design/37 统一锚点、修订对比与章节导读', () => {
   })
 
   it('产物修订 Diff 自动计算行级变化并核验历史批注新鲜度', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'takt-d37-'))
+    const root = await mkdtemp(join(tmpdir(), 'meshonal-d37-'))
     dirs.push(root)
     await initProject(root, { name: 'd37-test' })
     const stores = await openProject(root)

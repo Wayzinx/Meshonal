@@ -15,7 +15,7 @@ const task: TaskSpec = { role: 'author', title: '编写产物', instructions: '�
   outputs: [{ path: 'design.md', kind: 'design' }] }
 
 async function stores() {
-  const root = await mkdtemp(join(tmpdir(), 'takt-lead-task-')); roots.push(root)
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-lead-task-')); roots.push(root)
   return initProject(root)
 }
 

@@ -12,7 +12,7 @@
 - `packages/server/src/{routes.ts,runtime-test.ts}` 和 serve 里组装 harness 目录的代码
 
 **协议**已写好，不要再改 `packages/core/src/{types,interfaces,api}.ts`：
-- types.ts：`PairingMode`、`Pairing`、`ProviderBridge`、`BridgeRoute`；`InvocationStart.provider` / `.pairing`；`EventPayloads['output.invalid' | 'output.repaired']`（这两个事件本轮不用，下一轮用）；`TaktConfig.output`
+- types.ts：`PairingMode`、`Pairing`、`ProviderBridge`、`BridgeRoute`；`InvocationStart.provider` / `.pairing`；`EventPayloads['output.invalid' | 'output.repaired']`（这两个事件本轮不用，下一轮用）；`MeshonalConfig.output`
 - interfaces.ts：`EngineDeps.bridge`
 - api.ts：`PairingInfo`、路由 `GET /api/pairings`、`RuntimeTestRequest.target` 的 `{ kind: 'pairing' }`
 
@@ -55,10 +55,10 @@
   - 返回的 `provider` 字段如下：
     - `protocol = accept`；
     - anthropic-messages 时 `baseURL = http://127.0.0.1:<port>/r/<routeId>`，openai-responses 时为 `…/r/<routeId>/v1`；
-    - `apiKeyEnv = 'TAKT_BRIDGE_TOKEN'`；
+    - `apiKeyEnv = 'MESHONAL_BRIDGE_TOKEN'`；
     - `id` 沿用原 provider。
   - 返回的 `env` 至少包含：
-    - `TAKT_BRIDGE_TOKEN`；
+    - `MESHONAL_BRIDGE_TOKEN`；
     - `NO_PROXY` / `no_proxy`：在已有值后面追加 `127.0.0.1,localhost`。本机常开代理，不加的话 harness 会把本机请求发给代理。
   - 令牌校验接受 `Authorization: Bearer` 和 `x-api-key` 两种。不对返回 401。路由关闭后返回 404。
 - **上游密钥**：按 target 的 `apiKeyEnv` 用 `resolveSecret` 读，默认读环境变量再读本机密钥库，与现有 provider 客户端同一套。
@@ -176,7 +176,7 @@
   - 结束后在 `finally` 里 `close`。
   - `invocation.started` 记录 `provider`（provider 键）和 `pairing`。
   - 没传 `bridge` 时，原本对不上的组合照旧报错。
-- **令牌脱敏**：`TAKT_BRIDGE_TOKEN` 的值要进脱敏名单，transcript 和事件里都不能出现。
+- **令牌脱敏**：`MESHONAL_BRIDGE_TOKEN` 的值要进脱敏名单，transcript 和事件里都不能出现。
 
 ## 任务 3：harness 适配器
 
@@ -198,13 +198,13 @@
 **pi**
 
 - `customProvider: true`，`providerProtocols: ['openai-chat', 'anthropic-messages', 'openai-responses', 'gemini']`。
-- 每次运行在 `os.tmpdir()` 下用 `mkdtemp` 写一个扩展文件，内容是调用 `pi.registerProvider('takt-<id>', {...})`，值都用 `JSON.stringify` 序列化：
+- 每次运行在 `os.tmpdir()` 下用 `mkdtemp` 写一个扩展文件，内容是调用 `pi.registerProvider('meshonal-<id>', {...})`，值都用 `JSON.stringify` 序列化：
   - `baseUrl`；
   - `api`：协议映射见上面背景；
   - `apiKey`：环境变量名。没有 apiKeyEnv 时写一个占位字面量，因为 Pi 要求有这个字段。
   - `headers`；
   - `models: [{ id: model, contextWindow? }]`。
-- 运行参数加 `-e <file> --provider takt-<id> --model <model>`。结束后删掉临时目录。
+- 运行参数加 `-e <file> --provider meshonal-<id> --model <model>`。结束后删掉临时目录。
 - 不加 `--no-extensions`，用户自己的扩展照常加载。
 - 密钥按 Codex 的做法（`readProviderApiKey`）注入子进程 env。
 - 原来的 `options.provider`（指 Pi 自己已配的 provider）保留。

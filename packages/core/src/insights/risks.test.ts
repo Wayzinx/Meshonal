@@ -18,12 +18,12 @@ describe('确定性风险规则', () => {
     expect(computeRiskSnapshot(snapshot, 'shop', now)).toEqual([])
   })
   it('真实质量日志损坏不使风险接口报错，跳过不可信的缺陷和成绩单读模型', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'takt-risk-broken-'))
+    const root = await mkdtemp(join(tmpdir(), 'meshonal-risk-broken-'))
     try {
       const stores = await initProject(root)
       await stores.workspaces.createRequirement({ title: '断链风险' })
-      await mkdir(join(stores.taktDir, 'quality'), { recursive: true })
-      await writeFile(join(stores.taktDir, 'quality/log.jsonl'), 'broken\n')
+      await mkdir(join(stores.meshonalDir, 'quality'), { recursive: true })
+      await writeFile(join(stores.meshonalDir, 'quality/log.jsonl'), 'broken\n')
       expect(await computeRisks(stores, 'shop', now)).toMatchObject([{ key: 'gate-failed:shop//quality-broken', level: 'high' }])
     } finally { await rm(root, { recursive: true, force: true }) }
   })

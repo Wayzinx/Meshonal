@@ -6,7 +6,7 @@ import { StewardAgent, buildDigest, refreshRisks, openProject } from '@meshonal/
 import { createStewardDeps, createSpace, attachKnowledge } from '@meshonal/server'
 import { knowledgeRisks } from '@meshonal/knowledge'
 
-const root = process.env.TAKT_DEMO_DIR ?? await mkdtemp(join(tmpdir(), 'takt-steward-'))
+const root = process.env.MESHONAL_DEMO_DIR ?? await mkdtemp(join(tmpdir(), 'meshonal-steward-'))
 await mkdir(root, { recursive: true })
 const by = { type: 'human', id: 'demo-owner' } as const
 await createSpace({ spacesDir: root }, { id: 'steward-demo', name: '管家规则演示', template: 'blank', reason: '离线管家演示' }, by)

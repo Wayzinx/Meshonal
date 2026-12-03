@@ -21,8 +21,8 @@ interface BudgetLedger {
   entries: BudgetEntry[]
 }
 
-function ledgerFile(taktDir: string): string {
-  return join(taktDir, 'budgets', 'ledger.json')
+function ledgerFile(meshonalDir: string): string {
+  return join(meshonalDir, 'budgets', 'ledger.json')
 }
 
 function periodKeyFor(period: ScopedBudgetPolicy['period'], now = new Date()): string {
@@ -38,8 +38,8 @@ export function policyMatchesScope(
   return ctx.requirementId === policy.scope.requirementId
 }
 
-async function readLedger(taktDir: string): Promise<BudgetLedger> {
-  const data = await readJsonFile<BudgetLedger>(ledgerFile(taktDir))
+async function readLedger(meshonalDir: string): Promise<BudgetLedger> {
+  const data = await readJsonFile<BudgetLedger>(ledgerFile(meshonalDir))
   return data?.version === 1 && Array.isArray(data.entries) ? data : { version: 1, entries: [] }
 }
 
@@ -56,21 +56,21 @@ export interface ScopedBudgetCheckResult {
  * 在文件锁内原子核对全部命中的 space / role / requirement 预算，避免多并发运行同时穿透硬上限。
  */
 export async function reserveScopedBudget(
-  taktDir: string,
+  meshonalDir: string,
   policies: ScopedBudgetPolicy[],
   ctx: { role?: string; requirementId?: string; estimatedTokens?: number; estimatedCostUsd?: number; now?: Date },
 ): Promise<ScopedBudgetCheckResult> {
   const matched = policies.filter((p) => policyMatchesScope(p, ctx))
   if (!matched.length) return { allowed: true, reservationIds: [], warnings: [] }
 
-  const file = ledgerFile(taktDir)
-  await mkdir(join(taktDir, 'budgets'), { recursive: true })
+  const file = ledgerFile(meshonalDir)
+  await mkdir(join(meshonalDir, 'budgets'), { recursive: true })
   const now = ctx.now ?? new Date()
   const estTokens = Math.max(0, ctx.estimatedTokens ?? 0)
   const estCost = Math.max(0, ctx.estimatedCostUsd ?? 0)
 
   return withFileLock(file, async () => {
-    const ledger = await readLedger(taktDir)
+    const ledger = await readLedger(meshonalDir)
     const warnings: Array<{ policyId: string; ratio: number }> = []
     const newEntries: BudgetEntry[] = []
 
@@ -115,15 +115,15 @@ export async function reserveScopedBudget(
 }
 
 export async function settleScopedBudget(
-  taktDir: string,
+  meshonalDir: string,
   reservationIds: string[],
   actual: { tokens: number; costUsd: number },
 ): Promise<void> {
   if (!reservationIds.length) return
-  const file = ledgerFile(taktDir)
+  const file = ledgerFile(meshonalDir)
   const idSet = new Set(reservationIds)
   await withFileLock(file, async () => {
-    const ledger = await readLedger(taktDir)
+    const ledger = await readLedger(meshonalDir)
     const nowIso = new Date().toISOString()
     for (const entry of ledger.entries) {
       if (!idSet.has(entry.id)) continue
@@ -137,11 +137,11 @@ export async function settleScopedBudget(
 }
 
 export async function scopedBudgetStatus(
-  taktDir: string,
+  meshonalDir: string,
   policies: ScopedBudgetPolicy[],
   now = new Date(),
 ): Promise<Array<{ policy: ScopedBudgetPolicy; periodKey: string; usedTokens: number; usedCostUsd: number; reservedCount: number; ratio: number }>> {
-  const ledger = await readLedger(taktDir)
+  const ledger = await readLedger(meshonalDir)
   return policies.map((policy) => {
     const periodKey = periodKeyFor(policy.period, now)
     const rows = ledger.entries.filter((e) => e.policyId === policy.id && e.periodKey === periodKey)

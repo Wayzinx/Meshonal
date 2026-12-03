@@ -15,7 +15,7 @@ afterEach(async () => { await Promise.all(roots.splice(0).map((root) => rm(root,
 const expired = 'Claude Code：Failed to authenticate: OAuth session expired and could not be refreshed\nProcess exited with code 1'
 const workflow = (nodes: NodeDef[]): WorkflowDefinition => ({ id: 'fallback', title: '降级', version: '1', stages: [], nodes })
 async function fixture(first: () => Promise<HarnessResult>, second: () => Promise<HarnessResult> = async () => ({ ok: true, finalText: '接手完成' })) {
-  const root = await mkdtemp(join(tmpdir(), 'takt-harness-fallback-')); roots.push(root)
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-harness-fallback-')); roots.push(root)
   const stores = await initProject(root)
   const requirementId = (await stores.workspaces.createRequirement({ title: '降级' })).id
   const calls: string[] = []
@@ -177,7 +177,7 @@ it('厂商说了几点恢复的 harness 首错即熔断，排在链尾也跳过�
   const run = () => createEngine(f.deps).start({ requirementId: f.requirementId, workflow: workflow([agent({ id: 'spec', title: '', role: 'pm', prompt: '' })]) })
   expect((await run()).nodes.spec!.status).toBe('failed')
   expect(f.calls).toEqual(['claude-code', 'codex'])
-  const health = await listHarnessHealth(f.stores.taktDir)
+  const health = await listHarnessHealth(f.stores.meshonalDir)
   expect(health.map((entry) => [entry.harness, entry.state, entry.consecutiveFailures, entry.resetSource])).toEqual([
     ['claude-code', 'open', 1, 'message'], ['codex', 'open', 1, 'message']])
   expect(Date.parse(health[0]!.openUntil!) - Date.parse(health[0]!.resetAt!)).toBe(60_000)
@@ -191,14 +191,14 @@ it('厂商说了几点恢复的 harness 首错即熔断，排在链尾也跳过�
 it('自带订阅报错没写时间时，从配额快照里已用尽窗口读恢复时间', async () => {
   const resetsAt = new Date(Date.now() + 3 * 3_600_000).toISOString()
   const f = await fixture(async () => ({ ok: false, finalText: '', error: expired }), async () => ({ ok: false, finalText: '', error: 'HTTP 429 rate_limit' }))
-  await writeCachedQuotaSnapshot(f.stores.taktDir, { stale: false, refreshing: false, refreshCooldownSec: 60, agents: [{
+  await writeCachedQuotaSnapshot(f.stores.meshonalDir, { stale: false, refreshing: false, refreshCooldownSec: 60, agents: [{
     harness: 'codex', name: 'Codex', status: 'ok', pools: [{ windows: [
       { id: '5h', label: '5 小时窗口', remainingPct: 0, resetsAt },
       { id: 'weekly', label: '7 天窗口', remainingPct: 40, resetsAt: new Date(Date.now() + 5 * 86_400_000).toISOString() },
     ] }] }] })
   const state = await createEngine(f.deps).start({ requirementId: f.requirementId, workflow: workflow([agent({ id: 'spec', title: '', role: 'pm', prompt: '' })]) })
   expect(state.nodes.spec!.error).toContain('codex 额度用完或被限流（预计')
-  const codex = (await listHarnessHealth(f.stores.taktDir)).find((entry) => entry.harness === 'codex')
+  const codex = (await listHarnessHealth(f.stores.meshonalDir)).find((entry) => entry.harness === 'codex')
   expect(codex).toMatchObject({ state: 'open', resetAt: resetsAt, resetSource: 'quota' })
 })
 
@@ -207,5 +207,5 @@ it('上下文超长不换 harness，也不记熔断', async () => {
   const state = await createEngine(f.deps).start({ requirementId: f.requirementId, workflow: workflow([agent({ id: 'spec', title: '', role: 'pm', prompt: '' })]) })
   expect(state.nodes.spec!.status).toBe('failed')
   expect(f.calls).toEqual(['claude-code'])
-  expect(await listHarnessHealth(f.stores.taktDir)).toEqual([])
+  expect(await listHarnessHealth(f.stores.meshonalDir)).toEqual([])
 })

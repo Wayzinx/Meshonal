@@ -10,12 +10,12 @@ afterEach(async () => { for (const server of servers.splice(0)) await server.clo
 const literal = (value: unknown) => ({ kind: 'literal' as const, value })
 
 it('空空间不经管家新建流水线：空白可在画布上加节点，从模板复制补齐角色和辅助文件；要 maintainer', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'takt-workflow-create-')); roots.push(root)
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-workflow-create-')); roots.push(root)
   const stores = await initSpace(root, 'blank', { name: '空空间' })
-  await writeFile(join(root, 'takt.config.json'), JSON.stringify({ ...stores.config, members: [{ id: 'owner', name: 'owner', role: 'owner' }, { id: 'keeper', name: 'keeper', role: 'maintainer' }, { id: 'dev', name: 'dev', role: 'member' }] }))
+  await writeFile(join(root, 'meshonal.config.json'), JSON.stringify({ ...stores.config, members: [{ id: 'owner', name: 'owner', role: 'owner' }, { id: 'keeper', name: 'keeper', role: 'maintainer' }, { id: 'dev', name: 'dev', role: 'member' }] }))
   const server = await createServer({ projectDir: root, port: 0 }); servers.push(server)
   const request = async (path: string, method: string, data?: unknown, user = 'keeper') => {
-    const response = await fetch(`${server.url}/api${path}`, { method, headers: { 'content-type': 'application/json', 'x-takt-user': user }, body: data === undefined ? undefined : JSON.stringify(data) })
+    const response = await fetch(`${server.url}/api${path}`, { method, headers: { 'content-type': 'application/json', 'x-meshonal-user': user }, body: data === undefined ? undefined : JSON.stringify(data) })
     return { status: response.status, data: await response.json() as any }
   }
   const denied = await request('/workflows', 'POST', { id: 'QA-admin-wf', reason: '新建' }, 'dev')
@@ -40,7 +40,7 @@ it('空空间不经管家新建流水线：空白可在画布上加节点，从�
   expect(standard.status, JSON.stringify(standard.data)).toBe(200)
   for (const file of ['agents/pm.md', 'agents/architect.md', 'workflows/quick-fix.hooks.ts', 'workflows/meshonal-standard.hooks.ts']) await access(join(root, file))
   expect((await request('/workflows', 'GET')).data.map((item: { id: string }) => item.id).sort()).toEqual(['QA-admin-wf', 'hotfix', 'meshonal-standard'])
-  expect(JSON.parse(await readFile(join(root, 'takt.config.json'), 'utf8')).workflows).toEqual(['workflows/QA-admin-wf.workflow.ts', 'workflows/hotfix.workflow.ts', 'workflows/meshonal-standard.workflow.ts'])
-  const audit = await readFile(join(root, '.takt/space-events.jsonl'), 'utf8')
+  expect(JSON.parse(await readFile(join(root, 'meshonal.config.json'), 'utf8')).workflows).toEqual(['workflows/QA-admin-wf.workflow.ts', 'workflows/hotfix.workflow.ts', 'workflows/meshonal-standard.workflow.ts'])
+  const audit = await readFile(join(root, '.meshonal/space-events.jsonl'), 'utf8')
   expect(audit).toContain('workflow.create hotfix from quick-fix')
 }, 60_000)

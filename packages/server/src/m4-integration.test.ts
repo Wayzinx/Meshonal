@@ -23,15 +23,15 @@ it('W7：默认空间无模型时选择其他空间或用户指定的可用模�
 })
 afterEach(async () => { for (const close of cleanup.splice(0).reverse()) await close() })
 async function fixture(options: Partial<ServerOptions> = {}) {
-  const root = await mkdtemp(join(tmpdir(), 'takt-m4-integration-'))
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-m4-integration-'))
   cleanup.push(() => rm(root, { recursive: true, force: true }))
   const stores = await initProject(join(root, 'shop'), { layout: 'space' })
   stores.config.space = { id: 'shop' }; stores.config.workflows = []
-  await atomicWrite(join(stores.projectDir, 'takt.config.json'), JSON.stringify(stores.config))
+  await atomicWrite(join(stores.projectDir, 'meshonal.config.json'), JSON.stringify(stores.config))
   const server = await createServer({ ...options, spacesDir: root, port: 0 })
   cleanup.push(() => server.close())
   const request = async (path: string, method = 'GET', body?: unknown) => {
-    const response = await fetch(`${server.url}/api${path}`, { method, headers: { 'x-takt-user': 'alice', 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })
+    const response = await fetch(`${server.url}/api${path}`, { method, headers: { 'x-meshonal-user': 'alice', 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })
     const result = await response.json()
     expect(response.status, JSON.stringify(result)).toBe(200)
     return result
@@ -47,7 +47,7 @@ it('正式服务接通知识库、共享目录、命令注册表和动态管家�
   await f.request('/s/shop/knowledge/bases', 'POST', { id: 'shared-docs', name: '共享文档', kind: 'rag', scope: 'shared', config: {}, reason: '测试共享目录' })
   expect((await attachKnowledge(await initProject(join(f.root, 'other'), { layout: 'space' }), f.root).kb!.get('shared-docs'))!.scope).toBe('shared')
   const config = { ...f.stores.config, providers: { local: { protocol: 'openai-chat', baseURL: 'http://127.0.0.1:9/v1' } }, models: { primary: { id: 'model-a', provider: 'local' }, preferred: { id: 'model-b', provider: 'local' } }, steward: { harness: { harness: 'native', model: 'primary' } } }
-  await atomicWrite(join(f.stores.projectDir, 'takt.config.json'), JSON.stringify(config))
+  await atomicWrite(join(f.stores.projectDir, 'meshonal.config.json'), JSON.stringify(config))
   await f.request('/steward/prefs', 'PUT', { trust: 'confirm', digestTimes: [], defaultSpace: 'shop' })
   expect((await f.request('/server')).steward).toMatchObject({ configured: true, model: 'primary' })
   await f.request('/steward/prefs', 'PUT', { trust: 'confirm', digestTimes: [], defaultSpace: 'shop', harness: { harness: 'native', model: 'preferred' } })
@@ -100,7 +100,7 @@ it('openai-chat 适配器按别名选择真实 model id，转达复用群聊 Lea
   } })
   await f.request('/s/shop/requirements', 'POST', { id: 'REQ-001', title: '转达验收', start: false, reason: '测试转达' })
   const config = { ...f.stores.config, providers: { local: { protocol: 'openai-chat', baseURL: `http://127.0.0.1:${(provider.address() as { port: number }).port}/v1` } }, models: { assistant: { id: 'local-model-id', provider: 'local' } }, steward: { harness: { harness: 'native', model: 'assistant' } } }
-  await atomicWrite(join(f.stores.projectDir, 'takt.config.json'), JSON.stringify(config))
+  await atomicWrite(join(f.stores.projectDir, 'meshonal.config.json'), JSON.stringify(config))
   const thread = await f.request('/steward/threads', 'POST', { text: '请转达 Lead', context: [{ type: 'space', id: 'shop' }] })
   let message: StewardMessage | undefined
   await expect.poll(async () => {

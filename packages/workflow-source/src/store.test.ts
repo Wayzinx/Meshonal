@@ -21,7 +21,7 @@ function document(result: WorkflowWriteResult) {
   return result
 }
 beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), 'takt-workflow-store-'))
+  dir = await mkdtemp(join(tmpdir(), 'meshonal-workflow-store-'))
   workflows = join(dir, 'workflows'); history = join(dir, 'history'); file = join(workflows, 'sample.workflow.ts')
   await mkdir(workflows)
   await writeFile(join(dir, 'package.json'), '{"type":"module"}')

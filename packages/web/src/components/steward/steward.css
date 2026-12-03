@@ -220,7 +220,7 @@
   vertical-align: -0.15em;
   border-radius: 1px;
   background: var(--accent);
-  animation: caret-blink var(--takt) steps(1, end) infinite;
+  animation: caret-blink var(--beat) steps(1, end) infinite;
 }
 @media (prefers-reduced-motion: reduce) {
   .stw-text[data-streaming] .md > :is(p, h1, h2, h3, h4):last-child::after,
@@ -330,7 +330,7 @@
 @media (prefers-reduced-motion: no-preference) {
   .stw-live-glyph svg {
     will-change: rotate, scale;
-    animation: stw-glyph-spin calc(var(--takt) * 3) linear infinite, stw-glyph-breathe var(--takt) ease-in-out infinite;
+    animation: stw-glyph-spin calc(var(--beat) * 3) linear infinite, stw-glyph-breathe var(--beat) ease-in-out infinite;
   }
 }
 
@@ -560,7 +560,7 @@ button.stw-thinking:hover {
 }
 @media (prefers-reduced-motion: no-preference) {
   .stw-orbit rect {
-    animation: stw-orbit-tail calc(var(--takt) * 3) linear infinite;
+    animation: stw-orbit-tail calc(var(--beat) * 3) linear infinite;
   }
   .stw-orbit .stw-orbit-mid {
     animation-name: stw-orbit-mid;

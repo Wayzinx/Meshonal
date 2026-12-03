@@ -111,7 +111,7 @@ export function QualityTab() {
         <ul>
           <li>入账进度就是每个运行的"游标"：事件写进日志成功后才往前推；进程中断后从游标处重放，靠幂等键去重，不会重复记。</li>
           <li>
-            日志在 <span className="mono">.takt/quality/log.jsonl</span>；缺陷、归因、样本、评测运行都是从它重建的视图（<span className="mono">.takt/quality/views/</span>），可以删了重建。
+            日志在 <span className="mono">.meshonal/quality/log.jsonl</span>；缺陷、归因、样本、评测运行都是从它重建的视图（<span className="mono">.meshonal/quality/views/</span>），可以删了重建。
           </li>
         </ul>
       </details>

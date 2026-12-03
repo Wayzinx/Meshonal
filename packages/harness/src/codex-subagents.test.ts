@@ -25,7 +25,7 @@ function rollout(id: string, at: number, parent?: { id: string; path: string; de
   return [JSON.stringify({ type: 'session_meta', payload: meta }), ...usage].join('\n') + '\n'
 }
 async function home(since: number) {
-  const root = await mkdtemp(join(tmpdir(), 'takt-codex-home-')); homes.push(root)
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-codex-home-')); homes.push(root)
   const date = new Date(since)
   const dir = join(root, 'sessions', String(date.getFullYear()), String(date.getMonth() + 1).padStart(2, '0'), String(date.getDate()).padStart(2, '0'))
   await mkdir(dir, { recursive: true })
@@ -53,7 +53,7 @@ it('只认本轮从这个会话分出的子 agent（含孙辈），并读出主�
 })
 
 it('没有会话目录、记录损坏或没有子 agent 时安静返回', async () => {
-  const empty = await mkdtemp(join(tmpdir(), 'takt-codex-home-')); homes.push(empty)
+  const empty = await mkdtemp(join(tmpdir(), 'meshonal-codex-home-')); homes.push(empty)
   expect(await readCodexSessions('thread-1', { home: empty, since: Date.now() })).toEqual({ subagents: [] })
   const since = Date.now() - 60_000
   const root = await home(since)

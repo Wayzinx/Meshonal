@@ -8,9 +8,9 @@ const cleanups: Array<() => Promise<unknown>> = []
 afterEach(async () => { for (const close of cleanups.splice(0).reverse()) await close() })
 
 it('只服务登记的目录：网页和相对资源能取到，目录给 index.html；. 开头、越界、未登记的令牌都是 404', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'takt-preview-'))
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-preview-'))
   cleanups.push(() => rm(root, { recursive: true, force: true }))
-  const outside = await mkdtemp(join(tmpdir(), 'takt-preview-out-'))
+  const outside = await mkdtemp(join(tmpdir(), 'meshonal-preview-out-'))
   cleanups.push(() => rm(outside, { recursive: true, force: true }))
   await mkdir(join(root, 'games/tank'), { recursive: true })
   await mkdir(join(root, '.git'))

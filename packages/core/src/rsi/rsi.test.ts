@@ -13,7 +13,7 @@ const roots: string[] = []
 afterEach(async () => { await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true }))) })
 
 it('打破经验自晋升死锁：预防性经验在首轮无报错反馈时即可召回并累计 helped 转正', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'takt-rsi-lessons-'))
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-rsi-lessons-'))
   roots.push(root)
   const store = createLessonStore({ dir: join(root, 'lessons') })
   await store.upsert({
@@ -37,7 +37,7 @@ it('打破经验自晋升死锁：预防性经验在首轮无报错反馈时即�
 })
 
 it('analyzeSpaceRsi 跨运行挖掘卡点，并支持一键提炼经验、沉淀决策到知识库与开启持续推进', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'takt-rsi-miner-'))
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-rsi-miner-'))
   roots.push(root)
   const stores = await initProject(root)
   const req = await stores.workspaces.createRequirement({ title: 'DataLeap 自测' })

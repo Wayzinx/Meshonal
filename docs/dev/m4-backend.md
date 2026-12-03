@@ -7,7 +7,7 @@
 - **types.ts**
   - 需求与配置：
     - `Requirement.description / dueAt / archivedAt`；
-    - `TaktConfig.project.color / knowledgeBindings / knowledgeDefaults / steward`；
+    - `MeshonalConfig.project.color / knowledgeBindings / knowledgeDefaults / steward`；
     - `ModelConfig.kind / dimensions`。
   - 知识查询：
     - `AgentNodeDef.knowledge` 可以是 `KnowledgeQuery[]`，也可以是 `KnowledgeNodeSpec`；
@@ -91,7 +91,7 @@
        - `knowledge/`，同时同步 `knowledgeBindings`；
        - `models / providers / roles / harnesses` 这几个配置键；
        - `members`。
-     - 成员：请求里没给成员时，当前用户（`x-takt-user`）为 owner。
+     - 成员：请求里没给成员时，当前用户（`x-meshonal-user`）为 owner。
      - 仓库：本地路径必须存在；git URL 只登记绑定，由现有的同步机制克隆。
      - 新空间不重启就能被服务发现，切换器里立即可见。
    - **修改**：`PATCH` 改名称、描述、颜色；名称唯一性规则同上。
@@ -101,8 +101,8 @@
      - `GET /api/spaces?archived=1` 返回已归档的空间，`id` 为 `<id>@<时间>`，`archived: true`。
    - **恢复**：把目录移回原 id；原 id 已被占用时返回 409。
    - **删除**：只允许删除已归档的空间，`confirm` 必须等于 id。
-   - **审计**：空间级操作记到 `<根>/.takt/space-admin.jsonl`，写法同 space-events，用哈希链。
-   - **发现**：`discoverSpaces` 跳过所有以点开头的目录（`.archive`、`.shared`、`.steward`、`.takt`）。
+   - **审计**：空间级操作记到 `<根>/.meshonal/space-admin.jsonl`，写法同 space-events，用哈希链。
+   - **发现**：`discoverSpaces` 跳过所有以点开头的目录（`.archive`、`.shared`、`.steward`、`.meshonal`）。
    - **服务端命令表**：导出 `createServerCommandRegistry(deps)`。
      - 接口和 `CommandRegistry` 相同，命令为 `space.create / space.update / space.archive / space.restore`。
      - 供管家执行"不属于任何空间"的提案步骤。
@@ -159,7 +159,7 @@
 - `npx tsc -b packages/core packages/server packages/cli packages/workflow-source`；
 - `npx vitest run packages/core/src/store packages/core/src/commands packages/server packages/cli packages/workflow-source`；
 - `npm run demo`、`npm run demo:chat`、`npm run demo:quick`；
-- 把 `examples` 复制到 `/tmp/takt-m4-crud`，后台启动 `npm run meshonal -- serve --spaces /tmp/takt-m4-crud --port 4881`，然后用 curl 依次验证：
+- 把 `examples` 复制到 `/tmp/meshonal-m4-crud`，后台启动 `npm run meshonal -- serve --spaces /tmp/meshonal-m4-crud --port 4881`，然后用 curl 依次验证：
   1. `/api/server`；
   2. `POST /api/spaces` 新建空间；
   3. 在新空间里 `POST /api/s/<新空间>/requirements`，带 `start: false`；
@@ -197,7 +197,7 @@
      onChat(requirementId: string, listener: (m: RoomMessage) => void): () => void
    }
    interface StewardDeps {
-     dataDir(userId: string): string               // <根>/.steward/<user>/；单空间模式为 <项目>/.takt/steward/<user>/
+     dataDir(userId: string): string               // <根>/.steward/<user>/；单空间模式为 <项目>/.meshonal/steward/<user>/
      spaces(): Promise<SpaceSummary[]>
      open(spaceId: string): Promise<StewardSpace>
      serverCommands?: CommandRegistry              // space.* 等不属于任何空间的命令
@@ -230,7 +230,7 @@
    - `knowledge_search`：只在 `stores.kb` 存在时提供；
    - `get_config`：密钥一律打码；
    - `eval_scorecards`、`list_commands`；
-   - `read_file`：只能读空间目录内的文件；禁止读 `.takt/**` 和 `*.secret*`；单次最多 64KB。
+   - `read_file`：只能读空间目录内的文件；禁止读 `.meshonal/**` 和 `*.secret*`；单次最多 64KB。
 
    **citations 的 href**：统一由 `steward/links.ts` 生成。路由和 web 一致，空间内的路由都加 `/s/<space>` 前缀：
    - 总览 `/s/<space>`；
@@ -325,7 +325,7 @@
      - 路由改写率来自 `route.decided` 的 `overridden`。
 10. **路由**：实现 api.ts 管家一节的全部路由。
     - 线程流和全局 feed 都用 SSE；
-    - 用户身份用 `x-takt-user`，和 `/api/me` 的取法一致；
+    - 用户身份用 `x-meshonal-user`，和 `/api/me` 的取法一致；
     - steward-routes 里根据 server 现有的多空间注册表构造 `StewardDeps`。`chat` 先不接（m4-integrate 接）；`serverCommands` 用 m4-crud 的 `createServerCommandRegistry`。如果它还没写好，先通过参数注入。
 11. **CLI**（`--spaces` 或 `--project`）：
     - `meshonal steward ask "<文本>" [--thread id] [--space id]`：打印回答、引用和提案；
@@ -398,7 +398,7 @@
    - **过期**：构建清单记录每个源文件的哈希。查询详情时比对出 `staleDocs`；如果已发布版本里有源文件变了，状态改为 `stale`。
 2. **密钥**（`store/secrets.ts`）：
    - `${env:NAME}` 从环境变量读取；
-   - `secret:<name>` 从 `~/.takt/secrets.json` 读取，文件权限 0600，路径可以用 `TAKT_SECRETS_FILE` 覆盖；
+   - `secret:<name>` 从 `~/.meshonal/secrets.json` 读取，文件权限 0600，路径可以用 `MESHONAL_SECRETS_FILE` 覆盖；
    - `list` 只返回名字；
    - 配置里的密钥字段只能写引用，写明文要拒绝。
 3. **类型**（`kinds/`），每个类型一个文件：
@@ -418,7 +418,7 @@
        - `scores` 带上分项得分；
        - 检索测试时带上全文 `content`。
    - **`llm-wiki`**：
-     - **来源**：`space`（`content/` 目录）、`path`（空间内目录）或 `git`（URL 加分支，克隆到 `.takt/knowledge/<id>/repo`）。
+     - **来源**：`space`（`content/` 目录）、`path`（空间内目录）或 `git`（URL 加分支，克隆到 `.meshonal/knowledge/<id>/repo`）。
      - **构建**：从 `index.md` 的链接、标题和 frontmatter 的 `aliases` 生成导航索引，段落再建 BM25 索引。
      - **查询**：
        - 先找页标题和别名，精确匹配加权最高，子串匹配次之；
@@ -464,7 +464,7 @@
    - 并行查询，每个库超时 8 秒；超时的库记进日志，然后跳过。
    - 跨库用 RRF 合并，同分时按绑定优先级排序。
    - 用 core 的 token 估算，按 `budgetTokens` 截断。
-   - 每次查询（预取和工具调用都算）都追加一行到 `.takt/knowledge/queries.jsonl`，字段为：`queryId, at, runId?, nodeId?, requirementId?, role?, text, intent, bases, top, latencyMs, tokens, via`。
+   - 每次查询（预取和工具调用都算）都追加一行到 `.meshonal/knowledge/queries.jsonl`，字段为：`queryId, at, runId?, nodeId?, requirementId?, role?, text, intent, bases, top, latencyMs, tokens, via`。
 5. **引擎接入**：
    - `harness.ts`：
      - 有 `stores.kb` 时，用 `stores.kb.route(query, { role, bases: spec.bases })` 做预取。
@@ -493,7 +493,7 @@
    - `meshonal kb upload <id> <文件...>`；
    - `meshonal kb build <id> [--wait]`；
    - `meshonal kb query "<文本>" [--base id] [--intent] [--top]`：
-     - 设置了环境变量 `TAKT_RUN_ID` / `TAKT_NODE_ID` 时记为 `via: 'tool'`；
+     - 设置了环境变量 `MESHONAL_RUN_ID` / `MESHONAL_NODE_ID` 时记为 `via: 'tool'`；
      - 输出简洁、Agent 易读的文本；`--json` 时输出 JSON。
    - `meshonal kb publish <id> [--force --reason]`；
    - `meshonal kb bind <id> [--off]`；
@@ -535,7 +535,7 @@
    - database：SQL 执行成功率、结果正确率（与 `answer` 中的关键值比对）、守卫拦截次数；
    - api：选对操作的比例、调用成功率。
 2. **`runEval`**：
-   - 后台执行，结果写进 `.takt/knowledge/<id>/evals/runs/<runId>.json`。
+   - 后台执行，结果写进 `.meshonal/knowledge/<id>/evals/runs/<runId>.json`。
    - 每个变体对所有 active 用例逐条查询，变体可以指定版本和检索参数覆盖。
    - **诊断**，按相关 ref 的位置判定：
      - 在 topK 内：ok；
@@ -623,7 +623,7 @@
    - `npm run typecheck`；
    - `npx vitest run`；
    - `npm run demo`、`npm run demo:standard`、`npm run demo:chat`、`npm run demo:quick`、`npm run demo:steward`；
-   - 把 `examples` 复制到 `/tmp/takt-m4-int`，后台启动 `npm run meshonal -- serve --spaces /tmp/takt-m4-int --port 4882`，用 curl 依次走一遍：
+   - 把 `examples` 复制到 `/tmp/meshonal-m4-int`，后台启动 `npm run meshonal -- serve --spaces /tmp/meshonal-m4-int --port 4882`，用 curl 依次走一遍：
      - `/api/server`；
      - 新建空间；
      - 在空间里新建需求；

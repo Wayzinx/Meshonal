@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
 import type { NodeContext } from '@meshonal/core'
-import workflow from '../../../examples/hello-delivery/.takt/workflows/sdlc.workflow.js'
+import workflow from '../../../examples/hello-delivery/.meshonal/workflows/sdlc.workflow.js'
 
 const roots: string[] = []
 afterEach(async () => { await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true }))) })
@@ -34,10 +34,10 @@ it('修复 prompt 只注入本目标路由对象与判决，并声明证据输�
 })
 
 it('用例子进程等待期间事件循环继续执行；缺新 summary 时不会复用旧 PASS', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'takt-example-async-'))
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-example-async-'))
   roots.push(root)
   await mkdir(join(root, 'evidence'))
-  await writeFile(join(root, 'delayed.mjs'), `import { writeFile } from 'node:fs/promises'; await new Promise(resolve => setTimeout(resolve, 150)); await writeFile(process.env.TAKT_WORKSPACE + '/evidence/summary.json', JSON.stringify({cases:[{id:'TC-1',status:'passed'}]}));`)
+  await writeFile(join(root, 'delayed.mjs'), `import { writeFile } from 'node:fs/promises'; await new Promise(resolve => setTimeout(resolve, 150)); await writeFile(process.env.MESHONAL_WORKSPACE + '/evidence/summary.json', JSON.stringify({cases:[{id:'TC-1',status:'passed'}]}));`)
   const node = body.find((node) => node.id === 'run-cases')!
   if (node.kind !== 'script' || typeof node.run !== 'function') throw new Error('缺少用例脚本')
   const context: NodeContext = {

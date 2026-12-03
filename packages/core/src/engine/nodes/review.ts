@@ -180,7 +180,7 @@ export async function run(host: Runtime, entry: Entry, ctx: NodeContext): Promis
       }
       let materials: SnapshotMaterial[]
       try {
-        materials = progress.pendingSnapshot ? await snapshotMaterials(host.deps.stores.taktDir, progress.pendingSnapshot) : [...await artifactMaterials(host, artifacts, 'target'), ...await artifactMaterials(host, progress.references ?? [], 'reference')]
+        materials = progress.pendingSnapshot ? await snapshotMaterials(host.deps.stores.meshonalDir, progress.pendingSnapshot) : [...await artifactMaterials(host, artifacts, 'target'), ...await artifactMaterials(host, progress.references ?? [], 'reference')]
         if (!progress.pendingSnapshot && !Array.isArray(node.target)) {
           const target = node.target.code
           for (const source of Object.values(host.state.nodes).filter(state => state.worktree?.repo === target.repo && (!ctx.item || host.graph.get(state.id)?.item?.key === ctx.item.key))) {
@@ -197,7 +197,7 @@ export async function run(host: Runtime, entry: Entry, ctx: NodeContext): Promis
           progress.pendingSnapshot ??= snapshot
           await host.persistGraph()
           const prompt = [`${arbiter ? '裁决' : '评审'}第 ${round.round} 轮。只读产物，不修改文件。`,
-            snapshotPrompt(host.deps.stores.taktDir, snapshot), !Array.isArray(node.target) ? `代码范围：${JSON.stringify(node.target.code)}` : '', `版本清单：${JSON.stringify(snapshot.files)}`,
+            snapshotPrompt(host.deps.stores.meshonalDir, snapshot), !Array.isArray(node.target) ? `代码范围：${JSON.stringify(node.target.code)}` : '', `版本清单：${JSON.stringify(snapshot.files)}`,
             `focus：${reviewer.focus ?? ''}`, `checklist：${JSON.stringify(reviewer.checklist ?? [])}`, `rubric：${node.rubric ?? ''}`,
             issuePrompt(progress.issues ?? []), arbiter ? `全部评审记录：${JSON.stringify(round.records)}` : '',
             prior ? `上一轮作者回应：${JSON.stringify(prior.responses)}` : '',

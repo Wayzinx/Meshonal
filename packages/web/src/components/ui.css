@@ -30,7 +30,7 @@
   flex: none;
 }
 .status-dot.pulse {
-  animation: takt-beat var(--takt) var(--ease-in-out) infinite;
+  animation: meshonal-beat var(--beat) var(--ease-in-out) infinite;
 }
 @media (prefers-reduced-motion: reduce) {
   /* 静止的实心点 + 柔和外环，仍能看出"在跑" */

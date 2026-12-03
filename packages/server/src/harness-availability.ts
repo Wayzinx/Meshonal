@@ -1,4 +1,4 @@
-import { canonicalJson, sha256, type HarnessAdapter, type TaktConfig } from '@meshonal/core'
+import { canonicalJson, sha256, type HarnessAdapter, type MeshonalConfig } from '@meshonal/core'
 import { createHarnesses, harnessCommand } from '@meshonal/harness'
 
 type Availability = Awaited<ReturnType<HarnessAdapter['available']>>
@@ -38,7 +38,7 @@ export class ProbeCache<T> {
   }
 }
 
-export function availabilityKey(config: TaktConfig | undefined, harness: HarnessAdapter): string {
+export function availabilityKey(config: MeshonalConfig | undefined, harness: HarnessAdapter): string {
   const custom = config?.harnesses?.find(item => item.id === harness.id)
   const override = config?.harnessOverrides?.[harness.id]
   return canonicalJson([harness.id, harnessCommand(harness), sha256(canonicalJson({
@@ -58,11 +58,11 @@ export function clearHarnessAvailability(projectDir: string) {
   revisions.set(projectDir, harnessAvailabilityRevision(projectDir) + 1)
 }
 
-export function knownHarnessAvailability(config: TaktConfig, projectDir: string, harness: HarnessAdapter) {
+export function knownHarnessAvailability(config: MeshonalConfig, projectDir: string, harness: HarnessAdapter) {
   return spaces.get(projectDir)?.peek(availabilityKey(config, harness))
 }
 
-export function harnessAvailability(config: TaktConfig | undefined, projectDir: string | undefined,
+export function harnessAvailability(config: MeshonalConfig | undefined, projectDir: string | undefined,
   harness: HarnessAdapter, force = false): Promise<Availability> {
   const scope = projectDir ?? process.cwd()
   let cache = spaces.get(scope)

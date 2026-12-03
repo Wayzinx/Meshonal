@@ -12,7 +12,7 @@ const roots: string[] = []
 afterEach(async () => { await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true }))) })
 
 it('human 节点审批/回答后自动物化 decisions/human/*.json 并注入下游 agent prompt，不再因缺 decisions/** 卡死', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'takt-human-decision-'))
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-human-decision-'))
   roots.push(root)
   const stores = await initProject(root)
   const requirementId = (await stores.workspaces.createRequirement({ title: '决策落盘' })).id
@@ -47,7 +47,7 @@ it('human 节点审批/回答后自动物化 decisions/human/*.json 并注入下
 it('选项待办的备注随人工决策进下游：节点结果、决策文件和下游 prompt 都能读到，选项原文不变', async () => {
   // 真实场景：复测门只有「已修复，开始复测 / 暂不修复」两个选项，提示却让人"在备注里附修复 MR"——
   // 之前选项表单收不了备注，复测节点只能看到一句"已修复"，不知道修的是什么、部署在哪。
-  const root = await mkdtemp(join(tmpdir(), 'takt-choice-note-'))
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-choice-note-'))
   roots.push(root)
   const stores = await initProject(root)
   const requirementId = (await stores.workspaces.createRequirement({ title: '复测备注' })).id
@@ -86,7 +86,7 @@ it('选项待办的备注随人工决策进下游：节点结果、决策文件�
 })
 
 it('并发分支运行中回答预算追加待办时，不再死锁在 waiting_human', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'takt-budget-wake-'))
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-budget-wake-'))
   roots.push(root)
   const stores = await initProject(root)
   const requirementId = (await stores.workspaces.createRequirement({ title: '预算并发唤醒' })).id
@@ -125,7 +125,7 @@ it('并发分支运行中回答预算追加待办时，不再死锁在 waiting_h
 })
 
 it('开启 autoContinueOnAttention 时，人工回答 Lead 待办后自动触发下一轮 Lead 推进', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'takt-lead-auto-'))
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-lead-auto-'))
   roots.push(root)
   const stores = await initProject(root)
   const req = await stores.workspaces.createRequirement({ title: '自动续推' })

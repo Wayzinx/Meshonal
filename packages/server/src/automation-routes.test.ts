@@ -2,23 +2,23 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
-import { initProject, AutomationRecords, openProject, type AutomationConfig, type AutomationRunRecord, type TaktConfig } from '@meshonal/core'
+import { initProject, AutomationRecords, openProject, type AutomationConfig, type AutomationRunRecord, type MeshonalConfig } from '@meshonal/core'
 import { createServer, type ServerOptions } from './index.js'
 import { projectCommands } from './space.js'
 import { automationAction } from './automation-actions.js'
 const cleanup: Array<() => Promise<unknown>> = []
 afterEach(async () => { for (const fn of cleanup.splice(0).reverse()) await fn(); vi.unstubAllEnvs() })
 async function fixture(extra: Partial<ServerOptions> = {}, multi = false) {
-  const root = await mkdtemp(join(tmpdir(), 'takt-automation-http-')); cleanup.push(() => rm(root, { recursive: true, force: true }))
-  vi.stubEnv('TAKT_SECRETS_FILE', join(root, 'keys.json')); vi.stubEnv('AUTOMATION_URL', 'https://fixture.invalid/hook'); vi.stubEnv('TAKT_PUBLIC_URL', 'https://app.invalid')
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-automation-http-')); cleanup.push(() => rm(root, { recursive: true, force: true }))
+  vi.stubEnv('MESHONAL_SECRETS_FILE', join(root, 'keys.json')); vi.stubEnv('AUTOMATION_URL', 'https://fixture.invalid/hook'); vi.stubEnv('MESHONAL_PUBLIC_URL', 'https://app.invalid')
   const stores = await initProject(join(root, 'space'))
-  const config: TaktConfig = { ...stores.config, members: [{ id: 'owner', name: 'O', role: 'owner' }, { id: 'member', name: 'M', role: 'member' }], channels: [{ id: 'chat', kind: 'slack', urlEnv: 'AUTOMATION_URL' }] }
-  await writeFile(join(stores.projectDir, 'takt.config.json'), JSON.stringify(config))
+  const config: MeshonalConfig = { ...stores.config, members: [{ id: 'owner', name: 'O', role: 'owner' }, { id: 'member', name: 'M', role: 'member' }], channels: [{ id: 'chat', kind: 'slack', urlEnv: 'AUTOMATION_URL' }] }
+  await writeFile(join(stores.projectDir, 'meshonal.config.json'), JSON.stringify(config))
   const fetcher = vi.fn<typeof fetch>().mockImplementation(async () => new Response('ok'))
   const server = await createServer({ ...(multi ? { spacesDir: root } : { projectDir: stores.projectDir }), port: 0, automationFetch: fetcher, ...extra })
   cleanup.push(() => server.close())
   const prefix = multi ? '/api/s/space' : '/api'
-  const request = (path: string, method = 'GET', input?: object, user = 'owner') => fetch(server.url + prefix + path, { method, headers: { 'content-type': 'application/json', 'x-takt-user': user }, ...(input ? { body: JSON.stringify(input) } : {}) })
+  const request = (path: string, method = 'GET', input?: object, user = 'owner') => fetch(server.url + prefix + path, { method, headers: { 'content-type': 'application/json', 'x-meshonal-user': user }, ...(input ? { body: JSON.stringify(input) } : {}) })
   const save = (a: AutomationConfig) => request(`/space/automations/${a.id}`, 'PUT', { automation: a, reason: '配置自动化' })
   const trigger = async (id: string) => (await request(`/space/automations/${id}/trigger`, 'POST', { reason: '手动执行' })).json() as Promise<AutomationRunRecord>
   return { stores, root, request, save, trigger, fetcher, close: server.close }
@@ -43,7 +43,7 @@ it('配置写回、热加载、手动占位符为空、渠道测试、owner 与�
   expect((await (await f.request('/space/automations')).json()).automations).toEqual([])
   expect(await new AutomationRecords(f.stores).list('notice')).toHaveLength(1)
   expect((await f.request('/space/channels/chat', 'DELETE', { reason: '删除' })).status).toBe(204)
-  expect(await readFile(join(f.stores.taktDir, 'space-events.jsonl'), 'utf8')).toContain('配置自动化')
+  expect(await readFile(join(f.stores.meshonalDir, 'space-events.jsonl'), 'utf8')).toContain('配置自动化')
 })
 it('cron、定时需求、渠道引用、workflow 引用与密钥名校验', async () => {
   const f = await fixture()
@@ -92,7 +92,7 @@ it('start_workflow 用现有命令与 automation Actor，已有运行与缺失�
   const automation: AutomationConfig = { id: 'start', title: '自动启动', enabled: true, trigger: { schedule: '* * * * *' }, action: { kind: 'start_workflow', workflowId: 'work', requirementId: req.id } }
   expect((await f.save(automation)).status).toBe(200)
   expect(await f.trigger('start')).toMatchObject({ status: 'ok', runId: 'run-created' })
-  expect(start.mock.calls[0]).toEqual([{ requirementId: req.id, workflowId: 'work', args: { __taktAutomation: 'start' } }, { actor: { type: 'agent', role: 'automation:start', harness: 'automation' }, reason: '自动化：自动启动' }])
+  expect(start.mock.calls[0]).toEqual([{ requirementId: req.id, workflowId: 'work', args: { __meshonalAutomation: 'start' } }, { actor: { type: 'agent', role: 'automation:start', harness: 'automation' }, reason: '自动化：自动启动' }])
   await f.stores.runs.create({ runId: 'running', requirementId: req.id, workflowId: 'work', workflowVersion: '1', status: 'running', args: {}, nodes: {}, expansions: [], startedAt: new Date().toISOString() }, { id: 'work', title: '工作', version: '1', stages: [], nodes: [] })
   expect(await f.trigger('start')).toMatchObject({ status: 'skipped', summary: expect.stringContaining('已有运行') })
   await f.save({ ...automation, action: { kind: 'start_workflow', workflowId: 'work', requirementId: 'missing' } })

@@ -126,6 +126,6 @@ export interface KnowledgeSource {
   /** 只返回名字（只写不读）。 */
   knowledgeSecrets(): Promise<string[]>
   putKnowledgeSecret(name: string, value: string): Promise<{ name: string }>
-  /** 旧 takt.config.json 的 knowledge 条目 → kb.json。 */
+  /** 旧 meshonal.config.json 的 knowledge 条目 → kb.json。 */
   migrateKnowledge(dryRun?: boolean): Promise<KnowledgeMigration>
 }

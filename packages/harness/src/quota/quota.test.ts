@@ -19,7 +19,7 @@ afterEach(async () => {
 
 describe('subscription quota collectors', () => {
   it('从 Codex rollout-*.jsonl 0ms 零消耗读取滚动配额窗口', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'takt-quota-codex-'))
+    const dir = await mkdtemp(join(tmpdir(), 'meshonal-quota-codex-'))
     dirs.push(dir)
     const sessDir = join(dir, 'sessions', '2026', '11')
     await mkdir(sessDir, { recursive: true })
@@ -50,7 +50,7 @@ describe('subscription quota collectors', () => {
   })
 
   it('解析 Claude statusline 缓存且在自定义 API 模式下标注 degraded 并剥离 PII', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'takt-quota-claude-'))
+    const dir = await mkdtemp(join(tmpdir(), 'meshonal-quota-claude-'))
     dirs.push(dir)
     const now = new Date('2026-11-28T12:00:00Z')
     const parsed = parseClaudeStatuslineQuota(JSON.stringify({
@@ -84,7 +84,7 @@ describe('subscription quota collectors', () => {
     expect(reconciled.stale).toBe(true)
     expect(reconciled.pools).toHaveLength(2)
 
-    const fast = await collectLocalFastQuotas({ home: join(tmpdir(), 'nonexistent-takt-home'), env: {} })
+    const fast = await collectLocalFastQuotas({ home: join(tmpdir(), 'nonexistent-meshonal-home'), env: {} })
     expect(Array.isArray(fast)).toBe(true)
 
     const withCursor = await collectSubscriptionQuotas({ targets: ['cursor-agent'], allowCliProbe: false })

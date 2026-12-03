@@ -3,7 +3,7 @@ import { ArrowLeft, Ban, CircleX, ShieldAlert } from 'lucide-react'
 import type { EvalCase, EvalRun } from '@meshonal/core'
 import { useAsync } from '../../api'
 import { ErrorState, Meter, Skeleton, StatusBadge } from '../../components/ui'
-import { TaktLoader } from '../../components/takt'
+import { MeshonalLoader } from '../../components/meshonal'
 import { actorName, fmtDate } from '../../lib/format'
 import { Link } from '../../lib/router'
 import { pct, RUN_STATE, shortId, targetKey, targetLabel, variantPair, VERDICT_META } from './labels'
@@ -190,7 +190,7 @@ export function RunDetail({ id }: { id: string }) {
         <Skeleton h={120} />
       ) : running ? (
         <div className="card ev-running">
-          <TaktLoader
+          <MeshonalLoader
             label={
               run.repeats
                 ? `正在隔离环境里回放 ${run.caseIds.length} 个样本 × ${run.variants.length} 个版本 × ${run.repeats} 次，评委盲评`

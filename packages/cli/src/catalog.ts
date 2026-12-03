@@ -85,7 +85,7 @@ export function createRuntimeCatalog(options: {
   const load = options.load ?? loadRuntime
   const validate = options.validate ?? validateRuntime
   const now = options.now ?? Date.now
-  const mtime = options.mtime ?? (async (dir: string) => (await stat(join(dir, 'takt.config.json'))).mtimeMs)
+  const mtime = options.mtime ?? (async (dir: string) => (await stat(join(dir, 'meshonal.config.json'))).mtimeMs)
   const ttl = 60_000
   const probes = new WeakMap<ProjectContext, CacheEntry<HarnessInfo[]>>()
 

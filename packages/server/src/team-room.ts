@@ -95,7 +95,7 @@ export function formatDiscussion(history: TeamMessage[]): string {
 export function teamRoomService(stores: ProjectStores, options: M3Callbacks, hub: TeamHub,
   currentStores: () => Promise<ProjectStores> = async () => stores, source?: TeamChannel) {
   const { executeAs } = commandExecutor(options)
-  const room = teamRoomStore(stores.taktDir)
+  const room = teamRoomStore(stores.meshonalDir)
   const record = (by: TeamHuman, requestId: string, fingerprint: object, message: string,
     respond: (live: ProjectStores, id: string, history: TeamMessage[], interrupted: boolean) => Promise<TeamReply>, turn: TeamTurnOptions = {}) =>
     room.submit(by.id, requestId, fingerprint, message, async (id, history, interrupted) => respond(await currentStores(), id, history, interrupted),
@@ -148,7 +148,7 @@ export function teamRoomRoutes(
 ) {
   const snapshot = async (stores: ProjectStores) => {
     const [messages, nodes, jobs, meta] = await Promise.all([
-      teamRoomStore(stores.taktDir).messages(),
+      teamRoomStore(stores.meshonalDir).messages(),
       hub.teamNodes(stores),
       hub.teamJobs(stores),
       deviceNames ? deviceNames(stores).catch(() => undefined) : Promise.resolve(undefined),

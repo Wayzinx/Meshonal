@@ -34,7 +34,7 @@ export const ENUM_LABEL: Record<string, Record<string, string>> = {
 }
 export const HINT: Record<string, string> = {
   tables: '回车添加；留空表示全部表', schemas: '留空表示全部', chunkTokens: '800 左右适合大多数文档', connection: '存为密钥引用，页面读不到明文',
-  openapi: 'OpenAPI 3 JSON 的 URL，或空间内的文件路径', baseURL: '留空时用 spec 里的 servers', path: '相对空间目录', workspacePath: '留空用本空间的 .takt',
+  openapi: 'OpenAPI 3 JSON 的 URL，或空间内的文件路径', baseURL: '留空时用 spec 里的 servers', path: '相对空间目录', workspacePath: '留空用本空间的 .meshonal',
 }
 export const enumLabel = (kind: string, key: string, v: string) => ENUM_LABEL[`${kind}.${key}`]?.[v] ?? ENUM_LABEL[key]?.[v] ?? v
 

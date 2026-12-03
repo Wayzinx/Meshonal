@@ -147,7 +147,7 @@ export function RequirementHeader({ id, detail: r, status, onChanged }: { id: st
               ) : null}
             </span>
             <span className="req-fact">
-              公共存放区 <span className="mono">.takt/workspaces/{id}/</span>
+              公共存放区 <span className="mono">.meshonal/workspaces/{id}/</span>
             </span>
           </>
         ) : (

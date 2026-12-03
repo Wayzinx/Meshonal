@@ -36,7 +36,7 @@ export async function replaySandbox(deps: EngineDeps, harness: HarnessAdapter, c
 }
 
 export async function preflightIsolation(deps: EngineDeps, harness: HarnessAdapter): Promise<NonNullable<EvalRun['isolation']>> {
-  const cwd = await mkdtemp(join(tmpdir(), 'takt-replay-preflight-'))
+  const cwd = await mkdtemp(join(tmpdir(), 'meshonal-replay-preflight-'))
   let sandbox: Sandbox | undefined
   try {
     const available = await harness.available()

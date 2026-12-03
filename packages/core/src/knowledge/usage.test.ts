@@ -6,7 +6,7 @@ import { initProject } from '../store/project.js'
 import { appendKnowledgeQuery } from './support.js'
 import { knowledgeUsage } from '../../../knowledge/src/usage.js'
 it('七天趋势按库计算引用率，过期查询不计入', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'takt-usage-'))
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-usage-'))
   try {
     const stores = await initProject(root), now = Date.now(), record = { queryId: 'q', at: new Date(now).toISOString(), workflowId: 'wf', nodeId: 'node', text: '规则', bases: [{ id: 'a', version: 1 }, { id: 'b', version: 1 }], top: [{ baseId: 'a', sourceId: 'a', ref: 'a', title: 'a', snippet: '' }, { baseId: 'b', sourceId: 'b', ref: 'b', title: 'b', snippet: '' }], latencyMs: 1, tokens: 0 }
     await appendKnowledgeQuery(stores, record)

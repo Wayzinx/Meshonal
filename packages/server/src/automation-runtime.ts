@@ -38,7 +38,7 @@ export class AutomationRuntime {
     const stores = await this.getStores()
     await new AutomationRecords(stores).recover()
     this.requirements = new Set((await stores.workspaces.listRequirements()).map(r => r.id))
-    try { this.overdue = new Set(JSON.parse(await readFile(join(stores.taktDir, 'automations/overdue.json'), 'utf8')) as string[]) }
+    try { this.overdue = new Set(JSON.parse(await readFile(join(stores.meshonalDir, 'automations/overdue.json'), 'utf8')) as string[]) }
     catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error }
     for (const run of await stores.runs.list()) this.statuses.set(run.runId, this.completionKey(run))
     await this.scan()
@@ -74,8 +74,8 @@ export class AutomationRuntime {
       const limit = timeboxMs(box?.remindAfter) ?? timeboxMs(box?.handbackAfter)
       if (!limit || now.getTime() - Date.parse(item.createdAt) < limit) continue
       this.overdue.add(item.requestId)
-      const file = join(stores.taktDir, 'automations/overdue.json')
-      await systemWrite(stores.projectDir, ['.takt/automations/**'], () => atomicWrite(file, JSON.stringify([...this.overdue])))
+      const file = join(stores.meshonalDir, 'automations/overdue.json')
+      await systemWrite(stores.projectDir, ['.meshonal/automations/**'], () => atomicWrite(file, JSON.stringify([...this.overdue])))
       await this.dispatch({ type: 'attention.overdue', runId: item.runId, requirementId: item.requirementId, nodeId: item.nodeId })
     }
   }
@@ -110,7 +110,7 @@ export class AutomationRuntime {
       const filter = automation.trigger.filter
       if (filter?.workflowIds && !filter.workflowIds.includes(run?.workflowId ?? '')) continue
       if (filter?.requirementIds && !filter.requirementIds.includes(event.requirementId ?? '')) continue
-      if (automation.action.kind === 'start_workflow' && run?.args.__taktAutomation) continue
+      if (automation.action.kind === 'start_workflow' && run?.args.__meshonalAutomation) continue
       void this.execute(automation.id, 'event', event).catch(this.report)
     }
   }
@@ -139,7 +139,7 @@ export class AutomationRuntime {
       const runAction = () => automationAction(stores, automation, record, this.options, lastSuccess)
       // 同一需求的多个自动化不能同时通过“无运行”检查。
       const message = automation.action.kind === 'start_workflow'
-        ? await spaceLock(join(stores.taktDir, 'automations/start'), runAction) : await runAction()
+        ? await spaceLock(join(stores.meshonalDir, 'automations/start'), runAction) : await runAction()
       if (!message) return record
       for (const channelId of [...new Set(automation.notify?.channels ?? [])]) {
         const channel = stores.config.channels!.find(c => c.id === channelId)!

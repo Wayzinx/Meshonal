@@ -12,11 +12,11 @@ type CardData =
 export type FeishuCard = CardData & { scope: FeishuScope }
 
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
-export function feishuActionStore(taktDir: string) {
-  const path = (id: string) => join(taktDir, 'chat', '.feishu-actions', `${id}.json`)
+export function feishuActionStore(meshonalDir: string) {
+  const path = (id: string) => join(meshonalDir, 'chat', '.feishu-actions', `${id}.json`)
   async function issue(id: string, scope: FeishuScope, make: () => Promise<CardData>) {
     const file = path(id)
-    await assertNoSymlinks(taktDir, file)
+    await assertNoSymlinks(meshonalDir, file)
     return spaceLock(file, async () => {
       const existing = await readJsonFile<FeishuCard>(file)
       if (existing) {
@@ -33,7 +33,7 @@ export function feishuActionStore(taktDir: string) {
     async read(id: string, scope: FeishuScope) {
       if (!uuid.test(id)) return
       const file = path(id)
-      await assertNoSymlinks(taktDir, file)
+      await assertNoSymlinks(meshonalDir, file)
       const card = await readJsonFile<FeishuCard>(file)
       if (card?.scope.spaceId === scope.spaceId && card.scope.revision === scope.revision &&
         (card.scope.chatId === undefined || card.scope.chatId === scope.chatId)) return card

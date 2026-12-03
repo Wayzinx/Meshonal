@@ -205,7 +205,7 @@ function SnapshotBlock({ m, runId }: { m: SnapshotManifest; runId: string }) {
       </ul>
       <p className="cp-dir mono faint">
         <HardDrive />
-        .takt/{m.dir}
+        .meshonal/{m.dir}
       </p>
     </div>
   )

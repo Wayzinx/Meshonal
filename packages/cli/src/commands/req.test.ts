@@ -7,7 +7,7 @@ import { initSpace } from '@meshonal/server'
 import { main } from '../index.js'
 const roots: string[] = []
 afterEach(async () => { vi.restoreAllMocks(); for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true }) })
-async function temp() { const dir = await mkdtemp(join(tmpdir(), 'takt-crud-cli-')); roots.push(dir); return dir }
+async function temp() { const dir = await mkdtemp(join(tmpdir(), 'meshonal-crud-cli-')); roots.push(dir); return dir }
 async function cli(args: string[], expected = 0) {
   let output = ''
   const spy = vi.spyOn(process.stdout, 'write').mockImplementation((chunk) => { output += chunk.toString(); return true })

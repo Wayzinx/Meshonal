@@ -8,12 +8,12 @@ import { withFileLock } from '../store/file-lock.js'
 import { readJsonFile, writeFileAtomic } from '../store/fs-utils.js'
 import { matchGlob } from '../util/glob.js'
 
-function rulesFile(taktDir: string): string {
-  return join(taktDir, 'governance', 'rules.json')
+function rulesFile(meshonalDir: string): string {
+  return join(meshonalDir, 'governance', 'rules.json')
 }
 
-export async function listActionRules(taktDir: string, opts: { activeOnly?: boolean; now?: number } = {}): Promise<ActionPolicyRule[]> {
-  const data = await readJsonFile<{ rules: ActionPolicyRule[] }>(rulesFile(taktDir))
+export async function listActionRules(meshonalDir: string, opts: { activeOnly?: boolean; now?: number } = {}): Promise<ActionPolicyRule[]> {
+  const data = await readJsonFile<{ rules: ActionPolicyRule[] }>(rulesFile(meshonalDir))
   const list = Array.isArray(data?.rules) ? data.rules : []
   if (!opts.activeOnly) return list
   const now = opts.now ?? Date.now()
@@ -21,23 +21,23 @@ export async function listActionRules(taktDir: string, opts: { activeOnly?: bool
 }
 
 export async function saveActionRule(
-  taktDir: string,
+  meshonalDir: string,
   input: Omit<ActionPolicyRule, 'id' | 'createdAt' | 'revokedAt'>,
 ): Promise<ActionPolicyRule> {
-  const file = rulesFile(taktDir)
-  await mkdir(join(taktDir, 'governance'), { recursive: true })
+  const file = rulesFile(meshonalDir)
+  await mkdir(join(meshonalDir, 'governance'), { recursive: true })
   return withFileLock(file, async () => {
-    const existing = await listActionRules(taktDir)
+    const existing = await listActionRules(meshonalDir)
     const rule: ActionPolicyRule = { ...input, id: `rule_${randomUUID().slice(0, 10)}`, createdAt: new Date().toISOString() }
     await writeFileAtomic(file, `${JSON.stringify({ rules: [...existing, rule] }, null, 2)}\n`)
     return rule
   })
 }
 
-export async function revokeActionRule(taktDir: string, ruleId: string, owner: { spaceId: string; memberId: string }): Promise<ActionPolicyRule | undefined> {
-  const file = rulesFile(taktDir)
+export async function revokeActionRule(meshonalDir: string, ruleId: string, owner: { spaceId: string; memberId: string }): Promise<ActionPolicyRule | undefined> {
+  const file = rulesFile(meshonalDir)
   return withFileLock(file, async () => {
-    const existing = await listActionRules(taktDir)
+    const existing = await listActionRules(meshonalDir)
     const target = existing.find(r => r.id === ruleId && r.spaceId === owner.spaceId && r.memberId === owner.memberId)
     if (!target) return undefined
     target.revokedAt = new Date().toISOString()
@@ -70,7 +70,7 @@ export interface GatewayAuthResult {
  * 3) 个人账号归因：personal_required 严格 fail-closed，绝不偷偷借用他人或 Owner 凭据。
  */
 export async function authorizeConnectionAction(input: {
-  taktDir: string
+  meshonalDir: string
   spaceId: string
   connection: ExternalConnectionConfig
   responsibleUser: string
@@ -96,7 +96,7 @@ export async function authorizeConnectionAction(input: {
   let effectiveDecision: 'allow' | 'ask' | 'deny' = basePolicy
   let matchedRuleId: string | undefined
   if (basePolicy === 'ask') {
-    const activeRules = await listActionRules(input.taktDir, { activeOnly: true })
+    const activeRules = await listActionRules(input.meshonalDir, { activeOnly: true })
     const matches = activeRules.filter(
       (r) =>
         r.spaceId === input.spaceId &&

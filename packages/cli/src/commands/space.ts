@@ -25,7 +25,7 @@ export async function runSpaceCommand(cli: ParsedCli): Promise<number> {
       expectPositionals(`space ${sub}`, rest, 1)
       if (!options.spaces) throw new UsageError('空间管理需要 --spaces <根目录>')
       const deps = { spacesDir: resolve(options.spaces) }, reason = options.reason ?? `CLI space ${sub}`
-      const author: Actor = { type: 'human', id: process.env.TAKT_USER ?? process.env.USER ?? 'cli' }
+      const author: Actor = { type: 'human', id: process.env.MESHONAL_USER ?? process.env.USER ?? 'cli' }
       if (sub === 'new') {
         if (!options.name) throw new UsageError('space new 需要 --name <名称>')
         const parts = (extra.parts ?? '').split(',').filter(Boolean) as Array<'agents' | 'skills' | 'workflows' | 'knowledge' | 'models' | 'members'>
@@ -176,7 +176,7 @@ export async function runSpaceServer(options: import('./serve.js').ServeOptions)
       },
     })
     if (options.json) printer.data({ url: server.url, spacesDir: options.spaces })
-    else printer.text(`${printer.colors.green('✔')} takt 已启动：${server.url}  ${options.spaces}`)
+    else printer.text(`${printer.colors.green('✔')} meshonal 已启动：${server.url}  ${options.spaces}`)
     await new Promise<void>((done) => {
       const stop = () => { process.off('SIGINT', stop); process.off('SIGTERM', stop); done() }
       process.on('SIGINT', stop); process.on('SIGTERM', stop)

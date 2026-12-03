@@ -9,7 +9,7 @@
 ### 1.1 一句话定位
 
 **Meshonal 是一条“按节拍走”的 AI 软件交付流水线。**
-“Takt”取自精益生产的节拍概念——每一站按规范产出，过了确定性门禁才流向下一站。Meshonal 的目标不是造一个“更聪明的通用编码 Agent”，而是打造一套**规范、可度量、可追溯、可审计、人只在例外处介入**的工程化多 Agent 交付系统。
+“节拍”取自精益生产的节拍概念——每一站按规范产出，过了确定性门禁才流向下一站。Meshonal 的目标不是造一个“更聪明的通用编码 Agent”，而是打造一套**规范、可度量、可追溯、可审计、人只在例外处介入**的工程化多 Agent 交付系统。
 
 ### 1.2 要解决的七大工程痛点
 
@@ -58,7 +58,7 @@
 flowchart TB
   subgraph Surface["1. 交互入口与外部渠道层"]
     WEB["Web 控制台\nReact 19 + React Flow + Generative UI"]
-    CLI["takt CLI\ninit / req / ws / run / eval / kb / serve / link"]
+    CLI["meshonal CLI\ninit / req / ws / run / eval / kb / serve / link"]
     IM["团队消息与协作渠道\n飞书 WebSocket·卡片 / 个人微信 / GitHub Issue / Webhook"]
     CRON["自动化调度\nCron 定时触发与巡检"]
   end
@@ -126,7 +126,7 @@ flowchart LR
   WFSRC["@meshonal/workflow-source\nTS AST双向解析·最小文本编辑·校验"]
   SANDBOX["@meshonal/sandbox\nlocal/bwrap/docker沙箱·Repo/Worktree·Skills"]
   SERVER["@meshonal/server\nHTTP/SSE服务·多空间·Team Hub·IM渠道·自动化"]
-  CLI["@meshonal/cli\ntakt命令行·总装配·Worker/Link运行时"]
+  CLI["@meshonal/cli\nmeshonal命令行·总装配·Worker/Link运行时"]
   WEB["@meshonal/web\nReact 19控制台·React Flow画布·可视化块"]
 
   HARNESS --> CORE
@@ -158,28 +158,28 @@ flowchart LR
 | **`@meshonal/cli`** | `packages/cli` | `meshonal` 全量命令入口、环境诊断 `doctor`、依赖装配、远端 `meshonal worker` / `meshonal link` 及零依赖单文件 `meshonal-link.mjs` | 汇聚上述全部后端包 + `tsx` |
 | **`@meshonal/web`** | `packages/web` | 节拍控制室 SPA：双模式侧栏（Solo / 空间）、总览简报、需求详情与群聊、运行 DAG 与时间泳道、协同画布、知识库、统一评测、设备池、自动化、设置与搭配矩阵 | `react 19`、`react-dom`、`@xyflow/react`、`lucide-react`、`@fontsource/ibm-plex-*`（core 仅类型） |
 
-### 2.3 文件优先存储布局（项目空间与 `.takt/`）
+### 2.3 文件优先存储布局（项目空间与 `.meshonal/`）
 
 ```text
 <spaces-root>/
   .steward/<userId>/                # 个人 Solo 管家数据（threads/ proposals/ risks.json prefs.json profile.md traces/）
   .shared/knowledge/<kbId>/         # 跨空间共享知识库
   <space>/                          # 单个项目空间（推荐本身即为 git 仓库）
-    takt.config.json                # 空间配置：成员/职责、仓库、Harness/Provider/模型路由、沙箱、预算、自动化
+    meshonal.config.json                # 空间配置：成员/职责、仓库、Harness/Provider/模型路由、沙箱、预算、自动化
     agents/<role>.md                # 角色档案（frontmatter + 行为准则 + writeScope + 默认 harness/model）
     workflows/<id>.workflow.ts      # 唯一事实源工作流代码（配旁路 <id>.layout.json）
     skills/<skill>/                 # 空间技能库（含可选 evals/ 触发与增益评测）
     knowledge/<kbId>/               # 知识库配置 kb.json、上传文档/Wiki、评测集 evals/
-    requirements/<REQ-ID>/          # 需求级公共存放区（单项目布局在 .takt/workspaces/<REQ-ID>/）
+    requirements/<REQ-ID>/          # 需求级公共存放区（单项目布局在 .meshonal/workspaces/<REQ-ID>/）
       requirement.json              # 需求元数据与外部链接（Meego / Jira / 飞书）
       manifest.json                 # 产物清单：版本号、sha256、溯源、kind、final 标记、traceIds
       comments.jsonl                # 产物评论与讨论
       lead-notes.md                 # Lead Agent 维护的跨回合备忘
       inputs/ spec/ design/ test-plan/ cases/ scripts/ tasks/ evidence/ reviews/ reports/ decisions/
-    .takt/
+    .meshonal/
       objects/<sha256>              # 内容寻址对象存储（历史产物版本、截图证据、大文件）
       repos/<repoId>/               # 绑定代码仓库的本地镜像
-      worktrees/<runId>/<nodeId>/   # 按任务隔离的 git worktree（分支 takt/<run>/<node>）
+      worktrees/<runId>/<nodeId>/   # 按任务隔离的 git worktree（分支 meshonal/<run>/<node>）
       runs/<RUN-ID>/
         state.json                  # RunState（节点状态、预算、路由决策、worktree 引用）
         workflow.snapshot.json      # 启动时冻结的 Workflow 快照
@@ -353,7 +353,7 @@ flowchart TB
 
 ```mermaid
 flowchart TB
-  USER["团队成员\nWeb 控制台 / 飞书群 / 个人微信 / GitHub Issue"] --> ENTRY["Server 网关 & 身份鉴权\nX-Takt-User / RBAC owner·member·viewer"]
+  USER["团队成员\nWeb 控制台 / 飞书群 / 个人微信 / GitHub Issue"] --> ENTRY["Server 网关 & 身份鉴权\nX-Meshonal-User / RBAC owner·member·viewer"]
 
   ENTRY --> STEW["管家 Agent Steward\n工具 = 统一命令注册表 + 只读感知 + 设备池 + show 可视化块"]
   STEW -->|"只读回答"| UI["<=3句结论 + 服务端校验/预设展开的 StewardBlock\n(读数 / 交付泳道 / 风险 / 待办)"]
@@ -487,7 +487,7 @@ flowchart LR
 | **后端 HTTP / 实时推送** | 纯 Node 原生 `node:http` + 自研轻量前缀路由器 + 原生 SSE (`text/event-stream`) | `@meshonal/server` 全部 API、多空间前缀分发、静态资源托管、实时事件流与心跳保活 | **零 Web 框架依赖**（无 Express/Fastify/Koa），启动快、包体极小、完全掌控流式连接与安全头 |
 | **Schema 与数据格式** | `ajv ^8.20` (JSON Schema draft 2020-12) + `yaml ^2.9` | 节点严格结构化输出校验、命令参数校验、角色档案 Markdown frontmatter 与配置解析 | Ajv 是业界最完备的 JSON Schema 校验器，配合自研严格化变换满足 OpenAI/Anthropic 原生约束 |
 | **工作流 AST 协同引擎** | TypeScript Compiler API (`typescript`) | `@meshonal/workflow-source` 解析 `.workflow.ts` 受限子集、精确定位源码范围并做最小文本替换 | 复用官方编译器 AST 能力，避免正则脆弱性，不重打全文件，保留人类注释和任意 TS 表达式 |
-| **存储与审计日志** | 本地文件系统（JSON / JSONL）+ 内容寻址对象存储（SHA-256）+ 文件锁 & 原子重命名 + 256MB LRU 增量 Tail 缓存 | `.takt/` 全套持久化、防篡改哈希链 `events.jsonl`、gzip 事件归档压缩、质量链 | 文件即事实源，天然适配 Git 与 CLI；通过文件签名（inode/size/mtime）增量读和 LRU 缓存解决大日志并发读性能 |
+| **存储与审计日志** | 本地文件系统（JSON / JSONL）+ 内容寻址对象存储（SHA-256）+ 文件锁 & 原子重命名 + 256MB LRU 增量 Tail 缓存 | `.meshonal/` 全套持久化、防篡改哈希链 `events.jsonl`、gzip 事件归档压缩、质量链 | 文件即事实源，天然适配 Git 与 CLI；通过文件签名（inode/size/mtime）增量读和 LRU 缓存解决大日志并发读性能 |
 | **沙箱与代码隔离** | 三档可插拔 `SandboxProvider`（`local` / Linux `bubblewrap` / `docker`）+ Git 镜像仓 + `git worktree` + macOS `sandbox-exec` | 任务级代码隔离、只读挂载快照与知识库、网络策略限制、worktree 叠层继承与环境 bootstrap | 兼顾本地开发零门槛（无需强制装 Docker）与云端 Linux 生产多任务强隔离 |
 | **AI 执行层与协议** | 自研多适配器层（CLI 流解析 + 纯 Node ACP v1 JSON-RPC + Native 轻量循环）+ 进程内 `node:http` 协议桥 | 接入 12+ CLI/ACP Agent、任意自定义 CLI 与国内外主流 OpenAI/Anthropic 兼容 API | 不绑死任一 SDK（不引入重型 LangChain/LlamaIndex），对流式事件、工具调用、思考链和密钥脱敏具备 100% 掌控力 |
 | **知识检索与向量** | `ripgrep` (`rg`) + 本地倒排 BM25 + Float32 本地向量暴力余弦 + RRF 融合 + 只读 SQL 守卫 | `@meshonal/knowledge` 6 类知识源检索与召回评测 | 十万级文本块以内本地 Float32 余弦检索性能足够且**零原生二进制/外部向量库依赖**，保持单机开箱即用 |
@@ -529,7 +529,7 @@ flowchart LR
 
 Meshonal 在演进中广泛吸收了开源生态与一线工程实践的精华，并全部内化为统一架构：
 
-- **精益生产 Takt 理念**：按节拍流转、门禁准入、控制台“节拍控制室”视觉母题。
+- **精益生产节拍理念**：按节拍流转、门禁准入、控制台“节拍控制室”视觉母题。
 - **Metis**：按改动形状 T0–T3 分档、运行时强制禁止作者自审、失败指纹抑制空转、带对照组与守卫的自学习软层。
 - **OpenBitFun**：评审记录与修订分离、正交状态（阶段/结论/覆盖/新鲜度）、问题延续观察与人工处置分离、缓存友好 Prompt 拼接、动效静态审计。
 - **秘秘 Mimi & intelligence-ui**：管家生成式领域组件块（`StewardBlock`）、服务端校验与真实数据预设展开、从“长文回复”转向“可点击的决策界面”。

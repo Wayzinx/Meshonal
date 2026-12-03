@@ -16,7 +16,7 @@ afterEach(async () => {
 
 describe('steward handover & dream', () => {
   it('上下文占比达到阈值时触发无损换班、写入锚点并切片后续历史', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'takt-handover-'))
+    const dir = await mkdtemp(join(tmpdir(), 'meshonal-handover-'))
     dirs.push(dir)
     const store = new StewardStore(dir)
     const thread = await store.createThread('首轮讨论', '2026-11-28T10:00:00Z')
@@ -84,13 +84,13 @@ describe('steward handover & dream', () => {
   })
 
   it('夜间 Dream 过滤不安全经验、仅只读盘点 worktree 异常且无新活动时零消耗跳过', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'takt-dream-'))
+    const dir = await mkdtemp(join(tmpdir(), 'meshonal-dream-'))
     dirs.push(dir)
     const stores = await initProject(join(dir, 'space'))
-    const store = new StewardStore(join(stores.taktDir, 'space-steward'))
+    const store = new StewardStore(join(stores.meshonalDir, 'space-steward'))
     await writeStewardMemoryFile(store, 'instructions', '- 保留中文注释\n- 保留中文注释\n')
     for (let i = 1; i <= 5; i++) {
-      await mkdir(join(stores.taktDir, 'worktrees', `wt-${i}`), { recursive: true })
+      await mkdir(join(stores.meshonalDir, 'worktrees', `wt-${i}`), { recursive: true })
     }
 
     const first = await runStewardDream({
@@ -130,7 +130,7 @@ describe('steward handover & dream', () => {
   })
 
   it('Lead 备忘超限时自动压缩并保留内容', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'takt-lead-ho-'))
+    const dir = await mkdtemp(join(tmpdir(), 'meshonal-lead-ho-'))
     dirs.push(dir)
     const stores = await initProject(dir)
     await stores.workspaces.createRequirement({ id: 'REQ-1', title: '测试需求', createdAt: '2026-11-28T00:00:00Z', status: 'active' })

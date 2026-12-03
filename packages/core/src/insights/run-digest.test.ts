@@ -10,7 +10,7 @@ const roots: string[] = []
 afterEach(async () => { await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true }))) })
 
 it('运行摘要按事件文件与运行状态缓存：没变不重算，追加事件或状态变了就重算，并发只算一次', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'takt-run-digest-'))
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-run-digest-'))
   roots.push(root)
   const stores = await initProject(root)
   const state = { runId: 'run-digest', requirementId: 'REQ-001', workflowId: 'w', status: 'succeeded', nodes: {} } as unknown as RunState

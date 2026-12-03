@@ -7,10 +7,10 @@ Meshonal 的最小示例：需求 → spec → 系分 → 测分 → 对齐 → 
 ## 它是什么
 
 - `src/greet.js`：`greet(name)` 返回 `Hello, <name>!`。**缺陷**：空字符串应返回 `Hello, stranger!`，现在返回 `Hello, !`。
-- `tests/run-cases.mjs`：用例执行器。读 `$TAKT_WORKSPACE/cases/*.json`，逐条**真实调用** `greet`，把输入、期望、实际写到 `evidence/<id>/result.json`，汇总写 `evidence/summary.json`；有失败时退出码非 0。
+- `tests/run-cases.mjs`：用例执行器。读 `$MESHONAL_WORKSPACE/cases/*.json`，逐条**真实调用** `greet`，把输入、期望、实际写到 `evidence/<id>/result.json`，汇总写 `evidence/summary.json`；有失败时退出码非 0。
 - `fixtures/`：`prd.md`（演示物料）、`greet.buggy.js`（缺陷版本）、`greet.fixed.js`（修复版本）。
-- `.takt/agents/`、`.takt/workflows/sdlc.workflow.ts`：角色文件来自仓库 `templates/`；workflow 示例另含异步用例执行、判决注入和逐条证据登记，根模板待单独同步。
-- `.takt/mock.json`：MockScript，覆盖 sdlc 的每个 agent / judge / planner / rubric 调用；`fix-code` 把修复后的 `src/greet.js` 写回。
+- `.meshonal/agents/`、`.meshonal/workflows/sdlc.workflow.ts`：角色文件来自仓库 `templates/`；workflow 示例另含异步用例执行、判决注入和逐条证据登记，根模板待单独同步。
+- `.meshonal/mock.json`：MockScript，覆盖 sdlc 的每个 agent / judge / planner / rubric 调用；`fix-code` 把修复后的 `src/greet.js` 写回。
 - `docs/wiki/greeting.md`：问候语规范知识页（`business` intent，供系分按问候语和空名字规则检索）。
 
 ## 怎么跑
@@ -23,7 +23,7 @@ npm run demo
 
 等价于 `bash examples/hello-delivery/demo.sh`。脚本会：
 
-1. 清理 `.takt/workspaces`、`.takt/runs`、`.takt/objects`、`.takt/attention.jsonl`；
+1. 清理 `.meshonal/workspaces`、`.meshonal/runs`、`.meshonal/objects`、`.meshonal/attention.jsonl`；
 2. 从 `fixtures/greet.buggy.js` 恢复 `src/greet.js` 的缺陷版本（可重复运行）；
 3. `meshonal req new "问候语支持空名字"`；
 4. `meshonal ws put REQ-001 inputs/prd.md fixtures/prd.md --kind input`；
@@ -31,9 +31,9 @@ npm run demo
 6. `meshonal audit verify <runId>`，并校验运行 succeeded、Loop 迭代 2 轮、判决 1 条且路由到 `fix-code`；
 7. `meshonal status`。
 
-脚本退出时会把 `src/greet.js` 恢复成缺陷版本，但 `.takt/` 里的运行证据保留。
+脚本退出时会把 `src/greet.js` 恢复成缺陷版本，但 `.meshonal/` 里的运行证据保留。
 
-如果把示例复制到仓库外的独立项目，项目中必须有可解析的 `@meshonal/core` 依赖，因为 `.takt/workflows/sdlc.workflow.ts` 会导入它；仅复制示例文件不足以加载 workflow。
+如果把示例复制到仓库外的独立项目，项目中必须有可解析的 `@meshonal/core` 依赖，因为 `.meshonal/workflows/sdlc.workflow.ts` 会导入它；仅复制示例文件不足以加载 workflow。
 
 ## 执行边界
 
@@ -54,7 +54,7 @@ Mock 模拟 agent 决策和代码修改，用例执行器实际调用产品函�
 
 ```bash
 cd examples/hello-delivery
-TAKT_WORKSPACE=.takt/workspaces/REQ-001 node tests/run-cases.mjs
+MESHONAL_WORKSPACE=.meshonal/workspaces/REQ-001 node tests/run-cases.mjs
 ```
 
 注意：demo 退出时已恢复缺陷源码，因此此命令会重新得到 `TC-GREET-002` 失败，并覆盖存放区中的最新用例证据。若要单独验证修复版本，先执行 `cp fixtures/greet.fixed.js src/greet.js`，验证后用 `cp fixtures/greet.buggy.js src/greet.js` 恢复示例。

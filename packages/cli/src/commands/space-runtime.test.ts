@@ -15,10 +15,10 @@ async function space(dir: string) {
   stores.config.workflows = []
   stores.config.lead = { harness: { harness: 'mock' } }
   stores.config.roles = { dev: { harness: 'mock' } }
-  await writeFile(join(dir, 'takt.config.json'), JSON.stringify(stores.config))
+  await writeFile(join(dir, 'meshonal.config.json'), JSON.stringify(stores.config))
   await writeFile(join(dir, 'package.json'), '{"type":"module"}')
   await writeFile(join(stores.paths.agents, 'dev.md'), '---\nrole: dev\n---\n开发角色')
-  await writeFile(join(stores.taktDir, 'mock.json'), JSON.stringify({ steps: [
+  await writeFile(join(stores.meshonalDir, 'mock.json'), JSON.stringify({ steps: [
     { match: { role: 'dev' }, finalText: 'old-task' },
     { match: { role: 'lead' }, structured: { reply: 'mock-lead', actions: [] } },
   ] }))
@@ -26,7 +26,7 @@ async function space(dir: string) {
 }
 
 async function fixture() {
-  const dir = await mkdtemp(join(tmpdir(), 'takt-spaces-runtime-')); dirs.push(dir)
+  const dir = await mkdtemp(join(tmpdir(), 'meshonal-spaces-runtime-')); dirs.push(dir)
   const stores = await space(join(dir, 'first'))
   return { dir, stores }
 }
@@ -41,7 +41,7 @@ async function serve(spacesDir: string) {
   const port = (reservation.address() as AddressInfo).port
   await new Promise<void>(resolve => reservation.close(() => resolve()))
   const child = spawn(process.execPath, ['--import', 'tsx', resolve('packages/cli/src/index.ts'), 'serve', '--spaces', spacesDir, '--port', String(port), '--json'], {
-    stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, TAKT_SECRETS_FILE: join(spacesDir, 'private/secrets.json') },
+    stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, MESHONAL_SECRETS_FILE: join(spacesDir, 'private/secrets.json') },
   })
   let output = '', errors = '', url = ''
   child.stdout.on('data', chunk => { output += String(chunk) })
@@ -104,7 +104,7 @@ it('多空间：在途节点保留旧适配器，后续节点用更新后的适�
     const timer = setInterval(() => { if (fs.existsSync(${JSON.stringify(released)})) { clearInterval(timer); clearTimeout(timeout); console.log('old-result') } }, 20);`)
   stores.config.harnesses = [old]
   stores.config.roles = { dev: { harness: old.id } }
-  await writeFile(join(stores.projectDir, 'takt.config.json'), JSON.stringify(stores.config))
+  await writeFile(join(stores.projectDir, 'meshonal.config.json'), JSON.stringify(stores.config))
   const workflow: WorkflowDefinition = { id: 'hot', title: 'hot', version: '1', stages: [], nodes: [
     { id: 'first', kind: 'agent', title: 'first', role: 'dev', prompt: 'first' },
     { id: 'second', kind: 'agent', title: 'second', role: 'dev', prompt: 'second', needs: ['first'] },

@@ -62,7 +62,7 @@ export interface EvalRegressionGateResult {
   warnings: string[]
 }
 
-const eventsFile = (taktDir: string) => join(taktDir, 'evals', 'change-events.json')
+const eventsFile = (meshonalDir: string) => join(meshonalDir, 'evals', 'change-events.json')
 const MAX_CHANGE_EVENTS = 50
 
 /** 发现绑定到指定变更目标的基准套件：同时支持显式 manifest.bindings 与目录命名约定。 */
@@ -71,7 +71,7 @@ export async function discoverBoundSuites(
   targetKind: 'skill' | 'workflow' | 'role' | 'steward',
   targetId: string,
 ): Promise<BoundSuiteMatch[]> {
-  const suitesDir = join(stores.taktDir, 'evals', 'suites')
+  const suitesDir = join(stores.meshonalDir, 'evals', 'suites')
   const matched = new Map<string, BoundSuiteMatch>()
 
   let dirs: Array<{ name: string; isDirectory(): boolean }> = []
@@ -167,9 +167,9 @@ export function evaluateRegressionGate(
   return { passed: warnings.length === 0, verdict, regressionCount, passPowK, baselinePassPowK, warnings }
 }
 
-export async function listChangeEvents(taktDir: string): Promise<EvalChangeEvent[]> {
+export async function listChangeEvents(meshonalDir: string): Promise<EvalChangeEvent[]> {
   try {
-    const parsed = JSON.parse(await readFile(eventsFile(taktDir), 'utf8')) as EvalChangeEvent[]
+    const parsed = JSON.parse(await readFile(eventsFile(meshonalDir), 'utf8')) as EvalChangeEvent[]
     return Array.isArray(parsed) ? parsed : []
   } catch (error) {
     if (isEnoent(error)) return []
@@ -178,35 +178,35 @@ export async function listChangeEvents(taktDir: string): Promise<EvalChangeEvent
 }
 
 export async function recordChangeEvent(
-  taktDir: string,
+  meshonalDir: string,
   input: Omit<EvalChangeEvent, 'id' | 'at'>,
 ): Promise<EvalChangeEvent> {
-  const events = await listChangeEvents(taktDir)
+  const events = await listChangeEvents(meshonalDir)
   const created: EvalChangeEvent = {
     ...input,
     id: `chg-${randomUUID().slice(0, 8)}`,
     at: new Date().toISOString(),
   }
   const next = [created, ...events].slice(0, MAX_CHANGE_EVENTS)
-  const file = eventsFile(taktDir)
+  const file = eventsFile(meshonalDir)
   await mkdir(dirname(file), { recursive: true })
   await writeFileAtomic(file, `${JSON.stringify(next, null, 2)}\n`)
   return created
 }
 
 export async function updateChangeEventSuite(
-  taktDir: string,
+  meshonalDir: string,
   eventId: string,
   suiteId: string,
   patch: Partial<EvalChangeMatchedSuite>,
 ): Promise<EvalChangeEvent | undefined> {
-  const events = await listChangeEvents(taktDir)
+  const events = await listChangeEvents(meshonalDir)
   const event = events.find((e) => e.id === eventId)
   if (!event) return undefined
   const target = event.matchedSuites.find((s) => s.suiteId === suiteId)
   if (!target) return undefined
   Object.assign(target, patch)
-  const file = eventsFile(taktDir)
+  const file = eventsFile(meshonalDir)
   await mkdir(dirname(file), { recursive: true })
   await writeFileAtomic(file, `${JSON.stringify(events, null, 2)}\n`)
   return event

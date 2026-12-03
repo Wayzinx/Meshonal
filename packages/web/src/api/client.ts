@@ -82,7 +82,7 @@ export function createHttpSource(base = '/api', space?: string): DataSource {
   // 同一地址正在请求时直接共用：运行页一打开，十来个组件各自要 /project、运行详情，重复请求会在服务端排队
   const inflight = new Map<string, Promise<unknown>>()
   const get = <T,>(path: string): Promise<T> => {
-    const key = JSON.stringify([scoped(path), identity(path)['x-takt-user']])
+    const key = JSON.stringify([scoped(path), identity(path)['x-meshonal-user']])
     const pending = inflight.get(key)
     if (pending) return pending as Promise<T>
     const request = req<T>('GET', path).finally(() => inflight.delete(key))
@@ -135,7 +135,7 @@ export function createHttpSource(base = '/api', space?: string): DataSource {
     runtimeQuota: (sync, signal) => req('GET', `/space/runtime/quota${sync ? '?sync=1' : ''}`, undefined, signal),
     refreshRuntimeQuota: (signal) => req('POST', '/space/runtime/quota/refresh', {}, signal),
     revokeDevice: async (nodeId, signal) => { await req('DELETE', `/space/devices/${enc(nodeId)}`, undefined, signal) },
-    // 服务端成员接口接受数组 + x-takt-reason 头，或 { members, reason }；用 body 形式，避免非 ASCII 原因放进请求头
+    // 服务端成员接口接受数组 + x-meshonal-reason 头，或 { members, reason }；用 body 形式，避免非 ASCII 原因放进请求头
     setMembers: (members, reason) => req('PUT', '/space/members', { members, reason }),
     addRepo: (repo, reason) => req('POST', '/space/repos', { ...repo, reason }),
     updateRepo: (repoId, patch, reason) => req('PATCH', `/space/repos/${enc(repoId)}`, { ...patch, reason }),
@@ -237,7 +237,7 @@ export function stream<T>(url: string, on: (v: T) => void, named?: Record<string
 
 /**
  * 真实 API 是否可达（单次，timeoutMs 超时）。服务端回了 4xx 的 JSON 错误（例如还没有空间）也算连上了：页面自己报具体原因；
- * 网络错误、超时、5xx、不是 takt 的响应才算没连上。
+ * 网络错误、超时、5xx、不是 meshonal 的响应才算没连上。
  */
 export async function probeApi(base = '/api', timeoutMs = 1500): Promise<boolean> {
   const ctrl = new AbortController()

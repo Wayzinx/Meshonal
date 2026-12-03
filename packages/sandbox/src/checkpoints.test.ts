@@ -12,7 +12,7 @@ afterEach(async () => {
 
 describe('docs/design/40 Hidden Git Refs 原子检查点与 Worktree 端口段/Teardown', () => {
   it('Hidden Git Refs 捕获并回退工作区改动且不污染分支 git log', async () => {
-    const repo = await mkdtemp(join(tmpdir(), 'takt-ckpt-'))
+    const repo = await mkdtemp(join(tmpdir(), 'meshonal-ckpt-'))
     dirs.push(repo)
     const git = (...args: string[]) => execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8' }).trim()
     git('init')
@@ -28,7 +28,7 @@ describe('docs/design/40 Hidden Git Refs 原子检查点与 Worktree 端口段/T
     await writeFile(join(repo, 'app.ts'), 'export const v = 2\n')
     await writeFile(join(repo, 'draft.txt'), 'before-node\n')
     const pre = await captureHiddenCheckpoint({ worktreePath: repo, runId: 'run-1', nodeId: 'dev', phase: 'pre' })
-    expect(pre.ref).toBe('refs/takt/checkpoints/run-1/dev/pre')
+    expect(pre.ref).toBe('refs/meshonal/checkpoints/run-1/dev/pre')
     // 业务分支 HEAD 和提交数完全未受污染
     expect(git('rev-parse', 'HEAD')).toBe(headBefore)
     expect(git('rev-list', '--count', 'HEAD')).toBe(logCountBefore)
@@ -65,7 +65,7 @@ describe('docs/design/40 Hidden Git Refs 原子检查点与 Worktree 端口段/T
     releaseWorktreePorts('web-app', 'wt-2')
     releaseWorktreePorts('web-app', 'wt-3')
 
-    const dir = await mkdtemp(join(tmpdir(), 'takt-td-'))
+    const dir = await mkdtemp(join(tmpdir(), 'meshonal-td-'))
     dirs.push(dir)
     const td = await runWorktreeTeardown(repoCfg, dir)
     expect(td?.ok).toBe(true)

@@ -2,7 +2,7 @@ import { copyFile, mkdir, mkdtemp, readFile, rm, open } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { setTimeout } from 'node:timers/promises'
-import type { Actor, TaktConfig, KnowledgeHit } from '../types.js'
+import type { Actor, MeshonalConfig, KnowledgeHit } from '../types.js'
 import type { KnowledgeCaller, ProjectStores } from '../interfaces.js'
 import { FsEventStore } from '../store/fs-events.js'
 import { withLock } from '../store/locks.js'
@@ -36,8 +36,8 @@ export interface KnowledgeQueryRecord extends KnowledgeCaller {
   refs?: string[]
 }
 export async function readKnowledgeQueries(stores: ProjectStores): Promise<KnowledgeQueryRecord[]> {
-  const file = join(stores.taktDir, 'knowledge/queries.jsonl')
-  await assertNoSymlinks(stores.taktDir, file)
+  const file = join(stores.meshonalDir, 'knowledge/queries.jsonl')
+  await assertNoSymlinks(stores.meshonalDir, file)
   let content: string
   try {
     content = await readFile(file, 'utf8')
@@ -57,8 +57,8 @@ export async function readKnowledgeQueries(stores: ProjectStores): Promise<Knowl
   })
 }
 export const appendKnowledgeQuery = async (stores: ProjectStores, record: KnowledgeQueryRecord) => {
-  const file = join(stores.taktDir, 'knowledge/queries.jsonl')
-  await assertNoSymlinks(stores.taktDir, file)
+  const file = join(stores.meshonalDir, 'knowledge/queries.jsonl')
+  await assertNoSymlinks(stores.meshonalDir, file)
   await appendLine(
     file,
     JSON.stringify({
@@ -81,16 +81,16 @@ export const appendKnowledgeQuery = async (stores: ProjectStores, record: Knowle
 export { withFileLock as knowledgeFileLock } from '../store/file-lock.js'
 import { withFileLock as knowledgeFileLock } from '../store/file-lock.js'
 export async function auditKnowledge(
-  stores: Pick<ProjectStores, 'taktDir'>,
+  stores: Pick<ProjectStores, 'meshonalDir'>,
   actor: Actor,
   reason: string,
   message: string,
   filename = 'space-events.jsonl',
 ): Promise<void> {
   if (!reason?.trim()) throw new Error('写操作必须提供 reason，请填写修改原因')
-  await knowledgeFileLock(join(stores.taktDir, filename), async () => {
-    const scratch = await mkdtemp(join(tmpdir(), 'takt-kb-audit-'))
-    const file = join(stores.taktDir, filename),
+  await knowledgeFileLock(join(stores.meshonalDir, filename), async () => {
+    const scratch = await mkdtemp(join(tmpdir(), 'meshonal-kb-audit-'))
+    const file = join(stores.meshonalDir, filename),
       target = join(scratch, 'runs/space/events.jsonl')
     try {
       await mkdir(dirname(target), { recursive: true })
@@ -117,11 +117,11 @@ export async function changeKnowledgeConfig(
   actor: Actor,
   reason: string,
   message: string,
-  change: (config: TaktConfig) => void,
+  change: (config: MeshonalConfig) => void,
 ): Promise<void> {
-  const file = join(stores.projectDir, 'takt.config.json')
+  const file = join(stores.projectDir, 'meshonal.config.json')
   await knowledgeFileLock(file, async () => {
-    const config = (await readJsonFile<TaktConfig>(file)) ?? structuredClone(stores.config)
+    const config = (await readJsonFile<MeshonalConfig>(file)) ?? structuredClone(stores.config)
     change(config)
     await auditKnowledge(stores, actor, reason, message)
     await writeFileAtomic(file, JSON.stringify(config, null, 2) + '\n')

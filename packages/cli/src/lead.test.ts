@@ -19,17 +19,17 @@ afterEach(async () => {
   await Promise.all(children.splice(0).map(async (child) => { if (child.exitCode === null) { const done = new Promise<void>((resolve) => child.once('exit', () => resolve())); child.kill('SIGTERM'); await done } }))
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })))
 })
-async function temp() { const root = await mkdtemp(join(tmpdir(), 'takt-cli-lead-')); roots.push(root); return root }
+async function temp() { const root = await mkdtemp(join(tmpdir(), 'meshonal-cli-lead-')); roots.push(root); return root }
 async function fixture(steps: unknown[], root?: string) {
   const stores = await initProject(root ?? await temp())
   stores.config.workflows = []
   stores.config.lead = { harness: { harness: 'mock' }, progressUpdates: true }
   stores.config.members = [{ id: 'alice', name: 'Alice', role: 'owner' }]
-  await writeFile(join(stores.projectDir, 'takt.config.json'), JSON.stringify(stores.config))
+  await writeFile(join(stores.projectDir, 'meshonal.config.json'), JSON.stringify(stores.config))
   await writeFile(join(stores.projectDir, 'package.json'), '{"type":"module"}')
   await symlink(resolve('node_modules'), join(stores.projectDir, 'node_modules'), 'dir')
   for (const role of ['lead', 'pm', 'reviewer']) await writeFile(join(stores.paths.agents, `${role}.md`), `---\nrole: ${role}\nharness: mock\nwriteScope: ["requirements/**/spec/**"]\n---\n角色 ${role}`)
-  await writeFile(join(stores.taktDir, 'mock.json'), JSON.stringify({ steps }))
+  await writeFile(join(stores.meshonalDir, 'mock.json'), JSON.stringify({ steps }))
   const req = await stores.workspaces.createRequirement({ title: '群聊需求', owner: 'alice' })
   return { stores, req }
 }
@@ -80,12 +80,12 @@ it('HTTP 群聊提案经人工审批通过 workflow-source 应用，并保留作
   await writeFile(join(stores.paths.workflows, 'sample.workflow.ts'), source)
   const lead = await createProjectLead(await loadRuntime(stores.projectDir))
   const server = await createServer({ projectDir: stores.projectDir, port: 0, onLeadMention: async (id, message) => { await lead.onMessage(id, message) }, onAnswer: async (item) => { await lead.onAttention(item) } }); servers.push(server)
-  const posted = await fetch(`${server.url}/api/requirements/${req.id}/chat`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-takt-user': 'alice' }, body: JSON.stringify({ text: '@lead 改 workflow' }) })
+  const posted = await fetch(`${server.url}/api/requirements/${req.id}/chat`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-meshonal-user': 'alice' }, body: JSON.stringify({ text: '@lead 改 workflow' }) })
   expect(posted.status).toBe(200)
   await vi.waitFor(async () => expect(await stores.attention.list({ pending: true })).toHaveLength(1), { timeout: 5000 })
   expect(await readFile(join(stores.paths.workflows, 'sample.workflow.ts'), 'utf8')).toBe(source)
   const pending = (await stores.attention.list({ pending: true }))[0]!
-  const approved = await fetch(`${server.url}/api/attention/${encodeURIComponent(pending.requestId)}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-takt-user': 'alice' }, body: JSON.stringify({ decision: 'approve' }) })
+  const approved = await fetch(`${server.url}/api/attention/${encodeURIComponent(pending.requestId)}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-meshonal-user': 'alice' }, body: JSON.stringify({ decision: 'approve' }) })
   expect(approved.status).toBe(200)
   expect(await readFile(join(stores.paths.workflows, 'sample.workflow.ts'), 'utf8')).toContain('新标题')
   const revision = (await workflowStore(stores).revisions('sample')).at(-1)!

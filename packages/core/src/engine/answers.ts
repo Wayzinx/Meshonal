@@ -7,7 +7,7 @@ import { runDir } from '../store/paths.js'
 import { system } from './actor.js'
 
 export function recordAnswerOnce(stores: ProjectStores, runId: string, item: AttentionItem, actor?: Actor): Promise<void> {
-  return withFileLock(join(runDir(stores.taktDir, runId), 'answer-audit'), async () => {
+  return withFileLock(join(runDir(stores.meshonalDir, runId), 'answer-audit'), async () => {
     const events = await stores.events.read(runId, { nodeId: item.nodeId, types: ['human.answered'] })
     if (events.some((event) => (event.data as { requestId: string }).requestId === item.requestId)) return
     await stores.events.append(runId, { type: 'human.answered', nodeId: item.nodeId,

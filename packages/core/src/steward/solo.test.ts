@@ -20,7 +20,7 @@ const prefs: StewardPrefs = { trust: 'confirm', digestTimes: [] }
 const workflow: WorkflowSnapshot = { id: 'delivery', title: '标准交付', version: '1', stages: [{ id: 'dev', title: '研发测试' }], nodes: [{ id: 'judge', title: '失败判决', kind: 'judge', stage: 'dev', needs: [], harness: 'codex' }] }
 
 async function fixture(ids = ['shop']) {
-  const root = await mkdtemp(join(tmpdir(), 'takt-solo-'))
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-solo-'))
   cleanup.push(() => rm(root, { recursive: true, force: true }))
   const spaces = new Map<string, StewardSpace>()
   for (const id of ids) {

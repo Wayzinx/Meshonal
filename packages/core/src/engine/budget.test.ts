@@ -16,7 +16,7 @@ afterEach(async () => { vi.restoreAllMocks(); await Promise.all(roots.splice(0).
 
 // 引擎单测使用事件端口假实现；真实 FsEventStore 的新事件白名单属于接入任务。
 async function fixture(run: HarnessAdapter['run'] = async () => ({ ok: true, finalText: '完成' })) {
-  const root = await mkdtemp(join(tmpdir(), 'takt-m3-engine-')); roots.push(root)
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-m3-engine-')); roots.push(root)
   const stores = await initProject(root)
   const requirementId = (await stores.workspaces.createRequirement({ title: 'M3' })).id
   const events: EventEnvelope[] = []
@@ -45,10 +45,10 @@ it('并发 strict 节点各自声明的输出不会被另一个节点隔离', as
   const firstReady = new Promise<void>((resolve) => { arrive = resolve })
   const secondReady = new Promise<void>((resolve) => { release = resolve })
   const f = await fixture(async (req) => {
-    const id = req.env!.TAKT_NODE!
+    const id = req.env!.MESHONAL_NODE!
     if (id === 'a') { arrive(); await secondReady }
     else { await firstReady; release() }
-    await writeText(req.env!.TAKT_WORKSPACE!, `${id}.txt`, id)
+    await writeText(req.env!.MESHONAL_WORKSPACE!, `${id}.txt`, id)
     return { ok: true, finalText: '完成' }
   })
   const state = await createEngine(f.deps).start({ requirementId: f.requirementId, workflow: workflow(['a', 'b'].map((id) =>
@@ -116,9 +116,9 @@ describe('完成标准与输出契约', () => {
   })
   it.each([true, false])('未声明的新文件与修改文件：strict=%s', async (strictOutputs) => {
     const f = await fixture(async (req) => {
-      await writeText(req.env!.TAKT_WORKSPACE!, 'cache/new.txt', '缓存')
-      await writeText(req.env!.TAKT_WORKSPACE!, 'draft.txt', '修改草稿')
-      await writeText(req.env!.TAKT_WORKSPACE!, 'out.txt', '正式产物')
+      await writeText(req.env!.MESHONAL_WORKSPACE!, 'cache/new.txt', '缓存')
+      await writeText(req.env!.MESHONAL_WORKSPACE!, 'draft.txt', '修改草稿')
+      await writeText(req.env!.MESHONAL_WORKSPACE!, 'out.txt', '正式产物')
       return { ok: true, finalText: '完成' }
     })
     await f.write('draft.txt', '原草稿')
@@ -127,8 +127,8 @@ describe('完成标准与输出契约', () => {
     const dir = f.stores.workspaces.dir(f.requirementId)
     expect(await readFile(join(dir, 'out.txt'), 'utf8')).toBe('正式产物')
     if (strictOutputs) {
-      expect(await readFile(join(f.stores.taktDir, 'quarantine', state.runId, 'a/cache/new.txt'), 'utf8')).toBe('缓存')
-      expect(await readFile(join(f.stores.taktDir, 'quarantine', state.runId, 'a/draft.txt'), 'utf8')).toBe('修改草稿')
+      expect(await readFile(join(f.stores.meshonalDir, 'quarantine', state.runId, 'a/cache/new.txt'), 'utf8')).toBe('缓存')
+      expect(await readFile(join(f.stores.meshonalDir, 'quarantine', state.runId, 'a/draft.txt'), 'utf8')).toBe('修改草稿')
       expect(await readFile(join(dir, 'draft.txt'), 'utf8')).toBe('原草稿')
       await expect(readFile(join(dir, 'cache/new.txt'))).rejects.toThrow()
       expect(f.events.find((event) => event.type === 'guard.violation')?.data).toMatchObject({ rule: 'output-contract', action: 'reverted' })
@@ -303,7 +303,7 @@ describe('预算、派发与挂点', () => {
     expect(f.events.some((event) => event.type === 'worktree.bootstrapped')).toBe(ok)
   })
   it('planner 有交集的条目加依赖，恢复后沿用；互不相交的条目不加依赖', async () => {
-    const f = await fixture(async (req) => ({ ok: true, finalText: '', structured: req.env?.TAKT_NODE === 'plan' ? { items: [{ key: 'a', title: 'a' }, { key: 'b', title: 'b' }, { key: 'c', title: 'c' }] } : undefined }))
+    const f = await fixture(async (req) => ({ ok: true, finalText: '', structured: req.env?.MESHONAL_NODE === 'plan' ? { items: [{ key: 'a', title: 'a' }, { key: 'b', title: 'b' }, { key: 'c', title: 'c' }] } : undefined }))
     const def = workflow([planner({ id: 'plan', title: '', role: 'dev', prompt: '', maxItems: 3, expand: (item) => [
       agent({ id: 'code', title: '', role: 'dev', prompt: '', writeScope: [item.key === 'c' ? 'docs/**' : 'src/**'] }),
       human({ id: 'check', title: '', needs: ['code'], ask: '确认', form: 'approve' }),
@@ -320,8 +320,8 @@ describe('预算、派发与挂点', () => {
   it('planner 两次失败的子节点不同就不算"同样的失败"：照常失败可重试，不提前停', async () => {
     let failing = 'plan/a/code'
     const f = await fixture(async (req) => {
-      if (req.env?.TAKT_NODE === 'plan') return { ok: true, finalText: '', structured: { items: [{ key: 'a', title: 'a' }, { key: 'b', title: 'b' }] } }
-      if (req.env?.TAKT_NODE === failing) throw new Error(failing === 'plan/a/code' ? '写权限越界' : '402 余额不足')
+      if (req.env?.MESHONAL_NODE === 'plan') return { ok: true, finalText: '', structured: { items: [{ key: 'a', title: 'a' }, { key: 'b', title: 'b' }] } }
+      if (req.env?.MESHONAL_NODE === failing) throw new Error(failing === 'plan/a/code' ? '写权限越界' : '402 余额不足')
       return { ok: true, finalText: '完成' }
     })
     const def = workflow([planner({ id: 'plan', title: '', role: 'dev', prompt: '', maxItems: 2, expand: () => [agent({ id: 'code', title: '', role: 'dev', prompt: '', writeScope: ['src/**'] })] })])
@@ -358,7 +358,7 @@ describe('交付校验', () => {
   })
   it.each(['dev', 'verifier'])('有复核角色时强制产出角色隔离：%s', async (role) => {
     const f = await fixture(async (req) => {
-      if (req.env?.TAKT_NODE === 'a') await writeText(req.env.TAKT_WORKSPACE!, 'cases/TC-1.json', JSON.stringify({ id: 'TC-1', covers: ['AC-1'] }))
+      if (req.env?.MESHONAL_NODE === 'a') await writeText(req.env.MESHONAL_WORKSPACE!, 'cases/TC-1.json', JSON.stringify({ id: 'TC-1', covers: ['AC-1'] }))
       return { ok: true, finalText: '', structured: { pass: true, score: 100, message: '证据完整' } }
     })
     await f.write('spec/spec.md', 'AC-1: 功能正确', 'spec')
@@ -375,7 +375,7 @@ describe('交付校验', () => {
 
 it('m3-fix 2/3/23：取消召回经验的 agent 不扣经验分，也不伪造完成标准失败', async () => {
   const f = await fixture(async (request) => {
-    await engine.cancel(request.env!.TAKT_RUN_ID!)
+    await engine.cancel(request.env!.MESHONAL_RUN_ID!)
     request.signal!.throwIfAborted()
     return { ok: true, finalText: '' }
   })
@@ -404,7 +404,7 @@ it.each(['crash', 'timeout', 'guard'])('m3-fix 3：过程失败 %s 不计入完�
 })
 
 it('m3-fix 4/23：未声明节点写范围时继承角色范围并串行，恢复仍串行', async () => {
-  const f = await fixture(async (req) => ({ ok: true, finalText: '', structured: req.env?.TAKT_NODE === 'plan' ? { items: [{ key: 'a', title: 'a' }, { key: 'b', title: 'b' }] } : undefined }))
+  const f = await fixture(async (req) => ({ ok: true, finalText: '', structured: req.env?.MESHONAL_NODE === 'plan' ? { items: [{ key: 'a', title: 'a' }, { key: 'b', title: 'b' }] } : undefined }))
   const def = workflow([planner({ id: 'plan', title: '', role: 'dev', prompt: '', maxItems: 2, expand: () => [
     agent({ id: 'code', title: '', role: 'dev', prompt: '' }),
     human({ id: 'check', title: '', needs: ['code'], ask: '确认', form: 'approve' }),

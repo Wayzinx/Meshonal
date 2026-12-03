@@ -7,7 +7,7 @@ import type { ChannelMessage } from './channel-delivery.js'
 export interface AutomationActionOptions extends M3Callbacks { publicUrl: string; multiSpace?: boolean }
 export const automationActor = (id: string) => ({ type: 'agent' as const, role: `automation:${id}`, harness: 'automation' })
 export function automationLinks(stores: ProjectStores, options: AutomationActionOptions) {
-  const root = (process.env.TAKT_PUBLIC_URL || options.publicUrl).replace(/\/$/, '') + (options.multiSpace ? `/s/${encodeURIComponent(spaceId(stores))}` : '')
+  const root = (process.env.MESHONAL_PUBLIC_URL || options.publicUrl).replace(/\/$/, '') + (options.multiSpace ? `/s/${encodeURIComponent(spaceId(stores))}` : '')
   return { requirement: (id: string) => `${root}/req/${encodeURIComponent(id)}`, run: (id: string) => `${root}/run/${encodeURIComponent(id)}` }
 }
 export async function automationAction(stores: ProjectStores, automation: AutomationConfig, record: AutomationRunRecord, options: AutomationActionOptions, lastSuccess?: string): Promise<ChannelMessage | undefined> {
@@ -20,7 +20,7 @@ export async function automationAction(stores: ProjectStores, automation: Automa
     const runs = await stores.runs.list({ requirementId })
     if (runs.some(r => ['running', 'waiting_human', 'paused'].includes(r.status))) return skip('需求已有运行在跑，请结束当前运行后重试')
     const result = await (await commandExecutor(options).commands(stores, 'run.start')).run('run.start', {
-      workflowId: action.workflowId, requirementId, args: { __taktAutomation: automation.id },
+      workflowId: action.workflowId, requirementId, args: { __meshonalAutomation: automation.id },
     }, { actor: automationActor(automation.id), reason: `自动化：${automation.title}` })
     if (!result.ok) { if (/已有运行|不存在/.test(result.message)) return skip(result.message); throw new Error(result.message) }
     const started = result.result as { runId?: string; run?: { runId?: string }; refs?: { runId?: string } } | undefined
@@ -35,7 +35,7 @@ export async function automationAction(stores: ProjectStores, automation: Automa
     message.text = action.text.replace(/{{\s*([^{}]+?)\s*}}/g, (_, key: string) => values[key] ?? '')
     message.links = link ? [link] : []; record.summary = '已发送通知'
   } else if (action.kind === 'dream') {
-    const stewardDir = join(stores.taktDir, 'space-steward')
+    const stewardDir = join(stores.meshonalDir, 'space-steward')
     const outcome = await runStewardDream({
       store: new StewardStore(stewardDir),
       stores,
@@ -53,7 +53,7 @@ export async function automationAction(stores: ProjectStores, automation: Automa
     ].join('\n')
   } else {
     const since = action.sinceHours ? new Date(Date.now() - action.sinceHours * 3600_000).toISOString() : lastSuccess ?? new Date(Date.now() - 86400_000).toISOString()
-    const dataDir = join(stores.taktDir, 'automations/digest')
+    const dataDir = join(stores.meshonalDir, 'automations/digest')
     const deps: StewardDeps = { dataDir: () => dataDir, spaces: async () => [await spaceSummary(stores)], open: async () => ({
       id: spaceId(stores), name: stores.config.project.name, dir: stores.projectDir, stores,
       commands: await commandExecutor(options).commands(stores), workflows: workflowStore(stores),

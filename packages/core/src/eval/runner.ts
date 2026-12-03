@@ -48,7 +48,7 @@ export function compareEval(cases: EvalCase[], results: EvalCaseResult[], baseli
 async function readRuns(stores: ProjectStores): Promise<EvalRun[]> {
   const current = await evalView<EvalRun>(stores, 'evaluations')
   const known = new Set(current.map(run => run.id))
-  for (const legacy of await jsonFiles<EvalRun>(join(stores.taktDir, 'evals', 'runs'))) {
+  for (const legacy of await jsonFiles<EvalRun>(join(stores.meshonalDir, 'evals', 'runs'))) {
     if (known.has(legacy.id)) continue
     evalId(legacy.id)
     await appendEvalObject(stores, 'eval.started', legacy, { reason: '首次读取导入 M3 评测运行；不补造隔离与重复统计证据' })

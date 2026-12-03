@@ -3,12 +3,12 @@ import { promisify } from 'node:util'
 import { access, copyFile, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, relative, resolve } from 'node:path'
-import { bindCrudServices, systemWrite, type CommandHandlers, type EngineDeps, type TaktConfig as Config } from '@meshonal/core'
+import { bindCrudServices, systemWrite, type CommandHandlers, type EngineDeps, type MeshonalConfig as Config } from '@meshonal/core'
 import { projectCommands as baseProjectCommands } from './commands.js'
 import { convertWorkflow, createWorkflow, discardWorkflow, draftWorkflow } from './workflow-routes.js'
 import { spaceLock } from './space-lock.js'
 import { randomUUID } from 'node:crypto'
-import { assertRequirementId, FsEventStore, deriveRequirementState, listSkills, loadProfiles, openProject, type Actor, type ProjectStores, type RepoBinding, type Requirement, type RequirementStatus, type RunState, type SpaceDetail, type SpaceFile, type SpaceMember, type SpaceSummary, type TaktConfig } from '@meshonal/core'
+import { assertRequirementId, FsEventStore, deriveRequirementState, listSkills, loadProfiles, openProject, type Actor, type ProjectStores, type RepoBinding, type Requirement, type RequirementStatus, type RunState, type SpaceDetail, type SpaceFile, type SpaceMember, type SpaceSummary, type MeshonalConfig } from '@meshonal/core'
 import { createRepoManager } from '@meshonal/sandbox'
 import { createWorkflowStore, type WorkflowStore } from '@meshonal/workflow-source'
 import { HttpError, safeId, text } from './http.js'
@@ -20,7 +20,7 @@ export async function discoverSpaces(dir: string): Promise<ProjectStores[]> {
   for (const entry of (await readdir(resolve(dir), { withFileTypes: true })).sort((a, b) => a.name.localeCompare(b.name))) {
     if (!entry.isDirectory() || entry.name.startsWith('.')) continue
     const root = resolve(dir, entry.name)
-    try { await access(join(root, 'takt.config.json')) } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue; throw error }
+    try { await access(join(root, 'meshonal.config.json')) } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue; throw error }
     try {
       const stores = await openProject(root)
       const id = spaceId(stores)
@@ -37,11 +37,11 @@ export async function discoverSpaces(dir: string): Promise<ProjectStores[]> {
 }
 // 归档目录名带 @时间戳；没写 space.id 的老空间按原目录名算 ID，否则归档列表和恢复都会被这个 @ 挡住。
 export const spaceId = (stores: ProjectStores): string => safeId(stores.config.space?.id ?? basename(stores.projectDir).replace(/@\d{8}-\d{6}$/, ''))
-export const workflowWritePaths = (stores: ProjectStores) => [`${relative(stores.projectDir, stores.paths.workflows)}/**`, '.takt/workflow-revisions/**', '.takt/space-events.jsonl*']
+export const workflowWritePaths = (stores: ProjectStores) => [`${relative(stores.projectDir, stores.paths.workflows)}/**`, '.meshonal/workflow-revisions/**', '.meshonal/space-events.jsonl*']
 const workflowWrite = (stores: ProjectStores) => <T>(fn: () => Promise<T>) => systemWrite(stores.projectDir, workflowWritePaths(stores), fn)
 /** 编辑器路由用：调用方自己包 systemWrite，只有订阅轮询由 store 内部受控。 */
 export function workflowSource(stores: ProjectStores) {
-  return createWorkflowStore({ dir: stores.paths.workflows, historyDir: join(stores.taktDir, 'workflow-revisions'), gitCommit: false, guard: workflowWrite(stores) })
+  return createWorkflowStore({ dir: stores.paths.workflows, historyDir: join(stores.meshonalDir, 'workflow-revisions'), gitCommit: false, guard: workflowWrite(stores) })
 }
 // 管家、Lead、空间概览随时会读写 workflow：读默认不补记修订，写一律走受控写入，否则运行中节点的守卫会把这些修订算成它越界。
 export function workflowStore(stores: ProjectStores): WorkflowStore {
@@ -56,7 +56,7 @@ export function workflowStore(stores: ProjectStores): WorkflowStore {
     setLayout: (id, layout) => guard(() => store.setLayout(id, layout)),
   }
 }
-export const repoManager = (stores: ProjectStores) => createRepoManager({ projectDir: stores.projectDir, taktDir: stores.taktDir, repos: stores.config.repos ?? [] })
+export const repoManager = (stores: ProjectStores) => createRepoManager({ projectDir: stores.projectDir, meshonalDir: stores.meshonalDir, repos: stores.config.repos ?? [] })
 export async function spaceSummary(stores: ProjectStores): Promise<SpaceSummary> {
   const allRequirements = await stores.workspaces.listRequirements()
   const requirements = allRequirements.filter((item) => item.status !== 'archived')
@@ -74,7 +74,7 @@ async function currentStatus(stores: ProjectStores, req: Requirement, runs: RunS
   const snapshot = latest && await stores.runs.getWorkflow(latest.runId)
   return latest && snapshot ? deriveRequirementState(snapshot, latest).status : req.status
 }
-const syncErrorFile = (stores: ProjectStores, id: string) => join(stores.taktDir, 'repos', `${id}.sync-error.json`)
+const syncErrorFile = (stores: ProjectStores, id: string) => join(stores.meshonalDir, 'repos', `${id}.sync-error.json`)
 /** 记下最近一次同步失败的原因（message 为空表示成功，清掉）；列表据此显示"同步失败"和原因，刷新后也还在。 */
 export async function recordRepoSync(stores: ProjectStores, id: string, message?: string): Promise<void> {
   if (message) await atomicWrite(syncErrorFile(stores, id), JSON.stringify({ at: new Date().toISOString(), message }) + '\n')
@@ -83,7 +83,7 @@ export async function recordRepoSync(stores: ProjectStores, id: string, message?
 export async function spaceDetail(stores: ProjectStores): Promise<SpaceDetail> {
   const profiles = await loadProfiles(stores.paths)
   const repos = await Promise.all((stores.config.repos ?? []).map(async (repo) => {
-    const path = repo.url ? join(stores.taktDir, 'repos', repo.id) : resolve(stores.projectDir, repo.path)
+    const path = repo.url ? join(stores.meshonalDir, 'repos', repo.id) : resolve(stores.projectDir, repo.path)
     const failed = await readFile(syncErrorFile(stores, repo.id), 'utf8').then((text) => (JSON.parse(text) as { message: string }).message, () => undefined)
     const ready = await access(path).then(() => true, () => false)
     if (!ready) return failed ? { ...repo, status: 'error' as const, message: failed } : { ...repo, status: 'missing' as const }
@@ -192,7 +192,7 @@ export function projectCommands(stores: ProjectStores, handlers: CommandHandlers
   return baseProjectCommands(stores, handlers, runtime)
 }
 /** 改空间配置时要向写权限守卫登记的路径：配置文件本身（含临时文件与锁）和空间审计日志。 */
-export const CONFIG_WRITE_PATHS = ['takt.config.json*', '.takt/space-events.jsonl*']
+export const CONFIG_WRITE_PATHS = ['meshonal.config.json*', '.meshonal/space-events.jsonl*']
 export async function patchConfig(stores: ProjectStores, patch: Record<string, unknown>, author: Actor, reason: string): Promise<Config> {
   const allowed = new Set(['project', 'members', 'repos', 'roles', 'models', 'providers', 'budget', 'lead', 'route', 'retry', 'lessons', 'steward', 'knowledgeDefaults', 'contextBudgetTokens', 'sandbox'])
   if (Object.keys(patch).some((key) => !allowed.has(key))) throw new HttpError(400, '配置包含不允许修改的键')

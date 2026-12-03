@@ -9,7 +9,7 @@ import type { WorkflowDefinition } from '../types.js'
 const roots: string[] = []
 afterEach(async () => { for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true }) })
 async function setup(form: 'answer' | 'approve' | 'choice' = 'answer', assumption: string | undefined = '使用 A') {
-  const root = await mkdtemp(join(tmpdir(), 'takt-timebox-')); roots.push(root)
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-timebox-')); roots.push(root)
   const stores = await initProject(root)
   stores.config.human = { remindAfter: '1m', handbackAfter: '3m' }
   stores.config.members = [{ id: 'dev', name: 'Dev', role: 'member', duties: ['developer'] }]

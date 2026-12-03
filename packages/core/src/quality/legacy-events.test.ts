@@ -13,7 +13,7 @@ const roots: string[] = []
 afterEach(async () => { for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true }) })
 
 it('旧事件 fixture 原哈希不变，新追加可接续，篡改仍定位到第二项', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'takt-legacy-events-')); roots.push(root)
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-legacy-events-')); roots.push(root)
   const store = new FsEventStore(root), file = eventsFile(root, 'legacy-run')
   await mkdir(dirname(file), { recursive: true })
   await writeFile(file, legacy)
@@ -26,7 +26,7 @@ it('旧事件 fixture 原哈希不变，新追加可接续，篡改仍定位到�
 })
 
 it('旧 verify 允许空行、无末尾换行与扩展字段；read 等待完整换行', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'takt-legacy-events-')); roots.push(root)
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-legacy-events-')); roots.push(root)
   const store = new FsEventStore(root), file = eventsFile(root, 'legacy-run')
   await mkdir(dirname(file), { recursive: true })
   const lines = legacy.trimEnd().split('\n').map(line => JSON.stringify({ ...JSON.parse(line), legacyExtension: true }))

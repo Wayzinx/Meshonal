@@ -40,7 +40,7 @@ export async function isGitRepo(cwd: string): Promise<boolean> {
 
 async function gitChanges(cwd: string, base?: string): Promise<{ changedFiles?: string[]; gitDiff?: string }> {
   if (!base) return {}
-  const index = join(dirname(cwd), `.takt-index-${randomUUID()}`)
+  const index = join(dirname(cwd), `.meshonal-index-${randomUUID()}`)
   const env = { PATH: process.env.PATH, GIT_INDEX_FILE: index, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' }
   const git = async (...args: string[]) => (await execFileAsync('git', ['-C', cwd, ...args], { env, timeout: 15_000, maxBuffer: 4 * 1024 * 1024 })).stdout
   try {
@@ -62,7 +62,7 @@ async function collectArtifacts(roots: string[], expectedOutputs?: string[]): Pr
   for (const root of roots) {
     const realRoot = await realpath(root)
     const wild = patterns.filter(p => /[*?]/.test(p))
-    const candidates = [...patterns.filter(p => !/[*?]/.test(p)), ...(wild.length ? await listFiles(realRoot, wild, { ignore: ['**/.git', '**/node_modules', '**/.takt'] }) : [])]
+    const candidates = [...patterns.filter(p => !/[*?]/.test(p)), ...(wild.length ? await listFiles(realRoot, wild, { ignore: ['**/.git', '**/node_modules', '**/.meshonal'] }) : [])]
     for (const rel of candidates) {
       if (seen.has(rel)) continue
       const abs = await realpath(join(realRoot, rel)).catch(() => undefined)
@@ -80,7 +80,7 @@ async function collectArtifacts(roots: string[], expectedOutputs?: string[]): Pr
 
 /**
  * 为远端作业准备执行目录：
- * - worktree 模式（参考 Orca）：在项目外 ~/.takt-link/worktrees/<node>/<job> 创建隔离 git worktree，任务结束后采集 diff 与产出并清理；
+ * - worktree 模式（参考 Orca）：在项目外 ~/.meshonal-link/worktrees/<node>/<job> 创建隔离 git worktree，任务结束后采集 diff 与产出并清理；
  * - shared 模式：直接在绑定目录执行。
  */
 export async function prepareJobWorkspace(options: {
@@ -101,7 +101,7 @@ export async function prepareJobWorkspace(options: {
   if (options.baseCommit && !/^[a-f0-9]{40}(?:[a-f0-9]{24})?$/.test(options.baseCommit)) throw new Error('作业基线不合法')
   const safeNode = options.nodeId.replace(/[^A-Za-z0-9._-]/g, '_')
   const safeJob = options.jobId.replace(/[^A-Za-z0-9._-]/g, '_')
-  const baseRoot = process.env.TAKT_LINK_DIR ?? join(options.home, '.takt-link')
+  const baseRoot = process.env.MESHONAL_LINK_DIR ?? join(options.home, '.meshonal-link')
   const worktreeDir = join(baseRoot, 'worktrees', safeNode, safeJob)
   const scratchRoot = join(baseRoot, 'job-files', safeNode, safeJob)
 

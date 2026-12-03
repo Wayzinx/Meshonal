@@ -15,7 +15,7 @@ afterEach(async () => {
 })
 
 async function setup(status: RunState['status']) {
-  const root = await mkdtemp(join(tmpdir(), 'takt-maintenance-')); roots.push(root)
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-maintenance-')); roots.push(root)
   const stores = await initProject(root)
   const req = await stores.workspaces.createRequirement({ title: '维护同步' })
   const state: RunState = { runId: 'run-maintenance', requirementId: req.id, workflowId: 'test', workflowVersion: '1',

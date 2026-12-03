@@ -7,7 +7,7 @@ import { EditorDrawer, Field, KeySource } from '../settings/runtime/shared'
 import { AUTOMATION_ID, CHANNEL_KINDS } from './model'
 
 const KIND_ICON: Record<ChannelConfig['kind'], LucideIcon> = { feishu: MessageSquare, slack: Hash, webhook: Webhook }
-const envName = (id: string, suffix: string) => `TAKT_${id.toUpperCase().replace(/[^A-Z0-9]+/g, '_')}_${suffix}`
+const envName = (id: string, suffix: string) => `MESHONAL_${id.toUpperCase().replace(/[^A-Z0-9]+/g, '_')}_${suffix}`
 const ENV = /^[A-Z_][A-Z0-9_]*$/
 
 /** 渠道编辑：地址和签名密钥只存名字（环境变量或本机密钥库），粘贴的值直接进本机密钥库，任何接口都不回传。 */
@@ -66,10 +66,10 @@ export function ChannelEditor({ open, onClose, initial, takenIds, onSaved }: { o
         {urlBad && <span className="rt-field-err">要以 http:// 或 https:// 开头</span>}
       </Field>
       <Field label="地址的名字" hint="环境变量名；serve 进程里有这个环境变量时优先用它">
-        <input className={`input mono${urlEnv && !ENV.test(urlEnv) ? ' is-bad' : ''}`} value={d.urlEnv} placeholder={urlEnv || 'TAKT_TEAM_FEISHU_URL'} onChange={(e) => set({ urlEnv: e.target.value.trim() })} />
+        <input className={`input mono${urlEnv && !ENV.test(urlEnv) ? ' is-bad' : ''}`} value={d.urlEnv} placeholder={urlEnv || 'MESHONAL_TEAM_FEISHU_URL'} onChange={(e) => set({ urlEnv: e.target.value.trim() })} />
       </Field>
       {signable && (
-        <Field label="签名密钥" hint={initial?.secretEnv ? <KeySource name={initial.secretEnv} source={initial.secret} /> : d.kind === 'feishu' ? '机器人开了"签名校验"才需要' : '填了会带 X-Takt-Signature'}>
+        <Field label="签名密钥" hint={initial?.secretEnv ? <KeySource name={initial.secretEnv} source={initial.secret} /> : d.kind === 'feishu' ? '机器人开了"签名校验"才需要' : '填了会带 X-Meshonal-Signature'}>
           <input className="input mono" type="password" autoComplete="off" value={secret} placeholder={initial?.secretEnv ? '已配置；要换再粘贴' : '可选'} onChange={(e) => setSecret(e.target.value)} />
         </Field>
       )}

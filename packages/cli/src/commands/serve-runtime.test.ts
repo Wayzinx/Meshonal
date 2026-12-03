@@ -5,7 +5,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import { afterEach, expect, it, vi } from 'vitest'
-import { driveFile, initProject, parseRoleProfile, selectHarness, updateGoal, type TaktConfig, type WorkflowDefinition } from '@meshonal/core'
+import { driveFile, initProject, parseRoleProfile, selectHarness, updateGoal, type MeshonalConfig, type WorkflowDefinition } from '@meshonal/core'
 import { createHarnesses } from '@meshonal/harness'
 import { createLiveProject, liveRuntime } from './serve.js'
 import { goalDriveAllowlist } from '../goal-drive-scope.js'
@@ -16,8 +16,8 @@ import { setLocalSecret } from '@meshonal/core'
 const dirs: string[] = []
 afterEach(async () => { vi.unstubAllEnvs(); await Promise.all(dirs.splice(0).map(dir => rm(dir, { recursive: true, force: true }))) })
 async function fixture() {
-  const dir = await mkdtemp(join(tmpdir(), 'takt-serve-reload-')); dirs.push(dir)
-  vi.stubEnv('TAKT_SECRETS_FILE', join(dir, 'private/secrets.json'))
+  const dir = await mkdtemp(join(tmpdir(), 'meshonal-serve-reload-')); dirs.push(dir)
+  vi.stubEnv('MESHONAL_SECRETS_FILE', join(dir, 'private/secrets.json'))
   const stores = await initProject(join(dir, 'space'))
   const context: ProjectContext = { stores, workflows: [], providers: {}, knowledge: [],
     harnesses: createHarnesses(), profiles: { dev: { role: 'dev', title: 'dev', description: '', instructions: '', writeScope: [], skills: [], harness: { harness: 'mock' } } },
@@ -30,7 +30,7 @@ it('serve 白名单精确匹配空间及需求；同名需求在另一空间、�
   const { context: excluded } = await fixture()
   const id = 'dataleap-7358173628'
   const other = `${id}-extra`
-  vi.stubEnv('TAKT_GOAL_DRIVE_ALLOWLIST', `dataleap/${id}`)
+  vi.stubEnv('MESHONAL_GOAL_DRIVE_ALLOWLIST', `dataleap/${id}`)
   allowed.stores.config.space = { id: 'dataleap' }
   excluded.stores.config.space = { id: 'ddt' }
   const actor = { type: 'human', id: 'owner' } as const
@@ -61,7 +61,7 @@ it('serve 白名单精确匹配空间及需求；同名需求在另一空间、�
 it('serve 白名单拒绝不完整、通配符、空条目、额外路径段；空值为未限制模式', () => {
   expect(goalDriveAllowlist(' ')).toBeUndefined()
   for (const raw of ['dataleap', 'dataleap/*', 'dataleap/', '/req', 'dataleap/req/', 'dataleap/req,']) {
-    expect(() => goalDriveAllowlist(raw)).toThrow('TAKT_GOAL_DRIVE_ALLOWLIST')
+    expect(() => goalDriveAllowlist(raw)).toThrow('MESHONAL_GOAL_DRIVE_ALLOWLIST')
   }
 })
 it('热更新后同一运行的新节点选新 harness，在途节点仍返回旧结果', async () => {
@@ -79,7 +79,7 @@ it('热更新后同一运行的新节点选新 harness，在途节点仍返回�
   ] }
   const running = createRunEngine(live.context).start({ requirementId: req.id, workflow })
   await entered
-  const config: TaktConfig = { ...context.stores.config, roles: { dev: { harness: 'new-agent' } }, harnesses: [
+  const config: MeshonalConfig = { ...context.stores.config, roles: { dev: { harness: 'new-agent' } }, harnesses: [
     { id: 'new-agent', kind: 'cli', command: [process.execPath, '-e', "console.log('new-result')"], available: [process.execPath, '--version'], output: { format: 'text' } },
   ] }
   const prepared = live.prepare(config)
@@ -116,8 +116,8 @@ it.each(['project', 'spaces'] as const)('真实 serve --%s 进程 PATCH 后新 L
   const { stores } = context
   stores.config.lead = { harness: { harness: 'mock' } }
   stores.config.workflows = []
-  await writeFile(join(stores.projectDir, 'takt.config.json'), JSON.stringify(stores.config))
-  await writeFile(join(stores.taktDir, 'mock.json'), JSON.stringify({ steps: [{ match: { role: 'lead' }, structured: { reply: 'before-reload', actions: [] } }] }))
+  await writeFile(join(stores.projectDir, 'meshonal.config.json'), JSON.stringify(stores.config))
+  await writeFile(join(stores.meshonalDir, 'mock.json'), JSON.stringify({ steps: [{ match: { role: 'lead' }, structured: { reply: 'before-reload', actions: [] } }] }))
   const req = await stores.workspaces.createRequirement({ title: 'Lead reload' })
   const reservation = tcpServer()
   reservation.listen(0, '127.0.0.1'); await once(reservation, 'listening')

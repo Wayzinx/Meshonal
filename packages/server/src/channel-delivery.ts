@@ -27,7 +27,7 @@ export async function sendToChannel(channel: ChannelConfig, message: ChannelMess
     } else if (channel.kind === 'slack') payload = { text: message.text }
     else payload = { automation: message.automation, event: message.event ?? null, text: message.text, links: message.links }
     const body = JSON.stringify(payload)
-    if (channel.kind === 'webhook' && secret) headers['X-Takt-Signature'] = `sha256=${createHmac('sha256', secret).update(body).digest('hex')}`
+    if (channel.kind === 'webhook' && secret) headers['X-Meshonal-Signature'] = `sha256=${createHmac('sha256', secret).update(body).digest('hex')}`
     const controller = new AbortController()
     let timer: ReturnType<typeof setTimeout> | undefined
     try {

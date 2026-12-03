@@ -24,7 +24,7 @@ const DEFAULT_W = 580
 function useDrawerWidth(): [number, (e: ReactMouseEvent) => void] {
   const [w, setW] = useState(() => {
     try {
-      return Number(localStorage.getItem('takt.drawer.w')) || DEFAULT_W
+      return Number(localStorage.getItem('meshonal.drawer.w')) || DEFAULT_W
     } catch {
       return DEFAULT_W
     }
@@ -43,7 +43,7 @@ function useDrawerWidth(): [number, (e: ReactMouseEvent) => void] {
       document.body.classList.remove('resizing')
       setW((cur) => {
         try {
-          localStorage.setItem('takt.drawer.w', String(Math.round(cur)))
+          localStorage.setItem('meshonal.drawer.w', String(Math.round(cur)))
         } catch {
           // 存不下就不记
         }

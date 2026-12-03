@@ -10,13 +10,13 @@ const dirs: string[] = []
 afterEach(async () => { await Promise.all(dirs.splice(0).map(dir => rm(dir, { recursive: true, force: true }))) })
 const fakeAcp = fileURLToPath(new URL('./testing/fake-acp-agent.mjs', import.meta.url))
 async function fixture(acp = false, mode = 'ok') {
-  const dir = await mkdtemp(join(tmpdir(), 'takt-injection-test-')); dirs.push(dir)
+  const dir = await mkdtemp(join(tmpdir(), 'meshonal-injection-test-')); dirs.push(dir)
   const bin = join(dir, 'fake.mjs'), capture = join(dir, 'capture.json')
   await writeFile(bin, `#!${process.execPath}
 import { readFileSync, writeFileSync } from 'node:fs';
 const args = process.argv.slice(2), index = args.indexOf('--patch');
 const file = index >= 0 ? args[index+1] : process.env.HERMES_HOME ? process.env.HERMES_HOME+'/config.yaml' : process.env.QWEN_HOME ? process.env.QWEN_HOME+'/settings.json' : undefined;
-const env = Object.fromEntries(['TAKT_DSH_API_KEY','TAKT_OPENCODE_API_KEY','OPENCODE_CONFIG_CONTENT','OPENAI_API_KEY','OPENAI_BASE_URL','OPENAI_MODEL','ANTHROPIC_API_KEY','ANTHROPIC_BASE_URL','ANTHROPIC_MODEL','TAKT_HERMES_API_KEY','QWEN_HOME','HERMES_HOME'].map(k=>[k,process.env[k]]));
+const env = Object.fromEntries(['MESHONAL_DSH_API_KEY','MESHONAL_OPENCODE_API_KEY','OPENCODE_CONFIG_CONTENT','OPENAI_API_KEY','OPENAI_BASE_URL','OPENAI_MODEL','ANTHROPIC_API_KEY','ANTHROPIC_BASE_URL','ANTHROPIC_MODEL','MESHONAL_HERMES_API_KEY','QWEN_HOME','HERMES_HOME'].map(k=>[k,process.env[k]]));
 writeFileSync(${JSON.stringify(capture)}, JSON.stringify({args,env,file,config:file?readFileSync(file,'utf8'):undefined}));
 ${mode === 'crash' ? 'process.exit(3);' : mode === 'hang' ? 'setInterval(()=>{},1000);' : acp ? `await import(${JSON.stringify(fakeAcp)});` : `
 console.log(JSON.stringify({type:'text',part:{text:'OK'}}));
@@ -34,9 +34,9 @@ it.each([['openai-chat', 'openai-completions'], ['openai-responses', 'openai-res
   const f = await fixture(), h = createDshHarness({ bin: f.bin })
   expect(await h.run({ ...request(f.dir, protocol), effort: 'high' }, () => {})).toMatchObject({ ok: true })
   const seen = await f.read(), patch = JSON.parse(seen.config)
-  expect(patch[0].config).toEqual({ provider: 'takt-runtime', model: 'vendor/model', reasoningEffort: 'high' })
-  expect(patch[1].config.providers['takt-runtime']).toMatchObject({ api, apiKeyEnv: 'TAKT_DSH_API_KEY', baseURL: 'https://provider.example/v1' })
-  expect(seen.env.TAKT_DSH_API_KEY).toBe('synthetic-injection-secret')
+  expect(patch[0].config).toEqual({ provider: 'meshonal-runtime', model: 'vendor/model', reasoningEffort: 'high' })
+  expect(patch[1].config.providers['meshonal-runtime']).toMatchObject({ api, apiKeyEnv: 'MESHONAL_DSH_API_KEY', baseURL: 'https://provider.example/v1' })
+  expect(seen.env.MESHONAL_DSH_API_KEY).toBe('synthetic-injection-secret')
   expect(seen.config).not.toContain('synthetic-injection-secret')
   await expect(access(seen.file)).rejects.toThrow()
 })
@@ -48,9 +48,9 @@ it.each([['openai-chat', '@ai-sdk/openai-compatible'], ['anthropic-messages', '@
   const f = await fixture(), h = createOpenCodeHarness({ bin: f.bin })
   expect(await h.run(request(f.dir, protocol), () => {})).toMatchObject({ ok: true })
   const seen = await f.read(), config = JSON.parse(seen.env.OPENCODE_CONFIG_CONTENT)
-  expect(config.provider['takt-runtime']).toMatchObject({ npm, options: { apiKey: '{env:TAKT_OPENCODE_API_KEY}', baseURL: 'https://provider.example/v1' } })
-  expect(seen.args.slice(-2)).toEqual(['--model', 'takt-runtime/vendor/model'])
-  expect(seen.env.TAKT_OPENCODE_API_KEY).toBe('synthetic-injection-secret')
+  expect(config.provider['meshonal-runtime']).toMatchObject({ npm, options: { apiKey: '{env:MESHONAL_OPENCODE_API_KEY}', baseURL: 'https://provider.example/v1' } })
+  expect(seen.args.slice(-2)).toEqual(['--model', 'meshonal-runtime/vendor/model'])
+  expect(seen.env.MESHONAL_OPENCODE_API_KEY).toBe('synthetic-injection-secret')
   expect(seen.env.OPENCODE_CONFIG_CONTENT).not.toContain('synthetic-injection-secret')
 })
 
@@ -79,10 +79,10 @@ it('Hermes ACP 的临时配置和环境密钥；OpenClaw 仅声明自带', async
   const f = await fixture(true), h = createAcpHarness({ id: 'hermes', kind: 'acp', preset: 'hermes', command: [f.bin] })
   expect(await h.run(request(f.dir), () => {})).toMatchObject({ ok: true })
   const seen = await f.read(), config = JSON.parse(seen.config)
-  expect(config.model).toEqual({ provider: 'custom:takt-runtime', default: 'vendor/model' })
-  expect(config.providers['takt-runtime']).toMatchObject({ key_env: 'TAKT_HERMES_API_KEY', api_mode: 'chat_completions' })
+  expect(config.model).toEqual({ provider: 'custom:meshonal-runtime', default: 'vendor/model' })
+  expect(config.providers['meshonal-runtime']).toMatchObject({ key_env: 'MESHONAL_HERMES_API_KEY', api_mode: 'chat_completions' })
   expect(seen.config).not.toContain('synthetic-injection-secret')
-  expect(seen.env.TAKT_HERMES_API_KEY).toBe('synthetic-injection-secret')
+  expect(seen.env.MESHONAL_HERMES_API_KEY).toBe('synthetic-injection-secret')
   await expect(access(seen.env.HERMES_HOME)).rejects.toThrow()
   const claw = createAcpHarness({ id: 'claw', kind: 'acp', preset: 'openclaw', command: [f.bin] })
   expect(claw.capabilities?.customProvider).toBe(false)
@@ -93,7 +93,7 @@ it.each(['crash', 'hang'])('临时配置在退出失败或启动后取消（%s�
   for (const kind of ['dsh', 'qwen', 'hermes']) {
     const f = await fixture(kind === 'hermes', mode)
     const h = kind === 'dsh' ? createDshHarness({ bin: f.bin }) : kind === 'qwen' ? createQwenCodeHarness({ bin: f.bin }) : createAcpHarness({ id: kind, kind: 'acp', preset: kind, command: [f.bin] }, { handshakeTimeoutMs: 15000 })
-    const before = process.env.TAKT_DSH_API_KEY
+    const before = process.env.MESHONAL_DSH_API_KEY
     const controller = new AbortController()
     // 等 fake bin 写下配置再取消，避免高负载下在进程启动前就超时。
     const poll = mode === 'hang' ? setInterval(() => { void access(f.capture).then(() => controller.abort()).catch(() => {}) }, 20) : undefined
@@ -101,7 +101,7 @@ it.each(['crash', 'hang'])('临时配置在退出失败或启动后取消（%s�
     finally { clearInterval(poll) }
     const seen = await f.read()
     await expect(access(seen.file)).rejects.toThrow()
-    expect(process.env.TAKT_DSH_API_KEY).toBe(before)
+    expect(process.env.MESHONAL_DSH_API_KEY).toBe(before)
   }
 }, 60000)
 

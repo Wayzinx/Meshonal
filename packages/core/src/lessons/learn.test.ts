@@ -29,7 +29,7 @@ function event<T extends EventType>(type: T, data: EventPayloads[T], nodeId = 'l
   return item
 }
 beforeEach(async () => {
-  root = await mkdtemp(join(tmpdir(), 'takt-lessons-learn-'))
+  root = await mkdtemp(join(tmpdir(), 'meshonal-lessons-learn-'))
   stores = await initProject(root)
   stores.lessons = createLessonStore({ dir: join(stores.paths.knowledge, 'lessons') })
   await stores.workspaces.createRequirement({ id: run.requirementId, title: 'test' })

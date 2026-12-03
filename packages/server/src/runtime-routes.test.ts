@@ -4,24 +4,24 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { afterEach, expect, it, vi } from 'vitest'
-import { initProject, resolveSecret, type AgentProfile, type RuntimeConfig, type HarnessAdapter, type TaktConfig } from '@meshonal/core'
+import { initProject, resolveSecret, type AgentProfile, type RuntimeConfig, type HarnessAdapter, type MeshonalConfig } from '@meshonal/core'
 import { createServer, type ServerOptions } from './index.js'
 import { configuredChat } from './knowledge-runtime.js'
 
 const cleanups: Array<() => Promise<unknown>> = []
 afterEach(async () => { for (const cleanup of cleanups.splice(0).reverse()) await cleanup(); vi.unstubAllEnvs() })
 async function fixture(extra: Partial<ServerOptions> = {}) {
-  const dir = await mkdtemp(join(tmpdir(), 'takt-runtime-http-'))
+  const dir = await mkdtemp(join(tmpdir(), 'meshonal-runtime-http-'))
   cleanups.push(() => rm(dir, { recursive: true, force: true }))
-  vi.stubEnv('TAKT_SECRETS_FILE', join(dir, 'secrets/secrets.json'))
+  vi.stubEnv('MESHONAL_SECRETS_FILE', join(dir, 'secrets/secrets.json'))
   vi.stubEnv('RUNTIME_TEST_KEY', '')
   const stores = await initProject(join(dir, 'space'))
-  const config: TaktConfig = { ...stores.config, members: [{ id: 'alice', name: 'Alice', role: 'owner' }, { id: 'bob', name: 'Bob', role: 'member' }] }
-  await writeFile(join(stores.projectDir, 'takt.config.json'), JSON.stringify(config))
+  const config: MeshonalConfig = { ...stores.config, members: [{ id: 'alice', name: 'Alice', role: 'owner' }, { id: 'bob', name: 'Bob', role: 'member' }] }
+  await writeFile(join(stores.projectDir, 'meshonal.config.json'), JSON.stringify(config))
   const server = await createServer({ projectDir: stores.projectDir, port: 0, ...extra })
   cleanups.push(() => server.close())
   const request = (path: string, method = 'GET', body?: unknown, user = 'alice') => fetch(server.url + path, { method,
-    headers: { 'content-type': 'application/json', 'x-takt-user': user }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) })
+    headers: { 'content-type': 'application/json', 'x-meshonal-user': user }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) })
   const view = async () => (await request('/api/space/runtime')).json() as Promise<RuntimeConfig>
   const patch = async (input: object) => request('/api/space/runtime', 'PATCH', { baseRevision: (await view()).revision, reason: '  保留原因  ', ...input })
   return { stores, config, request, view, patch }
@@ -86,7 +86,7 @@ it('本机密钥不回传；列模型零计费、model 门禁与一次请求；�
   const chat = configuredChat(runtimeStores, 'small')
   expect(chat.info.configured).toBe(true)
   expect((await chat.chat!({ model: '', messages: [] })).message.content).toBe('ok')
-  expect((await readFile(join(f.stores.projectDir, '.takt/space-events.jsonl'), 'utf8'))).not.toContain(secret)
+  expect((await readFile(join(f.stores.projectDir, '.meshonal/space-events.jsonl'), 'utf8'))).not.toContain(secret)
   expect(await (await f.request('/api/secrets/RUNTIME_TEST_KEY', 'DELETE', { reason: '  删除测试密钥  ' })).json()).toEqual({ name: 'RUNTIME_TEST_KEY', source: 'missing' })
   expect(resolveSecret('RUNTIME_TEST_KEY')).toBeUndefined()
 })
@@ -136,7 +136,7 @@ it('角色档案（含备用）还在用的 harness 不能删或停用；早已�
 it('prepare 在落盘前运行，激活在落盘后；遮盖配置可原样往返且审计只记键名', async () => {
   let activated = false
   const prepareRuntime = vi.fn<NonNullable<ServerOptions['prepareRuntime']>>(async (stores, next) => {
-    expect(JSON.parse(await readFile(join(stores.projectDir, 'takt.config.json'), 'utf8')).harnessOverrides).toBeUndefined()
+    expect(JSON.parse(await readFile(join(stores.projectDir, 'meshonal.config.json'), 'utf8')).harnessOverrides).toBeUndefined()
     expect(next.harnessOverrides?.codex?.command).toBe('/synthetic/new-codex')
     return () => { activated = true }
   })
@@ -144,7 +144,7 @@ it('prepare 在落盘前运行，激活在落盘后；遮盖配置可原样往�
   const response = await f.patch({ harnessOverrides: { codex: { command: '/synthetic/new-codex', env: { NORMAL: 'normal-value' } } } })
   expect(response.status).toBe(200); expect(activated).toBe(true)
   expect((await response.json()).harnessOverrides.codex.env.NORMAL).toBe('[REDACTED]')
-  const audit = await readFile(join(f.stores.projectDir, '.takt/space-events.jsonl'), 'utf8')
+  const audit = await readFile(join(f.stores.projectDir, '.meshonal/space-events.jsonl'), 'utf8')
   expect(audit).toContain('harnessOverrides.codex'); expect(audit).not.toContain('/synthetic/new-codex'); expect(audit).not.toContain('normal-value')
 })
 
@@ -159,7 +159,7 @@ it.each(['PUT', 'DELETE'])('密钥 %s 要求非空 reason，拒绝时不写密�
   expect(empty.status).toBe(400)
   expect(await empty.json()).toMatchObject({ error: expect.stringContaining('reason') })
   expect(resolveSecret('RUNTIME_TEST_KEY')).toBeUndefined()
-  await expect(readFile(join(f.stores.taktDir, 'space-events.jsonl'))).rejects.toMatchObject({ code: 'ENOENT' })
+  await expect(readFile(join(f.stores.meshonalDir, 'space-events.jsonl'))).rejects.toMatchObject({ code: 'ENOENT' })
 })
 
 it('密钥 PUT/DELETE 的空间审计保留 reason、操作者、密钥名与操作，不含密钥值', async () => {
@@ -170,7 +170,7 @@ it('密钥 PUT/DELETE 的空间审计保留 reason、操作者、密钥名与操
     expect(response.status).toBe(200)
     expect(JSON.stringify(await response.json())).not.toContain(secret)
   }
-  const raw = await readFile(join(f.stores.taktDir, 'space-events.jsonl'), 'utf8')
+  const raw = await readFile(join(f.stores.meshonalDir, 'space-events.jsonl'), 'utf8')
   expect(raw).not.toContain(secret)
   const records = raw.trim().split('\n').map(line => JSON.parse(line))
   expect(records).toHaveLength(2)
@@ -189,7 +189,7 @@ it('搭配矩阵与最小任务路由：embedding 排除、停用原因、计费
     expect(req.prompt).toBe('只回复 OK'); expect(req.readOnly).toBe(true)
     expect(req.tools).toEqual({ writeScope: [], allowBash: false })
     expect(req.provider?.baseURL).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/r\//)
-    expect(req.env?.TAKT_BRIDGE_TOKEN).toHaveLength(64)
+    expect(req.env?.MESHONAL_BRIDGE_TOKEN).toHaveLength(64)
     return { ok: true, finalText: 'OK', usage: { inputTokens: 2, outputTokens: 1 } }
   })
   const adapter: HarnessAdapter = { id: 'fake', displayName: 'fake', capabilities: { customProvider: true, providerProtocols: ['openai-responses'] }, available: async () => ({ ok: true }), run }
@@ -200,7 +200,7 @@ it('搭配矩阵与最小任务路由：embedding 排除、停用原因、计费
   ] })
   f.config.providers = { chat: { protocol: 'openai-chat', baseURL: 'http://127.0.0.1:1' }, embed: { protocol: 'openai-chat' }, mixed: { protocol: 'gemini' } }
   f.config.models = { model: { provider: 'chat', id: 'raw' }, vector: { provider: 'embed', id: 'embed', kind: 'embedding' }, mixChat: { provider: 'mixed', id: 'chat' }, mixEmbed: { provider: 'mixed', id: 'embed', kind: 'embedding' } }
-  await writeFile(join(f.stores.projectDir, 'takt.config.json'), JSON.stringify(f.config))
+  await writeFile(join(f.stores.projectDir, 'meshonal.config.json'), JSON.stringify(f.config))
   const matrix = await (await f.request('/api/pairings')).json()
   expect(matrix).toHaveLength(6)
   expect(matrix).toContainEqual(expect.objectContaining({ harness: 'fake', provider: 'chat', status: 'bridge', protocol: 'openai-responses', upstream: 'openai-chat' }))
@@ -213,6 +213,6 @@ it('搭配矩阵与最小任务路由：embedding 排除、停用原因、计费
   expect(result).toMatchObject({ ok: true, billed: true, latencyMs: expect.any(Number) })
   expect(JSON.parse(result.detail)).toEqual({ pairing: { mode: 'bridge', protocol: 'openai-responses', upstream: 'openai-chat' }, usage: { inputTokens: 2, outputTokens: 1 } })
   const req = run.mock.calls[0]![0]
-  expect((await fetch(req.provider!.baseURL + '/models', { headers: { authorization: `Bearer ${req.env!.TAKT_BRIDGE_TOKEN}` } })).status).toBe(404)
+  expect((await fetch(req.provider!.baseURL + '/models', { headers: { authorization: `Bearer ${req.env!.MESHONAL_BRIDGE_TOKEN}` } })).status).toBe(404)
   await expect(readFile(join(req.cwd, 'anything'))).rejects.toThrow()
 })

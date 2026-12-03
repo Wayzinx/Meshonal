@@ -33,7 +33,7 @@ async function fixture(runId: string, by?: NonNullable<RunState['origin']>['by']
 
 beforeEach(async () => {
   vi.resetAllMocks()
-  root = await mkdtemp(join(tmpdir(), 'takt-team-workflow-'))
+  root = await mkdtemp(join(tmpdir(), 'meshonal-team-workflow-'))
   ctx = await fixture('run-real', { type: 'human', id: 'alice' })
   jobs = []
   hub.teamJobs.mockImplementation(async () => jobs.map(job => ({ ...job })))

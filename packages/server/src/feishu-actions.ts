@@ -94,7 +94,7 @@ async function attentionElements(stores: ProjectStores, scope: FeishuScope, urls
   if (item.form !== 'approve') {
     return urls.attention ? [description, actions(link('去 Web 回答', urls.attention))] : [description, div('请在 Meshonal Web 控制台的「待办」页回答。')]
   }
-  const card = await feishuActionStore(stores.taktDir).approval(scope, item.requestId, revision)
+  const card = await feishuActionStore(stores.meshonalDir).approval(scope, item.requestId, revision)
   const runUrl = urls.run(item.runId)
   return [description, actions(
     button('批准', card.id, card.decisions.approve, 'primary'),
@@ -130,7 +130,7 @@ export async function handleFeishuEvent(stores: ProjectStores, memberId: string,
   try {
     await currentStores()
     const room = teamRoomService(stores, ctx.options, { enqueueTeamJob, teamJobs, teamNodes }, currentStores, 'feishu')
-    const cards = feishuActionStore(stores.taktDir)
+    const cards = feishuActionStore(stores.meshonalDir)
     const requestId = `feishu:${sha256(JSON.stringify([scope, event.id]))}`
     if (event.kind === 'action') {
       if (ctx.readOnlyFeedback) return text('当前群为只读反馈群，不支持直接审批或启动工作流。')

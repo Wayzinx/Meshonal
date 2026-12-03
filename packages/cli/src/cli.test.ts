@@ -13,7 +13,7 @@ const temporary: string[] = []
 afterEach(async () => { await Promise.all(temporary.splice(0).map((dir) => rm(dir, { recursive: true, force: true }))) })
 
 async function temp(): Promise<string> {
-  const dir = await mkdtemp(join(tmpdir(), 'takt-cli-'))
+  const dir = await mkdtemp(join(tmpdir(), 'meshonal-cli-'))
   temporary.push(dir)
   return dir
 }
@@ -61,7 +61,7 @@ async function runtimeProject(nodes: string): Promise<string> {
   const dir = await init()
   await writeFile(join(dir, 'package.json'), JSON.stringify({ type: 'module' }))
   await symlink(deps, join(dir, 'node_modules'), 'dir')
-  await writeFile(join(dir, 'takt.config.json'), JSON.stringify({ project: { name: 'test' }, workflows: [] }))
+  await writeFile(join(dir, 'meshonal.config.json'), JSON.stringify({ project: { name: 'test' }, workflows: [] }))
   await writeFile(join(dir, 'custom.workflow.ts'), `import { defineWorkflow } from '@meshonal/core'\nexport default defineWorkflow({ id: 'custom', title: '自定义', version: '1', stages: [{id:'build',title:'构建'}], nodes: ${nodes} })\n`)
   await json(dir, ['req', 'new', 'test'])
   return dir
@@ -69,7 +69,7 @@ async function runtimeProject(nodes: string): Promise<string> {
 
 const human = `{ id: 'approval', kind: 'human', title: '审批', stage: 'build', ask: '继续？', form: 'approve' }`
 const agent = `{ id: 'work', kind: 'agent', title: '执行', stage: 'build', role: 'dev', needs: ['approval'], prompt: 'do work', outputs: [{path: 'tasks/done.md', kind: 'task'}] }`
-const inspectOptions = `{ id: 'inspect', kind: 'script', title: '选项已落盘', run: async (ctx) => { const { readFile } = await import('node:fs/promises'); const opts = JSON.parse(await readFile(ctx.projectDir + '/.takt/runs/' + ctx.runId + '/cli.json', 'utf8')); if (!opts.workflowPath || opts.harness !== 'mock' || !opts.mock) throw new Error('CLI options missing before execution'); } }`
+const inspectOptions = `{ id: 'inspect', kind: 'script', title: '选项已落盘', run: async (ctx) => { const { readFile } = await import('node:fs/promises'); const opts = JSON.parse(await readFile(ctx.projectDir + '/.meshonal/runs/' + ctx.runId + '/cli.json', 'utf8')); if (!opts.workflowPath || opts.harness !== 'mock' || !opts.mock) throw new Error('CLI options missing before execution'); } }`
 async function mockFile(dir: string, name = 'outside-mock.json', content = 'done'): Promise<string> {
   const path = join(dir, name)
   await writeFile(path, JSON.stringify({ steps: [{ match: { nodeId: 'work' }, writes: { '{{workspace}}/tasks/done.md': content }, finalText: 'done' }] }))
@@ -80,12 +80,12 @@ type State = RunState & { attention: AttentionItem[] }
 
 it('init 在无 package.json 的外部项目中可用；坏 workflow 不阻断 store 命令；产物保留原始字节和目标 git 作者', async () => {
   const dir = await init()
-  const workflow = join(dir, '.takt/workflows/sdlc.workflow.ts')
+  const workflow = join(dir, '.meshonal/workflows/sdlc.workflow.ts')
   await writeFile(workflow, 'invalid workflow sentinel')
-  await writeFile(join(dir, '.takt/agents/dev.md'), 'custom agent sentinel')
+  await writeFile(join(dir, '.meshonal/agents/dev.md'), 'custom agent sentinel')
   await json(dir, ['init'])
   expect(await readFile(workflow, 'utf8')).toBe('invalid workflow sentinel')
-  expect(await readFile(join(dir, '.takt/agents/dev.md'), 'utf8')).toBe('custom agent sentinel')
+  expect(await readFile(join(dir, '.meshonal/agents/dev.md'), 'utf8')).toBe('custom agent sentinel')
   await mkdir(join(dir, '.git'))
   await writeFile(join(dir, '.git/config'), '[user]\n  name = Target Project User\n')
   // 用完整的本地 git 初始化结构，让 git config 识别目标仓库。
@@ -136,7 +136,7 @@ it('直接相对路径从另一 cwd 启动；answer 自动恢复原 workflow/har
   expect(run.status).toBe('waiting_human')
   expect(run.nodes.inspect?.status).toBe('succeeded')
   expect(run.args).toEqual({ x: '2', workflowRev: expect.stringMatching(/^[a-f0-9]{64}$/) })
-  const optionsPath = join(dir, '.takt/runs', run.runId, 'cli.json')
+  const optionsPath = join(dir, '.meshonal/runs', run.runId, 'cli.json')
   expect(JSON.parse(await readFile(optionsPath, 'utf8'))).toEqual({ workflowPath: join(dir, 'custom.workflow.ts'), harness: 'mock', mock })
   const request = run.attention[0]!.requestId
   expect((await json(dir, ['answer', request, '--choice', 'bad'], 2)).error).toContain('不接受')
@@ -148,7 +148,7 @@ it('直接相对路径从另一 cwd 启动；answer 自动恢复原 workflow/har
   expect((await (await openProject(dir)).attention.list())[0]?.decision).toBe('approve')
   expect((await json(dir, ['audit', 'verify', run.runId])).ok).toBe(true)
   // status 读取运行快照，当前 workflow 已坏也能显示阶段。
-  await writeFile(join(dir, 'takt.config.json'), JSON.stringify({ project: { name: 'test' }, workflows: ['missing.ts'] }))
+  await writeFile(join(dir, 'meshonal.config.json'), JSON.stringify({ project: { name: 'test' }, workflows: ['missing.ts'] }))
   expect((await json(dir, ['status']))[0].stages[0]).toMatchObject({ id: 'build', status: 'done' })
 }, 30000)
 
@@ -158,11 +158,11 @@ it('no-resume 留在等待态；resume 覆盖 mock 写回并用于随后无选�
   const replacement = await mockFile(dir, 'new-mock.json', 'replacement')
   const run = await json<State>(dir, ['run', 'custom.workflow.ts', '--req', 'REQ-001', '--harness', 'mock', '--mock', original])
   expect((await json<State>(dir, ['resume', run.runId, '--mock', replacement])).status).toBe('waiting_human')
-  expect(JSON.parse(await readFile(join(dir, '.takt/runs', run.runId, 'cli.json'), 'utf8')).mock).toBe(replacement)
+  expect(JSON.parse(await readFile(join(dir, '.meshonal/runs', run.runId, 'cli.json'), 'utf8')).mock).toBe(replacement)
   await json(dir, ['answer', run.attention[0]!.requestId, '--approve', '--no-resume'])
   expect((await (await openProject(dir)).runs.get(run.runId))?.status).toBe('waiting_human')
   expect((await json<State>(dir, ['resume', run.runId])).status).toBe('succeeded')
-  expect(await readFile(join(dir, '.takt/workspaces/REQ-001/tasks/done.md'), 'utf8')).toBe('replacement')
+  expect(await readFile(join(dir, '.meshonal/workspaces/REQ-001/tasks/done.md'), 'utf8')).toBe('replacement')
 }, 30000)
 
 it('choice 和文本回答完成相应表单；reject 的默认恢复返回 failed 和非零', async () => {
@@ -193,7 +193,7 @@ it('failed / cancelled 运行返回非零；audit 拒绝篡改', async () => {
   const stores = await openProject(dir)
   await stores.runs.save({ ...run, status: 'cancelled' })
   expect((await json<State>(dir, ['resume', run.runId], 1)).status).toBe('cancelled')
-  const log = join(dir, '.takt/runs', run.runId, 'events.jsonl')
+  const log = join(dir, '.meshonal/runs', run.runId, 'events.jsonl')
   const lines = (await readFile(log, 'utf8')).trim().split('\n')
   const first = JSON.parse(lines[0]!)
   first.data.workflowId = 'tampered'
@@ -209,7 +209,7 @@ it('runs compact：dry-run 只报数；正式压缩后 audit verify 通过、写
   for (let n = 1; n <= 30; n++) await stores.events.append(run.runId, { type: 'harness.message', actor: { type: 'agent', role: 'pm', harness: 'claude-code' },
     data: { role: 'system', text: JSON.stringify({ type: 'system', subtype: 'thinking_tokens', estimated_tokens: n }) } })
   await stores.events.append(run.runId, { type: 'log', actor: { type: 'system', id: 'test' }, data: { level: 'info', message: '结束' } })
-  const log = join(dir, '.takt/runs', run.runId, 'events.jsonl')
+  const log = join(dir, '.meshonal/runs', run.runId, 'events.jsonl')
   const before = await readFile(log)
   const dry = await json(dir, ['runs', 'compact', run.runId, '--dry-run'])
   expect(dry).toMatchObject({ dryRun: true, dropped: 30, byRule: { thinking_tokens: 30 } })
@@ -219,7 +219,7 @@ it('runs compact：dry-run 只报数；正式压缩后 audit verify 通过、写
   expect(done).toMatchObject({ dropped: 30, record: { archive: 'events.archive.1.jsonl.gz', rule: ['thinking_tokens'], dropped: 30 }, verify: { ok: true } })
   expect(done.keptBytes).toBeLessThan(before.length)
   expect(await json(dir, ['audit', 'verify', run.runId])).toMatchObject({ ok: true })
-  const audit = await readFile(join(dir, '.takt/space-events.jsonl'), 'utf8')
+  const audit = await readFile(join(dir, '.meshonal/space-events.jsonl'), 'utf8')
   expect(audit).toContain(`run.events.compacted:${run.runId}:events.archive.1.jsonl.gz`)
   expect(audit).toContain('日志太大')
   const text = await cli(dir, ['runs', 'compact', run.runId, '--rule', 'thinking_tokens,acp-thought-chunks'])
@@ -242,7 +242,7 @@ it('serve HTTP 回答后在进程内恢复 direct workflow 和保存的 mock', a
     const response = await fetch(`${server.url}/api/attention/${run.attention[0]!.requestId}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ decision: 'approve' }) })
     expect(response.status, await response.text()).toBe(200)
     await vi.waitFor(async () => expect((await (await openProject(dir)).runs.get(run.runId))?.status).toBe('succeeded'))
-    expect(await readFile(join(dir, '.takt/workspaces/REQ-001/tasks/done.md'), 'utf8')).toBe('done')
+    expect(await readFile(join(dir, '.meshonal/workspaces/REQ-001/tasks/done.md'), 'utf8')).toBe('done')
   } finally { await server.close(); await settleBackgroundResumes() }
 }, 30000)
 
@@ -252,7 +252,7 @@ async function copyCleanExample(source: string, destination: string): Promise<vo
     recursive: true,
     filter: (path) => {
       const parts = relative(source, path).split(/[\\/]/)
-      return !parts.includes('node_modules') && !parts.includes('.git') && !(parts[0] === '.takt' && generated.has(parts[1] ?? ''))
+      return !parts.includes('node_modules') && !parts.includes('.git') && !(parts[0] === '.meshonal' && generated.has(parts[1] ?? ''))
     },
   })
   await cp(join(destination, 'fixtures/greet.buggy.js'), join(destination, 'src/greet.js'))
@@ -263,21 +263,21 @@ it('复制 demo 后的脏 example 时排除生成状态和依赖链接，恢复 
   const source = await temp()
   await cp(join(repoRoot, 'examples/hello-delivery'), source, { recursive: true, filter: (path) => basename(path) !== 'node_modules' })
   for (const name of ['runs', 'objects', 'workspaces']) {
-    await mkdir(join(source, '.takt', name), { recursive: true })
-    await writeFile(join(source, '.takt', name, 'sentinel'), 'stale')
+    await mkdir(join(source, '.meshonal', name), { recursive: true })
+    await writeFile(join(source, '.meshonal', name, 'sentinel'), 'stale')
   }
-  await writeFile(join(source, '.takt/attention.jsonl'), 'stale')
+  await writeFile(join(source, '.meshonal/attention.jsonl'), 'stale')
   await writeFile(join(source, 'src/greet.js'), 'fixed')
   await symlink(deps, join(source, 'node_modules'), 'dir')
   const destination = await temp()
   await copyCleanExample(source, destination)
   for (const path of ['runs/sentinel', 'objects/sentinel', 'workspaces/sentinel', 'attention.jsonl']) {
-    await expect(readFile(join(destination, '.takt', path))).rejects.toMatchObject({ code: 'ENOENT' })
+    await expect(readFile(join(destination, '.meshonal', path))).rejects.toMatchObject({ code: 'ENOENT' })
   }
   expect(await readFile(join(destination, 'src/greet.js'), 'utf8')).toBe(await readFile(join(destination, 'fixtures/greet.buggy.js'), 'utf8'))
   expect(realpathSync(join(destination, 'node_modules'))).toBe(deps)
   for (const path of ['agents/dev.md', 'workflows/sdlc.workflow.ts', 'mock.json']) {
-    expect(await readFile(join(destination, '.takt', path), 'utf8')).toBe(await readFile(join(source, '.takt', path), 'utf8'))
+    expect(await readFile(join(destination, '.meshonal', path), 'utf8')).toBe(await readFile(join(source, '.meshonal', path), 'utf8'))
   }
 })
 
@@ -309,12 +309,12 @@ it('完整示例 run --json：成功、迭代两轮、审计和质量报告，�
 it('审计先报告损坏 JSON 行的位置，不追加事件或掩盖断链', async () => {
   const dir = await runtimeProject(`[{ id: 'done', kind: 'script', title: '完成', run: async () => {} }]`)
   const run = await json<State>(dir, ['run', 'custom.workflow.ts', '--req', 'REQ-001'])
-  const file = join(dir, '.takt/runs', run.runId, 'events.jsonl')
+  const file = join(dir, '.meshonal/runs', run.runId, 'events.jsonl')
   const lines = (await readFile(file, 'utf8')).trim().split('\n')
   lines[1] = '{broken json'
   const broken = `${lines.join('\n')}\n`
   await writeFile(file, broken)
-  await writeFile(join(dir, '.takt/workspaces/REQ-001/untracked.txt'), 'new')
+  await writeFile(join(dir, '.meshonal/workspaces/REQ-001/untracked.txt'), 'new')
   expect(await json(dir, ['audit', 'verify', run.runId], 1)).toMatchObject({ runId: run.runId, ok: false, brokenAt: 2 })
   expect(await readFile(file, 'utf8')).toBe(broken)
 }, 30000)

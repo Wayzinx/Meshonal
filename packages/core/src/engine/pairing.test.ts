@@ -8,7 +8,7 @@ import { agent, human, planner } from '../dsl.js'
 import type { AgentProfile, HarnessAdapter, ProviderBridge } from '../types.js'
 
 it.each([[false, false], [true, false], [false, true]])('桥接注入与事件脱敏（失败=%s，强制同协议桥=%s）', async (fail, privacyEnabled) => {
-  const root = await mkdtemp(join(tmpdir(), 'takt-engine-bridge-'))
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-engine-bridge-'))
   try {
     const stores = await initProject(root)
     stores.config.providers = { chat: { protocol: 'openai-chat', apiKeyEnv: 'UPSTREAM_SECRET' } }
@@ -17,14 +17,14 @@ it.each([[false, false], [true, false], [false, true]])('桥接注入与事件�
     if (privacy) stores.config.bridge = { privacy }
     const requirement = await stores.workspaces.createRequirement({ title: '桥接' })
     const close = vi.fn(async () => {})
-    const bridge: ProviderBridge = { supports: () => true, close: async () => {}, open: vi.fn(async () => ({ provider: { id: 'chat', protocol, baseURL: 'http://127.0.0.1:12345/r/test/v1', apiKeyEnv: 'TAKT_BRIDGE_TOKEN' }, env: { TAKT_BRIDGE_TOKEN: 'synthetic-bridge-token' }, close })) }
+    const bridge: ProviderBridge = { supports: () => true, close: async () => {}, open: vi.fn(async () => ({ provider: { id: 'chat', protocol, baseURL: 'http://127.0.0.1:12345/r/test/v1', apiKeyEnv: 'MESHONAL_BRIDGE_TOKEN' }, env: { MESHONAL_BRIDGE_TOKEN: 'synthetic-bridge-token' }, close })) }
     const harness: HarnessAdapter = { id: 'test', displayName: 'test', capabilities: { customProvider: true, providerProtocols: [protocol] }, available: async () => ({ ok: true }), run: async (req, emit) => {
       expect(req.provider).toMatchObject({ protocol, baseURL: 'http://127.0.0.1:12345/r/test/v1' })
-      expect(req.env?.TAKT_BRIDGE_TOKEN).toBe('synthetic-bridge-token')
+      expect(req.env?.MESHONAL_BRIDGE_TOKEN).toBe('synthetic-bridge-token')
       expect(req.env?.UPSTREAM_SECRET).toBeUndefined()
-      emit({ type: 'message', text: req.env!.TAKT_BRIDGE_TOKEN! })
-      if (fail) throw new Error(req.env!.TAKT_BRIDGE_TOKEN)
-      return { ok: true, finalText: req.env!.TAKT_BRIDGE_TOKEN! }
+      emit({ type: 'message', text: req.env!.MESHONAL_BRIDGE_TOKEN! })
+      if (fail) throw new Error(req.env!.MESHONAL_BRIDGE_TOKEN)
+      return { ok: true, finalText: req.env!.MESHONAL_BRIDGE_TOKEN! }
     } }
     const engine = createEngine({ stores, profiles: { dev: { role: 'dev', title: '', description: '', instructions: '', skills: [], writeScope: [], harness: { harness: 'test', provider: 'chat', model: 'raw' } } }, harnesses: { test: harness }, bridge, knowledge: [] })
     const state = await engine.start({ requirementId: requirement.id, workflow: { id: 'test', title: '桥接', version: '1', stages: [], nodes: [{ id: 'call', title: '', kind: 'agent', role: 'dev', prompt: 'OK' }] } })
@@ -38,13 +38,13 @@ it.each([[false, false], [true, false], [false, true]])('桥接注入与事件�
 })
 
 it('planner 展开的条目和恢复时重建的条目都按桥接校验，不把可桥接的 provider 判成不兼容', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'takt-engine-bridge-planner-'))
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-engine-bridge-planner-'))
   try {
     const stores = await initProject(root)
     stores.config.providers = { chat: { protocol: 'openai-chat', apiKeyEnv: 'UPSTREAM_SECRET' } }
     const requirement = await stores.workspaces.createRequirement({ title: '桥接拆分' })
     const bridge: ProviderBridge = { supports: (protocol, upstream) => protocol === 'openai-responses' && upstream === 'openai-chat', close: async () => {},
-      open: async () => ({ provider: { id: 'chat', protocol: 'openai-responses', baseURL: 'http://127.0.0.1:12345/r/test/v1', apiKeyEnv: 'TAKT_BRIDGE_TOKEN' }, env: { TAKT_BRIDGE_TOKEN: 'synthetic-bridge-token' }, close: async () => {} }) }
+      open: async () => ({ provider: { id: 'chat', protocol: 'openai-responses', baseURL: 'http://127.0.0.1:12345/r/test/v1', apiKeyEnv: 'MESHONAL_BRIDGE_TOKEN' }, env: { MESHONAL_BRIDGE_TOKEN: 'synthetic-bridge-token' }, close: async () => {} }) }
     const harness: HarnessAdapter = { id: 'test', displayName: 'test', capabilities: { customProvider: true, providerProtocols: ['openai-responses'] }, available: async () => ({ ok: true }),
       run: async (req) => req.provider ? { ok: true, finalText: 'done' } : { ok: true, finalText: '', structured: { items: [{ key: 'a', title: 'A', role: 'dev' }] } } }
     const profile = (role: string, harness: AgentProfile['harness']): AgentProfile => ({ role, title: '', description: '', instructions: '', skills: [], writeScope: [], harness })
@@ -63,7 +63,7 @@ it('planner 展开的条目和恢复时重建的条目都按桥接校验，不�
 })
 
 const outputsFixture = async (run: HarnessAdapter['run'], writeScope: string[], resume = false) => {
-  const root = await mkdtemp(join(tmpdir(), 'takt-engine-outputs-'))
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-engine-outputs-'))
   const stores = await initProject(root)
   const requirement = await stores.workspaces.createRequirement({ title: '产出' })
   const harness: HarnessAdapter = { id: 'test', displayName: 'test', capabilities: { resume }, available: async () => ({ ok: true }), run: vi.fn(run) }

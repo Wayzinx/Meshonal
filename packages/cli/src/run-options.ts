@@ -10,16 +10,16 @@ export interface RunCliOptions {
   mock?: string
 }
 
-const optionsFile = (taktDir: string, runId: string): string =>
-  join(taktDir, 'runs', assertRunId(runId), 'cli.json')
+const optionsFile = (meshonalDir: string, runId: string): string =>
+  join(meshonalDir, 'runs', assertRunId(runId), 'cli.json')
 
-export async function saveRunOptions(taktDir: string, runId: string, options: RunCliOptions): Promise<void> {
-  await writeFile(optionsFile(taktDir, runId), JSON.stringify(options, null, 2), 'utf8')
+export async function saveRunOptions(meshonalDir: string, runId: string, options: RunCliOptions): Promise<void> {
+  await writeFile(optionsFile(meshonalDir, runId), JSON.stringify(options, null, 2), 'utf8')
 }
 
-export async function readRunOptions(taktDir: string, runId: string): Promise<RunCliOptions> {
+export async function readRunOptions(meshonalDir: string, runId: string): Promise<RunCliOptions> {
   try {
-    const value: unknown = JSON.parse(await readFile(optionsFile(taktDir, runId), 'utf8'))
+    const value: unknown = JSON.parse(await readFile(optionsFile(meshonalDir, runId), 'utf8'))
     if (typeof value !== 'object' || value === null) return {}
     const record = value as Record<string, unknown>
     const result: RunCliOptions = {}

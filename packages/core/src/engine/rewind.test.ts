@@ -13,7 +13,7 @@ const roots: string[] = []
 afterEach(async () => { for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true }) })
 const actor = { type: 'human', id: 'tester' } as const
 async function setup() {
-  const root = await mkdtemp(join(tmpdir(), 'takt-rewind-')); roots.push(root)
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-rewind-')); roots.push(root)
   const stores = await initProject(root), req = await stores.workspaces.createRequirement({ title: '回退测试' })
   return { root, stores, req }
 }

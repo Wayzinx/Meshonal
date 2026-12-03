@@ -146,9 +146,9 @@ export async function runKbCommand(
       throw new UsageError('--top 必须是非负整数')
     const text = required(args[0], '查询文本'),
       bases = typeof options.base === 'string' ? [options.base] : options.base
-    const runId = process.env.TAKT_RUN_ID,
-      nodeId = process.env.TAKT_NODE_ID ?? process.env.TAKT_NODE,
-      role = process.env.TAKT_ROLE
+    const runId = process.env.MESHONAL_RUN_ID,
+      nodeId = process.env.MESHONAL_NODE_ID ?? process.env.MESHONAL_NODE,
+      role = process.env.MESHONAL_ROLE
     const query = {
       text,
       intent: options.intent as KnowledgeIntent | undefined,
@@ -156,8 +156,8 @@ export async function runKbCommand(
       bases,
     }
     const queryId = randomUUID()
-    const allowed = process.env.TAKT_KB_BASES
-      ? (JSON.parse(process.env.TAKT_KB_BASES) as string[])
+    const allowed = process.env.MESHONAL_KB_BASES
+      ? (JSON.parse(process.env.MESHONAL_KB_BASES) as string[])
       : undefined
     const response = await kb.route(query, {
       bases: allowed?.length ? allowed : undefined,
@@ -165,7 +165,7 @@ export async function runKbCommand(
         queryId,
         runId,
         nodeId,
-        requirementId: process.env.TAKT_REQUIREMENT_ID ?? process.env.TAKT_REQ,
+        requirementId: process.env.MESHONAL_REQUIREMENT_ID ?? process.env.MESHONAL_REQ,
         role,
         via: runId || nodeId ? 'tool' : undefined,
       },

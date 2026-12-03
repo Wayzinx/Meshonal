@@ -15,8 +15,8 @@ import type {
   ReviewNodeDef,
   ScriptNodeDef,
   SubflowNodeDef,
-  TaktConfig,
-  TaktPlugin,
+  MeshonalConfig,
+  MeshonalPlugin,
   WorkflowDefinition,
 } from './types.js'
 
@@ -44,10 +44,10 @@ export function defineWorkflow(def: WorkflowDefinition): WorkflowDefinition {
   return def
 }
 
-export function defineConfig(config: TaktConfig): TaktConfig {
+export function defineConfig(config: MeshonalConfig): MeshonalConfig {
   return config
 }
 
-export function definePlugin(plugin: TaktPlugin): TaktPlugin {
+export function definePlugin(plugin: MeshonalPlugin): MeshonalPlugin {
   return plugin
 }

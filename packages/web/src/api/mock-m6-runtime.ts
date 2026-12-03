@@ -46,7 +46,7 @@ const BUILTINS: Builtin[] = [
     capabilities: { ...ALL, structuredOutput: false, sandbox: false, providerProtocols: ['openai-chat', 'anthropic-messages', 'openai-responses', 'gemini'] },
     probe: { ok: true, detail: 'pi 0.71.0 · --mode json' },
   },
-  { id: 'native', displayName: 'takt native', source: 'native', capabilities: { ...ALL, sandbox: false, mcp: false, providerProtocols: ['openai-chat', 'anthropic-messages'], requiresProvider: true }, probe: { ok: true, detail: '内置：直接调用 provider 的 HTTP 接口' } },
+  { id: 'native', displayName: 'meshonal native', source: 'native', capabilities: { ...ALL, sandbox: false, mcp: false, providerProtocols: ['openai-chat', 'anthropic-messages'], requiresProvider: true }, probe: { ok: true, detail: '内置：直接调用 provider 的 HTTP 接口' } },
   {
     id: 'dsh', displayName: 'DeepSeek Harness', source: 'builtin', command: ['dsh'],
     capabilities: { resume: true, structuredOutput: false, toolEvents: true, usage: true, cost: false, compactionEvents: true, customProvider: false, sandbox: true, mcp: false },

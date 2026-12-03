@@ -5,7 +5,7 @@ import type { EvalTarget } from '../types.js'
 import { assertNoSymlinks, isEnoent, readJsonFile, toJsonText, writeFileAtomic } from '../store/fs-utils.js'
 import { sha256 } from '../util/hash.js'
 
-export const evalRoot = (stores: ProjectStores): string => stores.paths.evals ?? join(stores.taktDir, 'evals')
+export const evalRoot = (stores: ProjectStores): string => stores.paths.evals ?? join(stores.meshonalDir, 'evals')
 export function targetName(target: EvalTarget): string {
   if (target.kind === 'skill' && target.name?.trim()) return `skill:${target.name}`
   if (target.kind === 'node' && target.workflowId?.trim() && target.nodeId?.trim()) return `node:${target.workflowId}/${target.nodeId}`

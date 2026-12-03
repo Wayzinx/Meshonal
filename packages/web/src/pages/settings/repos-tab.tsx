@@ -170,7 +170,7 @@ function AddRepo({ onDone }: { onDone: () => void }) {
       const share = splitList(f.share)
       await ds.addRepo({
         id: f.id,
-        ...(source === 'remote' ? { url: f.url.trim(), path: `.takt/repos/${f.id}` } : { path: f.url.trim() }),
+        ...(source === 'remote' ? { url: f.url.trim(), path: `.meshonal/repos/${f.id}` } : { path: f.url.trim() }),
         defaultBranch: f.defaultBranch || 'main',
         ...(f.bootstrap.trim() ? { bootstrap: f.bootstrap.trim() } : {}),
         ...(share.length ? { share } : {}),

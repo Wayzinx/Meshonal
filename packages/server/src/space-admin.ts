@@ -73,7 +73,7 @@ export async function initSpace(
 ): Promise<ProjectStores> {
   if (!templateIds.includes(template))
     throw new HttpError(400, '模板不合法，请选择 blank、standard 或 quick')
-  const existed = await exists(join(dir, 'takt.config.json'))
+  const existed = await exists(join(dir, 'meshonal.config.json'))
   const stores = await initProject(dir, options)
   const files =
     template === 'blank'
@@ -93,7 +93,7 @@ export async function initSpace(
     ...new Set([...(existed ? stores.config.workflows : []), ...registered]),
   ]
   await atomicWrite(
-    join(stores.projectDir, 'takt.config.json'),
+    join(stores.projectDir, 'meshonal.config.json'),
     JSON.stringify(stores.config, null, 2) + '\n',
   )
   return stores
@@ -242,7 +242,7 @@ async function checkedDir(root: string, id: string): Promise<string> {
   try {
     for (const path of [root, dir])
       if ((await lstat(path)).isSymbolicLink()) throw new HttpError(400, '空间目录不能是符号链接')
-    await access(join(dir, 'takt.config.json'))
+    await access(join(dir, 'meshonal.config.json'))
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT')
       throw new HttpError(404, '空间不存在，请刷新空间列表')
@@ -269,7 +269,7 @@ async function adminAudit(
   reason: string,
   message: string,
 ): Promise<void> {
-  await auditSpace({ taktDir: join(root, '.takt') }, author, reason, message, 'space-admin.jsonl')
+  await auditSpace({ meshonalDir: join(root, '.meshonal') }, author, reason, message, 'space-admin.jsonl')
 }
 async function ensureIdle(stores: ProjectStores): Promise<void> {
   if ((await stores.runs.list()).some((run) => ['running', 'waiting_human'].includes(run.status)))
@@ -311,7 +311,7 @@ export async function createSpace(
     throw new HttpError(403, '新建空间必须由人确认')
   if (typeof author !== 'function' && author.type === 'human' && author.id === 'web')
     throw new HttpError(403, '匿名身份 web 不能创建空间，请选择真实成员身份')
-  return spaceLock(join(root, '.takt/space-admin'), async () => {
+  return spaceLock(join(root, '.meshonal/space-admin'), async () => {
     const id = validId(input.id),
       spaces = await active(root)
     const name = uniqueName(spaces, input.name)
@@ -363,7 +363,7 @@ export async function createSpace(
         const binding = repoBinding({
           ...repo,
           id: repo.id ?? `repo-${index + 1}`,
-          path: repo.path ?? `.takt/repos/${repo.id ?? `repo-${index + 1}`}`,
+          path: repo.path ?? `.meshonal/repos/${repo.id ?? `repo-${index + 1}`}`,
           defaultBranch: repo.defaultBranch ?? 'main',
         })
         await checkRepoSource({ projectDir: join(root, id) }, binding)
@@ -412,7 +412,7 @@ export async function createSpace(
             ]
       stores.config.repos = repos
       await atomicWrite(
-        join(dir, 'takt.config.json'),
+        join(dir, 'meshonal.config.json'),
         JSON.stringify(stores.config, null, 2) + '\n',
       )
       await adminAudit(root, creator ?? ANONYMOUS, reason, `space.create ${id}`)
@@ -432,7 +432,7 @@ export async function updateSpace(
 ): Promise<SpaceSummary> {
   text(input.reason, 'reason')
   const root = deps.spacesDir ? rootOf(deps) : resolve(deps.projectDir ?? process.cwd())
-  return spaceLock(join(root, '.takt/space-admin'), async () => {
+  return spaceLock(join(root, '.meshonal/space-admin'), async () => {
     const spaces = deps.spacesDir ? await active(root) : [await openProject(root)],
       stores = spaces.find((item) => spaceId(item) === id)
     if (!stores) throw new HttpError(404, '空间不存在')
@@ -479,7 +479,7 @@ export async function archiveSpace(
 ): Promise<SpaceSummary> {
   const root = rootOf(deps)
   text(reason, 'reason')
-  return spaceLock(join(root, '.takt/space-admin'), async () => {
+  return spaceLock(join(root, '.meshonal/space-admin'), async () => {
     const stores = (await active(root)).find((item) => spaceId(item) === id)
     if (!stores) throw new HttpError(404, '空间不存在')
     const by = adminRole(stores, author, 'maintainer', '归档空间')
@@ -514,7 +514,7 @@ export async function restoreSpace(
 ): Promise<SpaceSummary> {
   const root = rootOf(deps)
   text(reason, 'reason')
-  return spaceLock(join(root, '.takt/space-admin'), async () => {
+  return spaceLock(join(root, '.meshonal/space-admin'), async () => {
     const source = await checkedDir(join(root, '.archive'), archivedId(id)),
       stores = await openProject(source)
     const by = adminRole(stores, author, 'maintainer', '恢复空间')
@@ -549,7 +549,7 @@ export async function deleteSpace(
   text(reason, 'reason')
   archivedId(id)
   if (confirm !== id) throw new HttpError(409, '确认 ID 不匹配，请输入完整归档 ID')
-  return spaceLock(join(root, '.takt/space-admin'), async () => {
+  return spaceLock(join(root, '.meshonal/space-admin'), async () => {
     const dir = await checkedDir(join(root, '.archive'), id),
       stores = await openProject(dir)
     const by = adminRole(stores, author, 'owner', '彻底删除空间')

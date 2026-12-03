@@ -30,7 +30,7 @@ export async function setReviewDisposition(stores: ProjectStores, runId: string,
   if (!input.reason.trim()) throw new Error('评审处置必须填写原因')
   if (!['open', 'resolved', 'dismissed'].includes(input.state)) throw new Error('未知评审处置状态')
   assertNodeId(nodeId)
-  return withFileLock(join(runDir(stores.taktDir, runId), `review-disposition-${sha256(nodeId)}`), async () => {
+  return withFileLock(join(runDir(stores.meshonalDir, runId), `review-disposition-${sha256(nodeId)}`), async () => {
     const run = await stores.runs.get(runId)
     if (!run) throw new Error(`运行不存在：${runId}`)
     const rounds = await readReviewRounds(stores, runId, nodeId)

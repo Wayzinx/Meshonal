@@ -11,9 +11,9 @@ import {
   type SecretResolver,
 } from '@meshonal/core'
 export const isSecretRef = (value: string) =>
-  /^\$\{env:TAKT_KB_[A-Za-z0-9_]+\}$|^secret:[A-Za-z0-9_-]+$/.test(value)
+  /^\$\{env:MESHONAL_KB_[A-Za-z0-9_]+\}$|^secret:[A-Za-z0-9_-]+$/.test(value)
 export function createSecretResolver(
-  file = process.env.TAKT_SECRETS_FILE ?? join(homedir(), '.takt/secrets.json'),
+  file = process.env.MESHONAL_SECRETS_FILE ?? join(homedir(), '.meshonal/secrets.json'),
   namespace?: string,
 ): SecretResolver {
   async function read() {

@@ -1,5 +1,5 @@
 import { assertSecretName, AutomationRecords, nextCronAt, parseCron, secretStatus, loadPlugins,
-  type AutomationConfig, type AutomationsView, type ChannelConfig, type ChannelView, type ProjectStores, type TaktConfig } from '@meshonal/core'
+  type AutomationConfig, type AutomationsView, type ChannelConfig, type ChannelView, type ProjectStores, type MeshonalConfig } from '@meshonal/core'
 import { HttpError } from './http.js'
 import { workflowStore } from './space.js'
 
@@ -68,7 +68,7 @@ export function readAutomation(value: unknown, id: string): AutomationConfig {
 export async function workflowIds(stores: ProjectStores): Promise<string[]> {
   return [...(await workflowStore(stores).list({ record: false })).map(w => w.id), ...(await loadPlugins(stores.config, stores.projectDir, url => import(url))).workflows.map(w => w.id)]
 }
-export function referenceProblems(a: AutomationConfig, config: TaktConfig, workflows: string[]): string[] {
+export function referenceProblems(a: AutomationConfig, config: MeshonalConfig, workflows: string[]): string[] {
   const problems: string[] = []
   if (a.action.kind === 'start_workflow' && !workflows.includes(a.action.workflowId)) problems.push(`action.workflowId：workflow ${a.action.workflowId} 不存在，请重新选择`)
   for (const id of a.notify?.channels ?? []) if (!config.channels?.some(c => c.id === id)) problems.push(`notify.channels：渠道 ${id} 不存在，请重新选择`)
@@ -86,7 +86,7 @@ export async function automationProblems(a: AutomationConfig, stores: ProjectSto
   }
   return problems
 }
-export function channelView(c: ChannelConfig, config: TaktConfig): ChannelView {
+export function channelView(c: ChannelConfig, config: MeshonalConfig): ChannelView {
   return { ...c, url: secretStatus(c.urlEnv).source, ...(c.secretEnv ? { secret: secretStatus(c.secretEnv).source } : {}), usedBy: (config.automations ?? []).filter(a => a.notify?.channels.includes(c.id)).map(a => a.id) }
 }
 export async function automationsView(stores: ProjectStores): Promise<AutomationsView> {

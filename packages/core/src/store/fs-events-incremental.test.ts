@@ -11,7 +11,7 @@ const runId = 'run-incremental'
 const input = { type: 'log', actor: { type: 'system', id: '测试' }, data: { level: 'info', message: '中文事件' } } as const
 let root: string, file: string, store: FsEventStore
 beforeEach(async () => {
-  root = await mkdtemp(join(tmpdir(), 'takt-events-incremental-'))
+  root = await mkdtemp(join(tmpdir(), 'meshonal-events-incremental-'))
   file = eventsFile(root, runId)
   store = new FsEventStore(root)
   await mkdir(dirname(file), { recursive: true })

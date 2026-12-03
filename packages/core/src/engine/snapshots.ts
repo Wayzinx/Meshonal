@@ -18,7 +18,7 @@ const git = promisify(execFile)
 // 任务的改动要到集成时才提交：用临时 index 把当时的工作区（含未跟踪文件）写成一个游离提交，
 // 快照照样绑定到确定的提交、混不进后来的改动，也不动 worktree 的 HEAD 和 index；同步进来的技能不算改动
 export async function codeMaterials(path: string, repo: string, base: string): Promise<SnapshotMaterial[]> {
-  const scratch = await mkdtemp(join(tmpdir(), 'takt-snapshot-'))
+  const scratch = await mkdtemp(join(tmpdir(), 'meshonal-snapshot-'))
   const env = { ...process.env, GIT_INDEX_FILE: join(scratch, 'index') }
   const run = (args: string[]) => git('git', ['-C', path, ...args], { encoding: 'buffer', maxBuffer: 32 * 1024 * 1024, env }).then(result => result.stdout)
   try {
@@ -59,8 +59,8 @@ async function protect(dir: string): Promise<void> {
 export async function createSnapshot(host: Pick<HarnessHost, 'deps' | 'guard' | 'emit' | 'timestamp'>, point: Checkpoint, materials: SnapshotMaterial[]): Promise<SnapshotManifest> {
   const stores = host.deps.stores
   const dir = `snapshots/${assertRunId(point.runId)}/${safeNodeName(point.id)}`
-  const root = join(stores.taktDir, dir)
-  await assertNoSymlinks(stores.taktDir, root)
+  const root = join(stores.meshonalDir, dir)
+  await assertNoSymlinks(stores.meshonalDir, root)
   await assertNoSymlinks(root, join(root, 'manifest.json'))
   const existing = await readJsonFile<SnapshotManifest>(join(root, 'manifest.json'))
   if (existing) {
@@ -72,7 +72,7 @@ export async function createSnapshot(host: Pick<HarnessHost, 'deps' | 'guard' | 
     }
     return existing
   }
-  return host.guard.system([`.takt/${dir}/**`], async () => {
+  return host.guard.system([`.meshonal/${dir}/**`], async () => {
     await mkdir(join(root, 'files'), { recursive: true })
     const manifest: SnapshotManifest = { checkpointId: point.id, dir, files: [], duties: point.duties ?? [], readOnly: 'none', createdAt: host.timestamp() }
     const seen = new Set<string>()
@@ -93,14 +93,14 @@ export async function createSnapshot(host: Pick<HarnessHost, 'deps' | 'guard' | 
     return manifest
   })
 }
-export function snapshotPrompt(taktDir: string, manifest: SnapshotManifest): string {
-  return `只评审以下冻结材料（不得改读存放区当前版本）：\n${manifest.files.map(file => `${file.role} [${file.source}] ${join(taktDir, manifest.dir, 'files', file.path)}`).join('\n')}`
+export function snapshotPrompt(meshonalDir: string, manifest: SnapshotManifest): string {
+  return `只评审以下冻结材料（不得改读存放区当前版本）：\n${manifest.files.map(file => `${file.role} [${file.source}] ${join(meshonalDir, manifest.dir, 'files', file.path)}`).join('\n')}`
 }
 
-export async function snapshotMaterials(taktDir: string, snapshot: SnapshotManifest): Promise<SnapshotMaterial[]> {
+export async function snapshotMaterials(meshonalDir: string, snapshot: SnapshotManifest): Promise<SnapshotMaterial[]> {
   assertArtifactPath(snapshot.dir)
-  const root = join(taktDir, snapshot.dir, 'files')
-  await assertNoSymlinks(taktDir, root)
+  const root = join(meshonalDir, snapshot.dir, 'files')
+  await assertNoSymlinks(meshonalDir, root)
   return Promise.all(snapshot.files.map(async file => {
     assertArtifactPath(file.path)
     const path = join(root, file.path)

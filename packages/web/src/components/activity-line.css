@@ -54,13 +54,13 @@
     animation: actline-in 200ms var(--ease-out-soft) both;
   }
   .act-dots i {
-    animation: act-dot calc(var(--takt) * 1.5) var(--ease-in-out) infinite;
+    animation: act-dot calc(var(--beat) * 1.5) var(--ease-in-out) infinite;
   }
   .act-dots i:nth-child(2) {
-    animation-delay: calc(var(--takt) * 0.25);
+    animation-delay: calc(var(--beat) * 0.25);
   }
   .act-dots i:nth-child(3) {
-    animation-delay: calc(var(--takt) * 0.5);
+    animation-delay: calc(var(--beat) * 0.5);
   }
   .act-line.is-long .act-long {
     animation: act-long-in 320ms var(--ease-spring) both;

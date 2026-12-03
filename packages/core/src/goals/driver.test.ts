@@ -19,7 +19,7 @@ const human: Actor = { type: 'human', id: 'alice' }
 const agent: Actor = { type: 'agent', role: 'dev', harness: 'mock' }
 
 async function setup(): Promise<{ stores: ProjectStores; requirementId: string }> {
-  const root = await mkdtemp(join(tmpdir(), 'takt-driver-'))
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-driver-'))
   roots.push(root)
   const stores = await initProject(root)
   const created = await stores.workspaces.createRequirement({ title: '离线可玩战斗' })
@@ -96,8 +96,8 @@ async function workRun(stores: ProjectStores, requirementId: string, runId: stri
   }
   await stores.runs.create(run, { id: 'task:dev', title: '临时任务', version: '1', stages: [], nodes: [] })
   if (status === 'running') {
-    await mkdir(join(stores.taktDir, 'runs', runId), { recursive: true })
-    await writeFile(join(stores.taktDir, 'runs', runId, 'lease.json'), JSON.stringify({ pid: process.pid, host: hostname() }))
+    await mkdir(join(stores.meshonalDir, 'runs', runId), { recursive: true })
+    await writeFile(join(stores.meshonalDir, 'runs', runId, 'lease.json'), JSON.stringify({ pid: process.pid, host: hostname() }))
   }
 }
 
@@ -186,23 +186,23 @@ it('目标被接受后停止；等待人工验收/阻塞/待办/待批提案/在
   // 依赖当前需求的待批提案
   await stores.attention.answer('ask-1', { by: human, decision: 'approve', answer: '同意' })
   time.advance(10_001)
-  await mkdir(join(stores.taktDir, 'steward', 'alice', 'proposals'), { recursive: true })
-  await writeFile(join(stores.taktDir, 'steward', 'alice', 'proposals', 'prop-1.json'), JSON.stringify({
+  await mkdir(join(stores.meshonalDir, 'steward', 'alice', 'proposals'), { recursive: true })
+  await writeFile(join(stores.meshonalDir, 'steward', 'alice', 'proposals', 'prop-1.json'), JSON.stringify({
     id: 'prop-1', title: '新流程', status: 'pending', createdAt: '2026-11-14T00:00:00.000Z',
     steps: [{ kind: 'command', commandId: 'workflow.create', input: { requirementId, workflowId: 'new-flow' } }],
   }))
   await driver.tick()
   expect(stubLead.calls()).toBe(0)
   expect((await readGoalDrive(stores, requirementId))!.reason).toContain('提案等待人工批准')
-  await rm(join(stores.taktDir, 'steward'), { recursive: true, force: true })
+  await rm(join(stores.meshonalDir, 'steward'), { recursive: true, force: true })
   time.advance(10_001)
 
   // 在途运行（活进程租约）
   const running = { runId: 'run-live', requirementId, workflowId: 'flow', workflowVersion: '1', status: 'running' as const,
     startedAt: '2026-11-14T00:00:00.000Z', args: {}, expansions: [], nodes: {} }
   await stores.runs.create(running, { id: 'flow', title: '交付流程', version: '1', stages: [], nodes: [] })
-  await mkdir(join(stores.taktDir, 'runs', running.runId), { recursive: true })
-  await writeFile(join(stores.taktDir, 'runs', running.runId, 'lease.json'), JSON.stringify({ pid: process.pid, host: hostname() }))
+  await mkdir(join(stores.meshonalDir, 'runs', running.runId), { recursive: true })
+  await writeFile(join(stores.meshonalDir, 'runs', running.runId, 'lease.json'), JSON.stringify({ pid: process.pid, host: hostname() }))
   await driver.tick()
   expect(stubLead.calls()).toBe(0)
   expect((await readGoalDrive(stores, requirementId))!.reason).toContain('run-live')
@@ -307,7 +307,7 @@ it('跨进程租约：活进程持有不抢，死亡进程的 claim 可回收', 
   const stubLead = stub()
   const driver = driverFor(stores, stubLead.lead, time)
   const leaseFile = driveLeaseFile(stores, requirementId)
-  await mkdir(join(stores.taktDir, 'runs', '.goal-drive'), { recursive: true })
+  await mkdir(join(stores.meshonalDir, 'runs', '.goal-drive'), { recursive: true })
 
   await writeFile(leaseFile, JSON.stringify({ pid: process.pid, host: hostname() }))
   await driver.tick()
@@ -374,8 +374,8 @@ it('真实运行在途时不重复派活，运行完成且目标仍未满足时�
   const running = { runId: 'run-active', requirementId, workflowId: 'flow', workflowVersion: '1', status: 'running' as const,
     startedAt: '2026-11-14T00:00:00.000Z', args: {}, expansions: [], nodes: {} }
   await stores.runs.create(running, { id: 'flow', title: '交付流程', version: '1', stages: [], nodes: [] })
-  await mkdir(join(stores.taktDir, 'runs', running.runId), { recursive: true })
-  await writeFile(join(stores.taktDir, 'runs', running.runId, 'lease.json'), JSON.stringify({ pid: process.pid, host: hostname() }))
+  await mkdir(join(stores.meshonalDir, 'runs', running.runId), { recursive: true })
+  await writeFile(join(stores.meshonalDir, 'runs', running.runId, 'lease.json'), JSON.stringify({ pid: process.pid, host: hostname() }))
 
   const driver = driverFor(stores, stubLead.lead, time)
   await driver.tick()
@@ -428,8 +428,8 @@ it('活的任务运行（kind=task）占住在途工作，不重复调用 Lead�
   const task = { runId: 'run-task-live', requirementId, workflowId: 'task:dev', workflowVersion: '1', status: 'running' as const,
     kind: 'task' as const, startedAt: '2026-11-14T00:00:00.000Z', args: {}, expansions: [], nodes: {} }
   await stores.runs.create(task, { id: 'task:dev', title: '临时任务', version: '1', stages: [], nodes: [] })
-  await mkdir(join(stores.taktDir, 'runs', task.runId), { recursive: true })
-  await writeFile(join(stores.taktDir, 'runs', task.runId, 'lease.json'), JSON.stringify({ pid: process.pid, host: hostname() }))
+  await mkdir(join(stores.meshonalDir, 'runs', task.runId), { recursive: true })
+  await writeFile(join(stores.meshonalDir, 'runs', task.runId, 'lease.json'), JSON.stringify({ pid: process.pid, host: hostname() }))
 
   const driver = driverFor(stores, stubLead.lead, time)
   await driver.tick()
@@ -449,8 +449,8 @@ it('中断/死亡 lease 的 task 不算在途，不会被永久挡住', async ()
   const task = { runId: 'run-task-dead', requirementId, workflowId: 'task:dev', workflowVersion: '1', status: 'running' as const,
     kind: 'task' as const, startedAt: '2026-11-14T00:00:00.000Z', args: {}, expansions: [], nodes: {} }
   await stores.runs.create(task, { id: 'task:dev', title: '临时任务', version: '1', stages: [], nodes: [] })
-  await mkdir(join(stores.taktDir, 'runs', task.runId), { recursive: true })
-  await writeFile(join(stores.taktDir, 'runs', task.runId, 'lease.json'), JSON.stringify({ pid: 999_999, host: hostname() }))
+  await mkdir(join(stores.meshonalDir, 'runs', task.runId), { recursive: true })
+  await writeFile(join(stores.meshonalDir, 'runs', task.runId, 'lease.json'), JSON.stringify({ pid: 999_999, host: hostname() }))
 
   const driver = driverFor(stores, stubLead.lead, time)
   await driver.tick()
@@ -981,7 +981,7 @@ it('部分目标重新验证：新精确 path/version/hash 才清零，相同证
   // 旧记录尚无明确验证标记时，也不能把补证据当成重新验证。
   const legacy = (await readGoalDrive(stores, requirementId))!
   delete legacy.checkedProofs
-  await writeFile(join(stores.taktDir, 'goals', `${requirementId}.drive.json`), JSON.stringify(legacy))
+  await writeFile(join(stores.meshonalDir, 'goals', `${requirementId}.drive.json`), JSON.stringify(legacy))
   // 原项仍 met 时只追加证据，也不能把这次登记冒充明确重新验证。
   await recordGoalProgress(stores, requirementId, { criterionId: 'AC-1', path: second.path, version: second.version }, human)
   await driver.tick()

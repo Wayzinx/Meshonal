@@ -11,7 +11,7 @@ afterEach(async () => { await Promise.all(roots.splice(0).map((root) => rm(root,
 const by = { type: 'human', id: 'alice' } as const
 const workflow = (id: string, tiers?: Tier[]): { id: string; snapshot: WorkflowSnapshot } => ({ id, snapshot: { id, title: id, version: '1', stages: [], tiers, nodes: [] } })
 async function setup(title = '优化文案') {
-  const root = await mkdtemp(join(tmpdir(), 'takt-route-')); roots.push(root)
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-route-')); roots.push(root)
   const stores = await initProject(root)
   const req = await stores.workspaces.createRequirement({ title })
   return { stores, requirementId: req.id, by, workflows: [workflow('quick-fix', ['T0', 'T1']), workflow('meshonal-standard', ['T2', 'T3'])] }

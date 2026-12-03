@@ -115,52 +115,52 @@
 .bee.small .vein, .bee.small .shadow { display: none; }
 
 @media (prefers-reduced-motion: no-preference) {
-  /* 基础循环：都按一拍（--takt）的整数倍走 */
-  .bee[data-state="idle"] .fly, .bee[data-state="greet"] .fly { animation: bee-hover calc(var(--takt) * 2) ease-in-out infinite; }
-  .bee[data-state="idle"] .shadow, .bee[data-state="greet"] .shadow { animation: bee-shadow calc(var(--takt) * 2) ease-in-out infinite; }
-  .bee[data-state="idle"] .breath { animation: bee-breathe calc(var(--takt) * 4) ease-in-out infinite; }
-  .bee[data-state="idle"] .wl, .bee[data-state="idle"] .wr, .bee[data-state="greet"] .wl, .bee[data-state="greet"] .wr { animation: bee-buzz calc(var(--takt) * 2) linear infinite; }
-  .bee[data-state="idle"] .aL, .bee[data-state="think"] .aL, .bee[data-state="greet"] .aL { animation: bee-sway calc(var(--takt) * 2) ease-in-out infinite; }
-  .bee[data-state="idle"] .aR, .bee[data-state="think"] .aR, .bee[data-state="greet"] .aR { animation: bee-sway calc(var(--takt) * 2) ease-in-out -300ms infinite; }
+  /* 基础循环：都按一拍（--beat）的整数倍走 */
+  .bee[data-state="idle"] .fly, .bee[data-state="greet"] .fly { animation: bee-hover calc(var(--beat) * 2) ease-in-out infinite; }
+  .bee[data-state="idle"] .shadow, .bee[data-state="greet"] .shadow { animation: bee-shadow calc(var(--beat) * 2) ease-in-out infinite; }
+  .bee[data-state="idle"] .breath { animation: bee-breathe calc(var(--beat) * 4) ease-in-out infinite; }
+  .bee[data-state="idle"] .wl, .bee[data-state="idle"] .wr, .bee[data-state="greet"] .wl, .bee[data-state="greet"] .wr { animation: bee-buzz calc(var(--beat) * 2) linear infinite; }
+  .bee[data-state="idle"] .aL, .bee[data-state="think"] .aL, .bee[data-state="greet"] .aL { animation: bee-sway calc(var(--beat) * 2) ease-in-out infinite; }
+  .bee[data-state="idle"] .aR, .bee[data-state="think"] .aR, .bee[data-state="greet"] .aR { animation: bee-sway calc(var(--beat) * 2) ease-in-out -300ms infinite; }
 
-  .bee[data-state="work"] .fly { animation: bee-bob var(--takt) ease-in-out infinite; }
-  .bee[data-state="work"] .shadow { animation: bee-shadow var(--takt) ease-in-out infinite; }
-  .bee[data-state="work"] .wl, .bee[data-state="work"] .wr { animation: bee-flap var(--takt) linear infinite; }
-  .bee[data-state="work"] .hr { animation: bee-tap var(--takt) ease-out infinite; }
+  .bee[data-state="work"] .fly { animation: bee-bob var(--beat) ease-in-out infinite; }
+  .bee[data-state="work"] .shadow { animation: bee-shadow var(--beat) ease-in-out infinite; }
+  .bee[data-state="work"] .wl, .bee[data-state="work"] .wr { animation: bee-flap var(--beat) linear infinite; }
+  .bee[data-state="work"] .hr { animation: bee-tap var(--beat) ease-out infinite; }
 
-  .bee[data-state="think"] .fly { animation: bee-hover calc(var(--takt) * 3) ease-in-out infinite; }
-  .bee[data-state="think"] .shadow { animation: bee-shadow calc(var(--takt) * 3) ease-in-out infinite; }
-  .bee[data-state="think"] .wl, .bee[data-state="think"] .wr { animation: bee-slow calc(var(--takt) * 2) ease-in-out infinite; }
-  .bee[data-state="think"] .breath { animation: bee-breathe calc(var(--takt) * 4) ease-in-out infinite; }
+  .bee[data-state="think"] .fly { animation: bee-hover calc(var(--beat) * 3) ease-in-out infinite; }
+  .bee[data-state="think"] .shadow { animation: bee-shadow calc(var(--beat) * 3) ease-in-out infinite; }
+  .bee[data-state="think"] .wl, .bee[data-state="think"] .wr { animation: bee-slow calc(var(--beat) * 2) ease-in-out infinite; }
+  .bee[data-state="think"] .breath { animation: bee-breathe calc(var(--beat) * 4) ease-in-out infinite; }
 
-  .bee[data-state="ask"] .fly { animation: bee-hover calc(var(--takt) * 1.5) ease-in-out infinite; }
-  .bee[data-state="ask"] .shadow { animation: bee-shadow calc(var(--takt) * 1.5) ease-in-out infinite; }
-  .bee[data-state="ask"] .wl, .bee[data-state="ask"] .wr { animation: bee-flap calc(var(--takt) * 2) linear infinite; }
+  .bee[data-state="ask"] .fly { animation: bee-hover calc(var(--beat) * 1.5) ease-in-out infinite; }
+  .bee[data-state="ask"] .shadow { animation: bee-shadow calc(var(--beat) * 1.5) ease-in-out infinite; }
+  .bee[data-state="ask"] .wl, .bee[data-state="ask"] .wr { animation: bee-flap calc(var(--beat) * 2) linear infinite; }
 
-  .bee[data-state="done"] .fly { animation: bee-bounce var(--takt) cubic-bezier(.3, .7, .4, 1) infinite; }
-  .bee[data-state="done"] .shadow { animation: bee-shadow var(--takt) cubic-bezier(.3, .7, .4, 1) infinite; }
+  .bee[data-state="done"] .fly { animation: bee-bounce var(--beat) cubic-bezier(.3, .7, .4, 1) infinite; }
+  .bee[data-state="done"] .shadow { animation: bee-shadow var(--beat) cubic-bezier(.3, .7, .4, 1) infinite; }
   .bee[data-state="done"] .wl, .bee[data-state="done"] .wr { animation: bee-happy 240ms linear infinite; }
 
-  .bee[data-state="failed"] .fly { animation: bee-hover calc(var(--takt) * 3) ease-in-out infinite; }
-  .bee[data-state="failed"] .breath { animation: bee-breathe calc(var(--takt) * 3) ease-in-out infinite; }
+  .bee[data-state="failed"] .fly { animation: bee-hover calc(var(--beat) * 3) ease-in-out infinite; }
+  .bee[data-state="failed"] .breath { animation: bee-breathe calc(var(--beat) * 3) ease-in-out infinite; }
 
-  .bee[data-state="sleep"] .fly { animation: bee-hover calc(var(--takt) * 4) ease-in-out infinite; }
-  .bee[data-state="sleep"] .breath { animation: bee-breathe-deep calc(var(--takt) * 3) ease-in-out infinite; }
+  .bee[data-state="sleep"] .fly { animation: bee-hover calc(var(--beat) * 4) ease-in-out infinite; }
+  .bee[data-state="sleep"] .breath { animation: bee-breathe-deep calc(var(--beat) * 3) ease-in-out infinite; }
 
   /* 叠加物出现时自己播一遍入场 */
-  .bee .ov-ask { animation: bee-nudge var(--takt) ease-in-out infinite; }
-  .bee .ov-think .dot { animation: bee-dots calc(var(--takt) * 1.5) ease-in-out infinite; }
+  .bee .ov-ask { animation: bee-nudge var(--beat) ease-in-out infinite; }
+  .bee .ov-think .dot { animation: bee-dots calc(var(--beat) * 1.5) ease-in-out infinite; }
   .bee .ov-think .dot:nth-child(2) { animation-delay: 200ms; }
   .bee .ov-think .dot:nth-child(3) { animation-delay: 400ms; }
   .bee .ov-think .puffs { animation: bee-pop 420ms var(--ease-spring) both; }
-  .bee .ov-stars .spark { animation: bee-spark calc(var(--takt) * 2) ease-out infinite; }
+  .bee .ov-stars .spark { animation: bee-spark calc(var(--beat) * 2) ease-out infinite; }
   .bee .ov-stars .spark:nth-child(2) { animation-delay: 220ms; }
   .bee .ov-stars .spark:nth-child(3) { animation-delay: 440ms; }
-  .bee .ov-drop path { animation: bee-drip calc(var(--takt) * 2) ease-in infinite; }
-  .bee .ov-z text { animation: bee-zz calc(var(--takt) * 3) ease-out infinite; opacity: 0; }
+  .bee .ov-drop path { animation: bee-drip calc(var(--beat) * 2) ease-in infinite; }
+  .bee .ov-z text { animation: bee-zz calc(var(--beat) * 3) ease-out infinite; opacity: 0; }
   .bee .ov-z text:nth-child(2) { animation-delay: 1200ms; }
   .bee .ov-z text:nth-child(3) { animation-delay: 2400ms; }
-  .bee .ov-note .n { animation: bee-note-up calc(var(--takt) * 2) ease-out both; }
+  .bee .ov-note .n { animation: bee-note-up calc(var(--beat) * 2) ease-out both; }
   .bee .ov-note .n:nth-child(2) { animation-delay: 600ms; }
   .bee .ov-note .n:nth-child(3) { animation-delay: 1100ms; }
   .bee .ov-heart path { animation: bee-heart-up 1400ms ease-out both; }

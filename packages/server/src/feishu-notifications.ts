@@ -15,11 +15,11 @@ interface Cursor {
 }
 
 export async function scanFeishuSpace(stores: ProjectStores, binding: FeishuBinding, publicUrl: string | undefined, queue: FeishuQueue) {
-  const file = join(stores.taktDir, 'runs', '.feishu-sync', 'cursor.json')
-  await assertNoSymlinks(stores.taktDir, file)
+  const file = join(stores.meshonalDir, 'runs', '.feishu-sync', 'cursor.json')
+  await assertNoSymlinks(stores.meshonalDir, file)
   const previous = await readJsonFile<Cursor>(file)
   const cursor: Cursor = previous?.revision === binding.revision ? previous : { revision: binding.revision, position: 0, watching: {} }
-  const messages = await teamRoomStore(stores.taktDir).messages()
+  const messages = await teamRoomStore(stores.meshonalDir).messages()
   const id = spaceId(stores)
   const emit = (key: string, message: Message) => queue.put({
     key: `notice:${binding.revision}:${key}`, spaceId: id, revision: binding.revision, chatId: binding.chatId, message,

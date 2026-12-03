@@ -83,7 +83,7 @@ export function agentRoutes(add: (method: string, path: string, handler: Handler
   for (const method of ['PUT', 'DELETE']) add(method, '/api/space/agents/:role', wrap(async ({ stores, params, request, response }) => {
     authorize(request, stores, 'owner')
     const role = roleId(params.role!), input = await body(request), reason = text(input.reason, 'reason（修改原因）')
-    return spaceLock(join(stores.taktDir, 'agent-edit'), async () => {
+    return spaceLock(join(stores.meshonalDir, 'agent-edit'), async () => {
       const source = (await roleSources(stores))[role]
       const checkedFile = await spaceFile(stores, 'agent', source?.path ? relative(stores.paths.agents, source.path) : role)
       const file = join(stores.projectDir, checkedFile.path)
@@ -91,7 +91,7 @@ export function agentRoutes(add: (method: string, path: string, handler: Handler
         if (source?.origin !== 'space') throw new HttpError(400, '只能删除空间档案，请先保存为本空间角色')
         const usedBy = (await agentRoles(stores, options)).find(r => r.role === role)!.usedBy
         if (usedBy.length) throw new HttpError(409, `角色仍被 ${usedBy.map(n => `${n.workflowId}/${n.nodeId}`).join('、')} 使用，请先修改 workflow`)
-        await systemWrite(stores.projectDir, [checkedFile.path, '.takt/space-events.jsonl*'], async () => {
+        await systemWrite(stores.projectDir, [checkedFile.path, '.meshonal/space-events.jsonl*'], async () => {
           await auditSpace(stores, actor(request, stores), reason, `删除角色 ${role}`)
           await rm(file)
         })
@@ -110,7 +110,7 @@ export function agentRoutes(add: (method: string, path: string, handler: Handler
       const selector = selectHarness(role, undefined, { config: stores.config, profiles: { [role]: profile }, harnesses: {} })
       const problems = await roleProblems(stores, profile, selector, options)
       if (problems.length) throw new HttpError(400, problems.join('；'))
-      await systemWrite(stores.projectDir, [checkedFile.path, `${checkedFile.path}.*.tmp`, '.takt/space-events.jsonl*'], async () => {
+      await systemWrite(stores.projectDir, [checkedFile.path, `${checkedFile.path}.*.tmp`, '.meshonal/space-events.jsonl*'], async () => {
         await auditSpace(stores, actor(request, stores), reason, `更新角色 ${role}`)
         await atomicWrite(file, content)
         if (await readFile(file, 'utf8') !== content) throw new Error('角色档案写后读取不一致')

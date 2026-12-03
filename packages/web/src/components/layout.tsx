@@ -12,7 +12,7 @@ import { REQ_STATUS } from '../lib/status'
 import { useTheme, type ThemePref } from '../lib/theme'
 import { CommandPalette, setPaletteOpen } from './command-palette'
 import { SpaceSwitcher } from './space-switcher'
-import { TaktBeat } from './takt'
+import { MeshonalBeat } from './meshonal'
 import { GlideMark, SkeletonRows, StatusDot, useGlide } from './ui'
 import { Bee } from './mascot'
 import './layout.css'
@@ -308,9 +308,9 @@ function Topbar({ onMenu }: { onMenu: () => void }) {
         </span>
       )}
       {!online ? (
-        <TaktBeat count={0} offline onRetry={invalidate} />
+        <MeshonalBeat count={0} offline onRetry={invalidate} />
       ) : (
-        project.data && !global && !!workflows.data?.length && <TaktBeat count={running.length} to={running.length === 1 ? `/req/${running[0]!.id}` : '/requirements'} />
+        project.data && !global && !!workflows.data?.length && <MeshonalBeat count={running.length} to={running.length === 1 ? `/req/${running[0]!.id}` : '/requirements'} />
       )}
       <button className="btn btn-sm topbar-search" onClick={() => setPaletteOpen(true)} aria-label="打开命令面板" title={tip("搜索或跳转", SHORTCUTS.palette)}>
         <Search aria-hidden />

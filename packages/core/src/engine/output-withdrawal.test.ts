@@ -13,7 +13,7 @@ const roots: string[] = []
 afterEach(async () => { await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true }))) })
 
 it('script 重跑撤回消失的输出，当前证据和交付校验不再读取历史对象', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'takt-withdraw-')); roots.push(root)
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-withdraw-')); roots.push(root)
   const stores = await initProject(root)
   const requirementId = (await stores.workspaces.createRequirement({ title: '撤回' })).id
   const author = { type: 'system', id: 'fixture' } as const

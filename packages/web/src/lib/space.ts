@@ -23,7 +23,7 @@ export function spacePath(spaceId: string, rest = '/'): string {
  * 记住上次进入的空间：直接打开不带前缀的地址（书签、新标签页）时回到它，而不是总落在列表第一个。
  * 只存本机偏好；存储不可用时退回默认空间。
  */
-const LAST_SPACE = 'takt.lastSpace'
+const LAST_SPACE = 'meshonal.lastSpace'
 export function rememberSpace(id: string): void {
   try {
     localStorage.setItem(LAST_SPACE, id)

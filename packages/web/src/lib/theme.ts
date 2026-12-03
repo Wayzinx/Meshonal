@@ -2,7 +2,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react'
 
 export type ThemePref = 'system' | 'light' | 'dark'
 
-const KEY = 'takt.theme'
+const KEY = 'meshonal.theme'
 
 function readPref(): ThemePref {
   const q = new URLSearchParams(location.search).get('theme')

@@ -1,7 +1,7 @@
 import { resolve } from 'node:path'
 import { createAcpHarness } from './acp/index.js'
 import { acpCommand } from './acp/presets.js'
-import type { HarnessAdapter, ModelProvider, TaktConfig } from '@meshonal/core'
+import type { HarnessAdapter, ModelProvider, MeshonalConfig } from '@meshonal/core'
 import { createGeminiCliHarness } from './adapters/gemini-cli.js'
 import { createCursorAgentHarness } from './adapters/cursor-agent.js'
 import { createQwenCodeHarness } from './adapters/qwen-code.js'
@@ -71,7 +71,7 @@ export function harnessCommand(harness: HarnessAdapter): string[] | undefined {
 export interface HarnessesOptions {
   /** 仅目录展示使用；不把停用项放回执行注册表。 */
   includeDisabled?: boolean
-  config?: TaktConfig
+  config?: MeshonalConfig
   projectDir?: string
   /** native 使用已实例化的 provider（包括插件工厂）。 */
   providers?: Record<string, ModelProvider>
@@ -83,7 +83,7 @@ export interface HarnessesOptions {
   pi?: Parameters<typeof createPiHarness>[0]
   mockScript?: MockScript
   claudeCode?: ClaudeCodeOptions
-  /** cca 账号目录；默认 $CLAUDE_ACCOUNTS_DIR 或 ~/.claude-accounts，TAKT_CLAUDE_ACCOUNTS=off 关闭 */
+  /** cca 账号目录；默认 $CLAUDE_ACCOUNTS_DIR 或 ~/.claude-accounts，MESHONAL_CLAUDE_ACCOUNTS=off 关闭 */
   claudeAccountsDir?: string
   trae?: CodexOptions
   codex?: CodexOptions

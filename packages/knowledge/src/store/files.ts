@@ -37,7 +37,7 @@ export async function repositoryPath(
 ): Promise<string> {
   const repo = stores.config.repos?.find((record) => record.id === id)
   if (!repo) throw new Error('仓库未绑定，请先在空间中绑定仓库')
-  if (repo.url) return safePath(stores.taktDir, `repos/${safeKey(id)}`)
+  if (repo.url) return safePath(stores.meshonalDir, `repos/${safeKey(id)}`)
   const root = resolve(stores.projectDir, repo.path)
   await assertNoSymlinks(root, root)
   return root

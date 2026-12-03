@@ -46,8 +46,8 @@ export interface EvalCalibrationSnapshot {
   report: JudgeCalibrationReport
 }
 
-const queueFile = (taktDir: string) => join(taktDir, 'evals', 'annotations', 'queue.json')
-const calibrationFile = (taktDir: string) => join(taktDir, 'evals', 'annotations', 'latest-calibration.json')
+const queueFile = (meshonalDir: string) => join(meshonalDir, 'evals', 'annotations', 'queue.json')
+const calibrationFile = (meshonalDir: string) => join(meshonalDir, 'evals', 'annotations', 'latest-calibration.json')
 
 function preview(value: unknown, max = 360): string | undefined {
   if (value === undefined || value === null) return undefined
@@ -55,9 +55,9 @@ function preview(value: unknown, max = 360): string | undefined {
   return raw.length > max ? `${raw.slice(0, max - 1)}…` : raw
 }
 
-export async function loadAnnotations(taktDir: string): Promise<EvalAnnotationItem[]> {
+export async function loadAnnotations(meshonalDir: string): Promise<EvalAnnotationItem[]> {
   try {
-    const parsed = JSON.parse(await readFile(queueFile(taktDir), 'utf8')) as EvalAnnotationItem[]
+    const parsed = JSON.parse(await readFile(queueFile(meshonalDir), 'utf8')) as EvalAnnotationItem[]
     return Array.isArray(parsed) ? parsed : []
   } catch (error) {
     if (isEnoent(error)) return []
@@ -65,23 +65,23 @@ export async function loadAnnotations(taktDir: string): Promise<EvalAnnotationIt
   }
 }
 
-export async function saveAnnotations(taktDir: string, items: EvalAnnotationItem[]): Promise<void> {
-  const file = queueFile(taktDir)
+export async function saveAnnotations(meshonalDir: string, items: EvalAnnotationItem[]): Promise<void> {
+  const file = queueFile(meshonalDir)
   await mkdir(dirname(file), { recursive: true })
   await writeFileAtomic(file, `${JSON.stringify(items, null, 2)}\n`)
 }
 
-export async function loadLatestCalibration(taktDir: string): Promise<EvalCalibrationSnapshot | undefined> {
+export async function loadLatestCalibration(meshonalDir: string): Promise<EvalCalibrationSnapshot | undefined> {
   try {
-    return JSON.parse(await readFile(calibrationFile(taktDir), 'utf8')) as EvalCalibrationSnapshot
+    return JSON.parse(await readFile(calibrationFile(meshonalDir), 'utf8')) as EvalCalibrationSnapshot
   } catch (error) {
     if (isEnoent(error)) return undefined
     throw error
   }
 }
 
-export async function saveLatestCalibration(taktDir: string, snapshot: EvalCalibrationSnapshot): Promise<void> {
-  const file = calibrationFile(taktDir)
+export async function saveLatestCalibration(meshonalDir: string, snapshot: EvalCalibrationSnapshot): Promise<void> {
+  const file = calibrationFile(meshonalDir)
   await mkdir(dirname(file), { recursive: true })
   await writeFileAtomic(file, `${JSON.stringify(snapshot, null, 2)}\n`)
 }
@@ -96,11 +96,11 @@ function trialPriority(t: EvalSuiteTrial): number {
 
 /** 从一次套件运行中按风险优先级抽样真实 Trial 进入人工标注队列，自动去重并均衡切分 dev / holdout。 */
 export async function enqueueAnnotationsFromSuiteRun(
-  taktDir: string,
+  meshonalDir: string,
   run: EvalSuiteRun,
   options: { limit?: number; split?: 'dev' | 'holdout'; caseId?: string; repeat?: number } = {},
 ): Promise<{ added: EvalAnnotationItem[]; total: number }> {
-  const existing = await loadAnnotations(taktDir)
+  const existing = await loadAnnotations(meshonalDir)
   const dedupKey = (s: EvalAnnotationItem['source']) => `${s.suiteId ?? ''}:${s.runId ?? ''}:${s.caseId ?? ''}:${s.trial ?? ''}`
   const seen = new Set(existing.filter((x) => x.source.kind === 'suite_trial').map((x) => dedupKey(x.source)))
 
@@ -157,16 +157,16 @@ export async function enqueueAnnotationsFromSuiteRun(
   }
 
   const next = [...added, ...existing]
-  await saveAnnotations(taktDir, next)
+  await saveAnnotations(meshonalDir, next)
   return { added, total: next.length }
 }
 
 /** 录入一条待标注项（例如从 Workflow 运行、Steward 回复或手工构造）。 */
 export async function enqueueManualAnnotation(
-  taktDir: string,
+  meshonalDir: string,
   item: Omit<EvalAnnotationItem, 'id' | 'createdAt' | 'updatedAt' | 'status'> & { status?: EvalAnnotationItem['status'] },
 ): Promise<EvalAnnotationItem> {
-  const existing = await loadAnnotations(taktDir)
+  const existing = await loadAnnotations(meshonalDir)
   const now = new Date().toISOString()
   const created: EvalAnnotationItem = {
     ...item,
@@ -176,16 +176,16 @@ export async function enqueueManualAnnotation(
     status: item.status ?? (item.humanOutcome ? 'labeled' : 'pending'),
     ...(item.humanOutcome ? { labeledAt: now } : {}),
   }
-  await saveAnnotations(taktDir, [created, ...existing])
+  await saveAnnotations(meshonalDir, [created, ...existing])
   return created
 }
 
 export async function labelAnnotation(
-  taktDir: string,
+  meshonalDir: string,
   id: string,
   patch: { humanOutcome?: 'pass' | 'fail'; split?: 'dev' | 'holdout'; humanNote?: string; status?: 'labeled' | 'skipped' | 'pending'; labeledBy?: string },
 ): Promise<EvalAnnotationItem> {
-  const items = await loadAnnotations(taktDir)
+  const items = await loadAnnotations(meshonalDir)
   const idx = items.findIndex((x) => x.id === id)
   if (idx === -1) throw new Error(`标注项不存在：${id}`)
   const current = items[idx]!
@@ -203,24 +203,24 @@ export async function labelAnnotation(
     updatedAt: now,
   }
   items[idx] = updated
-  await saveAnnotations(taktDir, items)
+  await saveAnnotations(meshonalDir, items)
   return updated
 }
 
-export async function deleteAnnotation(taktDir: string, id: string): Promise<boolean> {
-  const items = await loadAnnotations(taktDir)
+export async function deleteAnnotation(meshonalDir: string, id: string): Promise<boolean> {
+  const items = await loadAnnotations(meshonalDir)
   const next = items.filter((x) => x.id !== id)
   if (next.length === items.length) return false
-  await saveAnnotations(taktDir, next)
+  await saveAnnotations(meshonalDir, next)
   return true
 }
 
 /** 基于标注队列中所有已完成人工判定的样本执行真实 Meta-Eval 评委校准，并持久化最新结论。 */
 export async function calibrateFromAnnotations(
-  taktDir: string,
+  meshonalDir: string,
   options: { suiteId?: string; judgeModel?: string; graderConfigHash?: string; thresholds?: JudgeCalibrationThresholds } = {},
 ): Promise<{ report: JudgeCalibrationReport; sampleCount: number; samples: JudgeCalibrationSample[]; calibratedAt: string }> {
-  const items = await loadAnnotations(taktDir)
+  const items = await loadAnnotations(meshonalDir)
   const labeled = items.filter(
     (x) =>
       x.status === 'labeled' &&
@@ -245,6 +245,6 @@ export async function calibrateFromAnnotations(
   })
   if (mixed) report.warnings.unshift('标注来自不同模型或评分配置，必须先选定一个版本再校准')
   const calibratedAt = new Date().toISOString()
-  await saveLatestCalibration(taktDir, { calibratedAt, sampleCount: samples.length, suiteId: options.suiteId, report })
+  await saveLatestCalibration(meshonalDir, { calibratedAt, sampleCount: samples.length, suiteId: options.suiteId, report })
   return { report, sampleCount: samples.length, samples, calibratedAt }
 }

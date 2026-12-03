@@ -7,7 +7,7 @@ import { contentTypes } from './static.js'
 /**
  * 成品预览（docs/design/17 §代码仓库）：运行做出来的网页在集成工作树里，要经 HTTP 打开。
  * 另开一个端口而不是挂在平台下面：和平台不同源，生成的页面读不到平台接口、写请求被来源校验拦下，自己的 localStorage 照常可用。
- * 只服务登记过的目录（路径里带随机令牌），不列目录，不给 . 开头的文件和目录（.git、.takt）。
+ * 只服务登记过的目录（路径里带随机令牌），不列目录，不给 . 开头的文件和目录（.git、.meshonal）。
  */
 export interface PreviewServer {
   /** 登记目录，返回 file 在预览端口上的地址；host 用访问平台时的主机名，端口是预览端口。 */

@@ -174,7 +174,7 @@
     inset: -4px;
     border-radius: 50%;
     border: 1.5px solid var(--st-running);
-    animation: rcpt-ping calc(var(--takt) * 2) var(--ease-out-soft) infinite;
+    animation: rcpt-ping calc(var(--beat) * 2) var(--ease-out-soft) infinite;
   }
 }
 @keyframes rcpt-in {

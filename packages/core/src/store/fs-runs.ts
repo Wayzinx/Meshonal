@@ -21,10 +21,10 @@ type ContextFile = Awaited<ReturnType<RunStore['getContext']>>
 export class FsRunStore implements RunStore {
   private readonly observed = new WeakMap<RunState, RunState>()
   private readonly submitted = new Map<string, RunState>()
-  constructor(private readonly taktDir: string) {}
+  constructor(private readonly meshonalDir: string) {}
 
   async create(state: RunState, workflow: WorkflowSnapshot): Promise<void> {
-    const dir = runDir(this.taktDir, state.runId)
+    const dir = runDir(this.meshonalDir, state.runId)
     await withFileLock(path.join(dir, 'state.json'), async () => {
       if (await fileExists(path.join(dir, 'state.json'))) throw new Error(`运行已存在：${state.runId}`)
       await writeFileAtomic(path.join(dir, 'workflow.json'), toJsonText(workflow))
@@ -34,11 +34,11 @@ export class FsRunStore implements RunStore {
   }
 
   async getWorkflow(runId: RunId): Promise<WorkflowSnapshot | undefined> {
-    return readJsonFile<WorkflowSnapshot>(path.join(runDir(this.taktDir, runId), 'workflow.json'))
+    return readJsonFile<WorkflowSnapshot>(path.join(runDir(this.meshonalDir, runId), 'workflow.json'))
   }
 
   async save(state: RunState): Promise<void> {
-    const dir = runDir(this.taktDir, state.runId)
+    const dir = runDir(this.meshonalDir, state.runId)
     const file = path.join(dir, 'state.json')
     const incoming = structuredClone(state)
     const observed = this.observed.get(state)
@@ -58,7 +58,7 @@ export class FsRunStore implements RunStore {
   }
 
   async get(runId: RunId): Promise<RunState | undefined> {
-    const dir = runDir(this.taktDir, runId)
+    const dir = runDir(this.meshonalDir, runId)
     const state = await readJsonFile<RunState>(path.join(dir, 'state.json'))
     if (state) {
       await this.reconcile(dir, state)
@@ -69,7 +69,7 @@ export class FsRunStore implements RunStore {
   }
 
   async list(filter?: { requirementId?: RequirementId }): Promise<RunState[]> {
-    const root = runsDir(this.taktDir)
+    const root = runsDir(this.meshonalDir)
     let entries
     try {
       entries = await readdir(root, { withFileTypes: true })
@@ -115,7 +115,7 @@ export class FsRunStore implements RunStore {
     nodeId: NodeId,
     mutate: (file: ContextFile) => void,
   ): Promise<void> {
-    const file = contextFile(this.taktDir, runId, nodeId)
+    const file = contextFile(this.meshonalDir, runId, nodeId)
     await withFileLock(file, async () => {
       const current = await this.readContext(runId, nodeId)
       mutate(current)
@@ -128,7 +128,7 @@ export class FsRunStore implements RunStore {
   }
 
   private async readContext(runId: RunId, nodeId: NodeId): Promise<ContextFile> {
-    const file = contextFile(this.taktDir, runId, nodeId)
+    const file = contextFile(this.meshonalDir, runId, nodeId)
     const data = await readJsonFile<ContextFile>(file)
     if (data === undefined) return { snapshots: [], compactions: [] }
     if (!data || !Array.isArray(data.snapshots) || !Array.isArray(data.compactions)) {

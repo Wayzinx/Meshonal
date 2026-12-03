@@ -8,7 +8,7 @@ import { createHarnesses, harnessCommand } from './index.js'
 const dirs: string[] = []
 afterEach(async () => { await Promise.all(dirs.splice(0).map(dir => rm(dir, { recursive: true, force: true }))) })
 async function accounts(files: string[]) {
-  const dir = await mkdtemp(join(tmpdir(), 'takt-cca-')); dirs.push(dir)
+  const dir = await mkdtemp(join(tmpdir(), 'meshonal-cca-')); dirs.push(dir)
   for (const file of files) file.endsWith('/') ? await mkdir(join(dir, file)) : await writeFile(join(dir, file), 'not-read')
   return dir
 }
@@ -19,9 +19,9 @@ it('按文件名认账号：有 .env 是网关，只有 .token 是 OAuth；label
   expect(discoverClaudeAccounts(join(dir, 'missing'))).toEqual([])
 })
 
-it('目录：CLAUDE_ACCOUNTS_DIR 优先，TAKT_CLAUDE_ACCOUNTS=off 关闭', () => {
+it('目录：CLAUDE_ACCOUNTS_DIR 优先，MESHONAL_CLAUDE_ACCOUNTS=off 关闭', () => {
   expect(claudeAccountsDir({ CLAUDE_ACCOUNTS_DIR: '/x' })).toBe('/x')
-  expect(claudeAccountsDir({ CLAUDE_ACCOUNTS_DIR: '/x', TAKT_CLAUDE_ACCOUNTS: 'off' })).toBeUndefined()
+  expect(claudeAccountsDir({ CLAUDE_ACCOUNTS_DIR: '/x', MESHONAL_CLAUDE_ACCOUNTS: 'off' })).toBeUndefined()
   expect(discoverClaudeAccounts(undefined)).toEqual([])
 })
 

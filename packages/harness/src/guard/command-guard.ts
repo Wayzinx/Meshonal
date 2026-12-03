@@ -336,7 +336,7 @@ function main(): void {
   try { input = JSON.parse(readFileSync(0, 'utf8')) } catch { process.exit(0) }
   if (input.tool_name !== 'Bash' || typeof input.tool_input?.command !== 'string') process.exit(0)
   let roots: string[] = []
-  try { roots = JSON.parse(process.env.TAKT_GUARD_ROOTS ?? '[]') } catch {}
+  try { roots = JSON.parse(process.env.MESHONAL_GUARD_ROOTS ?? '[]') } catch {}
   const cwd = typeof input.cwd === 'string' ? input.cwd : process.cwd()
   const decision = checkCommand(input.tool_input.command, guardContext(cwd, roots.filter((root) => typeof root === 'string')))
   if (decision.allow) process.exit(0)

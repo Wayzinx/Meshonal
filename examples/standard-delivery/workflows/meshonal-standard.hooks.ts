@@ -65,7 +65,7 @@ export async function runCases(ctx: NodeContext) {
   }
   try {
     await execute('/bin/sh', ['-c', String(ctx.args.caseCommand ?? 'npm test')], {
-      cwd, signal: ctx.signal, env: { ...process.env, TAKT_WORKSPACE: ctx.workspaceDir }, maxBuffer: 16 * 1024 * 1024,
+      cwd, signal: ctx.signal, env: { ...process.env, MESHONAL_WORKSPACE: ctx.workspaceDir }, maxBuffer: 16 * 1024 * 1024,
     })
   } catch (error) {
     ctx.signal?.throwIfAborted()

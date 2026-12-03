@@ -8,7 +8,7 @@ import { attributeDefect, confirmDefect, getDefect, reportDefect } from './index
 const roots: string[] = []
 afterEach(async () => { await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true }))) })
 it('auditor 参与产出时拒绝归因；非法候选不会写 attributed；确认不能跳过归因', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'takt-defects-')); roots.push(root)
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-defects-')); roots.push(root)
   const stores = await initProject(root), req = await stores.workspaces.createRequirement({ title: '审计隔离' })
   const by = { type: 'human' as const, id: 'tester' }
   const profile: AgentProfile = { role: 'auditor', title: 'auditor', description: '', instructions: '', harness: { harness: 'mock' }, skills: [], writeScope: [] }

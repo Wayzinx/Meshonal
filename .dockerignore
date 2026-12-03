@@ -1,13 +1,14 @@
 .git
 .idea
 .taktdev
+.meshonaldev
 .codex
 .claude
 .agents
 **/node_modules
 **/dist
 **/*.tsbuildinfo
-**/.takt
+**/.meshonal
 **/coverage
 .env
 .env.*

@@ -9,7 +9,7 @@ import { createRunEngine, loadRuntime } from './project.js'
 import { createProjectLead } from './lead.js'
 
 const roots: string[] = []
-afterEach(async () => { vi.restoreAllMocks(); await Promise.all(roots.splice(0).map(async root => { await protectCandidate(join(root, '.takt/quality/candidates'), true).catch(error => { if (error.code !== 'ENOENT') throw error }); await rm(root, { recursive: true, force: true }) })) })
+afterEach(async () => { vi.restoreAllMocks(); await Promise.all(roots.splice(0).map(async root => { await protectCandidate(join(root, '.meshonal/quality/candidates'), true).catch(error => { if (error.code !== 'ENOENT') throw error }); await rm(root, { recursive: true, force: true }) })) })
 async function cli(root: string, args: string[], expectedCode = 0) {
   const chunks: string[] = []
   const spy = vi.spyOn(process.stdout, 'write').mockImplementation((chunk) => { chunks.push(String(chunk)); return true })
@@ -22,10 +22,10 @@ async function cli(root: string, args: string[], expectedCode = 0) {
 }
 
 it('正式 CLI 入口解析 eval/defect 全部子命令，共享命令等待后台结果，Lead 可查成绩单', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'takt-eval-wiring-cli-')); roots.push(root)
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-eval-wiring-cli-')); roots.push(root)
   const stores = await initProject(root)
   stores.config.workflows = []
-  await writeFile(join(root, 'takt.config.json'), JSON.stringify(stores.config))
+  await writeFile(join(root, 'meshonal.config.json'), JSON.stringify(stores.config))
   await writeFile(join(root, 'package.json'), '{"type":"module"}')
   for (const role of ['dev', 'reviewer', 'auditor', 'evaluator', 'lead']) await writeFile(join(stores.paths.agents, `${role}.md`),
     `---\nrole: ${role}\nharness: { harness: mock, model: ${role === 'evaluator' ? 'judge' : 'tested'} }\nwriteScope: ['**']\n---\n${role}`)

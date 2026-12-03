@@ -22,7 +22,7 @@ const agent: Actor = { type: 'agent', role: 'dev', harness: 'mock' }
 const snapshot: WorkflowSnapshot = { id: 'flow', title: '交付流程', version: '1', stages: [], nodes: [] }
 
 async function setup(title = '交付离线可玩战斗', description = '目标：交付离线可玩战斗\n\n- [ ] 客户端可启动\n- [ ] 战斗可复现'): Promise<{ root: string; stores: ProjectStores; requirementId: string }> {
-  const root = await mkdtemp(join(tmpdir(), 'takt-goals-'))
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-goals-'))
   roots.push(root)
   const stores = await initProject(root)
   const created = await stores.workspaces.createRequirement({ title })
@@ -298,7 +298,7 @@ it('产物对象内容缺失或被替换时不能登记为证据', async () => {
   const created = await runForGoal(stores, requirementId, 'run-1')
   const output = await artifact(stores, requirementId, 'dist/broken.bin', 'payload', { runId: created.runId, nodeId: 'dev' })
   const record = (await stores.workspaces.listArtifacts(requirementId)).find((item) => item.path === output.path)!
-  const object = join(stores.taktDir, 'objects', record.versions[0]!.sha256)
+  const object = join(stores.meshonalDir, 'objects', record.versions[0]!.sha256)
   await rm(object)
   await expect(checkEvidence(stores, requirementId, { criterionId: 'AC-1', path: output.path, version: output.version }, agent))
     .rejects.toThrow(/内容无法读取|内容缺失/)
@@ -420,11 +420,11 @@ it('接受后修改目标或证据失效只恢复此前明确开启的推进，�
 })
 
 it('GoalDriver：有待办时等待、人工答完后自动推进、连续环境失败触发熔断、无进展连续停滞自动暂停', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'takt-goal-drive-'))
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-goal-drive-'))
   roots.push(root)
   const stores = await initProject(root)
   const req = await stores.workspaces.createRequirement({ title: '持续推进测试' })
-  await setLegacyGoalDriveEnabled(stores.taktDir, req.id, true, { type: 'human', id: 'owner' })
+  await setLegacyGoalDriveEnabled(stores.meshonalDir, req.id, true, { type: 'human', id: 'owner' })
 
   // 1. 有 pending 待办时进入 waiting
   await stores.attention.create({
@@ -450,7 +450,7 @@ it('GoalDriver：有待办时等待、人工答完后自动推进、连续环境
     clock += 5000
     await driver.tick(req.id)
   }
-  const tripped = await readGoalDriveState(stores.taktDir, req.id)
+  const tripped = await readGoalDriveState(stores.meshonalDir, req.id)
   expect(tripped?.phase).toBe('circuit_open')
   expect((await driver.tick(req.id)).action).toBe('circuit_open')
 
@@ -463,15 +463,15 @@ it('GoalDriver：有待办时等待、人工答完后自动推进、连续环境
   }
   clock += 5000
   expect((await driver.tick(req.id)).action).toBe('paused')
-  expect((await readGoalDriveState(stores.taktDir, req.id))?.enabled).toBe(false)
+  expect((await readGoalDriveState(stores.meshonalDir, req.id))?.enabled).toBe(false)
 })
 
 it('GoalDriver 自动续跑因重启中断的 running 运行', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'takt-goal-resume-'))
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-goal-resume-'))
   roots.push(root)
   const stores = await initProject(root)
   const req = await stores.workspaces.createRequirement({ title: '中断恢复' })
-  await setLegacyGoalDriveEnabled(stores.taktDir, req.id, true, { type: 'human', id: 'owner' })
+  await setLegacyGoalDriveEnabled(stores.meshonalDir, req.id, true, { type: 'human', id: 'owner' })
   await stores.runs.save({
     runId: 'run-interrupted-1',
     requirementId: req.id,

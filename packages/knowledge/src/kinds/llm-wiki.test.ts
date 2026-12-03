@@ -6,7 +6,7 @@ import { initProject, type AgentProfile, type HarnessAdapter } from '@meshonal/c
 import { createKnowledgeStore } from '../store/index.js'
 import { createWikiKind } from './llm-wiki.js'
 it('生成 Wiki 创建 task run、独立评审，发布前不写 content', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'takt-wiki-run-'))
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-wiki-run-'))
   try {
     const stores = await initProject(root)
     stores.config.repos = [{ id: 'app', path: 'repo', defaultBranch: 'main' }]
@@ -31,8 +31,8 @@ it('生成 Wiki 创建 task run、独立评审，发布前不写 content', async
       displayName: 'mock',
       available: async () => ({ ok: true }),
       async run(req) {
-        const id = req.env!.TAKT_NODE!
-        const workspace = req.env!.TAKT_WORKSPACE!
+        const id = req.env!.MESHONAL_NODE!
+        const workspace = req.env!.MESHONAL_WORKSPACE!
         if (id === 'plan')
           return {
             ok: true,

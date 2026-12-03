@@ -6,7 +6,7 @@ import { validateWorkflowSource } from './index.js'
 import { workflowFixture } from './test-fixtures.js'
 
 let dir: string
-beforeEach(async () => { dir = await mkdtemp(join(tmpdir(), 'takt-workflow-validate-')); await writeFile(join(dir, 'package.json'), '{"type":"module"}') })
+beforeEach(async () => { dir = await mkdtemp(join(tmpdir(), 'meshonal-workflow-validate-')); await writeFile(join(dir, 'package.json'), '{"type":"module"}') })
 afterEach(async () => { await rm(dir, { recursive: true, force: true }) })
 async function validate(source: string) {
   const file = join(dir, 'demo.workflow.ts')

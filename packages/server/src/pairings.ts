@@ -1,7 +1,7 @@
-import { resolvePairing, type HarnessInfo, type PairingInfo, type ProviderBridge, type TaktConfig } from '@meshonal/core'
+import { resolvePairing, type HarnessInfo, type PairingInfo, type ProviderBridge, type MeshonalConfig } from '@meshonal/core'
 import { providerConfig } from '@meshonal/harness'
 
-export function pairingMatrix(config: TaktConfig, harnesses: HarnessInfo[], bridge?: ProviderBridge): PairingInfo[] {
+export function pairingMatrix(config: MeshonalConfig, harnesses: HarnessInfo[], bridge?: ProviderBridge): PairingInfo[] {
   const providers = Object.entries(config.providers ?? {}).filter(([id]) => {
     const models = Object.values(config.models ?? {}).filter(model => model.provider === id)
     return !models.length || models.some(model => model.kind !== 'embedding')

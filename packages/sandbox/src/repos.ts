@@ -26,9 +26,9 @@ function safeNode(node: string): string {
     ? node : `${node.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 80)}-${sha256(node).slice(0, 16)}`
 }
 
-export function createRepoManager(options: { projectDir: string; taktDir: string; repos: RepoBinding[] }): RepoManager {
+export function createRepoManager(options: { projectDir: string; meshonalDir: string; repos: RepoBinding[] }): RepoManager {
   const repos = structuredClone(options.repos)
-  const worktrees = resolve(options.taktDir, 'worktrees')
+  const worktrees = resolve(options.meshonalDir, 'worktrees')
   for (const repo of repos) {
     if (!/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(repo.id)) throw new Error(`Invalid repo ID: ${repo.id}`)
   }
@@ -40,7 +40,7 @@ export function createRepoManager(options: { projectDir: string; taktDir: string
     return repo
   }
   function source(repo: RepoBinding): string {
-    return repo.url ? resolve(options.taktDir, 'repos', repo.id) : resolve(options.projectDir, repo.path)
+    return repo.url ? resolve(options.meshonalDir, 'repos', repo.id) : resolve(options.projectDir, repo.path)
   }
   async function key(repo: RepoBinding): Promise<string> {
     if (repo.url) return source(repo)
@@ -56,7 +56,7 @@ export function createRepoManager(options: { projectDir: string; taktDir: string
       }
       // 绑定的地址改过（PATCH、解绑后重新绑定同名仓库）时，已有镜像要跟着换远程，不能继续拉旧地址
       await git(dir, ['remote', 'set-url', '--', 'origin', repo.url])
-      // 只更新远程 heads；不能用 mirror refspec 删除正在使用的 takt 分支。
+      // 只更新远程 heads；不能用 mirror refspec 删除正在使用的 meshonal 分支。
       await git(dir, ['fetch', '--prune', 'origin', '+refs/heads/*:refs/remotes/origin/*'])
     }
     return (await git(dir, ['rev-parse', '--verify', '--end-of-options', `${repo.url ? 'refs/remotes/origin/' : 'refs/heads/'}${repo.defaultBranch}^{commit}`])).trim()
@@ -87,7 +87,7 @@ export function createRepoManager(options: { projectDir: string; taktDir: string
       assertRunId(input.runId)
       const node = safeNode(input.nodeId)
       const path = join(worktrees, input.runId, node)
-      const branch = `takt/${input.runId}/${input.nodeId}`
+      const branch = `meshonal/${input.runId}/${input.nodeId}`
       return withLock(await key(repo), async () => {
         const latest = await sync(repo)
         await git(source(repo), ['check-ref-format', '--branch', branch])
@@ -106,7 +106,7 @@ export function createRepoManager(options: { projectDir: string; taktDir: string
           }
           let sharedSource = source(repo)
           if (repo.url && repo.share?.length) {
-            sharedSource = resolve(options.taktDir, 'repos', `${repo.id}-checkout`)
+            sharedSource = resolve(options.meshonalDir, 'repos', `${repo.id}-checkout`)
             try { await access(sharedSource) } catch (error) {
               if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
               await git(source(repo), ['worktree', 'add', '--detach', sharedSource, base])
@@ -156,16 +156,16 @@ export function createRepoManager(options: { projectDir: string; taktDir: string
 }
 
 /**
- * 这个仓库开出、仍在 .takt/worktrees/<runId>/ 下的工作区（按 git 公共目录归属，只看给定的运行）。
+ * 这个仓库开出、仍在 .meshonal/worktrees/<runId>/ 下的工作区（按 git 公共目录归属，只看给定的运行）。
  * 解绑前用来确认没有进行中的任务还在用它；镜像或本地仓库已经不存在时不可能有工作区。
  */
-export async function repoWorktrees(options: { projectDir: string; taktDir: string }, repo: RepoBinding, runIds: string[]): Promise<Array<{ runId: string; path: string }>> {
-  const dir = repo.url ? resolve(options.taktDir, 'repos', repo.id) : resolve(options.projectDir, repo.path)
+export async function repoWorktrees(options: { projectDir: string; meshonalDir: string }, repo: RepoBinding, runIds: string[]): Promise<Array<{ runId: string; path: string }>> {
+  const dir = repo.url ? resolve(options.meshonalDir, 'repos', repo.id) : resolve(options.projectDir, repo.path)
   let common: string
   try { common = await realpath(repo.url ? dir : (await git(dir, ['rev-parse', '--path-format=absolute', '--git-common-dir'])).trim()) } catch { return [] }
   const found: Array<{ runId: string; path: string }> = []
   for (const runId of runIds) {
-    const runDir = join(resolve(options.taktDir, 'worktrees'), assertRunId(runId))
+    const runDir = join(resolve(options.meshonalDir, 'worktrees'), assertRunId(runId))
     let nodes: string[]
     try { nodes = await readdir(runDir) } catch { continue }
     for (const node of nodes) {

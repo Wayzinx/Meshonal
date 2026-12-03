@@ -27,7 +27,7 @@ export async function replaySource(stores: ProjectStores, checkpointId: string, 
       if (!snapshot || snapshot.checkpointId !== checkpointId) throw new Error('检查点没有冻结快照；请重新采集后添加样本')
       assertArtifactPath(snapshot.dir)
       if (!snapshot.dir.startsWith(`snapshots/${run.runId}/`)) throw new Error('快照不属于原运行；请检查清单')
-      await snapshotMaterials(stores.taktDir, snapshot)
+      await snapshotMaterials(stores.meshonalDir, snapshot)
       const invocation = view.invocations.filter(i => i.checkpointId === checkpointId && i.outcome === 'ok').at(-1)
       if (!invocation) throw new Error('检查点缺少成功调用身份；请重新采集后添加样本')
       const events = await stores.events.read(run.runId, { nodeId: node })
@@ -48,7 +48,7 @@ export function confirmedMiss(defect: Defect, attribution: DefectAttribution | u
 
 export async function checkpointCase(stores: ProjectStores, source: ReplaySource, kind: 'must_catch' | 'clean', defect?: Defect, expectIssue?: string): Promise<EvalCase> {
   const { run, checkpoint, snapshot, invocation } = source
-  const materials = await snapshotMaterials(stores.taktDir, snapshot)
+  const materials = await snapshotMaterials(stores.meshonalDir, snapshot)
   return { id: `sample-${sha256(`${checkpoint.id}:${kind}:${defect?.id ?? ''}`).slice(0, 32)}`,
     target: { kind: 'node', workflowId: run.workflowId, nodeId: checkpoint.nodeId }, title: defect?.title ?? `无缺陷评审：${checkpoint.subject}`,
     source: { kind: defect ? 'defect' : 'manual', runId: run.runId, nodeId: checkpoint.nodeId, defectId: defect?.id },
@@ -94,7 +94,7 @@ export async function retireEvalSample(stores: ProjectStores, id: string, by: Ac
 
 export function remapReplayPrompt(stores: ProjectStores, source: ReplaySource, prompt: string, cwd: string): string {
   // 先替换最具体的快照路径，绝不把旧工作区当成本轮输入。
-  return prompt.split(join(stores.taktDir, source.snapshot.dir, 'files')).join(join(cwd, 'materials'))
+  return prompt.split(join(stores.meshonalDir, source.snapshot.dir, 'files')).join(join(cwd, 'materials'))
     .split(stores.workspaces.dir(source.run.requirementId)).join(join(cwd, 'materials'))
     .split(stores.projectDir).join(cwd)
 }

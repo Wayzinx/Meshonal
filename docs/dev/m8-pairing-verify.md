@@ -6,9 +6,9 @@
 
 - `provider-injection.ts` 集中构造逐次注入。JSON 作为 YAML 子集写入临时文件，目录由 mkdtemp 创建，文件权限 0600；不写真实密钥，只有变量名。正常结束、失败、超时、取消都在 finally 清理。密钥在子进程环境中传递，不修改父进程环境。
 - dsh 使用 `agent-default-model` 与 `llm-pi-ai` 两个固定插件 ID；OpenAI Chat 映射 `openai-completions`。不带 provider 时只覆盖 DeepSeek 账号的 model/effort；未给出的字段保留 profile 的默认值。`available()` 先查版本，账号短任务的失败只影响 `ownReady/ownReason`，不阻止外部 API。
-- OpenCode CLI 用 `OPENCODE_CONFIG_CONTENT`，模型选择 `takt-runtime/<model>`；配置只含 `{env:TAKT_OPENCODE_API_KEY}`。配置合并顺序为用户/项目 < 本次 content < 管理策略；不绕过管理策略。
+- OpenCode CLI 用 `OPENCODE_CONFIG_CONTENT`，模型选择 `meshonal-runtime/<model>`；配置只含 `{env:MESHONAL_OPENCODE_API_KEY}`。配置合并顺序为用户/项目 < 本次 content < 管理策略；不绕过管理策略。
 - Qwen CLI 与 ACP 共用注入：三协议的 env + `--auth-type` + `--model`；`--bare` 防止已有 modelProviders 抢先，临时 QWEN_HOME 防止 ACP 的认证/模型保存修改原用户配置。ACP 预设版本与核实源码对应到 0.27.1。
-- Hermes 用 `hermes-acp`（Python console script），临时 HERMES_HOME 内的 config.yaml 选择 `custom:takt-runtime`，`providers` 中声明 base_url / key_env / chat_completions。
+- Hermes 用 `hermes-acp`（Python console script），临时 HERMES_HOME 内的 config.yaml 选择 `custom:meshonal-runtime`，`providers` 中声明 base_url / key_env / chat_completions。
 - Qwen / Hermes 外部 API 模式的临时目录在退出后删除，因此不支持跨调用续会话；带 sessionId 时明确拒绝，不能假装已续接。自带模式仍依据 ACP 握手能力执行。
 - OpenClaw 只新增 ACP 预设。`openclaw acp` 连接已运行的 Gateway，不负责启动 Gateway；将 OPENCLAW_CONFIG_PATH 传给 ACP 子进程，不能证明另一个进程中的 models.providers 已改变。缺少隔离 Gateway 的启动、配置生效与回收验证，因此 customProvider=false。
 - Claude 默认 CLI；`harnessOverrides['claude-code'].transport='acp'` 使用同一 ID 的 Claude ACP。command 覆盖预设的第一个可执行参数，env 合并规则不变；能力/可用性由 ACP 返回。自定义 Claude ACP 条目及角色引用不迁移。ACP 当前没有声明管家 MCP 能力，因此不能因 CLI 可用于管家就把 ACP 也当作可用。
@@ -31,7 +31,7 @@
 | Qwen Code CLI / ACP | Chat / Responses / Anthropic；协议 env、--auth-type、临时 QWEN_HOME | `refs/qwen-code/packages/core/src/utils/auth-type.ts:8–16` 三种认证；`models/constants.ts:87–102` 环境变量；`packages/cli/src/config/config.ts:791,2311–2315,2401` 显式认证优先与 bare 配置隔离；`packages/core/src/config/storage.ts:193–202` QWEN_HOME；同一启动配置用于 ACP |
 | Hermes ACP | Chat；临时 config.yaml、key_env | `refs/hermes-agent/pyproject.toml:449,595` ACP extra 与 hermes-acp 入口；`acp_adapter/entry.py:94–103` 参数；`acp_adapter/session.py:522–560` 读取默认模型并解析 provider；`hermes_constants.py:194–202` HERMES_HOME；`hermes_cli/config.py:433–435` config.yaml；`hermes_cli/runtime_provider_custom.py:150–179,738–766` 读取 base_url/key_env/api_mode 并构造 runtime |
 | OpenClaw ACP | 只登记自带；无外部注入 | `refs/openclaw/docs/cli/acp.md:10–19` 说明 ACP 转发到 Gateway；`src/acp/server.ts:100–145` 构造 Gateway 客户端；`src/config/paths.ts:213–242` 虽支持 OPENCLAW_CONFIG_PATH，但不能据此认定 Gateway 使用了子进程临时模型配置 |
-| Pi | Chat / Responses / Anthropic / Gemini；临时扩展和 `${ENV_NAME}` | 官方只读浅克隆 `/tmp/takt-pairing-pi-source`：`packages/coding-agent/src/core/model-registry.ts:210–215` 动态注册；`src/core/resolve-config-value.ts:139–150` 环境引用；`docs/custom-provider.md:59–63` 同样示例；`packages/ai/src/types.ts:65–72` 四协议。未安装 Pi CLI，未真跑 |
+| Pi | Chat / Responses / Anthropic / Gemini；临时扩展和 `${ENV_NAME}` | 官方只读浅克隆 `/tmp/meshonal-pairing-pi-source`：`packages/coding-agent/src/core/model-registry.ts:210–215` 动态注册；`src/core/resolve-config-value.ts:139–150` 环境引用；`docs/custom-provider.md:59–63` 同样示例；`packages/ai/src/types.ts:65–72` 四协议。未安装 Pi CLI，未真跑 |
 | Gemini CLI / Cursor / Copilot / Kimi / Goose | 本次保持 customProvider=false、自带 | 没有核实到满足本任务“逐次注入且不改全局配置”的路径；不根据其他工具或协议的支持推断可用 |
 | native | Chat / Anthropic；进程内 | 仓库 `packages/harness/src/providers/index.ts:23–31` 仅构造这两种 provider；本次不扩展其协议 |
 | mock | 无外部 API | 测试替身，不登记为可接模型 API |
@@ -66,37 +66,37 @@ npm run typecheck
 
 本次未安装、升级或自动下载任何 CLI。先按各项目说明安装与以上源码契约匹配的版本：OpenCode；Qwen 0.27.1（ACP 预设使用 `npx --no-install`）；Hermes 安装源码目录中的 `.[acp]` extra 并执行 `hermes-acp --check`；Pi；OpenClaw。OpenClaw 还须由使用者事先配置并启动 Gateway。Claude ACP 使用预设中的 0.101.0，本次不修改用户已有条目。
 
-以下函数通过本仓库适配器执行最小任务，能同时验收生成参数和 CLI 的真实行为。先在密钥管理工具或安全终端环境中准备 `TAKT_VERIFY_API_KEY`，不要把值写进文件或命令行参数。示例地址和模型名必须替换。
+以下函数通过本仓库适配器执行最小任务，能同时验收生成参数和 CLI 的真实行为。先在密钥管理工具或安全终端环境中准备 `MESHONAL_VERIFY_API_KEY`，不要把值写进文件或命令行参数。示例地址和模型名必须替换。
 
 ```sh
 npm run typecheck
-export TAKT_VERIFY_BASE_URL='https://provider.example/v1'
-export TAKT_VERIFY_MODEL='vendor-model-id'
-# TAKT_VERIFY_API_KEY 已由当前进程环境安全注入；这里不显示、赋值或打印密钥。
+export MESHONAL_VERIFY_BASE_URL='https://provider.example/v1'
+export MESHONAL_VERIFY_MODEL='vendor-model-id'
+# MESHONAL_VERIFY_API_KEY 已由当前进程环境安全注入；这里不显示、赋值或打印密钥。
 verify_harness() {
-  TAKT_VERIFY_HARNESS="$1" TAKT_VERIFY_PROTOCOL="$2" node --input-type=module <<'JS'
+  MESHONAL_VERIFY_HARNESS="$1" MESHONAL_VERIFY_PROTOCOL="$2" node --input-type=module <<'JS'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createHarnesses, createAcpHarness, createRedactor } from './packages/harness/dist/index.js'
-const id = process.env.TAKT_VERIFY_HARNESS
-const protocol = process.env.TAKT_VERIFY_PROTOCOL
+const id = process.env.MESHONAL_VERIFY_HARNESS
+const protocol = process.env.MESHONAL_VERIFY_PROTOCOL
 const own = protocol === 'own'
 const harness = id.startsWith('acp-')
   ? createAcpHarness({ id, kind: 'acp', preset: id.slice(4) })
   : createHarnesses()[id]
 if (!harness) throw new Error('未知 harness')
-if (!own && !process.env.TAKT_VERIFY_API_KEY) throw new Error('请先安全注入 TAKT_VERIFY_API_KEY')
-const cwd = await mkdtemp(join(tmpdir(), 'takt-manual-provider-'))
+if (!own && !process.env.MESHONAL_VERIFY_API_KEY) throw new Error('请先安全注入 MESHONAL_VERIFY_API_KEY')
+const cwd = await mkdtemp(join(tmpdir(), 'meshonal-manual-provider-'))
 const controller = new AbortController()
 process.once('SIGINT', () => controller.abort())
 try {
   const result = await harness.run({ cwd, prompt: 'Reply only OK. Do not use tools.',
-    ...(own ? {} : { model: process.env.TAKT_VERIFY_MODEL,
-      provider: { id: 'verify', protocol, baseURL: process.env.TAKT_VERIFY_BASE_URL, apiKeyEnv: 'TAKT_VERIFY_API_KEY' } }),
+    ...(own ? {} : { model: process.env.MESHONAL_VERIFY_MODEL,
+      provider: { id: 'verify', protocol, baseURL: process.env.MESHONAL_VERIFY_BASE_URL, apiKeyEnv: 'MESHONAL_VERIFY_API_KEY' } }),
     signal: controller.signal, timeoutMs: 120000,
   }, () => {})
-  const redact = createRedactor([process.env.TAKT_VERIFY_API_KEY ?? ''].filter(Boolean))
+  const redact = createRedactor([process.env.MESHONAL_VERIFY_API_KEY ?? ''].filter(Boolean))
   console.log(redact(JSON.stringify({ ok: result.ok, text: result.finalText, error: result.error })))
   if (!result.ok || result.finalText.trim() !== 'OK') process.exitCode = 1
 } finally { await rm(cwd, { recursive: true, force: true }) }
@@ -120,7 +120,7 @@ verify_harness acp-qwen openai-responses
 verify_harness pi openai-responses
 
 # 改成该厂商实际的 Anthropic 协议根地址
-export TAKT_VERIFY_BASE_URL='https://provider.example/anthropic'
+export MESHONAL_VERIFY_BASE_URL='https://provider.example/anthropic'
 verify_harness claude-code anthropic-messages
 verify_harness acp-claude anthropic-messages
 verify_harness dsh anthropic-messages
@@ -130,7 +130,7 @@ verify_harness acp-qwen anthropic-messages
 verify_harness pi anthropic-messages
 
 # Pi 的 Gemini 兼容端点；同样需要该协议下真实有效的模型 ID
-export TAKT_VERIFY_BASE_URL='https://provider.example'
+export MESHONAL_VERIFY_BASE_URL='https://provider.example'
 verify_harness pi gemini
 
 # OpenClaw 只验收使用已运行 Gateway 的自带路径
@@ -145,7 +145,7 @@ verify_harness acp-openclaw own
   trap 'rm -f "$patch_file"' EXIT
   cat > "$patch_file" <<'JSON'
 [
-  {"id":"llm-pi-ai","name":"@deepseek-ai/dsh-llm-pi-ai","config":{"providers":{"verify":{"api":"openai-completions","baseURL":"https://provider.example/v1","apiKeyEnv":"TAKT_VERIFY_API_KEY","models":[{"id":"vendor-model-id"}]}}}},
+  {"id":"llm-pi-ai","name":"@deepseek-ai/dsh-llm-pi-ai","config":{"providers":{"verify":{"api":"openai-completions","baseURL":"https://provider.example/v1","apiKeyEnv":"MESHONAL_VERIFY_API_KEY","models":[{"id":"vendor-model-id"}]}}}},
   {"id":"agent-default-model","name":"@deepseek-ai/dsh-agent-default-model","config":{"provider":"verify","model":"vendor-model-id","reasoningEffort":"high"}}
 ]
 JSON

@@ -29,7 +29,7 @@ async function snapshot({ stores, params }: RequestContext): Promise<SnapshotMan
     if (point?.snapshot) {
       artifactPath(point.snapshot.dir)
       if (!point.snapshot.dir.startsWith(`snapshots/${state.runId}/`)) throw new HttpError(400, '快照不属于本运行')
-      await snapshotMaterials(stores.taktDir, point.snapshot)
+      await snapshotMaterials(stores.meshonalDir, point.snapshot)
       return point.snapshot
     }
   }
@@ -45,7 +45,7 @@ export function qualityRoutes(register: (method: string, path: string, handler: 
   add('GET', '/api/runs/:runId/snapshots/:checkpointId', snapshot)
   add('GET', '/api/runs/:runId/snapshots/:checkpointId/file', async (context): Promise<ArtifactContent> => {
     const path = artifactPath(context.url.searchParams.get('path')), manifest = await snapshot(context)
-    const file = (await snapshotMaterials(context.stores.taktDir, manifest)).find(f => f.path === path)
+    const file = (await snapshotMaterials(context.stores.meshonalDir, manifest)).find(f => f.path === path)
     if (!file) throw new HttpError(404, '快照文件不存在')
     const bytes = Buffer.from(file.content)
     const encoding = isUtf8(bytes) && !bytes.includes(0) ? 'utf8' : 'base64'

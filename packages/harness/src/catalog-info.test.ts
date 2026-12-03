@@ -1,8 +1,8 @@
 import { expect, it } from 'vitest'
-import type { HarnessInfo, TaktConfig } from '@meshonal/core'
+import type { HarnessInfo, MeshonalConfig } from '@meshonal/core'
 import { harnessCatalogInfo } from './catalog-info.js'
 
-const config: TaktConfig = { project: { name: '目录' }, workflows: [], harnessOverrides: { codex: { disabled: true } }, harnesses: [
+const config: MeshonalConfig = { project: { name: '目录' }, workflows: [], harnessOverrides: { codex: { disabled: true } }, harnesses: [
   { id: 'subscription', kind: 'acp', preset: 'claude' },
   { id: 'command', kind: 'cli', command: ['custom'], output: { format: 'text' } },
 ] }

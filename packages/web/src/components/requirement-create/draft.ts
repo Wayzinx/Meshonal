@@ -25,7 +25,7 @@ export interface Attachment {
 
 export const emptyDraft = (): RequirementDraft => ({ text: '', repos: [], members: [], links: [], start: true })
 
-const key = () => `takt.reqDraft.${currentSpaceId() ?? 'default'}`
+const key = () => `meshonal.reqDraft.${currentSpaceId() ?? 'default'}`
 
 /** 草稿按空间存在浏览器本地；读写失败（隐私模式等）时静默忽略。 */
 export function loadDraft(): RequirementDraft | undefined {

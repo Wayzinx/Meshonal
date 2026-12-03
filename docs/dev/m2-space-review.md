@@ -3,16 +3,16 @@
 **负责范围**：`packages/core/src/**`（store、engine、insights、dsl、snapshot 等）、`templates/**`、`examples/standard-delivery/**`（新建）、`examples/hello-delivery/**`（只做兼容性修改）、根 `package.json` 的 `scripts.demo:standard`。
 **不要改**：`packages/core/src/{types,interfaces,api}.ts` 以外的协议（这三个文件只允许做一件事：把 `ProjectStores.paths` 和 `ProjectStores.chat` 从可选改为必填，并删掉"M2 … 改为必填"的注释）；server / cli / web / harness / 新包。
 
-**背景**：先读 `docs/design/14-项目空间.md`、`15-需求群聊与Lead-Agent.md`（只做存储部分）、`18-评审机制与默认流水线.md`；协议见 types.ts 里的 `ReviewNodeDef / ReviewerSpec / ReworkPolicy / ReviewRecord / ReviewResponse / ReviewRound`、`NodeContext.feedback`、`NodeState.round / reworks`、`SnapshotNode.review / repo`、事件 `review.* / rework.started`、`TaktConfig.members / repos / paths / lead`、`Room / RoomMember / RoomMessage`，interfaces.ts 的 `ChatStore`。
+**背景**：先读 `docs/design/14-项目空间.md`、`15-需求群聊与Lead-Agent.md`（只做存储部分）、`18-评审机制与默认流水线.md`；协议见 types.ts 里的 `ReviewNodeDef / ReviewerSpec / ReworkPolicy / ReviewRecord / ReviewResponse / ReviewRound`、`NodeContext.feedback`、`NodeState.round / reworks`、`SnapshotNode.review / repo`、事件 `review.* / rework.started`、`MeshonalConfig.members / repos / paths / lead`、`Room / RoomMember / RoomMessage`，interfaces.ts 的 `ChatStore`。
 
 ## 1. 项目空间的目录约定
-- `resolvePaths(projectDir, config)`：`config.paths` 优先；否则如果存在旧目录（`.takt/workspaces`、`.takt/agents` 或 `.takt/workflows`）用旧布局，否则用新布局：`agents/ workflows/ skills/ knowledge/ requirements/`（相对空间根）。
-- `initProject` 默认创建新布局（`agents workflows skills knowledge requirements .takt`），把 templates 复制到新位置由 CLI 负责（不在本任务），但 `initProject` 要能接受 `layout: 'legacy' | 'space'` 选项。
+- `resolvePaths(projectDir, config)`：`config.paths` 优先；否则如果存在旧目录（`.meshonal/workspaces`、`.meshonal/agents` 或 `.meshonal/workflows`）用旧布局，否则用新布局：`agents/ workflows/ skills/ knowledge/ requirements/`（相对空间根）。
+- `initProject` 默认创建新布局（`agents workflows skills knowledge requirements .meshonal`），把 templates 复制到新位置由 CLI 负责（不在本任务），但 `initProject` 要能接受 `layout: 'legacy' | 'space'` 选项。
 - `openProject` 填 `ProjectStores.paths`（必填）；`loadProfiles`、workspace 根目录、workflow 列表都改用 paths；旧项目（hello-delivery）行为不变，现有测试全过。
 - 新增 `listSkills(paths.skills)` → `SkillRecord[]`（读 `skills/*/SKILL.md` frontmatter 的 name / description）。
 
 ## 2. 群聊存储 `FsChatStore`
-- `.takt/chat/<REQ>/room.json` + `messages.jsonl`；seq 递增、同进程串行追加、跨进程轮询 tail 订阅（复用 fs-events 的做法，抽公共函数，不要复制粘贴）。
+- `.meshonal/chat/<REQ>/room.json` + `messages.jsonl`；seq 递增、同进程串行追加、跨进程轮询 tail 订阅（复用 fs-events 的做法，抽公共函数，不要复制粘贴）。
 - `createRequirement` 后自动 `ensureRoom`：成员 = 负责人（有 owner 时）+ `{ id: 'lead', kind: 'lead', name: 'Lead' }`，并发一条 system 消息"需求已创建"。
 - 引擎在关键事件时向房间发 system / attention 消息：运行开始 / 结束、阶段完成、产生待办（kind 'attention'，refs.requestId）、评审每轮结论（kind 'progress'）、打回重做。用一个小的事件 → 消息映射模块，不要散落在各处。
 

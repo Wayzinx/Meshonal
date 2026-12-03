@@ -14,7 +14,7 @@ type Status = PairingInfo['status']
 export const PAIRING_STATUS: Record<Status, { label: string; icon: typeof House; hint: string }> = {
   builtin: { label: '自带', icon: House, hint: '用 Harness 自己的登录和默认模型' },
   direct: { label: '直连', icon: ArrowRight, hint: '协议对得上，Harness 直接调这家 API' },
-  bridge: { label: '桥接', icon: ArrowLeftRight, hint: '协议对不上，由 takt 内置的协议桥自动转换' },
+  bridge: { label: '桥接', icon: ArrowLeftRight, hint: '协议对不上，由 meshonal 内置的协议桥自动转换' },
   unavailable: { label: '不可用', icon: Minus, hint: '这个组合跑不起来' },
 }
 
@@ -190,7 +190,7 @@ export function PairingMatrix({ rt, harnesses, models }: { rt: RuntimeApi; harne
     <>
       {head}
       <p className="pm-intro">
-        任一 Harness 都能接任一模型 API：协议对得上就<b>直连</b>，对不上由 takt 内置的协议桥<b>桥接</b>，不用另起网关、不改 Harness 的全局配置。角色和节点里选「Harness + 模型」时按这里的结果走。
+        任一 Harness 都能接任一模型 API：协议对得上就<b>直连</b>，对不上由 meshonal 内置的协议桥<b>桥接</b>，不用另起网关、不改 Harness 的全局配置。角色和节点里选「Harness + 模型」时按这里的结果走。
       </p>
       <div className="card pm-card">
         <div className="pm-scroll">

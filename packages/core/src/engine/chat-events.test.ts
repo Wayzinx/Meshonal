@@ -11,7 +11,7 @@ const roots: string[] = []
 afterEach(async () => { await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true }))) })
 const workflow = (nodes: NodeDef[]): WorkflowDefinition => ({ id: 'chat', title: '群聊投影', version: '1', stages: [], nodes })
 async function runEnds(nodes: NodeDef[]) {
-  const root = await mkdtemp(join(tmpdir(), 'takt-chat-events-')); roots.push(root)
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-chat-events-')); roots.push(root)
   const stores = await initProject(root)
   const req = await stores.workspaces.createRequirement({ title: '群聊' })
   const state = await createEngine({ stores, profiles: {}, harnesses: {}, knowledge: [] }).start({ requirementId: req.id, workflow: workflow(nodes) })

@@ -13,7 +13,7 @@ vi.mock('node:child_process', async (importOriginal) => {
 
 let root: string
 beforeEach(async () => {
-  root = await mkdtemp(join(tmpdir(), 'takt-grep-'))
+  root = await mkdtemp(join(tmpdir(), 'meshonal-grep-'))
 })
 afterEach(async () => {
   vi.mocked(execFile).mockReset()
@@ -48,8 +48,8 @@ async function fixture(): Promise<void> {
     '.git/config',
     'node_modules/pkg/index.ts',
     'dist/out.js',
-    '.takt/objects/object',
-    '.takt/runs/run/log',
+    '.meshonal/objects/object',
+    '.meshonal/runs/run/log',
     'src/node_modules/deep.ts',
     'custom/file.ts',
     'src/generated.ts',
@@ -138,8 +138,8 @@ describe('grep', () => {
         'src-other/keep.ts',
         'nested/src/keep.ts',
         'nested/dist/out.ts',
-        '.takt/runs/log',
-        'nested/.takt/runs/log',
+        '.meshonal/runs/log',
+        'nested/.meshonal/runs/log',
       ])
         await put(path, 'needle')
       if (mode === 'fallback') failRg('ENOENT')
@@ -148,7 +148,7 @@ describe('grep', () => {
         ignore: ['/root-only.ts', '/cache/', './generated/', 'src/skip?.ts'],
       })
       expect((await source.query({ text: 'needle' })).map((hit) => hit.ref)).toEqual([
-        'nested/.takt/runs/log:1',
+        'nested/.meshonal/runs/log:1',
         'nested/cache/a.ts:1',
         'nested/root-only.ts:1',
         'nested/src/keep.ts:1',

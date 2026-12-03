@@ -1,6 +1,6 @@
 import { join } from 'node:path'
 import type { RuntimeConfig, RuntimeConfigPatch, RuntimeSystemRole } from '../api.js'
-import type { Actor, TaktConfig } from '../types.js'
+import type { Actor, MeshonalConfig } from '../types.js'
 import type { ProjectStores } from '../interfaces.js'
 import { canonicalJson, sha256 } from '../util/hash.js'
 import { secretStatus } from '../secrets/index.js'
@@ -14,7 +14,7 @@ export type { RuntimeValidationOptions }
 const sections = ['providers', 'models', 'roles', 'system', 'harnesses', 'harnessOverrides'] as const
 const systems = { lead: ['lead', 'harness'], route: ['route', 'harness'], steward: ['steward', 'harness'], learner: ['lessons', 'learner'] } as const
 
-export function runtimeSections(config: TaktConfig) {
+export function runtimeSections(config: MeshonalConfig) {
   const system: RuntimeConfig['system'] = {}
   for (const id of Object.keys(systems) as RuntimeSystemRole[]) {
     const [section, key] = systems[id]
@@ -25,10 +25,10 @@ export function runtimeSections(config: TaktConfig) {
     harnesses: config.harnesses ?? [], harnessOverrides: config.harnessOverrides ?? {} }
 }
 
-export function runtimeRevision(config: TaktConfig): string { return sha256(canonicalJson(runtimeSections(config))) }
+export function runtimeRevision(config: MeshonalConfig): string { return sha256(canonicalJson(runtimeSections(config))) }
 
-export function readRuntimeConfig(config: TaktConfig, presets: RuntimeConfig['presets'],
-  resolveProvider: (id: string, value: NonNullable<TaktConfig['providers']>[string]) => NonNullable<TaktConfig['providers']>[string] = (_, value) => value): RuntimeConfig {
+export function readRuntimeConfig(config: MeshonalConfig, presets: RuntimeConfig['presets'],
+  resolveProvider: (id: string, value: NonNullable<MeshonalConfig['providers']>[string]) => NonNullable<MeshonalConfig['providers']>[string] = (_, value) => value): RuntimeConfig {
   const view = runtimeSections(config)
   const keys: RuntimeConfig['keys'] = {}
   for (const [id, raw] of Object.entries(view.providers)) {
@@ -38,7 +38,7 @@ export function readRuntimeConfig(config: TaktConfig, presets: RuntimeConfig['pr
   return { ...structuredClone(view), revision: runtimeRevision(config), keys, presets }
 }
 
-export function applyRuntimePatch(config: TaktConfig, input: unknown, options: RuntimeValidationOptions): { config: TaktConfig; keys: string[]; reason: string } {
+export function applyRuntimePatch(config: MeshonalConfig, input: unknown, options: RuntimeValidationOptions): { config: MeshonalConfig; keys: string[]; reason: string } {
   if (!object(input)) invalid('patch', '必须是对象')
   fields(input, ['baseRevision', 'reason', ...sections], 'patch')
   if (typeof input.baseRevision !== 'string' || !input.baseRevision) invalid('baseRevision', '请先读取运行时配置版本')
@@ -84,8 +84,8 @@ export function applyRuntimePatch(config: TaktConfig, input: unknown, options: R
         const entries = [...next.harnesses ?? []]
         const index = entries.findIndex(h => h.id === key)
         if (value === null) { if (index >= 0) entries.splice(index, 1) }
-        else if (index >= 0) entries[index] = value as unknown as NonNullable<TaktConfig['harnesses']>[number]
-        else entries.push(value as unknown as NonNullable<TaktConfig['harnesses']>[number])
+        else if (index >= 0) entries[index] = value as unknown as NonNullable<MeshonalConfig['harnesses']>[number]
+        else entries.push(value as unknown as NonNullable<MeshonalConfig['harnesses']>[number])
         next.harnesses = entries
       } else {
         const entries = { ...next[section] } as Record<string, unknown>
@@ -100,11 +100,11 @@ export function applyRuntimePatch(config: TaktConfig, input: unknown, options: R
 }
 
 export async function patchRuntimeConfig(stores: ProjectStores, input: RuntimeConfigPatch | unknown, actor: Actor,
-  options: RuntimeValidationOptions & { prepare?: (config: TaktConfig) => Promise<() => void> }): Promise<TaktConfig> {
-  const file = join(stores.projectDir, 'takt.config.json')
+  options: RuntimeValidationOptions & { prepare?: (config: MeshonalConfig) => Promise<() => void> }): Promise<MeshonalConfig> {
+  const file = join(stores.projectDir, 'meshonal.config.json')
   // 与空间其他配置写入使用同一把锁，版本检查必须在锁内读盘后进行。
-  return systemWrite(stores.projectDir, ['takt.config.json', 'takt.config.json.*.tmp', 'takt.config.json.lock', '.takt/space-events.jsonl*'], () => knowledgeFileLock(file, async () => {
-    const previous = await readJsonFile<TaktConfig>(file) ?? stores.config
+  return systemWrite(stores.projectDir, ['meshonal.config.json', 'meshonal.config.json.*.tmp', 'meshonal.config.json.lock', '.meshonal/space-events.jsonl*'], () => knowledgeFileLock(file, async () => {
+    const previous = await readJsonFile<MeshonalConfig>(file) ?? stores.config
     const { config, keys, reason } = applyRuntimePatch(previous, input, options)
     const activate = await options.prepare?.(config)
     await auditKnowledge(stores, actor, reason, JSON.stringify(keys))

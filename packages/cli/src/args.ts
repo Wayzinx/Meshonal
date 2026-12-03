@@ -146,7 +146,7 @@ export const HELP = `用法：meshonal <命令> [选项]
                                                 从 stdin 读取单个 Worker token（仅 HTTPS 或本机 HTTP 隧道）
   link --hub URL --space ID --node ID --project <专用目录> [--harness auto|codex|...] [--tag T]... [--agent id=cmd]... [--concurrency N] [--worktree] [--relink]
                                                 首次连接或 --relink 时从 stdin 读取配对码（终端不回显）
-                                                凭据保存在 ~/.takt-link（可用 TAKT_LINK_DIR 指定绝对路径）
+                                                凭据保存在 ~/.meshonal-link（可用 MESHONAL_LINK_DIR 指定绝对路径）
                                                 仅 HTTPS 或本机 HTTP 隧道；在前台运行单/多 Agent Worker
 
 需求与空间管理：
@@ -171,7 +171,7 @@ export const HELP = `用法：meshonal <命令> [选项]
   workflow convert <id> [--dry-run]
 
 全局选项：
-  --project <dir>   项目目录（默认 cwd，并向上查找 takt.config.json）
+  --project <dir>   项目目录（默认 cwd，并向上查找 meshonal.config.json）
   --json            机器可读输出
   --help            显示帮助`
 

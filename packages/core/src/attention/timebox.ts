@@ -23,7 +23,7 @@ export function timeboxMs(value?: string): number | undefined {
 }
 // AttentionStore 没有 patch；复用同一文件锁与只追加格式，避免覆盖同时到达的人工回答。
 async function patch(stores: ProjectStores, id: string, update: (item: AttentionItem) => AttentionItem): Promise<AttentionItem> {
-  const file = attentionFile(stores.taktDir)
+  const file = attentionFile(stores.meshonalDir)
   return withFileLock(file, async () => {
     const item = (await stores.attention.list()).find(item => item.requestId === id)
     if (!item) throw new Error('待办不存在，请刷新后重试')
@@ -34,7 +34,7 @@ async function patch(stores: ProjectStores, id: string, update: (item: Attention
 }
 export async function tickAttention(stores: ProjectStores, now: Date | string | number = new Date()): Promise<AttentionTickResult> {
   const date = new Date(now), at = date.toISOString()
-  return withFileLock(join(stores.taktDir, 'attention-timebox'), async () => {
+  return withFileLock(join(stores.meshonalDir, 'attention-timebox'), async () => {
     const result: AttentionTickResult = { reminded: [], handedBack: [], resume: [], assumptions: [], stale: [] }
     for (let item of await stores.attention.list()) {
       if (item.kind === 'assumption') continue
@@ -80,8 +80,8 @@ export async function tickAttention(stores: ProjectStores, now: Date | string | 
   })
 }
 export async function reconcileAssumptions(stores: ProjectStores): Promise<Array<{ runId: string; nodeId: string }>> {
-  return withFileLock(join(stores.taktDir, 'assumption-reconcile'), async () => {
-    const file = join(stores.taktDir, 'assumption-reconciled.json')
+  return withFileLock(join(stores.meshonalDir, 'assumption-reconcile'), async () => {
+    const file = join(stores.meshonalDir, 'assumption-reconciled.json')
     const handled = await readJsonFile<string[]>(file) ?? [], stale: Array<{ runId: string; nodeId: string }> = []
     for (const item of await stores.attention.list()) {
       if (item.kind !== 'assumption' || !item.answeredAt || handled.includes(item.requestId)) continue

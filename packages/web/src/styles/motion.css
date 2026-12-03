@@ -23,7 +23,7 @@
   color: var(--shimmer-base);
   -webkit-mask: var(--shimmer-mask);
   mask: var(--shimmer-mask);
-  animation: shimmer-text calc(var(--takt) * 2) linear infinite;
+  animation: shimmer-text calc(var(--beat) * 2) linear infinite;
 }
 
 /* ---------------------------------------------------------------- 跳转定位后的高亮：出现即亮，2.4s 内淡出 */
@@ -305,7 +305,7 @@
   }
 }
 
-/* ---------------------------------------------------------------- 运行中：按 --takt 呼吸的外环（.live-ring 放在有圆角的元素上） */
+/* ---------------------------------------------------------------- 运行中：按 --beat 呼吸的外环（.live-ring 放在有圆角的元素上） */
 @keyframes live-ring {
   0%,
   100% {
@@ -316,7 +316,7 @@
   }
 }
 .live-ring {
-  animation: live-ring calc(var(--takt) * 2) var(--ease-in-out) infinite;
+  animation: live-ring calc(var(--beat) * 2) var(--ease-in-out) infinite;
 }
 
 /* ---------------------------------------------------------------- 流式文本末尾光标：按半拍闪 */
@@ -339,7 +339,7 @@
   vertical-align: -0.15em;
   border-radius: 1px;
   background: var(--accent);
-  animation: caret-blink var(--takt) steps(1, end) infinite;
+  animation: caret-blink var(--beat) steps(1, end) infinite;
 }
 
 /* ---------------------------------------------------------------- 展开 / 收起：grid-template-rows 0fr → 1fr（不动画 height）

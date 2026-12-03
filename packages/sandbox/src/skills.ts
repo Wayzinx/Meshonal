@@ -22,11 +22,11 @@ export async function syncSkills(options: { skillsDir: string; targetRoot: strin
       try {
         if (!(await lstat(target)).isDirectory()) continue
         let previous: string
-        try { previous = await readFile(join(target, '.takt-skill'), 'utf8') } catch (error) {
+        try { previous = await readFile(join(target, '.meshonal-skill'), 'utf8') } catch (error) {
           if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
             // 旧同步副本无标记；仅认领内容一致的副本，保留无法证明来源的用户文件。
             if (await skillContentHash(target) !== hash) continue
-            await writeFile(join(target, '.takt-skill'), hash)
+            await writeFile(join(target, '.meshonal-skill'), hash)
             continue
           }
           throw error
@@ -37,7 +37,7 @@ export async function syncSkills(options: { skillsDir: string; targetRoot: strin
         if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
       }
       await cp(source, target, { recursive: true, force: false, errorOnExist: true })
-      await writeFile(join(target, '.takt-skill'), hash)
+      await writeFile(join(target, '.meshonal-skill'), hash)
       synced.push({ name: entry.name, source, target })
     }
     return synced

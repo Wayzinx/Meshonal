@@ -11,20 +11,20 @@ import { readKnowledgeQueries } from '../knowledge/support.js'
 const roots: string[] = []
 afterEach(async () => { for (const r of roots.splice(0)) await rm(r, { recursive: true, force: true }) })
 it('知识库预取身份、上下文文件、工具提示和 knowledge.used 留痕', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'takt-engine-kb-')); roots.push(root)
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-engine-kb-')); roots.push(root)
   const stores = await initProject(root, { layout: 'space' }), by = { type: 'human' as const, id: 'test' }
   const kind: import('../interfaces.js').KnowledgeKind = { kind: 'fixture', title: '', summary: '', intents: ['business'], needsBuild: false, configSchema: {}, test: async () => ({ ok: true, message: '' }), query: async () => [{ sourceId: 'docs', ref: 'refund.md#0', title: '退款', snippet: '七天退款', score: 1 }] }
   stores.kb = createKnowledgeStore(stores, { kinds: [kind] })
   await stores.kb.create({ id: 'docs', name: '规则', kind: 'fixture', config: {} }, by, '新建')
   await stores.kb.publish('docs', { by, reason: '发布' })
   await stores.kb.setBindings([{ baseId: 'docs', scope: 'space', enabled: true, priority: 0 }], by, '绑定')
-  await appendFile(join(stores.taktDir, 'knowledge/queries.jsonl'), '{broken\n')
+  await appendFile(join(stores.meshonalDir, 'knowledge/queries.jsonl'), '{broken\n')
   const req = await stores.workspaces.createRequirement({ title: '知识测试' })
   let prompt = '', nodeId = ''
   const harness: HarnessAdapter = { id: 'mock', displayName: 'mock', available: async () => ({ ok: true }), async run(request) {
-    prompt = request.prompt; nodeId = request.env!.TAKT_NODE_ID!
-    await mkdir(join(request.env!.TAKT_WORKSPACE!, 'reports'), { recursive: true })
-    await writeFile(join(request.env!.TAKT_WORKSPACE!, 'reports/result.md'), '根据 refund.md#0：七天退款')
+    prompt = request.prompt; nodeId = request.env!.MESHONAL_NODE_ID!
+    await mkdir(join(request.env!.MESHONAL_WORKSPACE!, 'reports'), { recursive: true })
+    await writeFile(join(request.env!.MESHONAL_WORKSPACE!, 'reports/result.md'), '根据 refund.md#0：七天退款')
     return { ok: true, finalText: '完成' }
   } }
   const profile: AgentProfile = { role: 'dev', title: 'dev', description: '', instructions: '', skills: [], writeScope: ['**'], harness: { harness: 'mock' } }
@@ -39,7 +39,7 @@ it('知识库预取身份、上下文文件、工具提示和 knowledge.used 留
 })
 
 it('挂上空知识库存储后，未迁移的旧知识源继续预取', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'takt-engine-legacy-kb-')); roots.push(root)
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-engine-legacy-kb-')); roots.push(root)
   const stores = await initProject(root, { layout: 'space' })
   stores.kb = createKnowledgeStore(stores)
   const req = await stores.workspaces.createRequirement({ title: '旧 Wiki 兼容' })
@@ -59,7 +59,7 @@ it.each([
   { node: undefined, role: undefined, expected: ['node', 'role', 'space'] },
   { node: undefined, role: [], expected: [] },
 ])('知识选择优先级 节点 $node > 角色 $role > 空间', async ({ node, role, expected }) => {
-  const root = await mkdtemp(join(tmpdir(), 'takt-role-kb-')); roots.push(root)
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-role-kb-')); roots.push(root)
   const stores = await initProject(root), by = { type: 'human' as const, id: 'test' }
   const kind: import('../interfaces.js').KnowledgeKind = { kind: 'fixture', title: '', summary: '', intents: ['business'], needsBuild: false, configSchema: {}, test: async () => ({ ok: true, message: '' }), query: async kb => [{ sourceId: kb.id, ref: kb.id, title: kb.id, snippet: kb.id }] }
   stores.kb = createKnowledgeStore(stores, { kinds: [kind] })

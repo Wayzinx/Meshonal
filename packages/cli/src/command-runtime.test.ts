@@ -12,7 +12,7 @@ const roots: string[] = []
 afterEach(async () => { await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true }))) })
 
 async function fixture(fail = false, task = false) {
-  const root = await mkdtemp(join(tmpdir(), 'takt-background-')); roots.push(root)
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-background-')); roots.push(root)
   const stores = await initProject(root)
   const req = await stores.workspaces.createRequirement({ title: '后台续跑' })
   let release!: () => void
@@ -48,7 +48,7 @@ async function fixture(fail = false, task = false) {
       ...(task ? { kind: 'task', origin: { kind: 'chat', messageId: trigger.id, by: trigger.author, title: spec.title } } as const : {}),
       nodes: Object.fromEntries(workflow.nodes.map(node => [node.id, { id: node.id, status: node.kind === 'human' ? 'succeeded' : 'running', attempts: 1, outputs: [] }])) }
     await stores.runs.create(state, snapshotWorkflow(workflow))
-    if (live) await writeFile(join(stores.taktDir, 'runs', state.runId, 'lease.json'), JSON.stringify({ pid: process.pid, host: hostname(), startedAt: state.startedAt }))
+    if (live) await writeFile(join(stores.meshonalDir, 'runs', state.runId, 'lease.json'), JSON.stringify({ pid: process.pid, host: hostname(), startedAt: state.startedAt }))
     return state.runId
   }
   return { stores, req, context, workflow, lead, commands, onAnswer, resume, run, release, seed, post,

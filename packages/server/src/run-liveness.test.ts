@@ -11,7 +11,7 @@ const roots: string[] = []
 afterEach(async () => { await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true }))) })
 
 it('列表、详情路由仅在运行中且租约缺失或死亡时带 interrupted', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'takt-run-liveness-')); roots.push(root)
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-run-liveness-')); roots.push(root)
   const stores = await initProject(root)
   const req = await stores.workspaces.createRequirement({ title: '中断状态' })
   const { stdout } = await promisify(execFile)(process.execPath, ['-e', 'console.log(process.pid)'])
@@ -27,7 +27,7 @@ it('列表、详情路由仅在运行中且租约缺失或死亡时带 interrupt
   for (const item of cases) {
     const state: RunState = { runId: item.id, workflowId: 'flow', workflowVersion: '1', requirementId: req.id, status: item.status, startedAt: new Date().toISOString(), nodes: {}, args: {}, expansions: [] }
     await stores.runs.create(state, { id: 'flow', title: '流程', version: '1', stages: [], nodes: [] })
-    if ('owner' in item) await writeFile(join(stores.taktDir, 'runs', item.id, 'lease.json'), JSON.stringify(item.owner))
+    if ('owner' in item) await writeFile(join(stores.meshonalDir, 'runs', item.id, 'lease.json'), JSON.stringify(item.owner))
   }
   // 直接调用生产路由，无监听端口、无 HTTP 请求。
   const router = routes(new Set())
@@ -45,7 +45,7 @@ it('列表、详情路由仅在运行中且租约缺失或死亡时带 interrupt
     }
   }
   // 续跑活租约出现后重新读路由，不能沿用中断缓存。
-  await writeFile(join(stores.taktDir, 'runs', 'missing', 'lease.json'), JSON.stringify({ pid: process.pid, host: hostname() }))
+  await writeFile(join(stores.meshonalDir, 'runs', 'missing', 'lease.json'), JSON.stringify({ pid: process.pid, host: hostname() }))
   expect(await invoke('/api/runs/missing')).not.toHaveProperty('interrupted')
   expect((await invoke('/api/runs') as RunSummary[]).find(run => run.runId === 'missing')).not.toHaveProperty('interrupted')
 })

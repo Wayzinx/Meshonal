@@ -10,8 +10,8 @@ import { loadRuntime } from '../../packages/cli/src/project.js'
 import { main } from '../../packages/cli/src/index.js'
 
 const example = dirname(fileURLToPath(import.meta.url))
-// TAKT_DEMO_DIR：把演示数据留在指定目录（需不存在或为空），便于用 meshonal serve 查看
-const root = process.env.TAKT_DEMO_DIR ? await mkdir(process.env.TAKT_DEMO_DIR, { recursive: true }).then(() => process.env.TAKT_DEMO_DIR as string) : await mkdtemp(join(tmpdir(), 'takt-chat-demo-'))
+// MESHONAL_DEMO_DIR：把演示数据留在指定目录（需不存在或为空），便于用 meshonal serve 查看
+const root = process.env.MESHONAL_DEMO_DIR ? await mkdir(process.env.MESHONAL_DEMO_DIR, { recursive: true }).then(() => process.env.MESHONAL_DEMO_DIR as string) : await mkdtemp(join(tmpdir(), 'meshonal-chat-demo-'))
 const stores = await initProject(root)
 await symlink(resolve('node_modules'), join(root, 'node_modules'), 'dir')
 await writeFile(join(root, 'package.json'), '{"type":"module"}')
@@ -22,8 +22,8 @@ for (const role of ['lead', 'pm', 'reviewer']) {
 stores.config.workflows = []
 stores.config.lead = { harness: { harness: 'mock' }, progressUpdates: true }
 stores.config.members = [{ id: 'demo-owner', name: 'Demo', role: 'owner' }]
-await writeFile(join(root, 'takt.config.json'), JSON.stringify(stores.config, null, 2))
-await cp(join(example, 'chat-mock.json'), join(stores.taktDir, 'mock.json'))
+await writeFile(join(root, 'meshonal.config.json'), JSON.stringify(stores.config, null, 2))
+await cp(join(example, 'chat-mock.json'), join(stores.meshonalDir, 'mock.json'))
 const requirement = await stores.workspaces.createRequirement({ title: '群聊驱动 PRD 修改', owner: 'demo-owner' })
 assert.equal(requirement.id, 'REQ-001')
 await stores.workspaces.writeArtifact({ ref: { workspace: requirement.id, path: 'spec/prd.md' }, kind: 'spec',

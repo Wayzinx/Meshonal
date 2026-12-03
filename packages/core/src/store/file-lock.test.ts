@@ -11,7 +11,7 @@ import { ownerIsDead } from './process-file.js'
 const roots: string[] = []
 const execute = (script: string, ...args: string[]) => promisify(execFile)(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', script, ...args])
 async function fixture() {
-  const root = await realpath(await mkdtemp(join(tmpdir(), 'takt-lock-recovery-'))); roots.push(root)
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'meshonal-lock-recovery-'))); roots.push(root)
   const { stdout } = await execute('console.log(process.pid)')
   const pid = Number(stdout.trim())
   expect(ownerIsDead({ pid })).toBe(true)

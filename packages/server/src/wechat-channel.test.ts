@@ -14,12 +14,12 @@ const msg = { message_id: '888', from_user_id: owner, context_token: 'fixture-co
 const roots: string[] = []
 afterEach(async () => { for (const dir of roots.splice(0)) await rm(dir, { recursive: true, force: true }) })
 async function fixture() {
-  const root = await mkdtemp(join(tmpdir(), 'takt-wechat-'))
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-wechat-'))
   roots.push(root)
   const project = join(root, 'alpha')
   const credential = join(root, 'bot.json')
   const stores = await initSpace(project, 'blank')
-  const config = join(project, 'takt.config.json')
+  const config = join(project, 'meshonal.config.json')
   const changeRole = async (role: string) => {
     const data = JSON.parse(await readFile(config, 'utf8'))
     await writeFile(config, JSON.stringify({ ...data, members: [{ id: 'alice', name: 'Alice', role }, { id: 'bob', name: 'Bob', role: 'member' }] }))
@@ -46,7 +46,7 @@ it('个人微信使用腾讯扫码身份和单聊上下文；大整数消息 ID 
 
 it('首轮写入真实共享会话，回信失败后恢复同一消息并使用原上下文回微信', async () => {
   const { project, credential, stores } = await fixture()
-  const room = teamRoomStore(stores.taktDir)
+  const room = teamRoomStore(stores.meshonalDir)
   const first = vi.fn<typeof fetch>(async (url) =>
     String(url).endsWith('/getupdates') ? ok({ ret: 0, msgs: [msg], get_updates_buf: 'new' }) : ok({ ret: -14 }))
   await expect(listenWeChat(project, 'alice', credential, new AbortController().signal, () => {}, first)).rejects.toThrow('-14')
@@ -91,7 +91,7 @@ it('入站前撤销成员权限时拒绝发言，不接受账号索引文件或�
   })
   await expect(listenWeChat(project, 'alice', credential, ctl.signal, () => {}, receive)).rejects.toThrow('发言权限')
   expect(receive).toHaveBeenCalledTimes(1)
-  expect(await teamRoomStore(stores.taktDir).messages()).toEqual([])
+  expect(await teamRoomStore(stores.meshonalDir).messages()).toEqual([])
   const never = vi.fn<typeof fetch>()
   await expect(listenWeChat(project, 'alice', join(project, '..', 'accounts.json'), ctl.signal, () => {}, never)).rejects.toThrow('具体微信账号文件')
   await chmod(credential, 0o644)

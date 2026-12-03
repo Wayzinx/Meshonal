@@ -2,8 +2,8 @@ import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { linkDownload } from './scripts/link-download.mjs'
 
-// 开发代理：默认指向 meshonal serve 的 4870；联调别的端口时用 TAKT_API=http://127.0.0.1:4883 npm run dev -w @meshonal/web
-const api = process.env.TAKT_API ?? 'http://127.0.0.1:4870'
+// 开发代理：默认指向 meshonal serve 的 4870；联调别的端口时用 MESHONAL_API=http://127.0.0.1:4883 npm run dev -w @meshonal/web
+const api = process.env.MESHONAL_API ?? 'http://127.0.0.1:4870'
 
 export default defineConfig({
   plugins: [react(), linkDownload()],

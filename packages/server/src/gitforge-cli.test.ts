@@ -17,7 +17,7 @@ function sampleForge(mode: GitForgeConfig['mode'] = 'advise'): GitForgeConfig {
     termPr: 'MR',
     enabled: true,
     mode,
-    botLogin: 'taktbot',
+    botLogin: 'meshonalbot',
     authErrorPatterns: ['401 Unauthorized'],
     poll: {
       cmd: ['glab', 'api', 'projects/{{repo}}/notes'],
@@ -45,10 +45,10 @@ function sampleForge(mode: GitForgeConfig['mode'] = 'advise'): GitForgeConfig {
 
 describe('gitforge-cli', () => {
   it('首次轮询仅记水位线不重放旧评论，后续新评论按 mode 门控并用 stdin 回帖', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'takt-gitforge-'))
+    const dir = await mkdtemp(join(tmpdir(), 'meshonal-gitforge-'))
     dirs.push(dir)
     const init = await initProject(dir, { name: 'forge-space', layout: 'space' })
-    await writeFile(join(dir, 'takt.config.json'), JSON.stringify({
+    await writeFile(join(dir, 'meshonal.config.json'), JSON.stringify({
       ...init.config,
       space: { id: 'forge' },
       members: [{ id: 'alice', name: 'Alice', role: 'owner' }],
@@ -63,10 +63,10 @@ describe('gitforge-cli', () => {
       if (input.cmd[1] === 'api') {
         round++
         const notes = round === 1
-          ? [{ id: 'old-1', mr_iid: '12', author: { id: '1001', username: 'alice' }, body: '@taktbot 历史旧消息', created_at: '2026-11-27T00:00:00Z' }]
+          ? [{ id: 'old-1', mr_iid: '12', author: { id: '1001', username: 'alice' }, body: '@meshonalbot 历史旧消息', created_at: '2026-11-27T00:00:00Z' }]
           : [
-              { id: 'old-1', mr_iid: '12', author: { id: '1001', username: 'alice' }, body: '@taktbot 历史旧消息', created_at: '2026-11-27T00:00:00Z' },
-              { id: 'new-2', mr_iid: '15', author: { id: '1001', username: 'alice' }, body: '@taktbot /workflow sdlc 直接改代码', created_at: '2026-11-28T10:00:00Z' },
+              { id: 'old-1', mr_iid: '12', author: { id: '1001', username: 'alice' }, body: '@meshonalbot 历史旧消息', created_at: '2026-11-27T00:00:00Z' },
+              { id: 'new-2', mr_iid: '15', author: { id: '1001', username: 'alice' }, body: '@meshonalbot /workflow sdlc 直接改代码', created_at: '2026-11-28T10:00:00Z' },
             ]
         return { stdout: JSON.stringify(notes), stderr: '', exitCode: 0 }
       }
@@ -98,7 +98,7 @@ describe('gitforge-cli', () => {
     bad.bindings[0]!.repo = '--upload-pack=evil'
     expect(() => validateGitForgeConfig(bad)).toThrow(/不合法/)
 
-    const dir = await mkdtemp(join(tmpdir(), 'takt-gitforge-auth-'))
+    const dir = await mkdtemp(join(tmpdir(), 'meshonal-gitforge-auth-'))
     dirs.push(dir)
     const stores = await initProject(dir)
     const forge = sampleForge('notify')

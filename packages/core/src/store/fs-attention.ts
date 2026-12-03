@@ -14,7 +14,7 @@ function assertRequestId(requestId: string): string {
 }
 
 export class FsAttentionStore implements AttentionStore {
-  constructor(private readonly taktDir: string) {}
+  constructor(private readonly meshonalDir: string) {}
 
   async list(filter?: { pending?: boolean; requirementId?: string }): Promise<AttentionItem[]> {
     const merged = await this.merged()
@@ -27,7 +27,7 @@ export class FsAttentionStore implements AttentionStore {
   async create(item: CreateInput): Promise<AttentionItem> {
     const requestId = assertRequestId(item.requestId)
     const created: AttentionItem = { ...item, requestId, createdAt: new Date().toISOString() }
-    const file = attentionFile(this.taktDir)
+    const file = attentionFile(this.meshonalDir)
     await withFileLock(file, async () => {
       const merged = await this.merged()
       if (merged.has(requestId)) throw new Error(`待办已存在：${requestId}`)
@@ -38,7 +38,7 @@ export class FsAttentionStore implements AttentionStore {
 
   async answer(requestId: string, input: AnswerInput): Promise<AttentionItem> {
     const rid = assertRequestId(requestId)
-    const file = attentionFile(this.taktDir)
+    const file = attentionFile(this.meshonalDir)
     return withFileLock(file, async () => {
       const merged = await this.merged()
       const current = merged.get(rid)
@@ -56,11 +56,11 @@ export class FsAttentionStore implements AttentionStore {
 
   /** 只追加的 jsonl：同一 requestId 的后写覆盖先写。 */
   private async merged(): Promise<Map<string, AttentionItem>> {
-    const items = await readJsonLines<AttentionItem & { by?: AttentionItem['answeredBy'] }>(attentionFile(this.taktDir))
+    const items = await readJsonLines<AttentionItem & { by?: AttentionItem['answeredBy'] }>(attentionFile(this.meshonalDir))
     const merged = new Map<string, AttentionItem>()
     for (const item of items) {
       if (!item || typeof item.requestId !== 'string' || item.requestId === '') {
-        throw new Error(`attention.jsonl 里有缺 requestId 的记录：${attentionFile(this.taktDir)}`)
+        throw new Error(`attention.jsonl 里有缺 requestId 的记录：${attentionFile(this.meshonalDir)}`)
       }
       const { by, ...record } = item
       if (record.answeredAt && !record.answeredBy && by) record.answeredBy = by

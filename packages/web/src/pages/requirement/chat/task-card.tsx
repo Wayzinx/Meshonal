@@ -4,7 +4,7 @@ import type { RoomMessage, Usage } from '@meshonal/core'
 import { invalidate, useAsync, useSource } from '../../../api'
 import { HopChain, normReceipt, ReceiptRail, ResendButton } from '../../../components/receipt'
 import { KindIcon, SkeletonRows, StatusBadge, toast } from '../../../components/ui'
-import { TaktRuler } from '../../../components/takt'
+import { MeshonalRuler } from '../../../components/meshonal'
 import { fmtCost, fmtTokens } from '../../../lib/format'
 import { Link } from '../../../lib/router'
 import { NODE_STATUS, runStatusMeta } from '../../../lib/status'
@@ -85,7 +85,7 @@ export function TaskCard({ m, pulse, onRoles, requirementId, resent, onJump }: {
           )}
         </div>
       )}
-      {running && <TaktRuler ticks={24} running className="chat-task-ruler" />}
+      {running && <MeshonalRuler ticks={24} running className="chat-task-ruler" />}
       {runId && !d && !run.error && (
         <div className="chat-task-empty">
           <SkeletonRows rows={2} />

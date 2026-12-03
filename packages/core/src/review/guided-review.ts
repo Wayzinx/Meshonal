@@ -174,7 +174,7 @@ export async function generateGuidedReview(
   const { patch } = await nodeDiff(stores, runId, nodeId)
   const patchSha = sha256(patch)
   const safeNode = nodeId.replace(/[^a-zA-Z0-9._-]+/g, '_')
-  const cacheDir = join(stores.taktDir, 'runs', runId, 'guides')
+  const cacheDir = join(stores.meshonalDir, 'runs', runId, 'guides')
   const cacheFile = join(cacheDir, `${safeNode}-${patchSha.slice(0, 12)}.json`)
 
   if (!options.force) {

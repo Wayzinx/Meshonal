@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import type { RunState, TaktConfig } from '../types.js'
+import type { RunState, MeshonalConfig } from '../types.js'
 import { fileExists } from './fs-utils.js'
 import { initProject, loadProfiles, openProject } from './project.js'
 
@@ -17,7 +17,7 @@ describe('project / profiles', () => {
   let root: string
 
   beforeEach(async () => {
-    root = await mkdtemp(path.join(tmpdir(), 'takt-store-proj-'))
+    root = await mkdtemp(path.join(tmpdir(), 'meshonal-store-proj-'))
   })
 
   afterEach(async () => {
@@ -28,15 +28,15 @@ describe('project / profiles', () => {
     const projectDir = path.join(root, 'demo')
     const stores = await initProject(projectDir, { name: '演示项目' })
     expect(stores.projectDir).toBe(path.resolve(projectDir))
-    expect(stores.taktDir).toBe(path.join(path.resolve(projectDir), '.takt'))
+    expect(stores.meshonalDir).toBe(path.join(path.resolve(projectDir), '.meshonal'))
     expect(stores.config.project.name).toBe('演示项目')
     expect(stores.config.workflows).toEqual(['workflows/sdlc.workflow.ts'])
-    for (const dir of ['agents', 'workflows', 'skills', 'knowledge', 'requirements', '.takt']) {
+    for (const dir of ['agents', 'workflows', 'skills', 'knowledge', 'requirements', '.meshonal']) {
       expect(await fileExists(path.join(stores.projectDir, dir))).toBe(true)
     }
 
-    const configFile = path.join(projectDir, 'takt.config.json')
-    const config = JSON.parse(await readFile(configFile, 'utf8')) as TaktConfig
+    const configFile = path.join(projectDir, 'meshonal.config.json')
+    const config = JSON.parse(await readFile(configFile, 'utf8')) as MeshonalConfig
     config.workflows = ['custom.workflow.ts']
     await writeFile(configFile, JSON.stringify(config))
 
@@ -56,14 +56,14 @@ describe('project / profiles', () => {
     expect(stores.runs).toBeDefined()
     expect(stores.attention).toBeDefined()
 
-    await expect(openProject(path.join(root, 'nowhere'))).rejects.toThrow('takt.config.json')
+    await expect(openProject(path.join(root, 'nowhere'))).rejects.toThrow('meshonal.config.json')
   })
 
   it('并发初始化只保留首次配置，所有调用读回同一结果', async () => {
     const projectDir = path.join(root, 'concurrent')
     const projects = await Promise.all(Array.from({ length: 16 }, (_, i) =>
       initProject(i % 2 ? projectDir : path.relative(process.cwd(), projectDir), { name: `name-${i}` })))
-    const persisted = JSON.parse(await readFile(path.join(projectDir, 'takt.config.json'), 'utf8'))
+    const persisted = JSON.parse(await readFile(path.join(projectDir, 'meshonal.config.json'), 'utf8'))
     expect(projects.every((p) => p.config.project.name === persisted.project.name)).toBe(true)
     expect((await openProject(projectDir)).config).toEqual(persisted)
   })
@@ -77,24 +77,24 @@ describe('project / profiles', () => {
     const results = await Promise.all(Array.from({ length: 4 }, (_, i) => promisify(execFile)(
       process.execPath, ['--import', 'tsx', '--input-type=module', '-e', script, projectDir, `process-${i}`],
     )))
-    const persisted = JSON.parse(await readFile(path.join(projectDir, 'takt.config.json'), 'utf8'))
+    const persisted = JSON.parse(await readFile(path.join(projectDir, 'meshonal.config.json'), 'utf8'))
     expect(results.map((result) => JSON.parse(result.stdout))).toEqual(Array(4).fill(persisted))
   })
 
   it('loadProfiles 解析 frontmatter 和正文，缺 harness 使用默认', async () => {
-    const taktDir = path.join(root, '.takt')
-    await mkdir(path.join(taktDir, 'agents'), { recursive: true })
+    const meshonalDir = path.join(root, '.meshonal')
+    await mkdir(path.join(meshonalDir, 'agents'), { recursive: true })
     await writeFile(
-      path.join(taktDir, 'agents', 'dev.md'),
+      path.join(meshonalDir, 'agents', 'dev.md'),
       agentDoc(
         'role: dev\ntitle: 开发\ndescription: 实现功能\nharness: { harness: codex, effort: high }\nskills: [git]\nwriteScope: ["src/**"]\nreadScope: ["docs/**"]\n',
         '\n你是开发。\n',
       ),
     )
-    await writeFile(path.join(taktDir, 'agents', 'qa.md'), agentDoc('harness: claude-code\n', '你是测试。'))
-    await writeFile(path.join(taktDir, 'agents', 'notes.txt'), '不是 md，忽略')
+    await writeFile(path.join(meshonalDir, 'agents', 'qa.md'), agentDoc('harness: claude-code\n', '你是测试。'))
+    await writeFile(path.join(meshonalDir, 'agents', 'notes.txt'), '不是 md，忽略')
 
-    const profiles = await loadProfiles(taktDir)
+    const profiles = await loadProfiles(meshonalDir)
     expect(Object.keys(profiles).sort()).toEqual(['dev', 'qa'])
     expect(profiles.dev).toEqual({
       role: 'dev',
@@ -111,8 +111,8 @@ describe('project / profiles', () => {
     expect(profiles.qa?.harness).toEqual({ harness: 'claude-code' })
     expect(profiles.qa?.writeScope).toEqual([])
 
-    await writeFile(path.join(taktDir, 'agents', 'broken.md'), agentDoc('role: broken\n', '缺 harness'))
-    expect((await loadProfiles(taktDir)).broken?.harness).toEqual({ harness: 'mock' })
+    await writeFile(path.join(meshonalDir, 'agents', 'broken.md'), agentDoc('role: broken\n', '缺 harness'))
+    expect((await loadProfiles(meshonalDir)).broken?.harness).toEqual({ harness: 'mock' })
     expect(await loadProfiles(path.join(root, 'no-agents'))).toEqual({})
   })
 

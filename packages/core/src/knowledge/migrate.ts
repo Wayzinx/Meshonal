@@ -58,16 +58,16 @@ export async function migrateKnowledge(
               ? {
                   source: source.kind,
                   path,
-                  ...(source.kind === 'workspace' && options.taktDir
+                  ...(source.kind === 'workspace' && options.meshonalDir
                     ? {
-                        workspacePath: isAbsolute(String(options.taktDir))
-                          ? relative(stores.projectDir, String(options.taktDir))
-                          : String(options.taktDir),
+                        workspacePath: isAbsolute(String(options.meshonalDir))
+                          ? relative(stores.projectDir, String(options.meshonalDir))
+                          : String(options.meshonalDir),
                       }
                     : {}),
                 }
               : source.kind === 'database'
-                ? { driver: options.driver ?? 'sqlite', connection: '${env:TAKT_KB_DATABASE_URL}' }
+                ? { driver: options.driver ?? 'sqlite', connection: '${env:MESHONAL_KB_DATABASE_URL}' }
                 : { openapi: options.openapi ?? '', allow: [] }
       const kb = await stores.kb.create(
         { id: source.id, name: source.id, kind: mapping[source.kind]!, config },

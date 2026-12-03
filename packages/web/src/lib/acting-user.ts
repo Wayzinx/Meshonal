@@ -69,5 +69,5 @@ export function stewardUser(): string | undefined {
 /** 请求头只能放 ByteString；成员 id 不是可打印 ASCII 时不发（服务端回落到缺省 owner）。 */
 export function actingUserHeader(steward = false, spaceId?: string): Record<string, string> {
   const id = steward ? stewardUser() : actingUser(spaceId)
-  return id && /^[\x21-\x7e]+$/.test(id) ? { 'x-takt-user': id } : {}
+  return id && /^[\x21-\x7e]+$/.test(id) ? { 'x-meshonal-user': id } : {}
 }

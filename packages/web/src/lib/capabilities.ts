@@ -19,15 +19,15 @@ export const CAPABILITIES: CapabilityMeta[] = [
   { key: 'cost', label: '成本', icon: CircleDollarSign, on: '直接报告成本', off: '按模型表里的单价换算成本' },
   { key: 'compactionEvents', label: '压缩事件', icon: Shrink, on: '报告上下文压缩', off: '压缩时间线为空，账本标注"不报告压缩"' },
   { key: 'customProvider', label: '自定义模型', icon: Plug, on: '能把模型指到别家 LLM API', off: '只能用该 harness 自带的模型' },
-  { key: 'sandbox', label: '沙箱', icon: Shield, on: '自带沙箱 / 权限模式', off: '依赖 takt 的写权限守卫（事后 diff）' },
+  { key: 'sandbox', label: '沙箱', icon: Shield, on: '自带沙箱 / 权限模式', off: '依赖 meshonal 的写权限守卫（事后 diff）' },
   { key: 'mcp', label: 'MCP', icon: Cable, on: '支持 MCP，知识层可直接挂载', off: '知识层改为预取注入 + meshonal kb query' },
 ]
 
 export const HARNESS_SOURCE: Record<HarnessInfo['source'], { label: string; hint: string; color: string }> = {
   builtin: { label: '内置', hint: '内置适配器：解析该 CLI 的结构化事件流', color: 'var(--c-1)' },
-  cli: { label: '声明式 CLI', hint: 'takt.config.json 里声明命令模板和输出映射，零代码接入', color: 'var(--c-4)' },
+  cli: { label: '声明式 CLI', hint: 'meshonal.config.json 里声明命令模板和输出映射，零代码接入', color: 'var(--c-4)' },
   plugin: { label: '插件', hint: '由插件（definePlugin）提供', color: 'var(--c-6)' },
-  native: { label: '自带循环', hint: 'takt 自带的轻量 agent loop，直连任意 LLM API', color: 'var(--c-3)' },
+  native: { label: '自带循环', hint: 'meshonal 自带的轻量 agent loop，直连任意 LLM API', color: 'var(--c-3)' },
   acp: { label: 'ACP', hint: '通过 Agent Client Protocol 接入：任何支持 ACP 的 agent，配一条启动命令即可', color: 'var(--c-2)' },
 }
 

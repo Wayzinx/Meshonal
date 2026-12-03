@@ -1,5 +1,5 @@
 import type { LessonRecall, LessonStore } from '../interfaces.js'
-import type { Lesson, TaktConfig } from '../types.js'
+import type { Lesson, MeshonalConfig } from '../types.js'
 import { sha256 } from '../util/hash.js'
 import { estimateTokens } from '../util/tokens.js'
 import { withLock } from '../store/locks.js'
@@ -9,7 +9,7 @@ const actor = { type: 'system', id: 'lessons' } as const
 const storeKeys = new WeakMap<LessonStore, string>()
 let storeSequence = 0
 
-export function createLessonRecall({ store, config = {} }: { store: LessonStore; config?: TaktConfig['lessons'] }): LessonRecall {
+export function createLessonRecall({ store, config = {} }: { store: LessonStore; config?: MeshonalConfig['lessons'] }): LessonRecall {
   if (!storeKeys.has(store)) storeKeys.set(store, `lesson-recall-${++storeSequence}`)
   const key = storeKeys.get(store)!
   const recorded = new Set<string>()

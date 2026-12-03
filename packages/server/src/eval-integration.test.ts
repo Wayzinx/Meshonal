@@ -7,23 +7,23 @@ import { createEngine, initProject, openProject, waitDefectAttribution, waitEval
 import { createServer, type RunningServer } from './index.js'
 
 const roots: string[] = [], servers: RunningServer[] = []
-afterEach(async () => { await Promise.all(servers.splice(0).map((server) => server.close())); await Promise.all(roots.splice(0).map(async root => { await protectCandidate(join(root, '.takt/quality/candidates'), true).catch(error => { if (error.code !== 'ENOENT') throw error }); await rm(root, { recursive: true, force: true }) })) })
+afterEach(async () => { await Promise.all(servers.splice(0).map((server) => server.close())); await Promise.all(roots.splice(0).map(async root => { await protectCandidate(join(root, '.meshonal/quality/candidates'), true).catch(error => { if (error.code !== 'ENOENT') throw error }); await rm(root, { recursive: true, force: true }) })) })
 
 it.each(['tested', undefined])('正式 server 评测闭环、输出快照及审计原因；被测模型=%s', async (testedModel) => {
-  const root = await mkdtemp(join(tmpdir(), 'takt-eval-wiring-http-')); roots.push(root)
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-eval-wiring-http-')); roots.push(root)
   const stores = await initProject(root)
   const req = await stores.workspaces.createRequirement({ title: '入口联调' })
   const profiles = Object.fromEntries(['dev', 'reviewer', 'auditor', 'evaluator'].map((role): [string, AgentProfile] => [role, {
     role, title: role, description: '', instructions: '', skills: [], writeScope: ['**'], harness: { harness: 'mock', model: role === 'evaluator' ? 'mock-judge' : testedModel },
   }]))
   const harness: HarnessAdapter = { id: 'mock', displayName: 'mock', available: async () => ({ ok: true }), capabilities: { structuredOutput: true }, run: async (request) => {
-    if (request.env?.TAKT_ROLE === 'auditor') return { ok: true, finalText: '', structured: { introducedAt: { origin: 'implementation', nodeId: 'write', evidence: ['spec/a.md 缺少边界说明'] }, missedBy: [], checkpoints: [], confidence: 0.9, suggestions: [] } }
-    if (request.env?.TAKT_ROLE === 'evaluator') {
+    if (request.env?.MESHONAL_ROLE === 'auditor') return { ok: true, finalText: '', structured: { introducedAt: { origin: 'implementation', nodeId: 'write', evidence: ['spec/a.md 缺少边界说明'] }, missedBy: [], checkpoints: [], confidence: 0.9, suggestions: [] } }
+    if (request.env?.MESHONAL_ROLE === 'evaluator') {
       return { ok: true, finalText: '', structured: { outcome: 'pass', reason: 'mock 核对冻结输出' } }
     }
-    if (request.env?.TAKT_ROLE === 'reviewer') return { ok: true, finalText: '', structured: { verdict: 'approve', summary: '核对边界', issues: [] } }
-    await mkdir(join(request.env!.TAKT_WORKSPACE!, 'spec'), { recursive: true })
-    await writeFile(join(request.env!.TAKT_WORKSPACE!, 'spec/a.md'), 'AC-1：已补边界说明')
+    if (request.env?.MESHONAL_ROLE === 'reviewer') return { ok: true, finalText: '', structured: { verdict: 'approve', summary: '核对边界', issues: [] } }
+    await mkdir(join(request.env!.MESHONAL_WORKSPACE!, 'spec'), { recursive: true })
+    await writeFile(join(request.env!.MESHONAL_WORKSPACE!, 'spec/a.md'), 'AC-1：已补边界说明')
     return { ok: true, finalText: '完成' }
   } }
   const deps: EngineDeps = { stores, profiles, harnesses: { mock: harness }, knowledge: [], skillsDir: stores.paths.skills }
@@ -78,11 +78,11 @@ it.each(['tested', undefined])('正式 server 评测闭环、输出快照及审�
   expect(reported).toMatchObject({ ok: true, result: { id: 'D-2' } })
   const reloaded = await openProject(root)
   expect((await reloaded.quality!.defects(req.id)).map(d => d.id)).toEqual(['D-1', 'D-2'])
-  const qualityLog = (await readFile(join(stores.taktDir, 'quality/log.jsonl'), 'utf8')).trim().split('\n').map(line => JSON.parse(line))
+  const qualityLog = (await readFile(join(stores.meshonalDir, 'quality/log.jsonl'), 'utf8')).trim().split('\n').map(line => JSON.parse(line))
   expect(qualityLog).toContainEqual(expect.objectContaining({ kind: 'defect.created', data: expect.objectContaining({ reason: '记录边界问题' }) }))
   expect(qualityLog.some(e => e.kind === 'invocation.started')).toBe(true)
   expect((await reloaded.quality!.status()).ok).toBe(true)
-  const audit = (await readFile(join(stores.taktDir, 'space-events.jsonl'), 'utf8')).trim().split('\n')
+  const audit = (await readFile(join(stores.meshonalDir, 'space-events.jsonl'), 'utf8')).trim().split('\n')
     .map((line) => JSON.parse(JSON.parse(line).data.message)).map((entry) => JSON.parse(entry.message))
     .filter((entry) => entry.phase === 'requested')
   for (const [id, reason] of [
@@ -93,23 +93,23 @@ it.each(['tested', undefined])('正式 server 评测闭环、输出快照及审�
 
 it('M3 历史输出仍限长、跳过二进制、拒绝 symlink 与逃逸目录；M5 不重跑旧节点', async () => {
   const { symlink } = await import('node:fs/promises')
-  const root = await mkdtemp(join(tmpdir(), 'takt-legacy-output-')); roots.push(root)
-  const stores = await initProject(root), outputDir = join(stores.taktDir, 'evals/runs/legacy/case/baseline')
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-legacy-output-')); roots.push(root)
+  const stores = await initProject(root), outputDir = join(stores.meshonalDir, 'evals/runs/legacy/case/baseline')
   await mkdir(outputDir, { recursive: true })
   await writeFile(join(outputDir, 'large.txt'), 'x'.repeat(200 * 1024 + 1))
   await writeFile(join(outputDir, 'binary.bin'), Buffer.from([0, 255]))
   const legacy = { id: 'legacy', target: { kind: 'node', workflowId: 'flow', nodeId: 'write' }, variants: [{ id: 'baseline', label: '旧基线' }], caseIds: ['case'], status: 'done', startedAt: new Date().toISOString(), by: { type: 'human', id: 'web' }, results: [{ caseId: 'case', variant: 'baseline', pass: true, outputDir }] }
-  await writeFile(join(stores.taktDir, 'evals/runs/legacy.json'), JSON.stringify(legacy))
+  await writeFile(join(stores.meshonalDir, 'evals/runs/legacy.json'), JSON.stringify(legacy))
   const server = await createServer({ projectDir: root, port: 0 }); servers.push(server)
   const url = `${server.url}/api/eval/runs/legacy/output?case=case&variant=baseline`
   const response = await fetch(url), output = await response.json()
   expect(response.status).toBe(200)
   expect(output.files).toEqual([{ path: 'large.txt', content: 'x'.repeat(200 * 1024) + '\n[已截断：文件超过 200KB，仅显示前 200KB]' }])
-  await symlink(join(root, 'takt.config.json'), join(outputDir, 'escape.txt'))
+  await symlink(join(root, 'meshonal.config.json'), join(outputDir, 'escape.txt'))
   expect((await fetch(url)).status).toBe(400)
   await rm(join(outputDir, 'escape.txt'))
   // 导入后的旧磁盘文件不再是权威；改它不能把输出目录重定向到空间根。
-  await writeFile(join(stores.taktDir, 'evals/runs/legacy.json'), JSON.stringify({ ...legacy, results: [{ ...legacy.results[0], outputDir: root }] }))
+  await writeFile(join(stores.meshonalDir, 'evals/runs/legacy.json'), JSON.stringify({ ...legacy, results: [{ ...legacy.results[0], outputDir: root }] }))
   expect((await fetch(url)).status).toBe(200)
   await stores.quality!.append([{ kind: 'eval.started', key: 'bad-output-root', actor: legacy.by as { type: 'human'; id: string }, data: { ...legacy, id: 'bad-root', results: [{ ...legacy.results[0], outputDir: root }], reason: '旧数据坏路径测试' } }])
   expect((await fetch(`${server.url}/api/eval/runs/bad-root/output?case=case&variant=baseline`)).status).toBe(400)

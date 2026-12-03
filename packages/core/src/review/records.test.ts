@@ -11,7 +11,7 @@ const roots: string[] = []
 afterEach(async () => { await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true }))) })
 
 it('旧 round-n 文件按修订 1 读取，作者回应更新同轮不重复计数，读模型不写文件', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'takt-review-legacy-')); roots.push(root)
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-review-legacy-')); roots.push(root)
   const stores = await initProject(root)
   const requirementId = (await stores.workspaces.createRequirement({ title: '旧评审' })).id
   const ref = await stores.workspaces.writeArtifact({ ref: { workspace: requirementId, path: 'spec.md' }, kind: 'spec', content: 'spec', author: { type: 'system', id: 'test' } })

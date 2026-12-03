@@ -63,7 +63,7 @@ export function createAcpHarness(config: AcpHarnessConfig, options: AcpOptions =
     },
     // ACP 没有"列模型"方法：模型和思考档是建会话时随 configOptions 报的，所以在临时目录建一个空会话读出来就关掉
     async listModels() {
-      const cwd = await mkdtemp(join(tmpdir(), 'takt-acp-models-'))
+      const cwd = await mkdtemp(join(tmpdir(), 'meshonal-acp-models-'))
       const req = { prompt: '', cwd, env: config.env }
       const client = new AcpClient(command, req, createRedactor(collectSecrets(req)), () => {}, async () => { throw new Error('列模型期间不接受会话请求') })
       try {

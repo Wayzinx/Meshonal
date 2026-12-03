@@ -9,12 +9,12 @@ let repo: string | undefined
 afterEach(async () => { if (repo) await rm(repo, { recursive: true, force: true }) })
 
 it('未获授权的补丁不触碰工作区，获授权的补丁写入修改与新文件并保留暂存区', async () => {
-  const dir = repo = await mkdtemp(join(tmpdir(), 'takt-remote-patch-'))
+  const dir = repo = await mkdtemp(join(tmpdir(), 'meshonal-remote-patch-'))
   const git = (...args: string[]) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8' })
   git('init', '-q')
   await writeFile(join(dir, 'app.txt'), 'before\n')
   git('add', 'app.txt')
-  git('-c', 'user.name=Takt Test', '-c', 'user.email=test@example.com', 'commit', '-qm', 'base')
+  git('-c', 'user.name=Meshonal Test', '-c', 'user.email=test@example.com', 'commit', '-qm', 'base')
   const base = await remoteBase(dir)
   await writeFile(join(dir, 'app.txt'), 'after\n')
   await writeFile(join(dir, 'new.txt'), 'new\n')

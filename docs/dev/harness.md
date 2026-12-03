@@ -10,7 +10,7 @@
 
 ### 公共部分 `process.ts`
 - 启动子进程（`spawn`，stdin 默认 `'ignore'`，需要时写入后关闭），逐行读 stdout（NDJSON），超时（req.timeoutMs，默认 30 分钟）和 `req.signal` 取消时先 SIGTERM、5 秒后 SIGKILL；
-- 原始 stdout 逐行追加写到 transcript 文件（调用方通过 `req.env.TAKT_TRANSCRIPT` 传路径；没有就不写），结果里返回 transcriptPath；
+- 原始 stdout 逐行追加写到 transcript 文件（调用方通过 `req.env.MESHONAL_TRANSCRIPT` 传路径；没有就不写），结果里返回 transcriptPath；
 - `extractJsonBlock(text)`：取最后一个 ```json 代码块并 JSON.parse；req.resultSchema 存在时把它放进 `structured`（校验由引擎做）。
 - 错误归类：输出或 stderr 里含 429 / rate limit / 503 / overloaded / 401 / sign in / ACCOUNT_SIGN_IN_REQUIRED / timeout 时，在 `error` 里保留关键词，便于引擎判断是否降级。
 
@@ -19,7 +19,7 @@
 ```ts
 interface MockStep {
   match?: { role?: string; nodeId?: string; promptIncludes?: string }  // 不写 match = 任意调用
-  writes?: Record<string, string>   // 相对 req.cwd 写文件（支持 `{{workspace}}/x` 写到 req.env.TAKT_WORKSPACE 下）
+  writes?: Record<string, string>   // 相对 req.cwd 写文件（支持 `{{workspace}}/x` 写到 req.env.MESHONAL_WORKSPACE 下）
   finalText?: string
   structured?: unknown               // 会被序列化成 ```json 块拼到 finalText 末尾
   usage?: Usage
@@ -30,7 +30,7 @@ interface MockStep {
 }
 interface MockScript { steps: MockStep[] }
 ```
-引擎会在 `req.env` 里传 `TAKT_ROLE`、`TAKT_NODE`、`TAKT_WORKSPACE`，mock 用它们做匹配。按顺序找第一个仍有效的匹配步骤；找不到就返回 `ok:true, finalText:'(mock) no step matched'`。另外提供 `loadMockScript(path)` 读 JSON 文件。
+引擎会在 `req.env` 里传 `MESHONAL_ROLE`、`MESHONAL_NODE`、`MESHONAL_WORKSPACE`，mock 用它们做匹配。按顺序找第一个仍有效的匹配步骤；找不到就返回 `ok:true, finalText:'(mock) no step matched'`。另外提供 `loadMockScript(path)` 读 JSON 文件。
 
 ### `claude-code`
 命令：`claude -p --output-format stream-json --verbose [--model <m>] [--resume <sessionId>] [--append-system-prompt <systemAppend>] --permission-mode bypassPermissions`，prompt 走 stdin。解析：`type: system, subtype: init` → started（session_id）；`assistant` 消息里的 text → message，tool_use → tool_call；`user` 里的 tool_result → 补 tool_call 的 output；`result` → finalText、usage（input_tokens / output_tokens / cache_read_input_tokens、total_cost_usd）、session_id、is_error。available()：`claude --version` 成功。

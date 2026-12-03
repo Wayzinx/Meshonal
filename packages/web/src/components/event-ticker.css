@@ -111,7 +111,7 @@ button.ticker-hit:hover {
 button.ticker-hit:active {
   background: var(--surface-active);
 }
-/* 运行中：标签前一个按 --takt 呼吸的小点（.live-ring） */
+/* 运行中：标签前一个按 --beat 呼吸的小点（.live-ring） */
 .ticker-live-dot {
   width: 6px;
   height: 6px;

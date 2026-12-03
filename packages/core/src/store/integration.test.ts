@@ -15,7 +15,7 @@ afterEach(async () => {
 })
 
 it('通过公共出口创建项目，重开后从文件还原事件、图、覆盖率与溯源', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'takt-store-integration-'))
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-store-integration-'))
   roots.push(root)
   const stores = await initProject(root, { name: '集成验证' })
   const requirement = await stores.workspaces.createRequirement({ title: '验收链路' })

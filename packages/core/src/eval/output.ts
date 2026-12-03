@@ -19,11 +19,11 @@ export async function getEvalOutput(stores: ProjectStores, id: string, caseId: s
   }
   const result = run.results.find((row) => row.caseId === caseId && row.variant === variant)
   if (!result?.outputDir) throw new Error('评测输出不存在')
-  const root = join(stores.taktDir, 'evals', 'runs', evalId(id), caseId, variant)
+  const root = join(stores.meshonalDir, 'evals', 'runs', evalId(id), caseId, variant)
   if (resolve(result.outputDir) !== resolve(root)) throw new Error('评测输出路径不合法')
   const files: Array<{ path: string; content: string }> = []
   const safe = async (path: string) => {
-    try { await assertNoSymlinks(stores.taktDir, path) }
+    try { await assertNoSymlinks(stores.meshonalDir, path) }
     catch { throw new Error('评测输出路径不合法') }
   }
   const visit = async (dir: string): Promise<void> => {

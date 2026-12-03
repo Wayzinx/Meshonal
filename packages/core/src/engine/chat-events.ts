@@ -46,7 +46,7 @@ export async function postEventMessage(stores: ProjectStores, state: RunState, e
     }
     case 'node.finished': {
       if (!snapshot) break
-      await withFileLock(join(stores.taktDir, 'chat', state.requirementId, 'stage-messages'), async () => {
+      await withFileLock(join(stores.meshonalDir, 'chat', state.requirementId, 'stage-messages'), async () => {
         const previous = await stores.chat.list(state.requirementId)
         for (const stage of stageProgress(snapshot, state).filter((stage) => stage.status === 'done')) {
           const text = `阶段完成：${stage.title}`

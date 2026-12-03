@@ -1,13 +1,13 @@
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { afterEach, expect, it, vi } from 'vitest'
-import type { HarnessAdapter, TaktConfig } from '@meshonal/core'
+import type { HarnessAdapter, MeshonalConfig } from '@meshonal/core'
 import * as harnesses from '@meshonal/harness'
 import { availabilityKey, clearHarnessAvailability, harnessAvailability, ProbeCache } from './harness-availability.js'
 import { testRuntime } from './runtime-test.js'
 
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllEnvs() })
-const config: TaktConfig = { project: { name: '缓存测试' }, workflows: [] }
+const config: MeshonalConfig = { project: { name: '缓存测试' }, workflows: [] }
 const adapter = (available: HarnessAdapter['available']): HarnessAdapter => ({ id: 'synthetic', displayName: 'Synthetic', available, run: async () => ({ ok: true, finalText: '' }) })
 function deferred<T>() {
   let resolve!: (value: T) => void
@@ -62,14 +62,14 @@ it('后台异常不会产生未处理拒绝，失败结果也缓存', async () =
 })
 
 it('命令、env、transport、自定义探测配置改变时键不同，env 顺序不影响键且不保存明文', async () => {
-  const settings = (env: Record<string, string>, command = 'synthetic-cli'): TaktConfig => ({ ...config, harnessOverrides: { codex: { command, env } } })
+  const settings = (env: Record<string, string>, command = 'synthetic-cli'): MeshonalConfig => ({ ...config, harnessOverrides: { codex: { command, env } } })
   const first = settings({ B: 'two', A: 'synthetic-secret' })
-  const key = (value: TaktConfig) => availabilityKey(value, harnesses.createHarnesses({ config: value }).codex!)
+  const key = (value: MeshonalConfig) => availabilityKey(value, harnesses.createHarnesses({ config: value }).codex!)
   expect(key(first)).toBe(key(settings({ A: 'synthetic-secret', B: 'two' })))
   expect(key(first)).not.toContain('synthetic-secret')
   expect(key(first)).not.toBe(key(settings({ A: 'changed', B: 'two' })))
   expect(key(first)).not.toBe(key(settings({ A: 'synthetic-secret', B: 'two' }, 'other-cli')))
-  const custom: TaktConfig = { ...config, harnesses: [{ id: 'synthetic', kind: 'cli', command: ['synthetic-cli'], available: ['synthetic-cli', '--check'], output: { format: 'text' } }] }
+  const custom: MeshonalConfig = { ...config, harnesses: [{ id: 'synthetic', kind: 'cli', command: ['synthetic-cli'], available: ['synthetic-cli', '--check'], output: { format: 'text' } }] }
   const a = adapter(async () => ({ ok: true }))
   const before = availabilityKey(custom, a)
   custom.harnesses![0] = { ...custom.harnesses![0]!, kind: 'acp', command: ['synthetic-cli'] }

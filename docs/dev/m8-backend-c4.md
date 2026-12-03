@@ -10,7 +10,7 @@
 
 ## 背景（真实发生的）
 
-1. 停掉 serve 后，它持有的两个文件锁（`.takt/runs/.locks/*.lock`，内容 `{"pid":88355}`）留在磁盘上。之后 `meshonal resume` 等 10 秒报"等待文件锁超时（请确认持有进程已退出后清理）"，只能手动删锁。
+1. 停掉 serve 后，它持有的两个文件锁（`.meshonal/runs/.locks/*.lock`，内容 `{"pid":88355}`）留在磁盘上。之后 `meshonal resume` 等 10 秒报"等待文件锁超时（请确认持有进程已退出后清理）"，只能手动删锁。
 2. 运行的 `state.json` 停在 `status: running`，节点停在 `running`，但没有任何进程在执行。界面上调 `run.resume` 被 lead 拒绝："运行仍在执行"。只能去命令行跑 `meshonal resume`（引擎层的 `resume` 本身接受 running 状态，能正常续跑）。
 
 ## 任务 1：遗留锁按持有进程判活回收（`store/file-lock.ts`）
@@ -28,7 +28,7 @@
 
 ## 任务 2：运行租约（core 引擎）
 
-- 引擎执行一个运行（`start` 和 `resume`）期间，持有 `.takt/runs/<runId>/lease.json`：`{ pid, host, startedAt }`，用 `wx` 创建，执行结束（成功、失败、等人、取消、异常）在 `finally` 里删除。
+- 引擎执行一个运行（`start` 和 `resume`）期间，持有 `.meshonal/runs/<runId>/lease.json`：`{ pid, host, startedAt }`，用 `wx` 创建，执行结束（成功、失败、等人、取消、异常）在 `finally` 里删除。
 - 创建时文件已存在：
   - 持有者活着：报错"运行正在由进程 <pid> 执行"，不执行；
   - 持有者死了（判活规则同任务 1）：回收后继续。
@@ -36,7 +36,7 @@
   - 状态不是 `running` → `idle`；
   - 状态是 `running` 且租约有效 → `active`；
   - 状态是 `running` 且租约缺失或持有者已死 → `interrupted`。
-- 租约文件在 `.takt/runs/` 下，已被写守卫排除；确认 agent 的写范围碰不到它。
+- 租约文件在 `.meshonal/runs/` 下，已被写守卫排除；确认 agent 的写范围碰不到它。
 
 ## 任务 3：中断的运行可以从界面续跑
 

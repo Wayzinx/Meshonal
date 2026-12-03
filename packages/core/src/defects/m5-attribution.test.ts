@@ -30,7 +30,7 @@ function point(status: CheckpointDetail['status'] = 'done'): CheckpointDetail {
       files: [{ path: 'target/spec/prd.md', role: 'target', source: 'artifact', ref: { workspace: 'REQ-1', path: 'spec/prd.md', version: 1 }, sha256: sha256('AC-1'), size: 4 }] } }
 }
 async function fixture() {
-  const root = await mkdtemp(join(tmpdir(), 'takt-m5-attribution-')); roots.push(root)
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-m5-attribution-')); roots.push(root)
   const stores = await initProject(root)
   await stores.workspaces.createRequirement({ id: 'REQ-1', title: '测试归因' })
   return { root, stores, req: 'REQ-1', quality: stores.quality! }
@@ -46,7 +46,7 @@ async function seedPoint(f: Awaited<ReturnType<typeof fixture>>, p = point()) {
   if (p.snapshot) {
     await f.stores.events.append(p.runId, { type: 'snapshot.created', nodeId: p.nodeId, actor: human, data: p.snapshot })
     for (const file of p.snapshot.files) {
-      const path = join(f.stores.taktDir, p.snapshot.dir, 'files', file.path)
+      const path = join(f.stores.meshonalDir, p.snapshot.dir, 'files', file.path)
       await mkdir(dirname(path), { recursive: true }); await writeFile(path, 'AC-1')
     }
   }
@@ -108,7 +108,7 @@ it('创建可多选观察；外部录入同批追加 report；有效性和处理
   await expect(createQualityDefect(f.stores, f.req, { ...report, observations: ['foreign'] }, human)).rejects.toThrow('不属于本需求')
   await expect(createQualityDefect(f.stores, f.req, { ...report, reason: '' }, human)).rejects.toThrow('reason')
   await expect(createQualityDefect(f.stores, f.req, report, bot)).rejects.toThrow('由人确认')
-  const log = (await readFile(join(f.stores.taktDir, 'quality/log.jsonl'), 'utf8')).trim().split('\n').map(line => JSON.parse(line))
+  const log = (await readFile(join(f.stores.meshonalDir, 'quality/log.jsonl'), 'utf8')).trim().split('\n').map(line => JSON.parse(line))
   for (const entry of log.filter(item => item.kind.startsWith('defect.'))) expect(entry.data.reason).toBeTruthy()
   await f.quality.rebuild()
   expect((await f.quality.observations()).find(item => item.id === 'obs-1')?.defects).toEqual([defect.id])

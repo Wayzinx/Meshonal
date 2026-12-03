@@ -9,11 +9,11 @@ import { workflowSource, workflowStore } from './space.js'
 const roots: string[] = []; const servers: RunningServer[] = []
 afterEach(async () => { await Promise.all(servers.splice(0).map((server) => server.close())); await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true }))) })
 async function setup() {
-  const root = await mkdtemp(join(tmpdir(), 'takt-m3-http-')); roots.push(root)
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-m3-http-')); roots.push(root)
   const stores = await initProject(root)
   stores.config.members = [{ id: 'alice', name: 'Alice', role: 'owner', duties: ['qa'] }, { id: 'bob', name: 'Bob', role: 'viewer' }]
   stores.config.repos = [{ id: 'app', path: '.', defaultBranch: 'main' }]
-  await writeFile(join(root, 'takt.config.json'), JSON.stringify(stores.config))
+  await writeFile(join(root, 'meshonal.config.json'), JSON.stringify(stores.config))
   await writeFile(join(root, 'package.json'), '{"type":"module"}')
   await symlink(resolve('node_modules'), join(root, 'node_modules'), 'dir')
   const file = join(stores.paths.workflows, 'quick.workflow.ts')
@@ -25,7 +25,7 @@ async function setup() {
 }
 async function start(options: Parameters<typeof createServer>[0]) { const server = await createServer({ ...options, port: 0 }); servers.push(server); return server }
 async function request(server: RunningServer, path: string, method = 'GET', value?: unknown, user?: string) {
-  const response = await fetch(server.url + path, { method, headers: { 'content-type': 'application/json', ...(user ? { 'x-takt-user': user } : {}) }, body: value === undefined ? undefined : JSON.stringify(value) })
+  const response = await fetch(server.url + path, { method, headers: { 'content-type': 'application/json', ...(user ? { 'x-meshonal-user': user } : {}) }, body: value === undefined ? undefined : JSON.stringify(value) })
   return { status: response.status, data: await response.json() }
 }
 
@@ -51,7 +51,7 @@ it('M3 命令、路由、经验、当前用户和仓库设置经过校验并持�
   expect((await request(server, '/api/space/repos/app', 'PATCH', { share: ['../escape'], reason: '越界' })).status).toBe(400)
   expect((await request(server, '/api/space/members', 'PUT', { members: stores.config.members, reason: '确认职责' })).data.members[0].duties).toEqual(['qa'])
   expect((await openProject(root)).config.repos![0]!.bootstrap).toBe('npm test')
-  expect(await readFile(join(stores.taktDir, 'space-events.jsonl'), 'utf8')).toContain('确认职责')
+  expect(await readFile(join(stores.meshonalDir, 'space-events.jsonl'), 'utf8')).toContain('确认职责')
 })
 
 it('草稿路由预览与创建路由使用同一套规则', async () => {
@@ -69,12 +69,12 @@ it('草稿路由预览与创建路由使用同一套规则', async () => {
 
 it('修订 GET 不写文件，初始时间取源文件 mtime，读取与移动视口不产生布局 PUT', async () => {
   const { root, stores, file } = await setup()
-  const before = await readdir(stores.taktDir, { recursive: true })
+  const before = await readdir(stores.meshonalDir, { recursive: true })
   const server = await start({ projectDir: root })
   const response = await request(server, '/api/workflows/quick/revisions')
   expect(response.status).toBe(200)
   expect(response.data[0].at).toBe(new Date((await stat(file)).mtimeMs).toISOString())
-  expect(await readdir(stores.taktDir, { recursive: true })).toEqual(before)
+  expect(await readdir(stores.meshonalDir, { recursive: true })).toEqual(before)
 })
 
 it('读模型返回自检、目标、预算、质量、评审处置与审批过期；cosmetic 不传播 stale', async () => {
@@ -83,8 +83,8 @@ it('读模型返回自检、目标、预算、质量、评审处置与审批过�
   const engine = createEngine({ stores, profiles: { dev: profile('dev'), reviewer: profile('reviewer') }, knowledge: [], harnesses: { mock: {
     id: 'mock', displayName: 'mock', capabilities: { structuredOutput: true }, available: async () => ({ ok: true }),
     run: async (input) => {
-      if (input.env?.TAKT_ROLE === 'reviewer') return { ok: true, finalText: '', structured: { verdict: 'approve', summary: '仍有提示', issues: [{ id: 'minor', severity: 'minor', location: 'spec.md', description: '措辞建议' }] } }
-      await writeFile(join(input.env!.TAKT_WORKSPACE!, 'spec.md'), 'AC-1：说明')
+      if (input.env?.MESHONAL_ROLE === 'reviewer') return { ok: true, finalText: '', structured: { verdict: 'approve', summary: '仍有提示', issues: [{ id: 'minor', severity: 'minor', location: 'spec.md', description: '措辞建议' }] } }
+      await writeFile(join(input.env!.MESHONAL_WORKSPACE!, 'spec.md'), 'AC-1：说明')
       return { ok: true, finalText: '', structured: { summary: '规格已写入', checks: [{ id: 'c1', criterion: '规格已经写入声明路径', pass: true, evidence: 'spec.md' }] } }
     },
   } } })
@@ -136,7 +136,7 @@ it('Room.lead 和具名 SSE lead 事件共用实时状态', async () => {
 it.each(['缺省', '空数组'])('成员%s的本地空间返回 owner，支持无原因路由预览及人工命令写入', async (mode) => {
   const { root, stores, req } = await setup()
   stores.config.members = mode === '缺省' ? undefined : []
-  await writeFile(join(root, 'takt.config.json'), JSON.stringify(stores.config))
+  await writeFile(join(root, 'meshonal.config.json'), JSON.stringify(stores.config))
   const server = await start({ projectDir: root })
   for (const user of [undefined, 'demo-owner']) {
     const id = user ?? 'web'
@@ -220,7 +220,7 @@ it('HTTP 拒绝项目外变体，评测写接口补默认 reason 并记录命令
   expect((await request(server, `/api/requirements/${req.id}/defects`, 'POST', input)).data.id).toBe('D-1')
   expect((await request(server, `/api/requirements/${req.id}/defects`, 'POST', { ...input, reason: '独立入口回归' })).data.id).toBe('D-2')
   for (const reason of ['', ' ', null, 123]) expect((await request(server, `/api/requirements/${req.id}/defects`, 'POST', { ...input, reason })).status).toBe(400)
-  const audit = await readFile(join(stores.taktDir, 'space-events.jsonl'), 'utf8')
+  const audit = await readFile(join(stores.meshonalDir, 'space-events.jsonl'), 'utf8')
   expect(audit).toContain('defect.report')
   expect(audit).toContain('独立入口回归')
   expect(audit).toContain('defect.report via web')

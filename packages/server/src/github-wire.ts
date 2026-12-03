@@ -14,14 +14,14 @@ export interface GithubBinding { repo: string; repoId: number; spaceId: string; 
 export interface GithubApp { secret: string; token: string; botId: number; login: string; bindings: Map<number, GithubBinding> }
 
 export function githubConfig(env: NodeJS.ProcessEnv): GithubApp | undefined {
-  if (!env.TAKT_GITHUB_BINDINGS) return
-  const secret = env.TAKT_GITHUB_WEBHOOK_SECRET
-  const token = env.TAKT_GITHUB_TOKEN
-  const botId = Number(env.TAKT_GITHUB_BOT_ID)
-  const login = env.TAKT_GITHUB_BOT_LOGIN?.toLowerCase()
+  if (!env.MESHONAL_GITHUB_BINDINGS) return
+  const secret = env.MESHONAL_GITHUB_WEBHOOK_SECRET
+  const token = env.MESHONAL_GITHUB_TOKEN
+  const botId = Number(env.MESHONAL_GITHUB_BOT_ID)
+  const login = env.MESHONAL_GITHUB_BOT_LOGIN?.toLowerCase()
   if (!secret || !token || !numeric(botId) || !login || !/^[a-z\d-]{1,39}$/.test(login)) throw new Error('GitHub 缺少有效的 webhook secret、bot token、数字 ID 或登录名')
-  const rows: unknown = JSON.parse(env.TAKT_GITHUB_BINDINGS)
-  if (!Array.isArray(rows)) throw new Error('TAKT_GITHUB_BINDINGS 需要 JSON 数组')
+  const rows: unknown = JSON.parse(env.MESHONAL_GITHUB_BINDINGS)
+  if (!Array.isArray(rows)) throw new Error('MESHONAL_GITHUB_BINDINGS 需要 JSON 数组')
   const bindings = new Map<number, GithubBinding>()
   for (const row of rows) {
     const item = object(row)

@@ -16,11 +16,11 @@ import { runLiveness } from './lease.js'
 const roots: string[] = []
 afterEach(async () => { vi.restoreAllMocks(); await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true }))) })
 async function fixture() {
-  const root = await mkdtemp(join(tmpdir(), 'takt-lease-')); roots.push(root)
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-lease-')); roots.push(root)
   const stores = await initProject(root)
   const req = await stores.workspaces.createRequirement({ title: '恢复运行' })
   const deps = { stores, profiles: {}, harnesses: {}, knowledge: [] }
-  const lease = (runId: string) => join(stores.taktDir, 'runs', runId, 'lease.json')
+  const lease = (runId: string) => join(stores.meshonalDir, 'runs', runId, 'lease.json')
   return { stores, deps, requirementId: req.id, lease }
 }
 const workflow = (nodes: Parameters<typeof defineWorkflow>[0]['nodes']) => defineWorkflow({ id: 'recover', title: '恢复', version: '1', stages: [], nodes })
@@ -110,7 +110,7 @@ it('内置及演示角色的写范围不覆盖租约，运行元数据不算业�
     const profiles = await loadProfiles(fileURLToPath(new URL(base, import.meta.url)))
     expect(Object.keys(profiles).length).toBeGreaterThan(0)
     for (const profile of Object.values(profiles)) {
-      expect(profile.writeScope.some(pattern => matchGlob(pattern, '.takt/runs/run-1/lease.json')), profile.role).toBe(false)
+      expect(profile.writeScope.some(pattern => matchGlob(pattern, '.meshonal/runs/run-1/lease.json')), profile.role).toBe(false)
     }
   }
   const { WriteGuard } = await import('./guard.js')

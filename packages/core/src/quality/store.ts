@@ -24,18 +24,18 @@ export class FsQualityStore implements QualityStore {
   private readonly root: string
   private readonly log: string
   constructor(private readonly stores: ProjectStores) {
-    this.root = join(stores.taktDir, 'quality')
+    this.root = join(stores.meshonalDir, 'quality')
     this.log = join(this.root, 'log.jsonl')
   }
 
   private async locked<T>(work: () => Promise<T>): Promise<T> {
-    await assertNoSymlinks(this.stores.taktDir, this.root)
+    await assertNoSymlinks(this.stores.meshonalDir, this.root)
     return withFileLock(this.log, work)
   }
 
   private async file(name: string): Promise<string> {
     const file = join(this.root, name)
-    await assertNoSymlinks(this.stores.taktDir, file)
+    await assertNoSymlinks(this.stores.meshonalDir, file)
     return file
   }
 

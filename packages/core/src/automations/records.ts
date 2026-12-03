@@ -7,14 +7,14 @@ import type { ProjectStores } from '../interfaces.js'
 
 export class AutomationRecords {
   readonly file: string
-  constructor(private stores: ProjectStores) { this.file = join(stores.taktDir, 'automations/runs.jsonl') }
+  constructor(private stores: ProjectStores) { this.file = join(stores.meshonalDir, 'automations/runs.jsonl') }
   async list(automationId?: string, limit = Infinity): Promise<AutomationRunRecord[]> {
     const latest = new Map<string, AutomationRunRecord>()
     for (const record of await readJsonLines<AutomationRunRecord>(this.file)) latest.set(record.id, record)
     return [...latest.values()].reverse().filter(r => !automationId || r.automationId === automationId).sort((a, b) => b.at.localeCompare(a.at)).slice(0, limit)
   }
   async write(record: AutomationRunRecord): Promise<void> {
-    await systemWrite(this.stores.projectDir, ['.takt/automations/**'], () => withFileLock(this.file, async () => {
+    await systemWrite(this.stores.projectDir, ['.meshonal/automations/**'], () => withFileLock(this.file, async () => {
       await appendLine(this.file, JSON.stringify(record))
       const rows = await readJsonLines<AutomationRunRecord>(this.file)
       const counts = new Map<string, number>(), keep = new Set<string>()

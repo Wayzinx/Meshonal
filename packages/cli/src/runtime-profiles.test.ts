@@ -8,7 +8,7 @@ import { loadRuntimeProfiles } from './runtime-profiles.js'
 const dirs: string[] = []
 afterEach(async () => { for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true }) })
 it('共用角色来源：缺 harness 的空间和插件档案继承默认值，knowledge 空数组保留，同名空间覆盖插件', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'takt-cli-profiles-')); dirs.push(dir)
+  const dir = await mkdtemp(join(tmpdir(), 'meshonal-cli-profiles-')); dirs.push(dir)
   await writeFile(join(dir, 'local.md'), '---\nknowledge: [docs]\n---\n空间正文')
   await writeFile(join(dir, 'same.md'), '---\nharness: mock\nknowledge: []\n---\n覆盖正文')
   const warn = vi.fn()

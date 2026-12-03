@@ -2,7 +2,7 @@
 
 运行仓库根目录的 `npm run demo:standard`。每次在系统临时目录创建一个独立空间，运行结束后打印运行 ID、评审记录和事件日志路径；证据保留在该目录，示例源码不会被改写。
 
-这是新布局空间：`agents/` 角色、`workflows/` 流程、`skills/` 技能、`knowledge/` 知识、`requirements/` 需求物料；`.takt/` 只放运行状态、对象版本、聊天和待办。复制本目录即可作为自己的空间起点。
+这是新布局空间：`agents/` 角色、`workflows/` 流程、`skills/` 技能、`knowledge/` 知识、`requirements/` 需求物料；`.meshonal/` 只放运行状态、对象版本、聊天和待办。复制本目录即可作为自己的空间起点。
 
 流水线与 `templates/workflows/meshonal-standard.workflow.ts` 保持一致，包含需求澄清、PRD 评审、系分评审、测分评审、追溯冻结、任务实现与代码评审、脚本评审、测试与修复循环、影响面、人工准出和知识回流。
 
@@ -30,7 +30,7 @@ args: {
 }
 ```
 
-代码评审读取本运行对应仓库各任务工作树的真实 diff，登记到 `tasks/<节点安全名>.diff`；评审作者修改同一任务工作树。集成节点把已评审任务分支合并到各仓库的 `takt/<runId>/integration`，发生冲突时停止并在 `tasks/integration.json` 中记录冲突文件。测试在主仓库的集成工作树中执行，产品修复再次评审、集成后进入下一轮。`args.repo` 可覆盖默认主仓库 `app`。
+代码评审读取本运行对应仓库各任务工作树的真实 diff，登记到 `tasks/<节点安全名>.diff`；评审作者修改同一任务工作树。集成节点把已评审任务分支合并到各仓库的 `meshonal/<runId>/integration`，发生冲突时停止并在 `tasks/integration.json` 中记录冲突文件。测试在主仓库的集成工作树中执行，产品修复再次评审、集成后进入下一轮。`args.repo` 可覆盖默认主仓库 `app`。
 
 演示只在系统临时目录内初始化测试仓库并创建任务与集成工作树，不调用外部模型、不推送代码。技能重复同步的既有问题见 [KNOWN-ISSUES.md](KNOWN-ISSUES.md)。
 

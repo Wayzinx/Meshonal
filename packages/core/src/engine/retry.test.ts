@@ -10,7 +10,7 @@ import type { HarnessAdapter, NodeDef, WorkflowDefinition } from '../types.js'
 const roots: string[] = []
 afterEach(async () => { await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true }))) })
 async function fixture() {
-  const root = await mkdtemp(join(tmpdir(), 'takt-retry-')); roots.push(root)
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-retry-')); roots.push(root)
   const stores = await initProject(root)
   const requirementId = (await stores.workspaces.createRequirement({ title: '失败重试' })).id
   const run = vi.fn().mockRejectedValueOnce(new Error('第一次失败')).mockResolvedValue({ ok: true, finalText: '完成' })
@@ -78,7 +78,7 @@ it('非法节点、无失败节点、成功或取消运行、错误 workflow 和
   await expect(f.engine.retry(state.runId, f.workflow, { nodeIds: ['before', 'missing'], onStarted })).rejects.toThrow('before、missing')
   await expect(f.engine.retry(state.runId, f.workflow, { nodeIds: [], onStarted })).rejects.toThrow('没有失败或阻塞的节点可以重试')
   await expect(f.engine.retry(state.runId, { ...f.workflow, version: '2' }, { onStarted })).rejects.toThrow('不匹配')
-  const lease = join(f.stores.taktDir, 'runs', state.runId, 'lease.json')
+  const lease = join(f.stores.meshonalDir, 'runs', state.runId, 'lease.json')
   await writeFile(lease, JSON.stringify({ pid: process.pid, host: hostname(), startedAt: state.startedAt }))
   await expect(f.engine.retry(state.runId, f.workflow, { onStarted })).rejects.toThrow('运行正在由进程')
   await rm(lease)

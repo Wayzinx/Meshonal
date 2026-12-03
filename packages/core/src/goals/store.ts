@@ -15,12 +15,12 @@ export class GoalValidationError extends Error {
   readonly status = 400
 }
 
-export const goalsDir = (stores: ProjectStores): string => join(stores.taktDir, 'goals')
+export const goalsDir = (stores: ProjectStores): string => join(stores.meshonalDir, 'goals')
 export const goalFile = (stores: ProjectStores, id: string): string => join(goalsDir(stores), `${assertRequirementId(id)}.json`)
 export const checkpointFile = (stores: ProjectStores, id: string): string => join(goalsDir(stores), `${assertRequirementId(id)}.checkpoints.jsonl`)
 
 /**
- * .takt/goals 会被 WriteGuard 扫描；目标是系统控制的元数据，不是 Agent 产物。
+ * .meshonal/goals 会被 WriteGuard 扫描；目标是系统控制的元数据，不是 Agent 产物。
  * 只豁免这一笔写入的精确路径，不能把整个目录加进 metadata 白名单，否则 Agent 改目标文件也不会被发现。
  */
 function controlledWrite<T>(stores: ProjectStores, file: string, fn: () => Promise<T>): Promise<T> {

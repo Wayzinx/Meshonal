@@ -61,7 +61,7 @@ describe('docs/design/39 事前命令守卫、PR 交付回执、Skill 纯模型�
   })
 
   it('Off-Machine Egress 哈希链账本可验篡改且支持 fail-closed', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'takt-egress-'))
+    const dir = await mkdtemp(join(tmpdir(), 'meshonal-egress-'))
     dirs.push(dir)
     const r1 = await recordEgressReceipt(dir, { sink: 'webhook', urlOrHost: 'https://hooks.example.com/1', method: 'POST', payload: '{"ok":true}' })
     const r2 = await recordEgressReceipt(dir, { sink: 'github', urlOrHost: 'https://api.github.com/repos/x/y', method: 'POST', payload: 'body' })
@@ -108,7 +108,7 @@ describe('docs/design/39 事前命令守卫、PR 交付回执、Skill 纯模型�
   })
 
   it('Skill 纯模型基线消融分类与 RSI 反向瘦身发现联动', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'takt-ablation-'))
+    const root = await mkdtemp(join(tmpdir(), 'meshonal-ablation-'))
     dirs.push(root)
     await initProject(root, { name: 'ablation-test' })
     const stores = await openProject(root)

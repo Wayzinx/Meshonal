@@ -25,13 +25,13 @@ const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 describe('FsEventStore', () => {
   let root: string
-  let taktDir: string
+  let meshonalDir: string
   let store: FsEventStore
 
   beforeEach(async () => {
-    root = await mkdtemp(path.join(tmpdir(), 'takt-store-ev-'))
-    taktDir = path.join(root, '.takt')
-    store = new FsEventStore(taktDir)
+    root = await mkdtemp(path.join(tmpdir(), 'meshonal-store-ev-'))
+    meshonalDir = path.join(root, '.meshonal')
+    store = new FsEventStore(meshonalDir)
   })
 
   afterEach(async () => {
@@ -70,7 +70,7 @@ describe('FsEventStore', () => {
 
   it('篡改中间一行 data 后 verify 返回该 seq', async () => {
     for (let i = 1; i <= 50; i++) await store.append(runId, logEvent(`e${i}`))
-    const file = eventsFile(taktDir, runId)
+    const file = eventsFile(meshonalDir, runId)
     const lines = (await readFile(file, 'utf8')).split('\n').filter((line) => line !== '')
     lines[24] = JSON.stringify({ ...(JSON.parse(lines[24]!) as EventEnvelope), data: { level: 'warn', message: 'tampered' } })
     await writeFile(file, `${lines.join('\n')}\n`)
@@ -79,7 +79,7 @@ describe('FsEventStore', () => {
 
   it('损坏行（非法 JSON）也报它应有的 seq', async () => {
     for (let i = 1; i <= 20; i++) await store.append(runId, logEvent(`e${i}`))
-    const file = eventsFile(taktDir, runId)
+    const file = eventsFile(meshonalDir, runId)
     const lines = (await readFile(file, 'utf8')).split('\n').filter((line) => line !== '')
     lines[9] = '{ 这不是 JSON'
     await writeFile(file, `${lines.join('\n')}\n`)
@@ -88,7 +88,7 @@ describe('FsEventStore', () => {
   })
 
   it('并发追加（两个实例）seq 连续且校验通过', async () => {
-    const other = new FsEventStore(taktDir)
+    const other = new FsEventStore(meshonalDir)
     await Promise.all([
       ...Array.from({ length: 10 }, (_, i) => store.append(runId, logEvent(`a${i}`))),
       ...Array.from({ length: 10 }, (_, i) => other.append(runId, logEvent(`b${i}`))),
@@ -98,7 +98,7 @@ describe('FsEventStore', () => {
   })
 
   it('subscribe 能收到另一个实例追加的事件，取消后不再收到', async () => {
-    const writer = new FsEventStore(taktDir)
+    const writer = new FsEventStore(meshonalDir)
     const received: EventEnvelope[] = []
     const unsubscribe = store.subscribe(runId, (e) => received.push(e))
     await writer.append(runId, logEvent('hello'))
@@ -127,7 +127,7 @@ describe('FsEventStore', () => {
       })}\n`
     const bytes = Buffer.from(line, 'utf8')
     const splitAt = bytes.indexOf(Buffer.from('世')) + 1
-    const file = eventsFile(taktDir, partialRun)
+    const file = eventsFile(meshonalDir, partialRun)
     await mkdir(path.dirname(file), { recursive: true })
     await appendFile(file, bytes.subarray(0, splitAt))
     await wait(450)
@@ -140,7 +140,7 @@ describe('FsEventStore', () => {
 
   it.each([null, false, 7, 'text', [], {}, { seq: 2, actor: null }])('不合法信封 %j 返回首个坏序号', async (invalid) => {
     await store.append(runId, logEvent('valid'))
-    await appendFile(eventsFile(taktDir, runId), `${JSON.stringify(invalid)}\n`)
+    await appendFile(eventsFile(meshonalDir, runId), `${JSON.stringify(invalid)}\n`)
     expect(await store.verify(runId)).toEqual({ ok: false, brokenAt: 2 })
   })
 
@@ -149,13 +149,13 @@ describe('FsEventStore', () => {
     for (const patch of [{ runId: 'another-run' }, { ts: 123 }, { actor: {} }, { data: null }, { type: 'unknown' }, { nodeId: [] }]) {
       const { hash: _hash, prevHash, ...payload } = { ...envelope, ...patch }
       const invalid = { ...payload, prevHash, hash: sha256(prevHash + canonicalJson(payload)) }
-      await writeFile(eventsFile(taktDir, runId), `${JSON.stringify(invalid)}\n`)
+      await writeFile(eventsFile(meshonalDir, runId), `${JSON.stringify(invalid)}\n`)
       expect(await store.verify(runId)).toEqual({ ok: false, brokenAt: 1 })
     }
   })
 
   it('相对路径实例和绝对路径实例追加共享同一队列', async () => {
-    const other = new FsEventStore(path.relative(process.cwd(), taktDir))
+    const other = new FsEventStore(path.relative(process.cwd(), meshonalDir))
     await Promise.all(Array.from({ length: 20 }, (_, i) => (i % 2 ? store : other).append(runId, logEvent(`${i}`))))
     expect((await store.read(runId)).map((e) => e.seq)).toEqual(Array.from({ length: 20 }, (_, i) => i + 1))
     expect(await store.verify(runId)).toEqual({ ok: true })
@@ -174,7 +174,7 @@ describe('FsEventStore', () => {
     vi.mocked(stat).mockImplementationOnce(async () => {
       started()
       await blocked
-      return actual.stat(eventsFile(taktDir, runId))
+      return actual.stat(eventsFile(meshonalDir, runId))
     })
     try {
       await vi.advanceTimersByTimeAsync(300)
@@ -208,7 +208,7 @@ describe('FsEventStore', () => {
     const second = { ...first, seq: 2, prevHash: first.hash, data: { level: 'info', message: 'external' } }
     const { hash: _hash, prevHash, ...payload } = second
     second.hash = sha256(prevHash + canonicalJson(payload))
-    const file = eventsFile(taktDir, runId)
+    const file = eventsFile(meshonalDir, runId)
     await appendFile(file, `${JSON.stringify(second)}\n`)
     expect((await store.append(runId, logEvent('third'))).seq).toBe(3)
     expect(await store.verify(runId)).toEqual({ ok: true })
@@ -224,7 +224,7 @@ describe('FsEventStore', () => {
   it('同大小替换与截断后重写更长的有效链会重建缓存，非法追加不写入', async () => {
     const first = await store.append(runId, logEvent('original'))
     await store.append(runId, logEvent('second'))
-    const file = eventsFile(taktDir, runId)
+    const file = eventsFile(meshonalDir, runId)
     const make = (seq: number, prevHash: string, message: string) => {
       const payload = { seq, ts: first.ts, runId, ...logEvent(message) }
       return { ...payload, prevHash, hash: sha256(prevHash + canonicalJson(payload)) }
@@ -266,7 +266,7 @@ describe('FsEventStore', () => {
   it('增量读取等待完整换行，保留跨块 UTF-8，报错保持完整文件行号', async () => {
     const first = await store.append(runId, logEvent('一'))
     await store.read(runId)
-    const file = eventsFile(taktDir, runId)
+    const file = eventsFile(meshonalDir, runId)
     const bytes = Buffer.from(JSON.stringify({ ...first, seq: 2, data: { message: '你'.repeat(30000) } }) + '\n')
     const cut = bytes.indexOf(Buffer.from('你')) + 1
     await appendFile(file, bytes.subarray(0, cut))
@@ -285,7 +285,7 @@ describe('FsEventStore', () => {
     const first = await store.append(runId, logEvent('first'))
     await store.append(runId, logEvent('second'))
     await store.read(runId)
-    const file = eventsFile(taktDir, runId)
+    const file = eventsFile(meshonalDir, runId)
     const replacement = JSON.stringify({ ...first, seq: 10 }) + '\n'
     await writeFile(file + '.new', replacement)
     await rename(file + '.new', file)
@@ -300,7 +300,7 @@ describe('FsEventStore', () => {
 
   it('5 万行热缓存连续 100 次尾部补读不重解析，累计小于 1 秒', async () => {
     const first = await store.append(runId, logEvent('大文件'))
-    const file = eventsFile(taktDir, runId)
+    const file = eventsFile(meshonalDir, runId)
     await writeFile(file, Array.from({ length: 50000 }, (_, i) => JSON.stringify({ ...first, seq: i + 1 })).join('\n') + '\n')
     expect(await store.read(runId)).toHaveLength(50000)
     const parse = vi.spyOn(JSON, 'parse')
@@ -327,13 +327,13 @@ describe('FsEventStore', () => {
     const all = await store.read(runId)
     expect(all.map((e) => e.seq)).toEqual([1, 1502, 1503])
     expect((await store.read(runId, { afterSeq: 1200 })).map((e) => e.seq)).toEqual([1502, 1503])
-    expect((await new FsEventStore(taktDir).read(runId, { afterSeq: 1 })).map((e) => e.seq)).toEqual([1502, 1503])
+    expect((await new FsEventStore(meshonalDir).read(runId, { afterSeq: 1 })).map((e) => e.seq)).toEqual([1502, 1503])
     expect(await store.verify(runId)).toEqual({ ok: true })
   })
 })
 
 it('常驻缓存：并发读取不重复，追加后只多出新事件，afterSeq / 过滤照常；文件被替换后重建', async () => {
-  const dir = await mkdtemp(`${tmpdir()}/takt-events-cache-`)
+  const dir = await mkdtemp(`${tmpdir()}/meshonal-events-cache-`)
   const store = new FsEventStore(dir)
   const actor = { type: 'system', id: 'engine' } as const
   for (let i = 0; i < 5; i++) await store.append('r', { type: 'log', actor, nodeId: i % 2 ? 'a' : 'b', data: { level: 'info', message: `m${i}` } })
@@ -356,8 +356,8 @@ it('常驻缓存：并发读取不重复，追加后只多出新事件，afterSe
 })
 
 it('进不了常驻缓存的大日志：按节点读只解析含该 nodeId 的行，结果、游标和检查点照常', async () => {
-  const dir = await mkdtemp(`${tmpdir()}/takt-events-skim-`)
-  process.env.TAKT_EVENT_CACHE_BYTES = '4000'
+  const dir = await mkdtemp(`${tmpdir()}/meshonal-events-skim-`)
+  process.env.MESHONAL_EVENT_CACHE_BYTES = '4000'
   try {
     const store = new FsEventStore(dir)
     const actor = { type: 'system', id: 'engine' } as const
@@ -376,7 +376,7 @@ it('进不了常驻缓存的大日志：按节点读只解析含该 nodeId 的�
     expect((await store.read('r', { nodeId: 'b"x' })).at(-1)?.data).toMatchObject({ message: 'late' })
     expect(await store.read('r')).toHaveLength(61)
   } finally {
-    delete process.env.TAKT_EVENT_CACHE_BYTES
+    delete process.env.MESHONAL_EVENT_CACHE_BYTES
     await rm(dir, { recursive: true, force: true })
   }
 })

@@ -4,7 +4,7 @@ import { DataProvider } from './api'
 import { AppShell, useMissingSpace } from './components/layout'
 import { RequirementCreateDialog } from './components/requirement-create'
 import { SpaceCreateDialog } from './components/space-create'
-import { TaktLoader } from './components/takt'
+import { MeshonalLoader } from './components/meshonal'
 import { EmptyState, ErrorState, Skeleton, SkeletonGrid, Toaster } from './components/ui'
 import { matchPath, useLocation } from './lib/router'
 import { personalSteward } from './lib/space'
@@ -216,7 +216,7 @@ export function App() {
     <DataProvider
       fallback={(attempt) => (
         <Boot>
-          <TaktLoader label={attempt ? `服务响应较慢，正在重试（第 ${attempt} 次）` : '正在连接 Meshonal'} />
+          <MeshonalLoader label={attempt ? `服务响应较慢，正在重试（第 ${attempt} 次）` : '正在连接 Meshonal'} />
         </Boot>
       )}
       failed={(retry) => <ConnectFailed retry={retry} />}

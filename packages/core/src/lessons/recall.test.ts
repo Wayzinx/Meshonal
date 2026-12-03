@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it } from 'vitest'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { Lesson, TaktConfig } from '../types.js'
+import type { Lesson, MeshonalConfig } from '../types.js'
 import type { LessonStore } from '../interfaces.js'
 import { sha256 } from '../util/hash.js'
 import { estimateTokens } from '../util/tokens.js'
@@ -12,14 +12,14 @@ import { pathsIntersect } from './match.js'
 
 let dir: string
 let store: LessonStore
-beforeEach(async () => { dir = await mkdtemp(join(tmpdir(), 'takt-lessons-recall-')); store = createLessonStore({ dir }) })
+beforeEach(async () => { dir = await mkdtemp(join(tmpdir(), 'meshonal-lessons-recall-')); store = createLessonStore({ dir }) })
 afterEach(async () => { await rm(dir, { recursive: true, force: true }) })
 const by = { type: 'system', id: 'test' } as const
 async function add(id: string, patch: Partial<Lesson> = {}) {
   return store.upsert({ id, title: id, body: '检查实际输入后执行验证', trigger: {}, status: 'tentative', source: { kind: 'judge' }, stats: { recalled: 0, helped: 0, hurt: 0 }, ...patch }, by, 'test')
 }
 const input = { runId: 'run-1', nodeId: 'dev', role: 'dev', paths: ['src/api/*.ts'], feedback: 'product_bug: Null   input' }
-const recall = (config: TaktConfig['lessons'] = {}) => createLessonRecall({ store, config: { holdoutPercent: 0, ...config } })
+const recall = (config: MeshonalConfig['lessons'] = {}) => createLessonRecall({ store, config: { holdoutPercent: 0, ...config } })
 
 it('匹配所有已声明触发维度，同维度允许命中任意一项，坏正则不命中', async () => {
   await add('match', { trigger: { roles: ['qa', 'dev'], paths: ['test/**', 'src/**'], signatures: ['other', 'null input'], categories: ['product_bug'] } })

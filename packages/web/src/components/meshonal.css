@@ -1,27 +1,27 @@
 /* ---------------------------------------------------------------- 节拍尺 */
-.takt-ruler {
-  --step: var(--takt);
+.meshonal-ruler {
+  --step: var(--beat);
   display: inline-flex;
   align-items: flex-end;
   gap: 4px;
   height: 12px;
 }
-.takt-ruler > span {
+.meshonal-ruler > span {
   width: 2px;
   height: 6px;
   border-radius: 1px;
   background: var(--border-strong);
 }
-.takt-ruler > span.bar {
+.meshonal-ruler > span.bar {
   height: 12px;
   background: var(--text-3);
 }
 /* 光点逐格前进：每格在自己那一拍亮起，再慢慢熄灭 */
-.takt-ruler.running > span {
-  animation: takt-tick calc(var(--ticks) * var(--step)) linear infinite;
+.meshonal-ruler.running > span {
+  animation: meshonal-tick calc(var(--ticks) * var(--step)) linear infinite;
   animation-delay: calc(var(--i) * var(--step));
 }
-@keyframes takt-tick {
+@keyframes meshonal-tick {
   0% {
     background: var(--accent);
     transform: scaleY(1.5);
@@ -37,7 +37,7 @@
 }
 
 /* ---------------------------------------------------------------- 加载 */
-.takt-loader {
+.meshonal-loader {
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -49,17 +49,17 @@
   animation: fade-in var(--dur-slow) var(--ease) both;
   animation-delay: 120ms; /* 快速返回时不闪 */
 }
-.takt-loader.compact {
+.meshonal-loader.compact {
   min-height: 0;
   padding: var(--sp-6);
 }
-.takt-loader-label {
+.meshonal-loader-label {
   font-size: var(--text-meta);
   letter-spacing: 0.02em;
 }
 
 /* ---------------------------------------------------------------- 节拍指示 */
-.takt-beat {
+.meshonal-beat {
   display: inline-flex;
   align-items: center;
   gap: 7px;
@@ -72,52 +72,52 @@
   font-size: var(--text-meta);
   white-space: nowrap;
 }
-.takt-beat-dot {
+.meshonal-beat-dot {
   width: 7px;
   height: 7px;
   border-radius: 50%;
   background: var(--st-pending);
 }
-a.takt-beat,
-button.takt-beat {
+a.meshonal-beat,
+button.meshonal-beat {
   cursor: pointer;
   text-decoration: none;
   transition:
     border-color var(--dur-fast) var(--ease),
     color var(--dur-fast) var(--ease);
 }
-a.takt-beat:hover,
-button.takt-beat:hover {
+a.meshonal-beat:hover,
+button.meshonal-beat:hover {
   border-color: var(--border-strong);
   color: var(--text);
 }
-.takt-beat.live {
+.meshonal-beat.live {
   color: var(--text);
 }
 /* 断开：灰色虚线框，点开立即重试 */
-.takt-beat.offline {
+.meshonal-beat.offline {
   border-style: dashed;
   color: var(--text-3);
 }
-.takt-beat.offline .takt-beat-dot {
+.meshonal-beat.offline .meshonal-beat-dot {
   background: transparent;
   box-shadow: inset 0 0 0 1.5px var(--text-3);
 }
-.takt-beat.live .takt-beat-dot {
+.meshonal-beat.live .meshonal-beat-dot {
   background: var(--accent);
   box-shadow: 0 0 0 3px var(--accent-soft);
-  animation: takt-beat var(--takt) var(--ease-in-out) infinite;
+  animation: meshonal-beat var(--beat) var(--ease-in-out) infinite;
 }
 
 /* 减少动态效果：所有节律静止，但"在跑"的信号仍可见 */
 @media (prefers-reduced-motion: reduce) {
-  .takt-ruler.running > span {
+  .meshonal-ruler.running > span {
     animation: none;
   }
-  .takt-ruler.running > span:first-child {
+  .meshonal-ruler.running > span:first-child {
     background: var(--accent);
   }
-  .takt-beat.live .takt-beat-dot {
+  .meshonal-beat.live .meshonal-beat-dot {
     animation: none;
   }
 }

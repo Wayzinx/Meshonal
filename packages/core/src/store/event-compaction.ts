@@ -58,7 +58,7 @@ interface Plan {
   lastSeq: number
 }
 
-export async function compactRunEvents(stores: Pick<ProjectStores, 'taktDir' | 'runs'>, runId: string,
+export async function compactRunEvents(stores: Pick<ProjectStores, 'meshonalDir' | 'runs'>, runId: string,
   opts: { rules?: EventCompactionRule[]; dryRun?: boolean; by: Actor; now?: () => Date
     /** 第一遍数完、动手改写之前回调（CLI 先打印摘要） */
     onPlan?: (plan: EventCompactionResult) => void }): Promise<EventCompactionResult> {
@@ -68,7 +68,7 @@ export async function compactRunEvents(stores: Pick<ProjectStores, 'taktDir' | '
   if (!run) throw new EventCompactionError(`运行不存在：${runId}`)
   // 运行中的事件还在一条条追加，换文件那一下虽然在锁里，但没必要冒这个险
   if (run.status === 'running') throw new EventCompactionError(`运行 ${runId} 还在跑，等它结束、等人或取消后再压缩`)
-  const file = path.resolve(eventsFile(stores.taktDir, runId))
+  const file = path.resolve(eventsFile(stores.meshonalDir, runId))
   return withLock(`${file}#compact`, async () => {
     let handle: FileHandle
     try { handle = await open(file, 'r') } catch (error) {
@@ -92,7 +92,7 @@ export async function compactRunEvents(stores: Pick<ProjectStores, 'taktDir' | '
       result.record = await rewrite(handle, file, runId, snapshot, plan, rules, opts.by, opts.now?.() ?? new Date())
     } finally { await handle.close() }
     result.keptBytes = result.record.keptBytes
-    result.verify = await new FsEventStore(stores.taktDir).verify(runId)
+    result.verify = await new FsEventStore(stores.meshonalDir).verify(runId)
     return result
   })
 }

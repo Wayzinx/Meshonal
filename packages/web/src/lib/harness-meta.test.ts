@@ -5,7 +5,7 @@ import { choicesToPicker } from '../components/steward/runtime-choices'
 
 describe('harnessMeta', () => {
   it('内置直连 API 与测试替身换成人话', () => {
-    expect(harnessMeta({ id: 'native', displayName: 'native', source: 'native' })).toMatchObject({ name: '直连 API（内置）', icon: 'takt' })
+    expect(harnessMeta({ id: 'native', displayName: 'native', source: 'native' })).toMatchObject({ name: '直连 API（内置）', icon: 'meshonal' })
     expect(harnessMeta({ id: 'mock', displayName: 'Mock', source: 'builtin' }).name).toBe('测试替身（mock）')
     expect(isTestOnly({ id: 'mock', displayName: 'Mock', source: 'builtin' })).toBe(true)
     expect(isTestOnly({ id: 'mock', displayName: 'Mock', source: 'builtin', testOnly: false })).toBe(false)

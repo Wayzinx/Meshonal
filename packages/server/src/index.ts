@@ -64,7 +64,7 @@ export async function createServer(options: ServerOptions): Promise<RunningServe
   let spaces = options.spacesDir ? await discoverSpaces(options.spacesDir) : [await openProject(options.projectDir ?? process.cwd())]
   for (const space of spaces) await options.onSpaceLoad?.(space)
   const host = options.host ?? '127.0.0.1'
-  const gatewayToken = process.env.TAKT_IDENTITY_GATEWAY_TOKEN?.trim() || undefined
+  const gatewayToken = process.env.MESHONAL_IDENTITY_GATEWAY_TOKEN?.trim() || undefined
   const byId = new Map(spaces.map((space) => [spaceId(space), space]))
   const rememberStores = (stores: import('@meshonal/core').ProjectStores) => {
     const index = spaces.findIndex(space => space.projectDir === stores.projectDir)
@@ -87,13 +87,13 @@ export async function createServer(options: ServerOptions): Promise<RunningServe
   }
   const bridge = options.bridge ?? createProviderBridge()
   const preview = createPreviewServer(options.host ?? '127.0.0.1')
-  const feishuRoot = options.spacesDir ? resolve(options.spacesDir, '.takt-feishu') : resolve(spaces[0]!.taktDir, 'runs', '.feishu-hub')
+  const feishuRoot = options.spacesDir ? resolve(options.spacesDir, '.meshonal-feishu') : resolve(spaces[0]!.meshonalDir, 'runs', '.feishu-hub')
   const feishu = createFeishuRuntime(feishuRoot, feishuAppFromEnv(process.env), () => spaces, options, options.feishuFetch)
-  const githubQueue = options.spacesDir ? resolve(options.spacesDir, '.takt-github') : resolve(spaces[0]!.taktDir, 'runs', '.github-channel')
+  const githubQueue = options.spacesDir ? resolve(options.spacesDir, '.meshonal-github') : resolve(spaces[0]!.meshonalDir, 'runs', '.github-channel')
   const github = githubChannel(githubQueue, githubConfig(process.env), () => spaces, options, options.githubFetch)
   const gitForges = new GitForgeCliManager(() => spaces, options)
-  const teamRoot = options.spacesDir ? resolve(options.spacesDir, '.takt-team-link') : resolve(spaces[0]!.taktDir, 'runs', '.team-link')
-  const teamAdmissions = new TeamAdmissions(teamRoot, process.env.TAKT_TEAM_NODES)
+  const teamRoot = options.spacesDir ? resolve(options.spacesDir, '.meshonal-team-link') : resolve(spaces[0]!.meshonalDir, 'runs', '.team-link')
+  const teamAdmissions = new TeamAdmissions(teamRoot, process.env.MESHONAL_TEAM_NODES)
   const sshDevices = new SshDeviceManager(teamAdmissions)
   const linkBundle = createLinkBundleProvider(options.webDir)
   const routeOptions = { ...options, bridge, automationRuntime, preview, feishu, teamAdmissions, sshDevices, linkBundle }
@@ -193,7 +193,7 @@ export async function createServer(options: ServerOptions): Promise<RunningServe
       if (request.headers.origin === 'http://localhost:5173') {
         response.setHeader('access-control-allow-origin', 'http://localhost:5173')
         response.setHeader('access-control-allow-methods', 'GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS')
-        response.setHeader('access-control-allow-headers', 'Content-Type, X-Takt-User, X-Takt-Reason, Last-Event-ID')
+        response.setHeader('access-control-allow-headers', 'Content-Type, X-Meshonal-User, X-Meshonal-Reason, Last-Event-ID')
       }
       if (request.method === 'OPTIONS') { response.writeHead(204); response.end(); return }
       if (url.pathname === '/api' || url.pathname.startsWith('/api/')) {

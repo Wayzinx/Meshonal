@@ -30,7 +30,7 @@ afterEach(async () => {
 
 describe('P1：Skill 触发与配对效果增益评测', () => {
   it('评测触发正/负例精确率与召回率，并对比有无 Skill 的配对增益', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'takt-skill-eval-test-'))
+    const root = await mkdtemp(join(tmpdir(), 'meshonal-skill-eval-test-'))
     roots.push(root)
     const stores = await initProject(root, { name: 'skill-test' })
     const skillDir = join(stores.paths.skills, 'sql-guard')
@@ -60,7 +60,7 @@ describe('P1：Skill 触发与配对效果增益评测', () => {
       displayName: 'mock',
       available: async () => ({ ok: true }),
       run: async (req) => {
-        const withSkill = req.env?.TAKT_EVAL_WITH_SKILL === '1'
+        const withSkill = req.env?.MESHONAL_EVAL_WITH_SKILL === '1'
         return {
           ok: true,
           finalText: withSkill ? 'SELECT id FROM orders LIMIT 200;' : 'SELECT id FROM orders;',
@@ -90,7 +90,7 @@ describe('P1：Skill 触发与配对效果增益评测', () => {
 
 describe('P1：写型/生产型单节点沙箱回放', () => {
   it('在隔离临时目录回放 dev 写代码节点，跑真实命令单测且不污染真实项目目录', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'takt-node-replay-test-'))
+    const root = await mkdtemp(join(tmpdir(), 'meshonal-node-replay-test-'))
     roots.push(root)
     const stores = await initProject(root, { name: 'node-replay' })
     const fixtureFile = join(root, 'sentinel.txt')
@@ -101,7 +101,7 @@ describe('P1：写型/生产型单节点沙箱回放', () => {
       displayName: 'mock',
       available: async () => ({ ok: true }),
       run: async (req) => {
-        const isCand = req.env?.TAKT_EVAL_VARIANT === 'prompt-v2'
+        const isCand = req.env?.MESHONAL_EVAL_VARIANT === 'prompt-v2'
         const target = join(req.cwd, 'math.mjs')
         await mkdir(dirname(target), { recursive: true })
         await writeFile(target, isCand ? 'export const add = (a, b) => a + b\n' : 'export const add = (a, b) => a - b\n', 'utf8')
@@ -173,7 +173,7 @@ describe('P2：端到端 Multi-Agent Workflow 基准评测', () => {
       available: async () => ({ ok: true }),
       run: async (req, onEvent) => {
         await writeFile(join(req.cwd, 'hello.txt'), 'HELLO WORLD\n', 'utf8')
-        const out = join(req.env!.TAKT_WORKSPACE!, 'code/out.md')
+        const out = join(req.env!.MESHONAL_WORKSPACE!, 'code/out.md')
         await mkdir(dirname(out), { recursive: true })
         await writeFile(out, 'done', 'utf8')
         const usage = { inputTokens: 100, outputTokens: 50, costUsd: 0.001 }

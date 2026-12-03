@@ -19,7 +19,7 @@ afterEach(async () => { await Promise.all(roots.splice(0).map(root => rm(root, {
 const approved = { verdict: 'approve', summary: '通过', issues: [] }
 const workflow = (nodes: NodeDef[]) => defineWorkflow({ id: 'capture', title: '采集验证', version: '1', stages: [], nodes })
 async function fixture(handler: (req: HarnessRequest, event: (event: HarnessEvent) => void) => Promise<HarnessResult>) {
-  const root = await mkdtemp(join(tmpdir(), 'takt-capture-')); roots.push(root)
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-capture-')); roots.push(root)
   const stores = await initProject(root)
   const requirementId = (await stores.workspaces.createRequirement({ title: '采集验证' })).id
   const profiles = Object.fromEntries(['author', 'r1', 'r2', 'r3'].map(role => [role, { role, title: role, description: '', instructions: role, skills: [], writeScope: ['requirements/**'], harness: { harness: 'mock' } } satisfies AgentProfile]))
@@ -37,8 +37,8 @@ it('检查点 ID 与逐评审者落盘：失败保留已完成记录，后续 sk
   const calls: string[] = []
   let fail = true
   const f = await fixture(async req => {
-    calls.push(req.env!.TAKT_ROLE!)
-    if (req.env!.TAKT_ROLE === 'r2' && fail) throw new Error('评审服务故障')
+    calls.push(req.env!.MESHONAL_ROLE!)
+    if (req.env!.MESHONAL_ROLE === 'r2' && fail) throw new Error('评审服务故障')
     return { ok: true, finalText: '', structured: approved }
   })
   const wf = workflow([writer(), reviewNode()])
@@ -71,7 +71,7 @@ it('快照包含 target/reference 的指定版本、职责和只读权限，prom
   const [point] = (await nodeQuality(f.stores, state.runId, 'review')).checkpoints
   expect(point?.snapshot).toMatchObject({ duties: ['完整性'], readOnly: 'permissions' })
   expect(point?.snapshot?.files.map(file => [file.role, file.ref?.version])).toEqual([['target', 1], ['reference', 1]])
-  const target = join(f.stores.taktDir, point!.snapshot!.dir, 'files', 'target/spec.md')
+  const target = join(f.stores.meshonalDir, point!.snapshot!.dir, 'files', 'target/spec.md')
   await writeFile(join(f.stores.workspaces.dir(f.requirementId), 'spec.md'), '后来改写')
   expect(await readFile(target, 'utf8')).toBe('冻结目标')
   expect((await stat(target)).mode & 0o222).toBe(0)
@@ -79,7 +79,7 @@ it('快照包含 target/reference 的指定版本、职责和只读权限，prom
   expect(requests[0]?.prompt).not.toContain('公共存放区：')
   expect(requests[0]?.prompt).not.toContain('冻结目标')
   expect(requests[0]?.readOnly).toBe(true)
-  expect(requests[0]?.sandbox?.spec.mounts).toContainEqual({ source: join(f.stores.taktDir, point!.snapshot!.dir), target: join(f.stores.taktDir, point!.snapshot!.dir), mode: 'ro' })
+  expect(requests[0]?.sandbox?.spec.mounts).toContainEqual({ source: join(f.stores.meshonalDir, point!.snapshot!.dir), target: join(f.stores.meshonalDir, point!.snapshot!.dir), mode: 'ro' })
 })
 
 it.each([false, undefined, true])('fallback 两次调用与三层模型值，能力 applied=%s', async applied => {
@@ -94,7 +94,7 @@ it.each([false, undefined, true])('fallback 两次调用与三层模型值，能
     event({ type: 'started', model: 'actual-model', effort: 'actual-effort', skills: ['check'] })
     event({ type: 'tool_call', tool: 'Read', input: 'file', callId: 'c1', phase: 'start' })
     event({ type: 'tool_call', tool: 'Read', input: 'file', callId: 'c1', phase: 'end', output: 'ok' })
-    await writeFile(join(req.env!.TAKT_WORKSPACE!, 'result.md'), '实际产物')
+    await writeFile(join(req.env!.MESHONAL_WORKSPACE!, 'result.md'), '实际产物')
     return { ok: true, finalText: '完成' }
   } }
   const state = await createEngine({ ...f.deps, skillsDir: f.stores.paths.skills, harnesses: { ...f.deps.harnesses, second } }).start({ requirementId: f.requirementId, workflow: workflow([
@@ -172,7 +172,7 @@ it('门禁三态区分非零退出、抛错、超时和 rubric 解析失败', as
 })
 
 it('代码快照取当时的工作区（含未提交、未跟踪的改动，不含同步的技能），绑定游离提交，不动 worktree，也不混入后来的改动', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'takt-code-snapshot-')); roots.push(root)
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-code-snapshot-')); roots.push(root)
   const git = (...args: string[]) => execFileSync('git', ['-C', root, ...args], { encoding: 'utf8' }).trim()
   git('init', '-b', 'main'); git('config', 'user.name', 'test'); git('config', 'user.email', 'test@localhost')
   await writeFile(join(root, 'a.txt'), 'before'); git('add', '.'); git('commit', '-m', 'base')
@@ -206,7 +206,7 @@ it('旧运行没有采集事件时返回空数组', async () => {
 it('作者声称已修后只有 explicit previous.resolved 才关闭问题，读模型同步验证', async () => {
   let rounds = 0
   const f = await fixture(async req => {
-    if (req.env!.TAKT_ROLE === 'author') return { ok: true, finalText: '', structured: { responses: [{ round: 1, reviewer: 'r1', issueId: 'a', action: 'fixed', note: '已补' }] } }
+    if (req.env!.MESHONAL_ROLE === 'author') return { ok: true, finalText: '', structured: { responses: [{ round: 1, reviewer: 'r1', issueId: 'a', action: 'fixed', note: '已补' }] } }
     return { ok: true, finalText: '', structured: ++rounds === 1
       ? { verdict: 'request_changes', summary: '补充', issues: [{ id: 'a', severity: 'major', description: '缺少边界' }] }
       : { ...approved, previous: [{ key: 'ISS-1', status: 'resolved', note: '已核验' }] } }

@@ -349,17 +349,17 @@
   .rail[data-live='running'] .rail-live {
     animation:
       rail-live-in 420ms var(--ease-out-soft) calc(var(--fill-ms) - 60ms) backwards,
-      rail-belt var(--takt) var(--ease-in-out) var(--fill-ms) infinite;
+      rail-belt var(--beat) var(--ease-in-out) var(--fill-ms) infinite;
   }
   .rail-head::before {
     animation: rail-head-in 260ms var(--ease-spring) calc(var(--fill-ms) + 200ms) backwards;
   }
   .rail[data-live='running'] .rail-head::after,
   .rail[data-live='waiting_human'] .rail-head::after {
-    animation: rail-halo var(--takt) var(--ease-out-soft) calc(var(--fill-ms) + 200ms) infinite;
+    animation: rail-halo var(--beat) var(--ease-out-soft) calc(var(--fill-ms) + 200ms) infinite;
   }
   .rail[data-live='waiting_human'] .rail-head::after {
-    animation-duration: calc(var(--takt) * 2);
+    animation-duration: calc(var(--beat) * 2);
   }
   .rail-stop {
     animation: rail-stop-in 280ms var(--ease-out-soft) calc(var(--i) * 40ms) backwards;
@@ -377,16 +377,16 @@
   }
   .rail-stop.st-running .rail-node::after,
   .rail-stop.st-waiting_human .rail-node::after {
-    animation: rail-halo var(--takt) var(--ease-out-soft) var(--lit) infinite;
+    animation: rail-halo var(--beat) var(--ease-out-soft) var(--lit) infinite;
   }
   .rail-stop.st-waiting_human .rail-node::after {
-    animation-duration: calc(var(--takt) * 2);
+    animation-duration: calc(var(--beat) * 2);
   }
   .rail-stop.st-running .rail-dot {
-    animation: rail-beat var(--takt) var(--ease-in-out) infinite;
+    animation: rail-beat var(--beat) var(--ease-in-out) infinite;
   }
   .rail-stop.st-running .rail-ticks > [data-t='cur'] {
-    animation: rail-tick var(--takt) var(--ease-in-out) infinite;
+    animation: rail-tick var(--beat) var(--ease-in-out) infinite;
   }
   /* 状态换了图形轻轻换入（StopGlyph 按状态 key 重挂载） */
   .rail-glyph,

@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import type { AgentProfile, HarnessAdapter, TaktConfig, WorkflowDefinition } from '../types.js'
+import type { AgentProfile, HarnessAdapter, MeshonalConfig, WorkflowDefinition } from '../types.js'
 import { forEachRoleSelector, providerProtocols, resolveHarnessSelector, validateHarnessSelector, validateWorkflowHarnesses } from './selection.js'
 import type { HarnessCapabilities } from '../types.js'
 
 const adapter = (id: string, capabilities: HarnessCapabilities = {}): HarnessAdapter => ({ id, displayName: id, capabilities, available: async () => ({ ok: true }), run: async () => ({ ok: true, finalText: '' }) })
 const harnesses = { native: adapter('native', { customProvider: true, requiresProvider: true, providerProtocols: ['openai-chat', 'anthropic-messages'] }), plain: adapter('plain'), custom: adapter('custom', { customProvider: true }),
   'claude-code': adapter('claude-code', { customProvider: true, providerProtocols: ['anthropic-messages'] }), codex: adapter('codex', { customProvider: true, providerProtocols: ['openai-chat', 'openai-responses'] }) }
-const config: TaktConfig = { project: { name: 'selection' }, workflows: [],
+const config: MeshonalConfig = { project: { name: 'selection' }, workflows: [],
   providers: { local: { protocol: 'openai-chat' }, other: { protocol: 'anthropic-messages' }, responses: { protocol: 'openai-responses' } },
   models: { alias: { provider: 'local', id: 'raw-id', price: { input: 1, output: 2 }, contextWindow: 1000 }, 'raw-id': { provider: 'other', id: 'do-not-resolve-twice' } },
 }
@@ -53,7 +53,7 @@ describe('模型及 provider 早校验', () => {
   })
   it('同一家 API 有多个协议入口时，按 harness 能接的协议挑入口，同一把密钥', () => {
     const ds = { protocol: 'openai-chat', baseURL: 'https://ds.invalid', apiKeyEnv: 'DS_KEY', endpoints: { 'anthropic-messages': 'https://ds.invalid/anthropic' } }
-    const withDs: TaktConfig = { ...config, providers: { ...config.providers, ds }, models: { flash: { provider: 'ds', id: 'ds-flash' } } }
+    const withDs: MeshonalConfig = { ...config, providers: { ...config.providers, ds }, models: { flash: { provider: 'ds', id: 'ds-flash' } } }
     expect(resolveHarnessSelector({ harness: 'claude-code', model: 'flash' }, withDs, harnesses)).toMatchObject({
       model: 'ds-flash', provider: { id: 'ds', protocol: 'anthropic-messages', baseURL: 'https://ds.invalid/anthropic', apiKeyEnv: 'DS_KEY' }, modelConfig: { id: 'ds-flash' },
     })

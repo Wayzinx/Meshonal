@@ -7,7 +7,7 @@ import { assertRequirementId } from '../store/paths.js'
 import { withFileLock } from '../store/file-lock.js'
 import { readGoalView } from '../goals/service.js'
 
-export const requirementLock = (stores: ProjectStores, id: string): string => join(stores.taktDir, 'runs', `.requirement-${assertRequirementId(id)}`)
+export const requirementLock = (stores: ProjectStores, id: string): string => join(stores.meshonalDir, 'runs', `.requirement-${assertRequirementId(id)}`)
 
 export async function updateRequirement(stores: ProjectStores, state: RunState, snapshot?: WorkflowSnapshot): Promise<void> {
   await withFileLock(requirementLock(stores, state.requirementId), async () => {

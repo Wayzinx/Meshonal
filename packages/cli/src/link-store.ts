@@ -35,7 +35,7 @@ async function ensureDirectory(path: string, uid: number, privateDir: boolean): 
 }
 
 async function privateRoot(path: string, checkout: string, uid: number): Promise<string> {
-  if (!isAbsolute(path)) throw new UsageError('TAKT_LINK_DIR 必须是绝对路径')
+  if (!isAbsolute(path)) throw new UsageError('MESHONAL_LINK_DIR 必须是绝对路径')
   const absolute = resolve(path)
   let root: string
   try {
@@ -84,7 +84,7 @@ async function saveToken(root: string, file: string, key: string, token: string)
 
 export async function linkStore(home: string, checkout: string, endpoint: URL) {
   const uid = process.getuid!()
-  const root = await privateRoot(process.env.TAKT_LINK_DIR ?? join(home, '.takt-link'), checkout, uid)
+  const root = await privateRoot(process.env.MESHONAL_LINK_DIR ?? join(home, '.meshonal-link'), checkout, uid)
   const key = createHash('sha256').update(endpoint.href).digest('hex')
   const file = join(root, `${key}.json`)
   return {

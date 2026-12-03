@@ -12,7 +12,7 @@ export async function persistArtifactInvalidation(stores: ProjectStores, runId: 
   assertRequirementId(cause.workspace)
   assertArtifactPath(cause.path)
   const graph = await loadRunGraph(stores, runId)
-  const dir = runDir(stores.taktDir, runId)
+  const dir = runDir(stores.meshonalDir, runId)
   const file = path.join(dir, 'state.json')
   return withFileLock(file, async () => {
     const state = await readJsonFile<RunState>(file)

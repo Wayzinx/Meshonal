@@ -1,4 +1,4 @@
-import type { TaktConfig } from '../types.js'
+import type { MeshonalConfig } from '../types.js'
 import { SECRET_NAME } from '../secrets/index.js'
 
 export interface RuntimeValidationOptions {
@@ -32,7 +32,7 @@ function httpURL(value: unknown, field: string): void {
   if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.hash) invalid(field, '地址不能含凭据或 fragment')
 }
 
-export function validateRuntimeConfig(config: TaktConfig, options: RuntimeValidationOptions): void {
+export function validateRuntimeConfig(config: MeshonalConfig, options: RuntimeValidationOptions): void {
   const protocols = new Set(['openai-chat', 'openai-responses', 'anthropic-messages', 'gemini', 'bedrock', 'vertex', ...options.protocols ?? []])
   for (const [id, p] of Object.entries(config.providers ?? {})) {
     const path = `providers.${id}`

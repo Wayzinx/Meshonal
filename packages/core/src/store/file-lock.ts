@@ -21,10 +21,10 @@ async function canonicalPath(key: string): Promise<string> {
 export async function withFileLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
   const absolute = await canonicalPath(key)
   const parts = absolute.split(path.sep)
-  const takt = parts.lastIndexOf('.takt')
+  const meshonal = parts.lastIndexOf('.meshonal')
   // 复用已被守卫排除的运行元数据目录，不在 workspace 中制造 lock 产物。
-  const lock = takt >= 0
-    ? path.join(parts.slice(0, takt + 1).join(path.sep), 'runs', '.locks', `${sha256(absolute)}.lock`)
+  const lock = meshonal >= 0
+    ? path.join(parts.slice(0, meshonal + 1).join(path.sep), 'runs', '.locks', `${sha256(absolute)}.lock`)
     : `${absolute}.lock`
   return withLock(lock, async () => {
     await mkdir(path.dirname(lock), { recursive: true })

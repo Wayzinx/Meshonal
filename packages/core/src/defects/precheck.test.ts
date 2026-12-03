@@ -12,7 +12,7 @@ const roots: string[] = []
 afterEach(async () => { await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true }))) })
 
 it.each(['recipe', 'legacy'])('评审历史输入从配方读取，兼容旧 log：%s', async (format) => {
-  const root = await mkdtemp(join(tmpdir(), 'takt-precheck-inputs-')); roots.push(root)
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-precheck-inputs-')); roots.push(root)
   const stores = await initProject(root), req = await stores.workspaces.createRequirement({ title: '预检输入' })
   const actor = { type: 'system', id: 'test' } as const
   const ref = await stores.workspaces.writeArtifact({ ref: { workspace: req.id, path: 'spec/prd.md' }, kind: 'spec', content: 'AC-2 边界行为', author: actor })
@@ -25,7 +25,7 @@ it.each(['recipe', 'legacy'])('评审历史输入从配方读取，兼容旧 log
   expect(precheck.reviewedBy).toEqual(['review'])
 })
 it('Loop 当前状态未保留工作树时，用创建事件及真实 git 历史恢复引入节点', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'takt-precheck-history-')); roots.push(root)
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-precheck-history-')); roots.push(root)
   const stores = await initProject(root)
   const req = await stores.workspaces.createRequirement({ title: '历史代码归属' })
   const run = await createEngine({ stores, profiles: {}, harnesses: {}, knowledge: [] }).start({ requirementId: req.id, workflow: {

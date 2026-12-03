@@ -14,10 +14,10 @@ afterEach(async () => {
 })
 
 async function fixture() {
-  const dir = await mkdtemp(join(tmpdir(), 'takt-catalog-cache-'))
+  const dir = await mkdtemp(join(tmpdir(), 'meshonal-catalog-cache-'))
   dirs.push(dir)
   const stores = await initProject(dir)
-  stores.config.providers = { demo: { protocol: 'openai-chat', apiKeyEnv: 'TAKT_CACHE_TEST_KEY' } }
+  stores.config.providers = { demo: { protocol: 'openai-chat', apiKeyEnv: 'MESHONAL_CACHE_TEST_KEY' } }
   stores.config.models = { fast: { provider: 'demo', id: 'model' } }
   const available = vi.fn(async () => ({ ok: true }))
   const context: ProjectContext = {
@@ -35,13 +35,13 @@ async function fixture() {
 
 it('并发 models 请求只加载一次，不做 harness 校验、零探测；keyPresent 每次读取环境变量', async () => {
   const f = await fixture()
-  vi.stubEnv('TAKT_CACHE_TEST_KEY', '')
+  vi.stubEnv('MESHONAL_CACHE_TEST_KEY', '')
   const rows = await Promise.all(Array.from({ length: 8 }, () => f.catalog.getModels(f.stores)))
   expect(rows[0]).toEqual([expect.objectContaining({ alias: 'fast', keyPresent: false })])
   expect(f.load).toHaveBeenCalledTimes(1)
   expect(f.validate).not.toHaveBeenCalled()
   expect(f.available).not.toHaveBeenCalled()
-  vi.stubEnv('TAKT_CACHE_TEST_KEY', 'synthetic-cache-secret')
+  vi.stubEnv('MESHONAL_CACHE_TEST_KEY', 'synthetic-cache-secret')
   expect(await f.catalog.getModels(f.stores)).toEqual([expect.objectContaining({ keyPresent: true })])
   expect(f.load).toHaveBeenCalledTimes(1)
   expect(f.available).not.toHaveBeenCalled()
@@ -116,7 +116,7 @@ it('validate 失败只阻断 harness 目录，models 仍可返回配置清单；
 
 it('探测抛错返回脱敏原因且不污染缓存，下一批并发请求只重试一次探测', async () => {
   const f = await fixture()
-  vi.stubEnv('TAKT_CACHE_TEST_KEY', 'synthetic-cache-secret')
+  vi.stubEnv('MESHONAL_CACHE_TEST_KEY', 'synthetic-cache-secret')
   f.available.mockRejectedValueOnce(new Error('probe synthetic-cache-secret failed'))
   const first = await Promise.all([f.catalog.getHarnesses(f.stores), f.catalog.getHarnesses(f.stores)])
   expect(first[0]).toEqual([expect.objectContaining({ available: false, reason: 'probe [REDACTED] failed' })])

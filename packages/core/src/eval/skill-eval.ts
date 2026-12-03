@@ -234,7 +234,7 @@ async function executeSkillTrial(
     recipeKey: string
   },
 ): Promise<{ text: string; structured: Record<string, unknown>; trace: AgentTrace; cwd: string; cleanup: () => Promise<void> }> {
-  const workRoot = await mkdtemp(join(tmpdir(), 'takt-skill-eval-'))
+  const workRoot = await mkdtemp(join(tmpdir(), 'meshonal-skill-eval-'))
   const workdir = join(workRoot, 'work')
   const stagedSkills = join(workRoot, 'skills')
   await mkdir(workdir, { recursive: true })
@@ -281,10 +281,10 @@ async function executeSkillTrial(
 
     const prompt = String(options.testCase.input.prompt ?? options.testCase.input.text ?? options.testCase.title)
     const env: Record<string, string> = {
-      TAKT_ROLE: options.profile.role,
-      TAKT_EVAL_SKILL: options.skillName,
-      TAKT_EVAL_WITH_SKILL: syncedSkillNames.includes(options.skillName) ? '1' : '0',
-      TAKT_WORKSPACE: workdir,
+      MESHONAL_ROLE: options.profile.role,
+      MESHONAL_EVAL_SKILL: options.skillName,
+      MESHONAL_EVAL_WITH_SKILL: syncedSkillNames.includes(options.skillName) ? '1' : '0',
+      MESHONAL_WORKSPACE: workdir,
     }
     const apiKey = pairing?.mode !== 'bridge' && provider?.apiKeyEnv ? resolveSecret(provider.apiKeyEnv) : undefined
     if (provider?.apiKeyEnv && apiKey) env[provider.apiKeyEnv] = apiKey

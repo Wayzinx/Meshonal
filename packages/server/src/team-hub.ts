@@ -181,7 +181,7 @@ function notifySettled(file: string, job: TeamJobView): void {
 function online(node: Worker, now: number): boolean { return now - node.seenAt < TEAM_LEASE_MS }
 const sameAdmission = (left: AdmissionIdentity, right: AdmissionIdentity) =>
   left.generation === right.generation && (left.harness === right.harness || left.harness === 'auto' || right.harness === 'auto')
-const workFile = (stores: ProjectStores) => storagePath(join(stores.taktDir, 'runs', '.team-hub', 'state.json'))
+const workFile = (stores: ProjectStores) => storagePath(join(stores.meshonalDir, 'runs', '.team-hub', 'state.json'))
 
 function jobView(job: Job): TeamJobView {
   return {

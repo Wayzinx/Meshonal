@@ -2,7 +2,7 @@
 
 **先读**：`AGENTS.md`、`docs/design/20-评测与归因.md`、`docs/design/19-外部参考与改进.md`（第一批已经实现的能力：完成标准、失败指纹、评审修订与问题延续、经验库、命令注册表）。
 **协议已加好**，不要改 `packages/core/src/{types,interfaces,api}.ts`：
-- types.ts：`NodeRecipe`、`node.recipe` 事件、`ArtifactKind 'defect'`、`Defect`、`DefectOrigin`、`MissReason`、`DefectAttribution`、`EvalTarget`、`EvalCase`、`EvalVariant`、`EvalCaseResult`、`EvalComparison`、`EvalRun`、`SnapshotNode.writeScope`、`checks[].role`、`TaktConfig.paths.evals`；
+- types.ts：`NodeRecipe`、`node.recipe` 事件、`ArtifactKind 'defect'`、`Defect`、`DefectOrigin`、`MissReason`、`DefectAttribution`、`EvalTarget`、`EvalCase`、`EvalVariant`、`EvalCaseResult`、`EvalComparison`、`EvalRun`、`SnapshotNode.writeScope`、`checks[].role`、`MeshonalConfig.paths.evals`；
 - interfaces.ts：`ProjectStores.paths.evals`；
 - api.ts：`NodeDetail.recipe`、`NodeScorecard`、`EvalCollectRequest`、`EvalRunRequest`、`DefectDetail`、`DefectReportRequest`、`DefectConfirmRequest`，以及路由表"评测与归因"一节。
 
@@ -13,7 +13,7 @@
 **负责范围**：
 - 新建 `packages/core/src/eval/**`、`packages/core/src/defects/**`；
 - 引擎配方记录：`packages/core/src/engine/{execution,harness}.ts` 中与配方相关的最小改动，新建 `engine/recipe.ts`；
-- `packages/core/src/store/project.ts` 的 `resolvePaths`（加 evals：新布局为顶层 `evals/`，旧布局为 `.takt/evals`）；
+- `packages/core/src/store/project.ts` 的 `resolvePaths`（加 evals：新布局为顶层 `evals/`，旧布局为 `.meshonal/evals`）；
 - 新建 `packages/core/src/commands/eval-commands.ts`；
 - 新建 `packages/server/src/eval-routes.ts`（导出 `registerEvalRoutes`）；
 - 新建 `packages/cli/src/commands/{eval,defect}.ts`（导出 `registerEvalCommands`、`registerDefectCommands`，签名与现有命令注册方式一致）；
@@ -61,7 +61,7 @@
    - 技能自带用例：`skills/<name>/evals/*.json` 读入（格式同 EvalCase，target 为 skill）。
 5. **回放**（`eval/runner.ts`）：`runEval(deps, req)`。
    - 每个用例 × 每个变体，在临时目录物化输入，复用临时任务的单节点 workflow 机制，用沙箱跑被测节点，应用变体覆盖（技能目录、prompt 文件、角色档案、harness / 模型）。
-   - 输出快照存 `.takt/evals/runs/<run>/<case>/<variant>/`。
+   - 输出快照存 `.meshonal/evals/runs/<run>/<case>/<variant>/`。
    - 判分：
      - completion checks 由独立 `evaluator` 角色核对证据；
      - commands 在输出目录执行；
@@ -70,7 +70,7 @@
    - 配对比较 `EvalComparison`：
      - 同一用例比较 pass，pass 相同再比分数，差 ≥ 5 分算胜负；
      - verdict 规则：负 > 胜 → worse；胜 > 负 且回归用例全过 → better；胜负相等 → same；用例数 < 3 → inconclusive。
-   - 运行记录存 `.takt/evals/runs/<id>.json`，后台执行，状态可轮询。
+   - 运行记录存 `.meshonal/evals/runs/<id>.json`，后台执行，状态可轮询。
 6. **命令**（`commands/eval-commands.ts`，导出 `evalCommandSpecs(deps)`，形状与注册表一致）：
    - 查询：`eval.scorecards`；
    - 写：`defect.report`、`defect.attribute`、`defect.confirm`、`eval.collect`、`eval.run`。

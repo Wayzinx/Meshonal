@@ -1,9 +1,9 @@
-import type { SandboxProvider, TaktConfig } from '@meshonal/core'
+import type { SandboxProvider, MeshonalConfig } from '@meshonal/core'
 import { createLocalSandboxProvider } from './local.js'
 import { createBwrapSandboxProvider } from './bwrap.js'
 import { createDockerSandboxProvider } from './docker.js'
 
-export async function selectSandboxProvider(config: TaktConfig['sandbox'], platform: NodeJS.Platform = process.platform): Promise<SandboxProvider> {
+export async function selectSandboxProvider(config: MeshonalConfig['sandbox'], platform: NodeJS.Platform = process.platform): Promise<SandboxProvider> {
   const kind = config?.provider ?? 'local'
   let provider: SandboxProvider
   if (kind === 'local') provider = createLocalSandboxProvider()

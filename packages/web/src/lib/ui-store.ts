@@ -118,7 +118,7 @@ export const useCreateSpace = () => useStore(createSpace)
 
 // ---------------------------------------------------------------- 侧栏收起（⌘B），按浏览器记住
 
-const SIDEBAR_KEY = 'takt.sidebar.collapsed'
+const SIDEBAR_KEY = 'meshonal.sidebar.collapsed'
 function readCollapsed(): boolean {
   try {
     return localStorage.getItem(SIDEBAR_KEY) === '1'

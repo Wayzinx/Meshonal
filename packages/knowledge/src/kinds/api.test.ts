@@ -62,10 +62,10 @@ it('OpenAPI 检索、允许的 GET、认证脱敏、非 GET 和未勾选操作�
   servers.push(server)
   await new Promise<void>((record2) => server.listen(0, '127.0.0.1', record2))
   const url = `http://127.0.0.1:${(server.address() as { port: number }).port}`
-  const root = await mkdtemp(join(tmpdir(), 'takt-api-'))
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-api-'))
   roots.push(root)
   await writeFile(
-    join(root, 'takt.config.json'),
+    join(root, 'meshonal.config.json'),
     JSON.stringify({ project: { name: 'test' }, workflows: [] }),
   )
   const stores = await openProject(root)

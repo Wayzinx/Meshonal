@@ -7,7 +7,7 @@ import type { WorkflowDefinition } from '../types.js'
 import { createEngine } from './index.js'
 
 it('平台确认进入执行提示，不改旧 manifest 或信任其中的批准标记', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'takt-platform-approval-'))
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-platform-approval-'))
   try {
     const stores = await initProject(root)
     const { id } = await stores.workspaces.createRequirement({ title: '审批绑定执行' })

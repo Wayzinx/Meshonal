@@ -11,7 +11,7 @@ export interface ClaudeAccount { name: string; mode: 'gateway' | 'oauth' }
 const ACCOUNT_FILE = /^([A-Za-z0-9][A-Za-z0-9_-]{0,31})\.(token|env)$/
 
 export function claudeAccountsDir(env: NodeJS.ProcessEnv = process.env): string | undefined {
-  if (env.TAKT_CLAUDE_ACCOUNTS === 'off') return undefined
+  if (env.MESHONAL_CLAUDE_ACCOUNTS === 'off') return undefined
   return env.CLAUDE_ACCOUNTS_DIR || join(homedir(), '.claude-accounts')
 }
 

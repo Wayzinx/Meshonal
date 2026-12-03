@@ -19,7 +19,7 @@ const noopEmit = async () => {}
 
 describe('primary workflow lifecycle & classification', () => {
   it('子流程与 BTW 会话不顶掉主流程；主流程结束即代表需求结束', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'takt-primary-wf-'))
+    const root = await mkdtemp(join(tmpdir(), 'meshonal-primary-wf-'))
     roots.push(root)
     const stores = await initProject(root)
     const req = await stores.workspaces.createRequirement({ id: 'REQ-TEST', title: '测试主流程' })
@@ -96,7 +96,7 @@ describe('primary workflow lifecycle & classification', () => {
 
 describe('final artifact tag & downstream context resolution', () => {
   it('同槽位仅保留唯一最终版；锁定最终版后下游忽略草稿版本与同槽位未定稿文档', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'takt-final-art-'))
+    const root = await mkdtemp(join(tmpdir(), 'meshonal-final-art-'))
     roots.push(root)
     const stores = await initProject(root)
     const req = await stores.workspaces.createRequirement({ id: 'REQ-DOC', title: '最终版文档测试' })

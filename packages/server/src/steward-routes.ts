@@ -111,10 +111,10 @@ export function createStewardDeps(options: StewardRouteDeps, userId: string, sha
   return {
     ...options.steward,
     actingUser: shared?.actingUser,
-    dataDir: (id) => shared ? join(shared.stores.taktDir, 'space-steward') :
+    dataDir: (id) => shared ? join(shared.stores.meshonalDir, 'space-steward') :
       options.spacesDir
         ? join(resolve(options.spacesDir), '.steward', stewardUserId(id))
-        : join(resolve(options.projectDir ?? process.cwd()), '.takt/steward', stewardUserId(id)),
+        : join(resolve(options.projectDir ?? process.cwd()), '.meshonal/steward', stewardUserId(id)),
     spaces: async () => {
       const visible = (await all()).filter((stores) => {
         try {

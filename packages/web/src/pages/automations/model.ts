@@ -21,7 +21,7 @@ export const ACTIONS: Record<AutomationAction['kind'], { label: string; hint: st
 export const CHANNEL_KINDS: Record<ChannelConfig['kind'], { label: string; hint: string }> = {
   feishu: { label: '飞书', hint: '群机器人的 webhook 地址；开了签名校验的再填签名密钥' },
   slack: { label: 'Slack', hint: 'Incoming Webhook 地址' },
-  webhook: { label: 'Webhook', hint: '任意 HTTP 地址，收到 JSON；填了签名密钥会带 X-Takt-Signature' },
+  webhook: { label: 'Webhook', hint: '任意 HTTP 地址，收到 JSON；填了签名密钥会带 X-Meshonal-Signature' },
 }
 
 /** notify 文本里能用的占位符。 */

@@ -33,7 +33,7 @@ export function harnessMeta(h: Meta): { name: string; own?: string; icon?: strin
   const acp = acpAgent(h)
   const icon = harnessIconKey({ id: h.id, icon: h.icon, preset: acp?.preset })
   if (h.id === 'native' || h.source === 'native') {
-    return { name: '直连 API（内置）', icon: 'takt', note: 'Meshonal 自带的最小 agent 循环，不经外部 CLI，直接调接入的 LLM API' }
+    return { name: '直连 API（内置）', icon: 'meshonal', note: 'Meshonal 自带的最小 agent 循环，不经外部 CLI，直接调接入的 LLM API' }
   }
   if (isTestOnly(h)) return { name: '测试替身（mock）', icon, note: '按脚本回放事件、不调模型，只给自动化测试用' }
   // 同一个 agent 走 ACP 时说明是接法不同，不是另一个 harness

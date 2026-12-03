@@ -41,7 +41,7 @@ async function write(stores: ProjectStores, defect: Defect, actor: Actor, reason
       key: `attribution:${requestId}`, requirementId: defect.requirementId, data: { ...attribution, reason }, actor })
     await stores.quality.append(entries, current ? { baseRevision: { defectId: defect.id, revision: defect.revision ?? current.revision ?? 0 } } : undefined)
     // 日志是权威；投影失败不回滚日志，下次读缺陷仍能找到已经提交的记录。
-    await withFileLock(join(stores.taktDir, 'quality', 'defect-projections'), async () => {
+    await withFileLock(join(stores.meshonalDir, 'quality', 'defect-projections'), async () => {
       const saved = (await stores.quality!.defects(defect.requirementId)).find((item) => item.id === defect.id)!
       const { attribution: savedAttribution, ...savedDefect } = saved
       Object.assign(defect, savedDefect)

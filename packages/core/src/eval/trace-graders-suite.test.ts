@@ -67,7 +67,7 @@ describe('统一执行轨迹（AgentTrace）', () => {
     const otel = exportOtelSpans(unified)
     expect(otel).toHaveLength(5)
     expect(otel[0]!.attributes['gen_ai.usage.input_tokens']).toBe(1000)
-    expect(otel[0]!.attributes['takt.recipe_key']).toBe('abc123')
+    expect(otel[0]!.attributes['meshonal.recipe_key']).toBe('abc123')
   })
 
   it('从 StewardMessage 构建轨迹并稳定计算 recipeKey', () => {
@@ -160,7 +160,7 @@ describe('三层混合评分器（Hybrid Grader）', () => {
   })
 
   it('支持在隔离目录执行确定性 command 校验', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'takt-grader-cmd-'))
+    const dir = await mkdtemp(join(tmpdir(), 'meshonal-grader-cmd-'))
     roots.push(dir)
     const pass = await gradeOutput({}, { deterministic: [{ kind: 'command', command: 'node -e "process.exit(0)"' }] }, { cwd: dir })
     expect(pass.outcome).toBe('pass')
@@ -171,7 +171,7 @@ describe('三层混合评分器（Hybrid Grader）', () => {
 
 describe('数据驱动基准套件（Pass^k、双快照落盘、基线对比与 Bad Case 回流）', () => {
   it('区分 Pass@1 与 Pass^k 稳定性，支持落盘对比与 Trace 回流用例', async () => {
-    const outDir = await mkdtemp(join(tmpdir(), 'takt-suite-out-'))
+    const outDir = await mkdtemp(join(tmpdir(), 'meshonal-suite-out-'))
     roots.push(outDir)
 
     const suite: EvalSuiteDefinition = {

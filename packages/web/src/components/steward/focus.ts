@@ -55,7 +55,7 @@ export const fileFocus = (spaceId: string, requirementId: string, path: string):
 
 /**
  * 链接指向需求里的产物时换成文件焦点：产物页地址（/req/<需求>?tab=artifacts&path=…，可带 /s/<空间> 前缀），
- * 或管家写出的文件路径（…/spaces/<空间>/requirements/<需求>/…、requirements/<需求>/…、.takt/workspaces/<需求>/…）。
+ * 或管家写出的文件路径（…/spaces/<空间>/requirements/<需求>/…、requirements/<需求>/…、.meshonal/workspaces/<需求>/…）。
  */
 export function fileFocusOf(href: string, space?: string): FocusTarget | undefined {
   let url: URL
@@ -71,9 +71,9 @@ export function fileFocusOf(href: string, space?: string): FocusTarget | undefin
     return sid ? fileFocus(sid, decodeURIComponent(page[2]!), path) : undefined
   }
   const file = decodeURIComponent(url.pathname)
-  const abs = /\/spaces\/([^/]+)\/(?:requirements|\.takt\/workspaces)\/([^/]+)\/(.+)$/.exec(file)
+  const abs = /\/spaces\/([^/]+)\/(?:requirements|\.meshonal\/workspaces)\/([^/]+)\/(.+)$/.exec(file)
   if (abs) return fileFocus(abs[1]!, abs[2]!, abs[3]!)
-  const rel = /^\/?(?:requirements|\.takt\/workspaces)\/([^/]+)\/(.+)$/.exec(file)
+  const rel = /^\/?(?:requirements|\.meshonal\/workspaces)\/([^/]+)\/(.+)$/.exec(file)
   return rel && space ? fileFocus(space, rel[1]!, rel[2]!) : undefined
 }
 

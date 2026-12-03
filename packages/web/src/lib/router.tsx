@@ -50,7 +50,7 @@ function canonicalLocation() {
 }
 canonicalLocation()
 
-const INDEX = '__taktNavigationIndex'
+const INDEX = '__meshonalNavigationIndex'
 let index = typeof history.state?.[INDEX] === 'number' ? history.state[INDEX] as number : 0
 const stateAt = (i: number) => ({ ...(history.state && typeof history.state === 'object' ? history.state : {}), [INDEX]: i })
 history.replaceState(stateAt(index), '', location.pathname + location.search + location.hash)

@@ -38,14 +38,14 @@ function startHub(key: string, open: Open<unknown>, locks: LockManager): Hub {
   const deliver = (v: unknown) => {
     for (const l of [...listeners]) l(v)
   }
-  const channel = new BroadcastChannel(`takt-stream:${key}`)
+  const channel = new BroadcastChannel(`meshonal-stream:${key}`)
   channel.onmessage = (e: MessageEvent) => deliver(e.data)
   const ctrl = new AbortController()
   let stopped = false
   let release: (() => void) | undefined
   let close: (() => void) | undefined
   locks
-    .request(`takt-stream:${key}`, { signal: ctrl.signal }, () => {
+    .request(`meshonal-stream:${key}`, { signal: ctrl.signal }, () => {
       // 退订和拿到锁同时发生：不再连，立刻把锁让给下一个标签
       if (stopped) return undefined
       return new Promise<void>((resolve) => {

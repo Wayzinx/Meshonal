@@ -6,7 +6,7 @@ import { runDir } from '../store/paths.js'
 import { acquireProcessFile, ownerIsDead, readProcessOwner } from '../store/process-file.js'
 
 export async function withRunLease<T>(stores: ProjectStores, runId: string, fn: () => Promise<T>): Promise<T> {
-  const dir = runDir(stores.taktDir, runId)
+  const dir = runDir(stores.meshonalDir, runId)
   await mkdir(dir, { recursive: true })
   // 符号链接别名也必须共享回收锁身份。
   const acquired = await acquireProcessFile(join(await realpath(dir), 'lease.json'), { startedAt: new Date().toISOString() })
@@ -17,6 +17,6 @@ export async function withRunLease<T>(stores: ProjectStores, runId: string, fn: 
 export async function runLiveness(stores: ProjectStores, runId: string, state?: Pick<RunState, 'status'>): Promise<'active' | 'interrupted' | 'idle'> {
   state ??= await stores.runs.get(runId)
   if (state?.status !== 'running') return 'idle'
-  const owner = await readProcessOwner(join(runDir(stores.taktDir, runId), 'lease.json'))
+  const owner = await readProcessOwner(join(runDir(stores.meshonalDir, runId), 'lease.json'))
   return owner === undefined || ownerIsDead(owner) ? 'interrupted' : 'active'
 }

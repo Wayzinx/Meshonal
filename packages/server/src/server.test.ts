@@ -53,7 +53,7 @@ it('历史成功运行不覆盖 pending 目标；无目标的旧需求仍显示�
   const router = routes(new Set(), undefined, { onGoalDriveWake: (_, id) => { wakes.push(id) } })
   const call = async (method: string, pathname: string, input?: object) => {
     const match = router.match(method, pathname)!
-    const request = Object.assign(Readable.from(input ? [Buffer.from(JSON.stringify(input))] : []), { headers: { 'x-takt-user': 'tester' } }) as unknown as IncomingMessage
+    const request = Object.assign(Readable.from(input ? [Buffer.from(JSON.stringify(input))] : []), { headers: { 'x-meshonal-user': 'tester' } }) as unknown as IncomingMessage
     return match.handler({ stores: fixture.stores, request, params: match.params, response: {} as ServerResponse, url: new URL(pathname, 'http://localhost') })
   }
   const path = `/api/requirements/${fixture.requirementId}`
@@ -92,7 +92,7 @@ interface Fixture {
 
 /** 临时项目：1 个需求、3 个产物、1 次运行（含 loop 子节点）、9 条事件、1 条待办。 */
 async function makeFixture(): Promise<Fixture> {
-  const root = await mkdtemp(join(tmpdir(), 'takt-server-'))
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-server-'))
   cleanups.push(() => rm(root, { recursive: true, force: true }))
   const stores = await initProject(root, { name: '服务端集成' })
   const requirement = await stores.workspaces.createRequirement({ title: '服务端集成测试' })
@@ -254,7 +254,7 @@ it('GET 产物列表 / 内容与评论读写', async () => {
 
   const created = await fetch(`${base}/comments`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json', 'x-takt-user': 'bob' },
+    headers: { 'content-type': 'application/json', 'x-meshonal-user': 'bob' },
     body: JSON.stringify({ path: 'spec/spec.md', version: 1, body: '这里补一条 AC' }),
   })
   expect(created.status).toBe(200)
@@ -423,7 +423,7 @@ it('PUT 产物写入新版本并传播 stale，缺 reason / path 返回 400', as
 
   const edited = await fetch(url, {
     method: 'PUT',
-    headers: { 'content-type': 'application/json', 'x-takt-user': 'alice' },
+    headers: { 'content-type': 'application/json', 'x-meshonal-user': 'alice' },
     body: JSON.stringify({ content: '# 规格 v2\n- AC-1: 可以创建\n- AC-2: 可以撤销\n', reason: '补充验收标准' }),
   })
   expect(edited.status).toBe(200)
@@ -481,7 +481,7 @@ it('GET /api/attention?pending=1 与 POST 回答触发 onAnswer', async () => {
 
   const res = await fetch(`${server.url}/api/attention/att-1`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json', 'x-takt-user': 'alice' },
+    headers: { 'content-type': 'application/json', 'x-meshonal-user': 'alice' },
     body: JSON.stringify({ decision: 'approve' }),
   })
   expect(res.status).toBe(200)
@@ -508,7 +508,7 @@ it('GET /api/attention?pending=1 与 POST 回答触发 onAnswer', async () => {
  * other 只读 other.md，两个入口都应保持 succeeded。
  */
 async function makeStaleParityProject(): Promise<Fixture & { workflow: WorkflowDefinition; state: RunState }> {
-  const root = await mkdtemp(join(tmpdir(), 'takt-stale-parity-'))
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-stale-parity-'))
   cleanups.push(() => rm(root, { recursive: true, force: true }))
   const stores = await initProject(root, { name: '过期入口一致性' })
   const requirement = await stores.workspaces.createRequirement({ title: '过期入口一致性' })
@@ -586,7 +586,7 @@ it('engine.markStale 与 HTTP PUT 产物对同一起始状态的失效集合完�
     `${server.url}/api/requirements/${httpSide.requirementId}/artifact?path=${encodeURIComponent('spec/spec.md')}`,
     {
       method: 'PUT',
-      headers: { 'content-type': 'application/json', 'x-takt-user': 'alice' },
+      headers: { 'content-type': 'application/json', 'x-meshonal-user': 'alice' },
       body: JSON.stringify({ content: '# 规格\n- AC-1: 修改后\n', reason: '修改规格' }),
     },
   )
@@ -735,7 +735,7 @@ it('回答按表单校验；重复和并发回答返回 409，回调仅执行一
   const server = await startServer({ projectDir: root, onAnswer: () => { callbacks++ } })
   await stores.attention.create({ requestId: 'choice', runId, requirementId, nodeId: 'verify', ask: '选一个', form: 'choice', choices: ['a', 'b'] })
   await stores.attention.create({ requestId: 'answer', runId, requirementId, nodeId: 'verify', ask: '说明', form: 'answer' })
-  const post = (id: string, input: unknown) => fetch(`${server.url}/api/attention/${id}`, { method: 'POST', headers: { 'x-takt-user': 'reviewer', 'content-type': 'application/json' }, body: JSON.stringify(input) })
+  const post = (id: string, input: unknown) => fetch(`${server.url}/api/attention/${id}`, { method: 'POST', headers: { 'x-meshonal-user': 'reviewer', 'content-type': 'application/json' }, body: JSON.stringify(input) })
   for (const [id, input] of [
     ['choice', { decision: 'approve' }], ['choice', { decision: 'choice', answer: 'wrong' }],
     ['att-1', { answer: 'yes' }], ['answer', { answer: ' ' }], ['answer', { decision: 'approve' }],
@@ -812,7 +812,7 @@ it('动态 prompt 经引擎和 HTTP 读回实际文本', async () => {
   expect(seen.requests).toHaveLength(1)
   const prompt = seen.requests[0]!.prompt
   expect(seen.requests[0]!.env).toMatchObject({
-    TAKT_REQ: requirementId, TAKT_NODE: 'fix', TAKT_WORKSPACE: workspaceDir, TAKT_RUN_ID: state.runId,
+    MESHONAL_REQ: requirementId, MESHONAL_NODE: 'fix', MESHONAL_WORKSPACE: workspaceDir, MESHONAL_RUN_ID: state.runId,
   })
   expect(prompt).toContain(actual)
   expect(prompt.indexOf('测试角色')).toBeLessThan(prompt.indexOf(actual))
@@ -841,7 +841,7 @@ it('loop 多轮用量按每次调用累计，在列表、运行图、需求详�
   state.nodes['loop/run']!.usage = { inputTokens: 999, outputTokens: 999 }
   state.nodes['loop/run']!.iteration = 2
   await stores.runs.save(state)
-  const before = await readFile(join(stores.taktDir, 'runs', runId, 'state.json'), 'utf8')
+  const before = await readFile(join(stores.meshonalDir, 'runs', runId, 'state.json'), 'utf8')
   for (const iteration of [1, 2]) {
     const usage = { inputTokens: 10 * iteration, outputTokens: 2 * iteration, cachedTokens: iteration, costUsd: 0.25 * iteration }
     await stores.events.append(runId, { actor, nodeId: 'loop/run', type: 'node.started', data: { attempt: 1, iteration } })
@@ -885,7 +885,7 @@ it('loop 多轮用量按每次调用累计，在列表、运行图、需求详�
   const reloaded = await getJson<RunDetail>(`${server.url}/api/runs/${runId}`)
   expect(reloaded.body.run).toEqual(state)
   expect(reloaded.body.graph.nodes.some((node) => node.id === 'loop/removed')).toBe(false)
-  expect(await readFile(join(stores.taktDir, 'runs', runId, 'state.json'), 'utf8')).toBe(before)
+  expect(await readFile(join(stores.meshonalDir, 'runs', runId, 'state.json'), 'utf8')).toBe(before)
 })
 
 it('空日志通过 HTTP 返回零用量，不把持久 state 的最后一轮用量当总量', async () => {

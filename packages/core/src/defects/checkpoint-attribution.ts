@@ -46,7 +46,7 @@ export async function attributeDefectCheckpoints(deps: EngineDeps, req: string, 
   const precheck = await precheckDefect(deps.stores, defect)
   let checkpoints = await precheckDefectCheckpoints(deps.stores, defect)
   const material = await Promise.all(checkpoints.map(async item => ({ ...item,
-    files: item.checkpoint.snapshot ? (await snapshotMaterials(deps.stores.taktDir, item.checkpoint.snapshot)).map(file => ({ ...file, content: file.content.toString() })) : [],
+    files: item.checkpoint.snapshot ? (await snapshotMaterials(deps.stores.meshonalDir, item.checkpoint.snapshot)).map(file => ({ ...file, content: file.content.toString() })) : [],
   })))
   const prompt = `你是独立归因审计员，只输出候选，不得确认。逐检查点判断①缺陷当时已存在（引入早于检查点且快照版本含缺陷）、③在职责内、⑤输出没提出，逐项附可核对证据；②材料提供、④完成状态以预检为准。证明不了就省略条件，不能用 out_of_scope 代替未知。readOnly=none 只能证明提供了材料，不能证明实际读取。不得从当前文件推断历史。\n${JSON.stringify({ defect, precheck, checkpoints: material })}\n输出满足 ${JSON.stringify(checkpointAttributionSchema)}`
   const response = await readOnlyModel(deps, 'auditor', prompt, checkpointAttributionSchema)

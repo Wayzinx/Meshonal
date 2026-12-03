@@ -69,10 +69,10 @@ export function goalRoutes(add: (method: string, path: string, handler: Handler)
     return { expectedVersion: versionOf(input.expectedVersion, 'expectedVersion', true)!, ...(note === undefined ? {} : { note }), ...(criteriaHash === undefined ? {} : { criteriaHash }) }
   }
   const goalViewOf = async (stores: ProjectStores, id: string) => readGoalView(stores, await requirement(stores, id))
-  add('GET', '/api/goals/drive', ({ stores }) => listGoalDriveStates(stores.taktDir))
+  add('GET', '/api/goals/drive', ({ stores }) => listGoalDriveStates(stores.meshonalDir))
   add('GET', '/api/requirements/:id/goal', async ({ stores, params }) => {
     const view = await goalViewOf(stores, params.id!)
-    return { ...view, goal: await readRequirementGoal(stores.taktDir, params.id!) ?? null }
+    return { ...view, goal: await readRequirementGoal(stores.meshonalDir, params.id!) ?? null }
   })
   add('POST', '/api/requirements/:id/goal/drive', requires('member', '控制目标持续推进', async ({ stores, params, request }) => {
     const id = (await requirement(stores, params.id!)).id
@@ -80,7 +80,7 @@ export function goalRoutes(add: (method: string, path: string, handler: Handler)
     const enabled = input.enabled
     if (typeof enabled !== 'boolean') throw new HttpError(400, 'enabled 必须是布尔值')
     const reason = optionalString(input.reason, 'reason')
-    const drive = await goalCall(() => setGoalDriveEnabled(stores.taktDir, id, enabled, actor(request, stores), reason))
+    const drive = await goalCall(() => setGoalDriveEnabled(stores.meshonalDir, id, enabled, actor(request, stores), reason))
     await catalog.onGoalDriveWake?.(stores.projectDir, id)
     return drive
   }))

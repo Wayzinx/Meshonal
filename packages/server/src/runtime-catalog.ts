@@ -19,8 +19,8 @@ function registry(stores: ProjectStores) {
 export function createRuntimeModelCatalog(options: Options) {
   const spaces = new Map<string, ModelCatalog>()
   const catalogFor = (stores: ProjectStores) => {
-    let catalog = spaces.get(stores.taktDir)
-    if (!catalog) { catalog = new ModelCatalog(stores.taktDir, options.catalogFetch); spaces.set(stores.taktDir, catalog) }
+    let catalog = spaces.get(stores.meshonalDir)
+    if (!catalog) { catalog = new ModelCatalog(stores.meshonalDir, options.catalogFetch); spaces.set(stores.meshonalDir, catalog) }
     return catalog
   }
 

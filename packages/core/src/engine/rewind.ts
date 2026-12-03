@@ -56,7 +56,7 @@ export async function rewind(stores: ProjectStores, runId: string, nodeId: strin
   assertNodeId(nodeId)
   if (actor.type === 'system') throw new Error('回退需要明确的操作人，请使用人工或代理身份')
   if (!input.reason.trim()) throw new Error('回退必须填写原因，请补充后重试')
-  return withFileLock(join(runDir(stores.taktDir, runId), 'rewind'), async () => {
+  return withFileLock(join(runDir(stores.meshonalDir, runId), 'rewind'), async () => {
     const preview = await previewRewind(stores, runId, nodeId)
     if (preview.token !== input.token) throw new RewindConflictError()
     if (preview.blocked) throw new Error(preview.blocked)

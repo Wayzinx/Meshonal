@@ -38,13 +38,13 @@
    - 焦点环淡入；
    - 所有可点元素都要有 hover 和 active 反馈。
 7. **实时状态**：
-   - 运行中：按 `--takt` 节拍呼吸的外环；
+   - 运行中：按 `--beat` 节拍呼吸的外环；
    - 思考中：`.shimmer-text` 扫光；
    - 流式文本：末尾光标闪烁；
    - 展开：用 `grid-template-rows: 0fr → 1fr`。
 8. **视觉**：
    - 三层表面：页面底、卡片、浮层。浅色主题用细阴影，深色主题用亮度加描边来区分层次。少套框，多用间距分组。
-   - 强调色（takt-orange）只用在主动作和实时状态。
+   - 强调色（meshonal-orange）只用在主动作和实时状态。
    - 刻度：圆角 6 / 10 / 14；字号 12 / 13 / 14 / 16 / 20 / 28；间距 8px 网格。
 9. **reduced-motion**：去掉位移和缩放，只保留透明度变化；无限动画静止但仍然可见。
 10. **快捷键**：
@@ -91,7 +91,7 @@
 6. **OWNERSHIP.md**：重写成 M4 版。内容包括下表、每个占位组件的文件 / 导出名 / props / 挂载位置，以及新原语的用法示例（每个一行）。
 7. **`scripts/ux-audit.mjs`**：扫描 `src/pages/**`、`src/components/**`。
    - 报违规：JSX 文本里用"…"或"加载中"表示加载状态。
-   - 报警告：出现 `takt.config.json`，或"运行 takt"这类 CLI 指引。
+   - 报警告：出现 `meshonal.config.json`，或"运行 meshonal"这类 CLI 指引。
    - 配置 `npm run ux:audit -w @meshonal/web`；CI 的 build job 里加一步。
 
 **mock 场景**（让每个页面都有内容可看）：

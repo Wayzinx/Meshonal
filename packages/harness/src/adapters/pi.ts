@@ -36,7 +36,7 @@ function contentText(value: unknown): string {
 }
 
 async function runPiProcess(bin: string, args: string[], req: HarnessRequest, onJsonLine: (line: string) => void): Promise<ProcessResult> {
-  const transcriptPath = req.env?.TAKT_TRANSCRIPT
+  const transcriptPath = req.env?.MESHONAL_TRANSCRIPT
   if (!transcriptPath || req.signal?.aborted) return runProcess(bin, args, req, { stdin: req.prompt, onJsonLine })
   const redact = createRedactor(collectSecrets(req))
   let transcript: Awaited<ReturnType<typeof open>> | undefined
@@ -50,7 +50,7 @@ async function runPiProcess(bin: string, args: string[], req: HarnessRequest, on
     await mkdir(dirname(transcriptPath), { recursive: true })
     transcript = await open(transcriptPath, 'a')
     // 公共 runner 的 readline 也用于 transcript，会改变 Unicode 分隔符；Pi 单独保存已脱敏的原始 stdout。
-    result = await runProcess(bin, args, { ...req, env: { ...req.env, TAKT_TRANSCRIPT: '' } }, { stdin: req.prompt, onJsonLine })
+    result = await runProcess(bin, args, { ...req, env: { ...req.env, MESHONAL_TRANSCRIPT: '' } }, { stdin: req.prompt, onJsonLine })
     result.transcriptPath = transcriptPath
     if (result.stdout) await transcript.appendFile(result.stdout.endsWith('\n') ? result.stdout : `${result.stdout}\n`, 'utf8')
   } catch (error) { fail(error) } finally {
@@ -231,10 +231,10 @@ export function createPiHarness(options: PiOptions = {}): HarnessAdapter {
           if (!api) return { ok: false, finalText: '', error: 'Pi 不支持此 provider 协议' }
           const key = readProviderApiKey(req)
           if (key.name && !key.value) return { ok: false, finalText: '', error: `Pi 缺少密钥 ${key.name}` }
-          directory = await mkdtemp(join(tmpdir(), 'takt-pi-'))
-          const file = join(directory, 'provider.mjs'), name = `takt-${req.provider.id}`
+          directory = await mkdtemp(join(tmpdir(), 'meshonal-pi-'))
+          const file = join(directory, 'provider.mjs'), name = `meshonal-${req.provider.id}`
           // Pi 官方 resolve-config-value.ts:139-150 使用 ${ENV} 引用；裸变量名会被当作密钥字面量。
-          const config = { baseUrl: req.provider.baseURL, api, apiKey: key.name ? '${' + key.name + '}' : 'takt-no-api-key', headers: req.provider.headers,
+          const config = { baseUrl: req.provider.baseURL, api, apiKey: key.name ? '${' + key.name + '}' : 'meshonal-no-api-key', headers: req.provider.headers,
             models: [{ id: req.model, ...(req.modelConfig?.contextWindow === undefined ? {} : { contextWindow: req.modelConfig.contextWindow }) }] }
           await writeFile(file, `export default function(pi) { pi.registerProvider(${JSON.stringify(name)}, ${JSON.stringify(config)}); }\n`, { mode: 0o600 })
           args.push('-e', file, '--provider', name)

@@ -8,7 +8,7 @@ import { callReadOnly } from './read-only-call.js'
 const roots: string[] = []
 afterEach(async () => { await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true }))) })
 it('评测和归因共用只读修正：每次身份留痕、逐次事件与总用量', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'takt-eval-output-')); roots.push(root)
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-eval-output-')); roots.push(root)
   const stores = await initProject(root)
   const calls: HarnessRequest[] = []
   const harness: HarnessAdapter = { id: 'mock', displayName: 'Mock', capabilities: { resume: true }, available: async () => ({ ok: true }), run: async req => {

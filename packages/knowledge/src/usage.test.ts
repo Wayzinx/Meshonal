@@ -13,7 +13,7 @@ afterEach(async () => {
 })
 it('使用趋势按本地时区分日：北京时间 11-08 凌晨的查询记在 11-08', async () => {
   process.env.TZ = 'Asia/Shanghai'
-  const root = await mkdtemp(join(tmpdir(), 'takt-kb-usage-'))
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-kb-usage-'))
   roots.push(root)
   const stores = await initProject(root)
   await appendQuery(stores, { queryId: 'q', at: '2026-11-07T18:27:47.699Z', text: '退款规则', bases: [{ id: 'docs', version: 1 }],

@@ -4,17 +4,17 @@ import { tmpdir } from 'node:os'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { createWorkspaceSource } from './workspace.js'
 
-let taktDir: string
+let meshonalDir: string
 async function page(path: string, content = '# 退款规则\n\n订单退款在三个工作日到账。') {
-  await mkdir(join(taktDir, path, '..'), { recursive: true })
-  await writeFile(join(taktDir, path), content)
+  await mkdir(join(meshonalDir, path, '..'), { recursive: true })
+  await writeFile(join(meshonalDir, path), content)
 }
 
 beforeEach(async () => {
-  taktDir = await mkdtemp(join(tmpdir(), 'takt-workspace-'))
+  meshonalDir = await mkdtemp(join(tmpdir(), 'meshonal-workspace-'))
 })
 afterEach(async () => {
-  await rm(taktDir, { recursive: true, force: true })
+  await rm(meshonalDir, { recursive: true, force: true })
 })
 
 describe('Workspace 检索', () => {
@@ -36,7 +36,7 @@ describe('Workspace 检索', () => {
       'workspaces/REQ-001/.versions/spec/old.md',
     ])
       await page(path)
-    const source = createWorkspaceSource({ taktDir })
+    const source = createWorkspaceSource({ meshonalDir })
     expect(source.intents).toEqual(['business', 'history'])
     const hits = await source.query({ text: '订单退款到账' })
     expect(hits.map((hit) => hit.ref).sort()).toEqual(included.sort())
@@ -54,7 +54,7 @@ describe('Workspace 检索', () => {
     )
     await page('workspaces/REQ-001/spec/two.md', '# General\n\nRefund only in body.')
     await page('workspaces/REQ-001/spec/three.md', '# Refunding\n\nDetails.')
-    const hits = await createWorkspaceSource({ taktDir }).query({ text: 'refund' })
+    const hits = await createWorkspaceSource({ meshonalDir }).query({ text: 'refund' })
     expect(hits).toHaveLength(1)
     expect(hits[0]).toMatchObject({
       ref: 'REQ-001/spec/one.md',
@@ -66,7 +66,7 @@ describe('Workspace 检索', () => {
   it('scope 按需求或目录边界过滤，limit 生效', async () => {
     for (const ref of ['REQ-001/spec/a.md', 'REQ-001/reports/b.md', 'REQ-0010/spec/c.md'])
       await page(`workspaces/${ref}`)
-    const source = createWorkspaceSource({ taktDir })
+    const source = createWorkspaceSource({ meshonalDir })
     expect(await source.query({ text: '退款', scope: ['REQ-001'] })).toHaveLength(2)
     expect(
       (await source.query({ text: '退款', scope: ['REQ-001/spec'] })).map((hit) => hit.ref),
@@ -74,38 +74,38 @@ describe('Workspace 检索', () => {
     expect(await source.query({ text: '退款', limit: 1 })).toHaveLength(1)
   })
 
-  it('缺 taktDir、workspaces、分类目录均返回 []', async () => {
+  it('缺 meshonalDir、workspaces、分类目录均返回 []', async () => {
     expect(
-      await createWorkspaceSource({ taktDir: join(taktDir, 'missing') }).query({ text: '退款' }),
+      await createWorkspaceSource({ meshonalDir: join(meshonalDir, 'missing') }).query({ text: '退款' }),
     ).toEqual([])
-    expect(await createWorkspaceSource({ taktDir }).query({ text: '退款' })).toEqual([])
-    await mkdir(join(taktDir, 'workspaces', 'REQ-001'), { recursive: true })
-    expect(await createWorkspaceSource({ taktDir }).query({ text: '退款' })).toEqual([])
+    expect(await createWorkspaceSource({ meshonalDir }).query({ text: '退款' })).toEqual([])
+    await mkdir(join(meshonalDir, 'workspaces', 'REQ-001'), { recursive: true })
+    expect(await createWorkspaceSource({ meshonalDir }).query({ text: '退款' })).toEqual([])
   })
 
   it('不跟随需求目录、分类目录、Markdown 文件或分类内目录 symlink', async () => {
     await page('outside/spec/one.md')
-    await mkdir(join(taktDir, 'workspaces', 'REQ-001', 'reports'), { recursive: true })
-    await symlink(join(taktDir, 'outside'), join(taktDir, 'workspaces', 'REQ-linked'))
-    await symlink(join(taktDir, 'outside', 'spec'), join(taktDir, 'workspaces', 'REQ-001', 'spec'))
+    await mkdir(join(meshonalDir, 'workspaces', 'REQ-001', 'reports'), { recursive: true })
+    await symlink(join(meshonalDir, 'outside'), join(meshonalDir, 'workspaces', 'REQ-linked'))
+    await symlink(join(meshonalDir, 'outside', 'spec'), join(meshonalDir, 'workspaces', 'REQ-001', 'spec'))
     await symlink(
-      join(taktDir, 'outside', 'spec'),
-      join(taktDir, 'workspaces', 'REQ-001', 'reports', 'linked'),
+      join(meshonalDir, 'outside', 'spec'),
+      join(meshonalDir, 'workspaces', 'REQ-001', 'reports', 'linked'),
     )
     await symlink(
-      join(taktDir, 'outside', 'spec', 'one.md'),
-      join(taktDir, 'workspaces', 'REQ-001', 'reports', 'linked.md'),
+      join(meshonalDir, 'outside', 'spec', 'one.md'),
+      join(meshonalDir, 'workspaces', 'REQ-001', 'reports', 'linked.md'),
     )
-    expect(await createWorkspaceSource({ taktDir }).query({ text: '退款' })).toEqual([])
+    expect(await createWorkspaceSource({ meshonalDir }).query({ text: '退款' })).toEqual([])
   })
 
-  it('不跟随 taktDir 或 workspaces 根目录 symlink', async () => {
+  it('不跟随 meshonalDir 或 workspaces 根目录 symlink', async () => {
     await page('outside/REQ-001/spec/one.md')
-    await symlink(join(taktDir, 'outside'), join(taktDir, 'workspaces'))
-    expect(await createWorkspaceSource({ taktDir }).query({ text: '退款' })).toEqual([])
-    await symlink(taktDir, join(taktDir, 'linked'))
+    await symlink(join(meshonalDir, 'outside'), join(meshonalDir, 'workspaces'))
+    expect(await createWorkspaceSource({ meshonalDir }).query({ text: '退款' })).toEqual([])
+    await symlink(meshonalDir, join(meshonalDir, 'linked'))
     expect(
-      await createWorkspaceSource({ taktDir: join(taktDir, 'linked') }).query({ text: '退款' }),
+      await createWorkspaceSource({ meshonalDir: join(meshonalDir, 'linked') }).query({ text: '退款' }),
     ).toEqual([])
   })
 
@@ -113,8 +113,8 @@ describe('Workspace 检索', () => {
     '目录 %s 被普通文件占用时抛出带上下文的错误',
     async (path) => {
       await page(path, 'not a directory')
-      await expect(createWorkspaceSource({ taktDir }).query({ text: '退款' })).rejects.toThrow(
-        join(taktDir, path),
+      await expect(createWorkspaceSource({ meshonalDir }).query({ text: '退款' })).rejects.toThrow(
+        join(meshonalDir, path),
       )
     },
   )

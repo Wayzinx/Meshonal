@@ -112,7 +112,7 @@ export class WorkflowConflictError extends Error {
 export type ScorecardBy = NodeScorecard['key']['by']
 
 /**
- * 评测输出快照（.takt/evals/runs/<run>/<case>/<variant>/ 下的文件）。
+ * 评测输出快照（.meshonal/evals/runs/<run>/<case>/<variant>/ 下的文件）。
  * api.ts 还没有对应路由：建议 GET /api/eval/runs/:id/output?case=&variant=（见交付说明的协议变更请求）。
  */
 export interface EvalOutputSnapshot {
@@ -191,7 +191,7 @@ export interface DataSource extends CrudSource, StewardSource, KnowledgeSource, 
   readonly mock: boolean
   /** 绑定到某个空间的数据源（空间内接口固定加该空间前缀，不看当前地址）：Solo 这类全局页按实体所在空间取数（docs/design/28 §2）。 */
   forSpace(spaceId: string): DataSource
-  /** 当前用户（GET /me）：请求头 x-takt-user 指定，缺省为空间第一个 owner。 */
+  /** 当前用户（GET /me）：请求头 x-meshonal-user 指定，缺省为空间第一个 owner。 */
   me(): Promise<Viewer>
   project(): Promise<ProjectOverview>
   requirements(): Promise<RequirementSummary[]>

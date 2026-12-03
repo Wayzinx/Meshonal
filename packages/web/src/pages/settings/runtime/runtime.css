@@ -553,11 +553,11 @@
     animation: rt-reveal var(--dur-slow) var(--ease-out-soft) both;
   }
   .rt-test[aria-busy] svg {
-    animation: spin var(--takt) linear infinite;
+    animation: spin var(--beat) linear infinite;
   }
   /* 刷新模型列表时图标转；减少动效时静止，按钮的 aria-busy 和文字照样说明在刷新 */
   .rt-pm-refresh .spin {
-    animation: spin var(--takt) linear infinite;
+    animation: spin var(--beat) linear infinite;
   }
 }
 @keyframes rt-reveal {

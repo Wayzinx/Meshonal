@@ -21,10 +21,10 @@ afterEach(async () => {
 
 async function setup(enabled: boolean) {
   const admission = (spaceId: string, nodeId: string, token: string) => ({ spaceId, nodeId, harness: 'codex', token })
-  vi.stubEnv('TAKT_TEAM_NODES', enabled ? JSON.stringify([
+  vi.stubEnv('MESHONAL_TEAM_NODES', enabled ? JSON.stringify([
     admission('alpha', 'desktop', FIRST), admission('alpha', 'other', SECOND), admission('beta', 'desktop', THIRD),
   ]) : undefined)
-  root = await mkdtemp(join(tmpdir(), 'takt-team-hub-'))
+  root = await mkdtemp(join(tmpdir(), 'meshonal-team-hub-'))
   const alpha = await initProject(join(root, 'alpha'))
   const beta = await initProject(join(root, 'beta'))
   server = await createServer({ spacesDir: root, port: 0 })
@@ -40,7 +40,7 @@ function request(action: string, input: object, auth = { space: 'alpha', node: '
 
 it('默认关闭 Worker API 且不会从人类请求头推导准入', async () => {
   const { alpha } = await setup(false)
-  const response = await request('poll', { poll: 1 }, undefined, { 'x-takt-user': 'alice' })
+  const response = await request('poll', { poll: 1 }, undefined, { 'x-meshonal-user': 'alice' })
   expect(response.status).toBe(404)
   expect(await teamNodes(alpha)).toEqual([])
   await expect(enqueueTeamJob(alpha, newJob)).rejects.toMatchObject({ status: 409 })
@@ -107,7 +107,7 @@ it('轮询与完成可重放，互斥认领、续租、持久结果，过期任�
   ])
   expect((await request('finish', { ...outcome, id: lost.id, claimId: lost.claimId })).status).toBe(409)
   expect((await (await request('poll', { session: 'instance-b', poll: 1 })).json()).job.id).toBe('next')
-  const state = await readFile(join(alpha.taktDir, 'runs', '.team-hub', 'state.json'), 'utf8')
+  const state = await readFile(join(alpha.meshonalDir, 'runs', '.team-hub', 'state.json'), 'utf8')
   expect(await alpha.runs.list()).toEqual([])
   expect(state).not.toContain(FIRST)
   expect(state).toContain(newJob.actorId)

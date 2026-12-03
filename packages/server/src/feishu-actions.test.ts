@@ -36,10 +36,10 @@ function buttons(message: FeishuMessage) {
 }
 
 async function fixture(workflows: 'blank' | 'standard' = 'blank') {
-  const root = await mkdtemp(join(tmpdir(), 'takt-feishu-actions-'))
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-feishu-actions-'))
   cleanups.push(() => rm(root, { recursive: true, force: true }))
   const seed = await initSpace(join(root, 'alpha'), workflows)
-  const setMembers = (list: SpaceMember[]) => writeFile(join(seed.projectDir, 'takt.config.json'), JSON.stringify({ ...seed.config, members: list }))
+  const setMembers = (list: SpaceMember[]) => writeFile(join(seed.projectDir, 'meshonal.config.json'), JSON.stringify({ ...seed.config, members: list }))
   await setMembers(members)
   const stores = await openProject(seed.projectDir)
   const startRun = vi.fn<NonNullable<CommandHandlers['startRun']>>().mockImplementation(async ({ workflowId, requirementId }) => {
@@ -52,7 +52,7 @@ async function fixture(workflows: 'blank' | 'standard' = 'blank') {
   const ctx: FeishuActionContext = { bindingRevision: revision, publicBaseUrl: base, options: {
     getCommands: live => projectCommands(live, { startRun, answerAttention: answer }),
   } }
-  return { root, stores, setMembers, startRun, answer, ctx, room: teamRoomStore(stores.taktDir),
+  return { root, stores, setMembers, startRun, answer, ctx, room: teamRoomStore(stores.meshonalDir),
     handle: (member: string, event: FeishuEvent, override: Partial<FeishuActionContext> = {}) => handleFeishuEvent(stores, member, event, { ...ctx, ...override }) }
 }
 
@@ -61,7 +61,7 @@ it('普通群消息和 Web 共用同一会话；回放返回原管家答复且�
   const server = await createServer({ spacesDir: root, port: 0 })
   cleanups.push(() => server.close())
   const web = (input?: object) => fetch(`${server.url}/api/s/alpha/space/team${input ? '/messages' : ''}`, {
-    method: input ? 'POST' : 'GET', headers: { 'content-type': 'application/json', 'x-takt-user': 'alice' }, body: input ? JSON.stringify(input) : undefined,
+    method: input ? 'POST' : 'GET', headers: { 'content-type': 'application/json', 'x-meshonal-user': 'alice' }, body: input ? JSON.stringify(input) : undefined,
   })
   expect((await web({ requestId: 'web-1', mode: 'chat', text: 'Web 先讨论验收目标' })).status).toBe(200)
   const event = message('im-1', '@管家   继续讨论验收')
@@ -111,7 +111,7 @@ it('每次确认重读成员角色并核对群、空间、绑定；移除工作�
   const choice = buttons(card).find(button => button.value?.token && button.text.content.includes('轻量'))!.value!
   const gesture = action('confirm', choice)
   const beta = await initSpace(join(root, 'beta'), 'blank')
-  await writeFile(join(beta.projectDir, 'takt.config.json'), JSON.stringify({ ...beta.config, members }))
+  await writeFile(join(beta.projectDir, 'meshonal.config.json'), JSON.stringify({ ...beta.config, members }))
   expect(responseText(await handleFeishuEvent(beta, 'alice', gesture, ctx))).toContain('无效')
   expect(responseText(await handle('alice', action('confirm', choice, 'other-chat')))).toContain('无效')
   expect(responseText(await handle('alice', gesture, { bindingRevision: 'new-binding' }))).toContain('无效')
@@ -156,7 +156,7 @@ it('待办卡和通知卡共用实际审批及审计；自由回答跳 Web，跨
     { actor: { type: 'human', id: 'bob' }, reason: '飞书群人工处理待办' })
   expect((await stores.attention.list()).find(item => item.requestId === approval.requestId)).toMatchObject({ decision: 'approve', answeredBy: { type: 'human', id: 'bob' } })
   expect(await feishuAttentionCard(stores, revision, base, approval.requestId)).toBeUndefined()
-  const audit = await readFile(join(stores.taktDir, 'space-events.jsonl'), 'utf8')
+  const audit = await readFile(join(stores.meshonalDir, 'space-events.jsonl'), 'utf8')
   expect(audit).toContain('attention.answer')
   expect((await room.messages()).map(({ author, runId }) => ({ author, runId }))).toEqual([{ author: 'bob' }, { author: 'steward', runId: approval.runId }])
 })
@@ -181,7 +181,7 @@ it('流程提交落盘后即使回复回执未完成，也只恢复运行链接�
   const card = await handle('alice', message('draft', '建需求 恢复测试'))
   const choices = buttons(card).flatMap(button => button.value ? [button.value] : [])
   await handle('alice', action('first', choices[0]!))
-  const roomFile = join(stores.taktDir, 'chat', '.team-room.json')
+  const roomFile = join(stores.meshonalDir, 'chat', '.team-room.json')
   const persisted = JSON.parse(await readFile(roomFile, 'utf8')) as {
     receipts: Record<string, { id: string; finished?: boolean }>; messages: Awaited<ReturnType<typeof room.messages>>
   }

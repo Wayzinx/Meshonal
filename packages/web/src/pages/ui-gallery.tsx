@@ -4,7 +4,7 @@ import type { NodeStatus } from '@meshonal/core'
 import { AgentMark, markOf } from '../components/agent-mark'
 import { BeeGlyph, LeadMark, StewardMark } from '../components/identity'
 import { useCrumbs } from '../components/layout'
-import { TaktRuler } from '../components/takt'
+import { MeshonalRuler } from '../components/meshonal'
 import { Avatar, AvatarStack, Chip, EmptyState, ErrorState, Kbd, PageHeader, Segmented, SkeletonRows, StatusBadge, StatusDot, Switch, Tabs, TagInput, ToggleChips } from '../components/ui'
 import { NODE_STATUS, type Tone } from '../lib/status'
 import './ui-gallery.css'
@@ -235,13 +235,13 @@ export function UiGalleryPage() {
         </div>
       </Section>
 
-      <Section id="loading" title="加载" rule="内容加载用骨架屏（Skeleton*），120ms 后才出现；节拍尺（TaktRuler）只表示“正在进行”，不当装饰。">
+      <Section id="loading" title="加载" rule="内容加载用骨架屏（Skeleton*），120ms 后才出现；节拍尺（MeshonalRuler）只表示“正在进行”，不当装饰。">
         <div className="uig-grid">
           <div className="uig-card uig-pad">
             <SkeletonRows rows={3} />
           </div>
           <div className="uig-card uig-pad">
-            <TaktRuler ticks={9} running />
+            <MeshonalRuler ticks={9} running />
           </div>
         </div>
       </Section>

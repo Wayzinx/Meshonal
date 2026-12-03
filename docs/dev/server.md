@@ -14,7 +14,7 @@
   - `/api/project`、`/api/requirements`：RequirementSummary 的 stages 来自该需求最新一次运行（`runs.list({requirementId})` 按 startedAt 取最新）的 `stageProgress`；没有运行时阶段全部 todo（阶段定义来自那次运行的 workflow 快照；没有运行就返回空数组）。
   - `/api/runs/:runId`：RunDetail，graph 用 `buildRunGraph`。
   - `/api/runs/:runId/nodes/:nodeId`：NodeDetail。nodeId 里有 `/`，前端会做 encodeURIComponent，这里要 decode。prompt 从该节点的 `context.assembled` 事件 / harness 事件里取不到时，用快照里的静态 prompt。verdicts 来自 judge.verdict 事件；gate 来自 gate.result 事件；events 为该节点的全部事件。
-  - `PUT /api/requirements/:id/artifact`：`writeArtifact`（author = `{type:'human', id: 请求头 x-takt-user 或 'web'}`，reason 必填，缺了 400），然后对该需求所有运行调用 stale 传播。引擎实例不在 server 进程里，所以 stale 传播由你在 server 里实现一个只读状态的版本：遍历运行的 state.json，NodeState.inputs 引用了该 path 的节点及其下游标 stale，写回 state.json 并追加 `node.stale` 事件；返回 staleNodes。
+  - `PUT /api/requirements/:id/artifact`：`writeArtifact`（author = `{type:'human', id: 请求头 x-meshonal-user 或 'web'}`，reason 必填，缺了 400），然后对该需求所有运行调用 stale 传播。引擎实例不在 server 进程里，所以 stale 传播由你在 server 里实现一个只读状态的版本：遍历运行的 state.json，NodeState.inputs 引用了该 path 的节点及其下游标 stale，写回 state.json 并追加 `node.stale` 事件；返回 staleNodes。
   - `/api/runs/:runId/stream`：SSE（`text/event-stream`），先推 `?after=` 之后的历史事件，再用 `events.subscribe` 推新事件；每 15 秒发注释行保活；连接关闭时取消订阅。
   - `POST /api/attention/:requestId`：调用 `attention.answer`，然后调用 `onAnswer?.(item)`（CLI 用它触发 resume）。
 - `webDir` 存在时托管静态文件，未知路径回退 `index.html`（SPA）；`/api/*` 优先。

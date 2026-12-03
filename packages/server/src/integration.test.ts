@@ -10,7 +10,7 @@ const roots: string[] = []
 const servers: RunningServer[] = []
 afterEach(async () => { await Promise.all(servers.splice(0).map((server) => server.close())); await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true }))) })
 async function fixture() {
-  const root = await mkdtemp(join(tmpdir(), 'takt-server-m2b-')); roots.push(root)
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-server-m2b-')); roots.push(root)
   const stores = await initProject(root)
   await symlink(resolve('node_modules'), join(root, 'node_modules'), 'dir')
   await writeFile(join(root, 'package.json'), '{"type":"module"}')
@@ -36,16 +36,16 @@ it('仓库 PATCH 的 null 删除可选字段，省略字段保留，必填字段
   expect((await request(server, '/api/space/repos', 'POST', binding)).status).toBe(200)
   const patch = '/api/space/repos/app'
   expect((await request(server, patch, 'PATCH', { bootstrap: null, reason: '清空引导' })).status).toBe(200)
-  let saved = JSON.parse(await readFile(join(root, 'takt.config.json'), 'utf8')).repos[0]
+  let saved = JSON.parse(await readFile(join(root, 'meshonal.config.json'), 'utf8')).repos[0]
   expect(saved).not.toHaveProperty('bootstrap')
   expect(saved).toMatchObject({ url: binding.url, purpose: 'app', description: '应用', share: ['node_modules'] })
   expect((await request(server, patch, 'PATCH', { url: null, purpose: null, description: null, share: null, reason: '清空可选字段' })).status).toBe(200)
-  saved = JSON.parse(await readFile(join(root, 'takt.config.json'), 'utf8')).repos[0]
+  saved = JSON.parse(await readFile(join(root, 'meshonal.config.json'), 'utf8')).repos[0]
   expect(saved).toEqual({ id: 'app', path: 'app', defaultBranch: 'main' })
   expect((await request(server, '/api/space')).data.repos[0]).toMatchObject(saved)
   expect((await request(server, patch, 'PATCH', { path: null, reason: '必填字段' })).status).toBe(400)
   expect((await request(server, patch, 'PATCH', { bootstrap: '', reason: '空字符串' })).status).toBe(400)
-  expect(JSON.parse(await readFile(join(root, 'takt.config.json'), 'utf8')).repos[0]).toEqual(saved)
+  expect(JSON.parse(await readFile(join(root, 'meshonal.config.json'), 'utf8')).repos[0]).toEqual(saved)
 })
 
 it('空间资产读写、成员、仓库同步必须带原因，并复用 EventStore 验证空间哈希链', async () => {
@@ -54,14 +54,14 @@ it('空间资产读写、成员、仓库同步必须带原因，并复用 EventS
   expect((await request(server, '/api/spaces')).data).toHaveLength(1)
   expect((await request(server, '/api/space')).data.workflows[0].id).toBe('test')
   expect((await request(server, '/api/space/members', 'PUT', { members: [] })).status).toBe(400)
-  expect((await request(server, '/api/space/members', 'PUT', [{ id: 'bob', name: 'Bob', role: 'maintainer' }, { id: 'alice', name: 'Alice', role: 'owner' }], { 'x-takt-reason': 'team update', 'x-takt-user': 'alice' })).data.members[0].id).toBe('bob')
+  expect((await request(server, '/api/space/members', 'PUT', [{ id: 'bob', name: 'Bob', role: 'maintainer' }, { id: 'alice', name: 'Alice', role: 'owner' }], { 'x-meshonal-reason': 'team update', 'x-meshonal-user': 'alice' })).data.members[0].id).toBe('bob')
   expect((await request(server, '/api/space/members', 'PUT', { members: [{ id: 'a', name: 'A', role: 'root' }], reason: '错误成员' })).status).toBe(400)
   for (const kind of ['skill', 'agent']) {
     const path = `/api/space/files?kind=${kind}&name=demo`
     expect((await request(server, path)).status).toBe(404)
     expect((await request(server, path, 'PUT', { content: 'body' })).status).toBe(400)
     const content = kind === 'skill' ? '---\nname: demo\ndescription: 示例\n---\n技能' : '---\nharness: mock\n---\n角色'
-    expect((await request(server, path, 'PUT', { content, reason: '增加资产' }, { 'x-takt-user': 'alice' })).data.content).toBe(content)
+    expect((await request(server, path, 'PUT', { content, reason: '增加资产' }, { 'x-meshonal-user': 'alice' })).data.content).toBe(content)
     expect((await request(server, path)).data.content).toBe(content)
   }
   expect((await request(server, '/api/space')).data.skills[0].name).toBe('demo')
@@ -79,7 +79,7 @@ it('空间资产读写、成员、仓库同步必须带原因，并复用 EventS
   expect((await request(server, '/api/space/repos/app/sync', 'POST', { reason: '同步' })).data.head).toMatch(/^[a-f0-9]{40}$/)
   expect((await request(server, '/api/space/repos/missing/sync', 'POST', { reason: '同步' })).status).toBe(404)
   const scratch = join(root, 'audit-copy/runs/space'); await mkdir(scratch, { recursive: true })
-  await copyFile(join(stores.taktDir, 'space-events.jsonl'), join(scratch, 'events.jsonl'))
+  await copyFile(join(stores.meshonalDir, 'space-events.jsonl'), join(scratch, 'events.jsonl'))
   const events = new FsEventStore(join(root, 'audit-copy'))
   expect(await events.verify('space')).toEqual({ ok: true })
   const log = await events.read('space')
@@ -96,7 +96,7 @@ it('workflow 的全部读写、冲突、布局、修订、回滚与 SSE 路由�
   const stream = await fetch(server.url + '/api/workflows/test/stream', { signal: abort.signal })
   const reader = stream.body!.getReader()
   const pending = chunk(reader)
-  const second = await request(server, '/api/workflows/test', 'PATCH', { baseRev: first.rev, edits: [{ op: 'setMeta', key: 'title', value: '改名' }], reason: '调整标题' }, { 'x-takt-user': 'editor' })
+  const second = await request(server, '/api/workflows/test', 'PATCH', { baseRev: first.rev, edits: [{ op: 'setMeta', key: 'title', value: '改名' }], reason: '调整标题' }, { 'x-meshonal-user': 'editor' })
   expect(second.status).toBe(200)
   expect(JSON.parse((await pending).split('data: ')[1]!.trim()).revision.author).toEqual({ type: 'human', id: 'editor' })
   abort.abort()
@@ -125,7 +125,7 @@ it('群聊成员、消息回放和实时 SSE，@lead 只调用注入点且失败
   const base = `/api/requirements/${req.id}`
   expect((await request(server, base + '/room')).data.members.some((member: { id: string }) => member.id === 'lead')).toBe(true)
   expect((await request(server, base + '/room/members', 'POST', [{ id: 'bob', kind: 'human', name: 'Bob' }])).data.members.some((member: { id: string }) => member.id === 'bob')).toBe(true)
-  const msg = await request(server, base + '/chat', 'POST', { text: '@lead 状态如何' }, { 'x-takt-user': 'alice' })
+  const msg = await request(server, base + '/chat', 'POST', { text: '@lead 状态如何' }, { 'x-meshonal-user': 'alice' })
   expect(msg.data.mentions).toEqual(['lead'])
   const abort = new AbortController()
   const res = await fetch(server.url + base + '/chat/stream', { signal: abort.signal, headers: { 'last-event-id': String(msg.data.seq - 1) } })
@@ -144,8 +144,8 @@ it('群聊成员、消息回放和实时 SSE，@lead 只调用注入点且失败
   expect((await request(server, '/api/requirements/missing/chat')).status).toBe(404)
   // 只有 id 的真人成员（建群时 name 填的是 id）读取时按空间成员表补显示名
   await request(server, base + '/room/members', 'POST', [{ id: 'carol', kind: 'human', name: 'carol' }])
-  expect((await request(server, '/api/space/members', 'PUT', [{ id: 'carol', name: '卡罗尔', role: 'owner' }], { 'x-takt-reason': 'add member name' })).status).toBe(200)
-  expect((await request(server, base + '/room', 'GET', undefined, { 'x-takt-user': 'carol' })).data.members.find((member: { id: string }) => member.id === 'carol').name).toBe('卡罗尔')
+  expect((await request(server, '/api/space/members', 'PUT', [{ id: 'carol', name: '卡罗尔', role: 'owner' }], { 'x-meshonal-reason': 'add member name' })).status).toBe(200)
+  expect((await request(server, base + '/room', 'GET', undefined, { 'x-meshonal-user': 'carol' })).data.members.find((member: { id: string }) => member.id === 'carol').name).toBe('卡罗尔')
 })
 
 it('Lead 已报告回合失败时不再追加重复回调错误，未报告的错误保留兜底', async () => {
@@ -188,7 +188,7 @@ it('评审列表和 NodeDetail.review 返回实际轮次；临时任务摘要从
 
 it('多空间前缀隔离数据、回调与默认空间，并拒绝重复空间 ID', async () => {
   const a = await fixture(); const b = await fixture()
-  const parent = await mkdtemp(join(tmpdir(), 'takt-spaces-')); roots.push(parent)
+  const parent = await mkdtemp(join(tmpdir(), 'meshonal-spaces-')); roots.push(parent)
   const { cp } = await import('node:fs/promises')
   for (const [name, fixture] of [['hello-delivery', a], ['standard-delivery', b]] as const) await cp(fixture.root, join(parent, name), { recursive: true, filter: (file) => !file.endsWith('node_modules') })
   const calls: string[] = []
@@ -201,7 +201,7 @@ it('多空间前缀隔离数据、回调与默认空间，并拒绝重复空间 
   expect(calls).toEqual([join(parent, 'standard-delivery')])
   expect((await request(server, '/api/s/missing/space')).status).toBe(404)
   for (const name of ['hello-delivery', 'standard-delivery']) {
-    const file = join(parent, name, 'takt.config.json')
+    const file = join(parent, name, 'meshonal.config.json')
     const config = JSON.parse(await readFile(file, 'utf8')); config.space = { id: 'duplicate' }; await writeFile(file, JSON.stringify(config))
   }
   const duplicateServer = await createServer({ spacesDir: parent, port: 0 })

@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "updatedAt": "2026-12-03T10:29:43.720Z",
+  "entries": {
+    "mock||": {
+      "key": "mock||",
+      "harness": "mock",
+      "state": "closed",
+      "consecutiveFailures": 0,
+      "totalFailures": 0,
+      "totalSuccesses": 15,
+      "tripCount": 0,
+      "totalDurationMs": 1732,
+      "lastSuccessAt": "2026-12-03T10:29:43.720Z"
+    }
+  }
+}

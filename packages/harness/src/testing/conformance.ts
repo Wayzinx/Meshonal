@@ -83,7 +83,7 @@ function request(dir: string, fixture?: ConformanceFixture<unknown>): HarnessReq
 }
 
 async function inTemp<T>(run: (dir: string) => Promise<T>): Promise<T> {
-  const dir = await mkdtemp(join(tmpdir(), 'takt-conformance-'))
+  const dir = await mkdtemp(join(tmpdir(), 'meshonal-conformance-'))
   try { return await run(dir) } finally { await rm(dir, { recursive: true, force: true }) }
 }
 

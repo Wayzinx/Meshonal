@@ -83,8 +83,8 @@ export function enrichModel(model: CatalogModel, provider: ProviderConfig, provi
   return reasoningDefaults({ ...metadata, ...own, label: own.label ?? metadata.label ?? model.id })
 }
 
-export function createModelsDev(taktDir: string, fetcher: typeof fetch, now?: () => number) {
-  const cache = new ModelCache<ModelsDevData>(join(taktDir, 'cache/models-dev.json'), valid, now)
+export function createModelsDev(meshonalDir: string, fetcher: typeof fetch, now?: () => number) {
+  const cache = new ModelCache<ModelsDevData>(join(meshonalDir, 'cache/models-dev.json'), valid, now)
   return () => cache.get('models.dev/v1', () => modelDeadline(async signal => {
     const response = await fetcher('https://models.dev/api.json', { signal, redirect: 'manual' })
     if (!response.ok) { await response.body?.cancel(); throw new Error('元数据不可用') }

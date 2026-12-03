@@ -2,7 +2,7 @@ import { processBridge } from '../bridge.js'
 import { loadRuntimeProfiles } from '../runtime-profiles.js'
 import { access } from 'node:fs/promises'
 import { createRemoteHarnessResolver, discoverSpaces, createServer, spaceId, type LeadMention, type ServerOptions } from '@meshonal/server'
-import { createGoalDriver, learnFromRun, resetHarnessCircuit, resumeInBackground, RuntimeConfigError, validateHarnessSelector, type AttentionItem, type ProjectStores, type TaktConfig } from '@meshonal/core'
+import { createGoalDriver, learnFromRun, resetHarnessCircuit, resumeInBackground, RuntimeConfigError, validateHarnessSelector, type AttentionItem, type ProjectStores, type MeshonalConfig } from '@meshonal/core'
 import { createHarnesses } from '@meshonal/harness'
 import { createPrinter } from '../output.js'
 import { engineDependencies, loadRuntime, webDir, type ProjectContext } from '../project.js'
@@ -55,7 +55,7 @@ export function liveRuntime(initial: ProjectContext) {
     providers: liveView(() => read().providers),
   })
   const context = wrap(() => current)
-  function syncNonRuntime(config: TaktConfig) {
+  function syncNonRuntime(config: MeshonalConfig) {
     const old = current.stores.config
     current = { ...current, stores: { ...current.stores, config: { ...config,
       providers: old.providers, models: old.models, roles: old.roles, harnesses: old.harnesses, harnessOverrides: old.harnessOverrides,
@@ -63,7 +63,7 @@ export function liveRuntime(initial: ProjectContext) {
       steward: { ...config.steward, harness: old.steward?.harness }, lessons: { ...config.lessons, learner: old.lessons?.learner },
     } } }
   }
-  function prepare(config: TaktConfig) {
+  function prepare(config: MeshonalConfig) {
     const normalized = normalizeConfig(config)
     const providers = runtimeProviders(normalized, initial.plugins.providers)
     const harnesses = createHarnesses({ config: normalized, projectDir: initial.stores.projectDir, providers, mockScript: initial.mockScript })
@@ -88,7 +88,7 @@ export function liveRuntime(initial: ProjectContext) {
 
 export async function createLiveProject(initial: ProjectContext,
   onPresence: Parameters<typeof createProjectLead>[1], invalidate: (projectDir: string) => void,
-  allowlist = goalDriveAllowlist(process.env.TAKT_GOAL_DRIVE_ALLOWLIST)) {
+  allowlist = goalDriveAllowlist(process.env.MESHONAL_GOAL_DRIVE_ALLOWLIST)) {
   const runtime = liveRuntime(initial)
   const { context } = runtime
   validateRuntime(context, console.warn)
@@ -136,7 +136,7 @@ export async function createLiveProject(initial: ProjectContext,
       await runtime.refreshProfiles()
       return lead.commands
     },
-    async prepareRuntime(config: TaktConfig) {
+    async prepareRuntime(config: MeshonalConfig) {
       try {
         const prepared = runtime.prepare(config)
         const nextLead = await createProjectLead(prepared.context, onPresence, { onBeforeAttention: handleRetiredAttention, onAttentionHandled, onRunSettled })
@@ -146,7 +146,7 @@ export async function createLiveProject(initial: ProjectContext,
           lead = nextLead
           driver.wake()
           invalidate(context.stores.projectDir)
-          void resetHarnessCircuit(context.stores.taktDir).catch(() => undefined)
+          void resetHarnessCircuit(context.stores.meshonalDir).catch(() => undefined)
           retiredLeads.add(old)
           const draining = old.drain().catch(error => { console.warn(redactConfigError(config, error)) }).finally(() => { retired.delete(draining); retiredLeads.delete(old) })
           retired.add(draining)
@@ -163,7 +163,7 @@ export async function createLiveProject(initial: ProjectContext,
 export function liveProjects(initial: ProjectContext[],
   onPresence: (dir: string, id: string, presence: import('@meshonal/core').LeadPresence) => void,
   invalidate: (dir: string) => void) {
-  const allowlist = goalDriveAllowlist(process.env.TAKT_GOAL_DRIVE_ALLOWLIST)
+  const allowlist = goalDriveAllowlist(process.env.MESHONAL_GOAL_DRIVE_ALLOWLIST)
   const runtimes = new Map<string, Awaited<ReturnType<typeof createLiveProject>>>()
   const loading = new Map<string, Promise<Awaited<ReturnType<typeof createLiveProject>>>>()
   const seeds = new Map(initial.map(context => [context.stores.projectDir, context]))
@@ -251,7 +251,7 @@ export async function runServe(options: ServeOptions): Promise<void> {
   try { server = await createServer(serverOptions) }
   catch (error) { await projects.close(); throw error }
   if (options.json) printer.data({ url: server.url, projectDir })
-  else printer.text(`${printer.colors.green('✔')} takt 已启动：${server.url}  ${printer.colors.dim(projectDir)}`)
+  else printer.text(`${printer.colors.green('✔')} meshonal 已启动：${server.url}  ${printer.colors.dim(projectDir)}`)
   // serve 常驻：等待进程信号，收到后关闭。
   await new Promise<void>((resolve) => {
     const stop = () => {

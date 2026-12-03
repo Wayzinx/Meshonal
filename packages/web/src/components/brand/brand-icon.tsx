@@ -29,7 +29,7 @@ const HOSTS: Array<[RegExp, string]> = [
 ]
 
 export function harnessIconKey(h: { id: string; icon?: string; preset?: string }): string | undefined {
-  if (h.icon === 'takt' || h.id === 'native') return 'takt'
+  if (h.icon === 'meshonal' || h.id === 'native') return 'meshonal'
   // claude-code.max 这类账号变体跟着本体用同一个图标
   const base = h.id.replace(/\.[^.]+$/, '')
   return [h.icon, h.preset && HARNESS[h.preset], HARNESS[h.id], HARNESS[base], HARNESS[base.replace(/-(acp|cli)$/, '')]].find((k): k is string => Boolean(k && ICONS[k]))
@@ -45,7 +45,7 @@ export function BrandIcon({ k, label, size = 16, className, style }: { k?: strin
   const svg = k ? ICONS[k] : undefined
   const css = { '--brand-size': `${size}px`, ...style } as CSSProperties
   // Meshonal 自己（直连 API 的内置 harness）用应用标识
-  if (k === 'takt') return <span className={['brand-icon', className].filter(Boolean).join(' ')} style={css} aria-hidden><Bee size={size} logo still label="Meshonal" /></span>
+  if (k === 'meshonal') return <span className={['brand-icon', className].filter(Boolean).join(' ')} style={css} aria-hidden><Bee size={size} logo still label="Meshonal" /></span>
   if (!svg) {
     return (
       <span className={['brand-icon', 'is-fallback', className].filter(Boolean).join(' ')} style={css} aria-hidden>

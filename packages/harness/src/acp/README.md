@@ -4,7 +4,7 @@
 
 1. 已实现 ACP v1 stdio JSON-RPC 双向请求、通知、响应、initialize → session/new → session/prompt。协议版本为离线规范的 1；fs 读写 true、terminal false。MCP 当前为空数组，原因见协议变更请求。
 2. 助手消息、工具 start/end、callId、实测 durationMs、工具动词与 stopReason 已映射。思考、计划、上下文占用及成本、压缩按 ID 合并后的状态通过 `[ACP ...]` system 消息保留。没有把上下文占用冒充输入 token，也没有编造压缩前后 token 数。
-3. 权限仅选 allow_once；reject、只读写操作、未知目标、越界路径拒绝。每次权限请求（含错误会话、无效请求）留审计消息。文件访问只允许 cwd 与引擎传入的 env.TAKT_WORKSPACE；复用 ToolPaths 校验真实路径、防穿越和符号链接逃逸，写入拒绝硬链接，最后一段使用 O_NOFOLLOW。未知方法返回 -32601。
+3. 权限仅选 allow_once；reject、只读写操作、未知目标、越界路径拒绝。每次权限请求（含错误会话、无效请求）留审计消息。文件访问只允许 cwd 与引擎传入的 env.MESHONAL_WORKSPACE；复用 ToolPaths 校验真实路径、防穿越和符号链接逃逸，写入拒绝硬链接，最后一段使用 O_NOFOLLOW。未知方法返回 -32601。
 4. 按声明使用 session/resume 或 session/load；load 的历史仅记 replay，不混入本轮最终答案。模型/effort 只设置 session config options 暴露的候选值，以服务端回读确认 applied，并只上报真实 currentValue。取消先通知 session/cancel，等待 prompt 结束，超时回收独立进程组；覆盖进程崩溃、协议错误、握手超时。
 5. available 只做 initialize，不发 prompt；同批探测合并，成功与失败缓存 30 秒。detail 包含 agent 名称、版本、协议及原始声明。resume 按声明，工具事件/两拍按实际观察，模型/effort 按会话选项。无法兑现结构化映射的 usage/cost/compactionEvents 保持 false；mcp/readOnly/sandbox 同样不冒报。
 6. 导出 ACP_PRESETS（gemini、claude、codex、opencode、qwen、kimi、goose、copilot）。command 优先于 preset。npm 预设固定核对版本，使用 npx --no-install，探测不会自动安装依赖。
@@ -30,7 +30,7 @@
 
 ## 协议变更请求（未修改协议文件）
 
-1. `HarnessRequest` 增加有类型的 `mcpServers`，使知识层能显式提供 MCP；当前不存在该入口，不能从 prompt 猜服务器。公共存放区暂复用已有 TAKT_WORKSPACE，可后续补显式 workspaceDir。
+1. `HarnessRequest` 增加有类型的 `mcpServers`，使知识层能显式提供 MCP；当前不存在该入口，不能从 prompt 猜服务器。公共存放区暂复用已有 MESHONAL_WORKSPACE，可后续补显式 workspaceDir。
 2. `HarnessEvent.message` 增加思考标记，或新增独立 thought 事件；增加 plan 事件（完整 entries 替换语义）。现有 role 仅 assistant/user/system，不能表达计划与思考类型。
 3. 增加上下文用量事件 `{ used, size, cost?: { amount, currency } }`，与输入/输出 token 记账分开。ACP UsageUpdate 不提供 inputTokens/outputTokens，而现有 Usage 两项都必填；不能把 used 当输入量，也不能用 0 代替未知。
 4. 增加按 compactionId 更新的压缩事件（status、summary/error 的缺省/清空/替换语义），或使 CompactionRecord 的 trigger/beforeTokens/afterTokens/dropped 可缺省并补 ID/status。ACP 不提供这些现有必填字段，当前无法诚实生成 compacted。

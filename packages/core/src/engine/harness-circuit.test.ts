@@ -14,7 +14,7 @@ const roots: string[] = []
 afterEach(async () => { await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true }))) })
 
 it('认证失败首错即熔断，同一次运行后续节点直接跳过失效主 harness', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'takt-circuit-'))
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-circuit-'))
   roots.push(root)
   const stores = await initProject(root)
   const requirementId = (await stores.workspaces.createRequirement({ title: '熔断测试' })).id
@@ -48,11 +48,11 @@ it('认证失败首错即熔断，同一次运行后续节点直接跳过失效�
   expect(state.status).toBe('succeeded')
   // n1 尝试 claude-code 失败后切 codex；n2、n3 直接熔断跳过 claude-code
   expect(calls).toEqual(['claude-code', 'codex', 'codex', 'codex'])
-  const health = await listHarnessHealth(stores.taktDir)
+  const health = await listHarnessHealth(stores.meshonalDir)
   expect(health.find((h) => h.harness === 'claude-code')?.state).toBe('open')
   expect(health.find((h) => h.harness === 'codex')?.totalSuccesses).toBe(3)
-  await resetHarnessCircuit(stores.taktDir, 'claude-code')
-  const afterReset = await listHarnessHealth(stores.taktDir)
+  await resetHarnessCircuit(stores.meshonalDir, 'claude-code')
+  const afterReset = await listHarnessHealth(stores.meshonalDir)
   expect(afterReset.find((h) => h.harness === 'claude-code')).toBeUndefined()
 })
 
@@ -63,22 +63,22 @@ it('识别 Incomplete Codex stream 与 Provider 协议不匹配为环境错误',
   expect(harnessEnvFailure('harness codex 不支持 provider 协议 openai-chat（local-gpt）')).toBe('Provider 配置或服务不可用')
 })
 
-it('WriteGuard 豁免 .takt/cache、.takt/goals、.takt/channels 平台元数据', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'takt-guard-meta-'))
+it('WriteGuard 豁免 .meshonal/cache、.meshonal/goals、.meshonal/channels 平台元数据', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-guard-meta-'))
   roots.push(root)
-  await mkdir(join(root, '.takt/cache'), { recursive: true })
-  await mkdir(join(root, '.takt/goals'), { recursive: true })
-  await mkdir(join(root, '.takt/channels/feishu'), { recursive: true })
+  await mkdir(join(root, '.meshonal/cache'), { recursive: true })
+  await mkdir(join(root, '.meshonal/goals'), { recursive: true })
+  await mkdir(join(root, '.meshonal/channels/feishu'), { recursive: true })
   const guard = new WriteGuard(root)
   const finish = await guard.begin({ profile: [] })
-  await writeFile(join(root, '.takt/cache/models-dev.json'), '{"ok":true}')
-  await writeFile(join(root, '.takt/goals/REQ-1.drive.json'), '{"enabled":true}')
-  await writeFile(join(root, '.takt/channels/feishu/deliveries.json'), '[]')
+  await writeFile(join(root, '.meshonal/cache/models-dev.json'), '{"ok":true}')
+  await writeFile(join(root, '.meshonal/goals/REQ-1.drive.json'), '{"enabled":true}')
+  await writeFile(join(root, '.meshonal/channels/feishu/deliveries.json'), '[]')
   expect((await finish()).paths).toEqual([])
 })
 
 it('review 节点声明 Markdown 评审报告时同步落盘，不再因缺少必需产物卡死', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'takt-review-md-'))
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-review-md-'))
   roots.push(root)
   const stores = await initProject(root)
   const requirementId = (await stores.workspaces.createRequirement({ title: '评审报告' })).id
@@ -106,26 +106,26 @@ it('review 节点声明 Markdown 评审报告时同步落盘，不再因缺少�
 })
 
 it('厂商给了恢复时间：首错即熔断到恢复时间加宽限，不受 60 分钟上限；成功后清掉', async () => {
-  const taktDir = await mkdtemp(join(tmpdir(), 'takt-circuit-reset-'))
-  roots.push(taktDir)
+  const meshonalDir = await mkdtemp(join(tmpdir(), 'meshonal-circuit-reset-'))
+  roots.push(meshonalDir)
   const target = { harness: 'codex' }
   const now = Date.parse('2026-12-02T06:00:00Z')
   const at = now + 3 * 3_600_000
-  const entry = await recordHarnessFailure(taktDir, target, '额度用完或被限流', 'try again in 3 hours', now, { at, source: 'message' })
+  const entry = await recordHarnessFailure(meshonalDir, target, '额度用完或被限流', 'try again in 3 hours', now, { at, source: 'message' })
   expect(entry).toMatchObject({ state: 'open', consecutiveFailures: 1, resetAt: new Date(at).toISOString(), resetSource: 'message', openUntil: new Date(at + 60_000).toISOString() })
-  expect(await checkHarnessCircuit(taktDir, target, now + 3_600_000)).toMatchObject({ open: true, resetAt: at + 60_000 })
-  expect(await checkHarnessCircuit(taktDir, target, at + 60_001)).toMatchObject({ open: false })
+  expect(await checkHarnessCircuit(meshonalDir, target, now + 3_600_000)).toMatchObject({ open: true, resetAt: at + 60_000 })
+  expect(await checkHarnessCircuit(meshonalDir, target, at + 60_001)).toMatchObject({ open: false })
 
-  await recordHarnessSuccess(taktDir, target, 10, at + 120_000)
-  expect((await listHarnessHealth(taktDir))[0]).not.toHaveProperty('resetAt')
+  await recordHarnessSuccess(meshonalDir, target, 10, at + 120_000)
+  expect((await listHarnessHealth(meshonalDir))[0]).not.toHaveProperty('resetAt')
 })
 
 it('恢复时间只对会自己恢复的失败生效：认证失败带了时间也按原策略', async () => {
-  const taktDir = await mkdtemp(join(tmpdir(), 'takt-circuit-reset-'))
-  roots.push(taktDir)
+  const meshonalDir = await mkdtemp(join(tmpdir(), 'meshonal-circuit-reset-'))
+  roots.push(meshonalDir)
   const now = Date.now()
-  const entry = await recordHarnessFailure(taktDir, { harness: 'claude-code' }, '登录或认证失败', 'expired', now, { at: now + 7_200_000, source: 'message' })
+  const entry = await recordHarnessFailure(meshonalDir, { harness: 'claude-code' }, '登录或认证失败', 'expired', now, { at: now + 7_200_000, source: 'message' })
   expect(entry.resetAt).toBeUndefined()
   expect(entry.openUntil).toBe(new Date(now + 15 * 60_000).toISOString())
-  expect((await checkHarnessCircuit(taktDir, { harness: 'claude-code' }, now + 1)).resetAt).toBeUndefined()
+  expect((await checkHarnessCircuit(meshonalDir, { harness: 'claude-code' }, now + 1)).resetAt).toBeUndefined()
 })

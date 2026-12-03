@@ -56,7 +56,7 @@ export function spaceRoutes(add: (method: string, path: string, handler: Handler
     const input = await jsonBody(request)
     const record = input as Record<string, unknown> | null
     const value = members(Array.isArray(input) ? input : record?.members)
-    const reason = Array.isArray(input) ? request.headers['x-takt-reason'] : record?.reason
+    const reason = Array.isArray(input) ? request.headers['x-meshonal-reason'] : record?.reason
     await changeConfig(stores, actor(request, stores), text(reason, 'reason'), '更新空间成员', (config) => { config.members = value })
     return spaceDetail(stores)
   }))
@@ -110,7 +110,7 @@ export function spaceRoutes(add: (method: string, path: string, handler: Handler
     const active = (await stores.runs.list()).filter((run) => ['running', 'waiting_human'].includes(run.status)).map((run) => run.runId)
     const busy = [...new Set((await repoWorktrees(stores, repo, active)).map((tree) => tree.runId))]
     if (busy.length) throw new HttpError(409, `还有运行中的任务在用 ${repo.id} 的工作区：${busy.join('、')}；请等它们结束或先取消运行再解绑`)
-    // 只从配置里摘掉绑定：本地目录、镜像（.takt/repos/<id>，历史运行的工作区还引用它）都不删
+    // 只从配置里摘掉绑定：本地目录、镜像（.meshonal/repos/<id>，历史运行的工作区还引用它）都不删
     await changeConfig(stores, actor(request, stores), reason, `解绑仓库 ${repo.id}`, (config) => {
       config.repos = config.repos?.filter((item) => item.id !== repo.id)
     })
@@ -128,12 +128,12 @@ export function spaceRoutes(add: (method: string, path: string, handler: Handler
     const content = text(input.content, 'content', true)
     const reason = text(input.reason, 'reason')
     const file = await spaceFile(stores, url.searchParams.get('kind'), url.searchParams.get('name'))
-    const save = () => systemWrite(stores.projectDir, [file.path, `${file.path}.*.tmp`, '.takt/space-events.jsonl*'], async () => {
+    const save = () => systemWrite(stores.projectDir, [file.path, `${file.path}.*.tmp`, '.meshonal/space-events.jsonl*'], async () => {
       await auditSpace(stores, actor(request, stores), reason, `编辑 ${file.path}`)
       await atomicWrite(join(stores.projectDir, file.path), content)
       return { ...file, content }
     })
-    return file.kind === 'agent' ? spaceLock(join(stores.taktDir, 'agent-edit'), save) : save()
+    return file.kind === 'agent' ? spaceLock(join(stores.meshonalDir, 'agent-edit'), save) : save()
   }))
   add('GET', '/api/requirements/:id/reviews', async ({ stores, params }) => {
     await requirement(stores, params.id!)

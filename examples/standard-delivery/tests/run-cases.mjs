@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * 用例执行器：读 $TAKT_WORKSPACE/cases/*.json，逐条真实调用 src/greet.js，
+ * 用例执行器：读 $MESHONAL_WORKSPACE/cases/*.json，逐条真实调用 src/greet.js，
  * 把输入、期望、实际写进 evidence/<id>/result.json，汇总写 evidence/summary.json。
  *
  * 关键约束：
@@ -16,9 +16,9 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9._-]*$/
 const projectDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-const workspace = process.env.TAKT_WORKSPACE
+const workspace = process.env.MESHONAL_WORKSPACE
 if (!workspace) {
-  console.error('缺少 TAKT_WORKSPACE：用例执行器必须由 takt 运行')
+  console.error('缺少 MESHONAL_WORKSPACE：用例执行器必须由 meshonal 运行')
   process.exit(2)
 }
 

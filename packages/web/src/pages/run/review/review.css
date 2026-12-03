@@ -38,7 +38,7 @@
 .rv-step.pass .rv-step-mark { color: var(--st-success); background: var(--st-success-soft); }
 .rv-step.fail .rv-step-mark { color: var(--st-waiting); background: var(--st-waiting-soft); }
 /* 当前轮按节拍跳；reduced-motion 下静止但橙环仍在 */
-.rv-step.current .rv-step-mark { box-shadow: 0 0 0 2px var(--accent-ring); animation: rv-beat var(--takt) var(--ease-in-out) infinite; }
+.rv-step.current .rv-step-mark { box-shadow: 0 0 0 2px var(--accent-ring); animation: rv-beat var(--beat) var(--ease-in-out) infinite; }
 .rv-step-text { display: grid; line-height: 1.35; }
 .rv-step-title { font-size: var(--text-ui); font-weight: 500; white-space: nowrap; }
 .rv-step-sub { font-size: var(--text-meta); color: var(--text-3); white-space: nowrap; }

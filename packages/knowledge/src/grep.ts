@@ -4,7 +4,7 @@ import { resolve } from 'node:path'
 import { listFiles, matchGlob } from '@meshonal/core'
 import type { KnowledgeHit, KnowledgeQuery, KnowledgeSource } from '@meshonal/core'
 
-const defaultIgnore = ['.git', 'node_modules', 'dist', '.takt/objects', '.takt/runs']
+const defaultIgnore = ['.git', 'node_modules', 'dist', '.meshonal/objects', '.meshonal/runs']
 
 // 保留 basename 在任意层级匹配、含斜杠的路径从根匹配的约定。
 function pathGlob(pattern: string): string {

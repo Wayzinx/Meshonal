@@ -291,7 +291,7 @@ export function createMockChanges(db: MockDb, onRewound: (run: MockRun, nodeId: 
       const blocked = blockedOf(run, nodeId)
       const point = st?.startedAt && !NO_REWIND_POINT.has(nodeId)
         ? {
-            repos: files.some((f) => f.scope === 'repo') ? [{ repo: 'app', path: `.takt/worktrees/${run.state.runId}/${nodeId.replaceAll('/', '__')}`, head: sha(`${nodeId}:head`).slice(0, 7) }] : undefined,
+            repos: files.some((f) => f.scope === 'repo') ? [{ repo: 'app', path: `.meshonal/worktrees/${run.state.runId}/${nodeId.replaceAll('/', '__')}`, head: sha(`${nodeId}:head`).slice(0, 7) }] : undefined,
             artifacts: files.filter((f) => f.scope === 'workspace' && f.from).map((f) => ({ workspace: run.state.requirementId, path: f.path, version: f.from })),
             at: st.startedAt,
           }

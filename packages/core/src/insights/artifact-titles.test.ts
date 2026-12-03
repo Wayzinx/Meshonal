@@ -9,7 +9,7 @@ const roots: string[] = []
 afterEach(async () => { await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true }))) })
 
 it('AC 标题优先定义行和表格标题列，修订记录只作回退', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'takt-ac-title-')); roots.push(root)
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-ac-title-')); roots.push(root)
   const stores = await initProject(root)
   const req = await stores.workspaces.createRequirement({ title: '标题' })
   await stores.workspaces.writeArtifact({ ref: { workspace: req.id, path: 'spec/spec.md' }, kind: 'spec', author: { type: 'system', id: 'test' },

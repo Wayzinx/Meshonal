@@ -15,7 +15,7 @@ const dirs: string[] = []
 afterEach(async () => { vi.useRealTimers(); vi.unstubAllEnvs(); await Promise.all(dirs.splice(0).map(dir => rm(dir, { recursive: true, force: true }))) })
 
 async function fixture(extra: Partial<ServerOptions> = {}) {
-  const dir = await mkdtemp(join(tmpdir(), 'takt-runtime-catalog-')); dirs.push(dir)
+  const dir = await mkdtemp(join(tmpdir(), 'meshonal-runtime-catalog-')); dirs.push(dir)
   const stores = await initProject(dir)
   stores.config.members = [{ id: 'owner', name: 'Owner', role: 'owner' }, { id: 'member', name: 'Member', role: 'member' }]
   stores.config.providers = { openai: { protocol: 'openai-chat', apiKeyEnv: 'CATALOG_API_KEY' } }
@@ -32,7 +32,7 @@ async function fixture(extra: Partial<ServerOptions> = {}) {
     const url = new URL(path, 'http://localhost')
     const match = router.match(method, url.pathname)!
     const stream = Readable.from(value === undefined ? [] : [JSON.stringify(value)]) as IncomingMessage
-    stream.headers = { 'x-takt-user': user }; stream.url = path; stream.method = method
+    stream.headers = { 'x-meshonal-user': user }; stream.url = path; stream.method = method
     return match.handler({ stores, request: stream, response: {} as ServerResponse, url, params: match.params } satisfies RequestContext)
   }
   return { stores, harnesses, fetcher, request }
@@ -74,7 +74,7 @@ it('未完成项在 3 秒内返回 preset + 正在获取，后台完成后可读
   await refresh
   await vi.waitFor(async () => {
     const { readFile } = await import('node:fs/promises')
-    expect(await readFile(join(f.stores.taktDir, 'cache/harness-models/codex.json'), 'utf8')).toContain('fetchedAt')
+    expect(await readFile(join(f.stores.meshonalDir, 'cache/harness-models/codex.json'), 'utf8')).toContain('fetchedAt')
   })
 })
 
@@ -152,7 +152,7 @@ it('冷目录超时后继续探测，下一次请求读取后台结果，不再�
 
 it('保存 harnessOverrides 和 harnesses 后重新探测，包括改回原配置', async () => {
   const f = await fixture()
-  await writeFile(join(f.stores.projectDir, 'takt.config.json'), JSON.stringify(f.stores.config))
+  await writeFile(join(f.stores.projectDir, 'meshonal.config.json'), JSON.stringify(f.stores.config))
   const probe = vi.fn(async () => ({ ok: true }))
   f.harnesses.codex!.available = probe
   await f.request('/api/harnesses')

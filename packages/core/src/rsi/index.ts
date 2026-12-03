@@ -22,8 +22,8 @@ import { writeFileAtomic } from '../store/fs-utils.js'
 import { systemWrite } from '../engine/guard.js'
 
 const MAX_RUNS_ANALYZED = 40
-const rsiDir = (taktDir: string) => join(taktDir, 'rsi')
-const historyFile = (taktDir: string) => join(rsiDir(taktDir), 'history.jsonl')
+const rsiDir = (meshonalDir: string) => join(meshonalDir, 'rsi')
+const historyFile = (meshonalDir: string) => join(rsiDir(meshonalDir), 'history.jsonl')
 
 async function countEntries(dir: string): Promise<number> {
   try {
@@ -34,9 +34,9 @@ async function countEntries(dir: string): Promise<number> {
   }
 }
 
-export async function listRsiHistory(taktDir: string): Promise<RsiEvolutionRecord[]> {
+export async function listRsiHistory(meshonalDir: string): Promise<RsiEvolutionRecord[]> {
   try {
-    const raw = await readFile(historyFile(taktDir), 'utf8')
+    const raw = await readFile(historyFile(meshonalDir), 'utf8')
     return raw
       .split('\n')
       .map((line) => line.trim())
@@ -52,9 +52,9 @@ export async function listRsiHistory(taktDir: string): Promise<RsiEvolutionRecor
   }
 }
 
-async function appendRsiHistory(taktDir: string, record: RsiEvolutionRecord): Promise<void> {
-  await mkdir(rsiDir(taktDir), { recursive: true })
-  await appendFile(historyFile(taktDir), `${JSON.stringify(record)}\n`, 'utf8')
+async function appendRsiHistory(meshonalDir: string, record: RsiEvolutionRecord): Promise<void> {
+  await mkdir(rsiDir(meshonalDir), { recursive: true })
+  await appendFile(historyFile(meshonalDir), `${JSON.stringify(record)}\n`, 'utf8')
 }
 
 /**
@@ -67,14 +67,14 @@ export async function analyzeSpaceRsi(stores: ProjectStores, now = Date.now()): 
   const [allRuns, attention, harnessHealth, lessons, skillCount, knowledgeDocCount, history, nodeScorecards, requirements, driveStates] = await Promise.all([
     stores.runs.list(),
     stores.attention.list(),
-    listHarnessHealth(stores.taktDir, now),
+    listHarnessHealth(stores.meshonalDir, now),
     lessonStore.list(),
     countEntries(stores.paths.skills),
     countEntries(stores.paths.knowledge),
-    listRsiHistory(stores.taktDir),
+    listRsiHistory(stores.meshonalDir),
     scorecards(stores, { by: 'node' }).catch(() => []),
     stores.workspaces.listRequirements(),
-    listGoalDriveStates(stores.taktDir),
+    listGoalDriveStates(stores.meshonalDir),
   ])
 
   const recentRuns = [...allRuns]
@@ -369,7 +369,7 @@ export async function analyzeSpaceRsi(stores: ProjectStores, now = Date.now()): 
 }
 
 /**
- * 执行低风险、可审计的软层 RSI 自我优化动作，并在 .takt/rsi/history.jsonl 留痕。
+ * 执行低风险、可审计的软层 RSI 自我优化动作，并在 .meshonal/rsi/history.jsonl 留痕。
  * 硬层改动（workflow / skill / role / config）始终走 StewardProposal 差异预览与验证门禁。
  */
 export async function runRsiAction(
@@ -451,7 +451,7 @@ export async function runRsiAction(
   } else if (kind === 'reset_harness_circuits') {
     category = 'routing'
     title = '重置所有已熔断的 Harness 冷却状态'
-    await resetHarnessCircuit(stores.taktDir)
+    await resetHarnessCircuit(stores.meshonalDir)
     summary = '已清空本空间所有 Harness 熔断缓存，下次调用将重新探测可用性。'
   } else if (kind === 'enable_goal_drive') {
     category = 'framework'
@@ -459,7 +459,7 @@ export async function runRsiAction(
     const reqs = (await stores.workspaces.listRequirements()).filter((r) => r.status === 'active')
     const enabledIds: string[] = []
     for (const r of reqs) {
-      await setGoalDriveEnabled(stores.taktDir, r.id, true, actor, 'RSI 一键开启持续推进')
+      await setGoalDriveEnabled(stores.meshonalDir, r.id, true, actor, 'RSI 一键开启持续推进')
       enabledIds.push(r.id)
     }
     summary = enabledIds.length
@@ -489,7 +489,7 @@ export async function runRsiAction(
     beforeScore: before.healthScore,
     details,
   }
-  await appendRsiHistory(stores.taktDir, record)
+  await appendRsiHistory(stores.meshonalDir, record)
   const snapshot = await analyzeSpaceRsi(stores)
   return { record, snapshot }
 }

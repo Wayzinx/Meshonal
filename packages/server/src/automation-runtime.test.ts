@@ -8,11 +8,11 @@ const cleanup: Array<() => Promise<unknown>> = []
 afterEach(async () => { vi.useRealTimers(); for (const fn of cleanup.splice(0).reverse()) await fn(); vi.unstubAllEnvs() })
 const base: AutomationConfig = { id: 'notice', title: '通知', enabled: true, trigger: { schedule: '* * * * *' }, action: { kind: 'notify', text: 'hello {{run.status}}' }, notify: { channels: ['chat'] } }
 async function fixture(automations: AutomationConfig[], fetcher = vi.fn<typeof fetch>().mockImplementation(async () => new Response('ok'))) {
-  const root = await mkdtemp(join(tmpdir(), 'takt-scheduler-')); cleanup.push(() => rm(root, { recursive: true, force: true }))
-  vi.stubEnv('TAKT_SECRETS_FILE', join(root, 'keys.json')); vi.stubEnv('AUTOMATION_URL', 'https://fixture.invalid/hook')
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-scheduler-')); cleanup.push(() => rm(root, { recursive: true, force: true }))
+  vi.stubEnv('MESHONAL_SECRETS_FILE', join(root, 'keys.json')); vi.stubEnv('AUTOMATION_URL', 'https://fixture.invalid/hook')
   const stores = await initProject(root)
   const config = { ...stores.config, automations, channels: [{ id: 'chat', kind: 'slack', urlEnv: 'AUTOMATION_URL' }] }
-  await writeFile(join(root, 'takt.config.json'), JSON.stringify(config))
+  await writeFile(join(root, 'meshonal.config.json'), JSON.stringify(config))
   const runtime = new AutomationRuntime(root, { publicUrl: 'http://localhost:1234', fetch: fetcher })
   cleanup.push(() => runtime.close())
   return { root, stores, runtime, fetcher, records: new AutomationRecords(stores) }
@@ -51,7 +51,7 @@ it('状态轮询 run.failed 按 workflow/需求过滤，自动启动运行只通
     { ...base, id: 'start', trigger: { event: 'run.failed', filter: { requirementIds: ['REQ-001'] } }, action: { kind: 'start_workflow', workflowId: 'w' } },
   ])
   const req = await f.stores.workspaces.createRequirement({ title: '事件', id: 'REQ-001' })
-  const run: RunState = { runId: 'run-event', workflowId: 'w', workflowVersion: '1', requirementId: req.id, args: { __taktAutomation: 'upstream' }, nodes: {}, expansions: [], status: 'running', startedAt: new Date().toISOString() }
+  const run: RunState = { runId: 'run-event', workflowId: 'w', workflowVersion: '1', requirementId: req.id, args: { __meshonalAutomation: 'upstream' }, nodes: {}, expansions: [], status: 'running', startedAt: new Date().toISOString() }
   await f.stores.runs.create(run, { id: 'w', title: 'workflow', version: '1', stages: [], nodes: [] })
   await f.runtime.start()
   await f.runtime.dispatch({ type: 'run.failed', requirementId: 'OTHER' }); expect(f.fetcher).not.toHaveBeenCalled()
@@ -77,7 +77,7 @@ it('新需求触发；attention.overdue 同一待办跨重启也只触发一次'
   const restarted = new AutomationRuntime(f.root, { publicUrl: 'http://localhost:1234', fetch: f.fetcher }); cleanup.push(() => restarted.close())
   await restarted.start(); await restarted.tick(new Date(Date.now() + 240_000)); await restarted.close()
   expect(await f.records.list('notice')).toHaveLength(1)
-  expect(await readFile(join(f.stores.taktDir, 'automations/overdue.json'), 'utf8')).toContain('waiting')
+  expect(await readFile(join(f.stores.meshonalDir, 'automations/overdue.json'), 'utf8')).toContain('waiting')
 })
 
 it('启动历史终态不补派，运行状态变化只派一次，全路径不读事件也不订阅', async () => {

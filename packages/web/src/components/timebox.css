@@ -79,7 +79,7 @@
 }
 @media (prefers-reduced-motion: no-preference) {
   .tbx.is-near .tbx-mark {
-    animation: tbx-tick calc(var(--takt) * 2) var(--ease-in-out) infinite;
+    animation: tbx-tick calc(var(--beat) * 2) var(--ease-in-out) infinite;
   }
 }
 @keyframes tbx-tick {

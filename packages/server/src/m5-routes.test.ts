@@ -11,18 +11,18 @@ const roots: string[] = [], servers: RunningServer[] = []
 afterEach(async () => {
   await Promise.all(servers.splice(0).map(s => s.close()))
   for (const root of roots.splice(0)) {
-    await protectCandidate(join(root, '.takt/quality/candidates'), true).catch(e => { if (e.code !== 'ENOENT') throw e })
+    await protectCandidate(join(root, '.meshonal/quality/candidates'), true).catch(e => { if (e.code !== 'ENOENT') throw e })
     await rm(root, { recursive: true, force: true })
   }
   vi.restoreAllMocks()
 })
 async function fixture(options: Partial<ServerOptions> = {}) {
-  const root = await mkdtemp(join(tmpdir(), 'takt-m5-http-')); roots.push(root)
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-m5-http-')); roots.push(root)
   const stores = await initProject(root)
   const req = await stores.workspaces.createRequirement({ title: 'M5 接线' })
   const profiles = Object.fromEntries(['dev', 'reviewer', 'evaluator'].map(role => [role, { role, title: role, description: '', instructions: '', skills: [], writeScope: ['**'], harness: { harness: 'mock', model: role } } satisfies AgentProfile]))
   const harness: HarnessAdapter = { id: 'mock', displayName: 'mock', available: async () => ({ ok: true }), run: async request => {
-    if (request.env?.TAKT_ROLE === 'evaluator') return { ok: true, finalText: '', structured: { outcome: 'pass', reason: 'mock 材料核对' } }
+    if (request.env?.MESHONAL_ROLE === 'evaluator') return { ok: true, finalText: '', structured: { outcome: 'pass', reason: 'mock 材料核对' } }
     return { ok: true, finalText: '', structured: { verdict: 'approve', summary: '已核对', issues: [] } }
   } }
   const state = await createEngine({ stores, profiles, harnesses: { mock: harness }, knowledge: [] }).start({ requirementId: req.id, workflow: {
@@ -59,12 +59,12 @@ it('读模型、时间身份、快照与 diff 路径防穿越；质量同步原�
     await f.call(`${base}/nodes/write/diff?path=${encodeURIComponent(path)}`, 'GET', undefined, 400)
   }
   await f.call(`${base}/snapshots/${encodeURIComponent('../outside')}`, 'GET', undefined, 400)
-  const file = join(f.stores.taktDir, f.point.snapshot!.dir, 'files/target/spec.md')
-  await rm(file); await symlink(join(f.root, 'takt.config.json'), file)
+  const file = join(f.stores.meshonalDir, f.point.snapshot!.dir, 'files/target/spec.md')
+  await rm(file); await symlink(join(f.root, 'meshonal.config.json'), file)
   await f.call(`${snapshot}/file?path=target%2Fspec.md`, 'GET', undefined, 400)
   await rm(file); await writeFile(file, '字段缺失')
   expect(await f.call('/api/quality/sync', 'POST', { runId: f.state.runId, reason: '补齐事件观察' })).toMatchObject({ ok: true })
-  expect(await readFile(join(f.stores.taktDir, 'space-events.jsonl'), 'utf8')).toContain('补齐事件观察')
+  expect(await readFile(join(f.stores.meshonalDir, 'space-events.jsonl'), 'utf8')).toContain('补齐事件观察')
   expect(await f.call('/api/quality/status')).toMatchObject({ ok: true, lastSeq: { [f.state.runId]: (await f.stores.events.read(f.state.runId)).at(-1)!.seq } })
 })
 it('回退预览与 409；新建产物保留且上下游过期，支持空间前缀', async () => {
@@ -115,13 +115,13 @@ it('质量锚点落后可修，篡改修复返回 409，理由必填', async () 
   const f = await fixture()
   await f.call('/api/quality/sync', 'POST', { reason: '初始化' })
   await f.server.close()
-  await rm(join(f.stores.taktDir, 'quality/anchor.json'))
+  await rm(join(f.stores.meshonalDir, 'quality/anchor.json'))
   const server = await createServer({ projectDir: f.root, port: 0 }); servers.push(server)
   const post = (body: unknown) => fetch(`${server.url}/api/quality/repair`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
   expect((await post({})).status).toBe(400)
   expect((await post({ reason: '补齐落后锚点' })).status).toBe(200)
   await server.close()
-  const path = join(f.stores.taktDir, 'quality/log.jsonl')
+  const path = join(f.stores.meshonalDir, 'quality/log.jsonl')
   const lines = (await readFile(path, 'utf8')).trim().split('\n'), first = JSON.parse(lines[0]!)
   first.data.reason = '篡改'; lines[0] = JSON.stringify(first); await writeFile(path, lines.join('\n') + '\n')
   const corrupt = await createServer({ projectDir: f.root, port: 0 }); servers.push(corrupt)
@@ -184,7 +184,7 @@ it('任务重发实际创建运行、推进回执，按回复链拒绝重复并�
   const unavailable = await fetch(`${offline.url}${base}/${lost.id}/resend`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ reason: '没有回调' }) })
   expect(unavailable.status).toBe(409)
   expect((await unavailable.json()).error).toContain('meshonal serve')
-  const audit = await readFile(join(f.stores.taktDir, 'space-events.jsonl'), 'utf8')
+  const audit = await readFile(join(f.stores.meshonalDir, 'space-events.jsonl'), 'utf8')
   expect(audit).toContain('人核对后重发')
   expect(audit).toContain('oldTaskRunId')
   expect(audit).toContain(originalRun.runId)

@@ -22,7 +22,7 @@ const agent: Actor = { type: 'agent', role: 'dev', harness: 'mock' }
 const snapshot: WorkflowSnapshot = { id: 'flow', title: '交付流程', version: '1', stages: [], nodes: [] }
 
 async function setup(description = '目标：交付离线可玩战斗\n\n- [ ] 客户端可启动\n- [ ] 战斗可复现'): Promise<{ root: string; stores: ProjectStores; requirementId: string }> {
-  const root = await mkdtemp(join(tmpdir(), 'takt-drive-'))
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-drive-'))
   roots.push(root)
   const stores = await initProject(root)
   const created = await stores.workspaces.createRequirement({ title: '离线可玩战斗' })

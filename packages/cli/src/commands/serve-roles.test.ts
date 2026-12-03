@@ -10,19 +10,19 @@ import { liveProjects } from './serve.js'
 const cleanups: Array<() => Promise<unknown>> = []
 afterEach(async () => { for (const cleanup of cleanups.splice(0).reverse()) await cleanup(); vi.unstubAllEnvs() })
 async function rootDir() {
-  const root = await mkdtemp(join(tmpdir(), 'takt-serve-roles-'))
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-serve-roles-'))
   cleanups.push(() => rm(root, { recursive: true, force: true }))
-  vi.stubEnv('TAKT_SECRETS_FILE', join(root, 'private/keys.json'))
+  vi.stubEnv('MESHONAL_SECRETS_FILE', join(root, 'private/keys.json'))
   return root
 }
 async function setupSpace(dir: string) {
   const stores = await initProject(dir)
   stores.config.workflows = []
-  await writeFile(join(dir, 'takt.config.json'), JSON.stringify(stores.config))
+  await writeFile(join(dir, 'meshonal.config.json'), JSON.stringify(stores.config))
   await writeFile(join(dir, 'package.json'), '{"type":"module"}')
   await writeFile(join(stores.paths.agents, 'dev.md'), '---\nharness: mock\n---\n初始角色正文')
   await writeFile(join(stores.paths.workflows, 'work.workflow.ts'), `export default { id: 'work', title: '工作', version: '1', stages: [], nodes: [{ id: 'work', title: '工作', kind: 'agent', role: 'dev', prompt: '执行工作' }] }`)
-  await writeFile(join(stores.taktDir, 'mock.json'), JSON.stringify({ steps: [{ match: { role: 'dev' }, text: 'mock 完成' }] }))
+  await writeFile(join(stores.meshonalDir, 'mock.json'), JSON.stringify({ steps: [{ match: { role: 'dev' }, text: 'mock 完成' }] }))
   return stores
 }
 function callbacks(projects: ReturnType<typeof liveProjects>) {
@@ -42,7 +42,7 @@ it('同一 serve 保存角色后，命令新运行与运行时缓存均读到新
   const calls: HarnessRequest[] = []
   initial.harnesses.mock!.run = vi.fn(async request => { calls.push(request); return { ok: true, finalText: '完成' } })
   initial.stores.config.roles = { dev: { harness: 'codex' } }
-  await writeFile(join(stores.projectDir, 'takt.config.json'), JSON.stringify(initial.stores.config))
+  await writeFile(join(stores.projectDir, 'meshonal.config.json'), JSON.stringify(initial.stores.config))
   const projects = liveProjects([initial], () => {}, () => {})
   cleanups.push(() => projects.close())
   const server = await createServer({ projectDir: stores.projectDir, port: 0, ...callbacks(projects) })
@@ -94,12 +94,12 @@ it('空多空间 serve 动态发现空间后创建唯一命令运行时，自动
   expect(result).toMatchObject({ status: 'ok', runId: expect.any(String) })
   await vi.waitFor(async () => {
     const run = await stores.runs.get(result.runId)
-    expect(run).toMatchObject({ status: 'succeeded', workflowId: 'work', args: { __taktAutomation: 'start' } })
+    expect(run).toMatchObject({ status: 'succeeded', workflowId: 'work', args: { __meshonalAutomation: 'start' } })
   })
   const history = await (await request('/api/s/added/space/automations/start/runs')).json()
   expect(history[0]).toMatchObject({ id: result.id, runId: result.runId, status: 'ok' })
   // 只移除配置使发现器卸载空间；目录保留，供旧运行时完成关闭。
-  await rm(join(stores.projectDir, 'takt.config.json'))
+  await rm(join(stores.projectDir, 'meshonal.config.json'))
   await vi.waitFor(() => expect(unload).toHaveBeenCalledWith(stores.projectDir), { timeout: 8000, interval: 100 })
   expect(projects.runtimes.size).toBe(0)
 }, 20000)

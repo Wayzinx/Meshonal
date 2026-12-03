@@ -35,7 +35,7 @@ it('门禁裁决的提问写要点：第几次、AC 编号、没过的用例按�
 })
 
 it('交人裁决的门禁每次失败都只问「通过 / 打回」，打回后重试再失败也不变成「再试一次」', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'takt-gate-ask-'))
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-gate-ask-'))
   roots.push(root)
   const stores = await initProject(root)
   const { id: requirementId } = await stores.workspaces.createRequirement({ title: '门禁裁决' })

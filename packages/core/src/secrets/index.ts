@@ -9,7 +9,7 @@ import { assertNoSymlinks } from '../store/fs-utils.js'
 
 export const SECRET_NAME = /^[A-Z_][A-Z0-9_]*$/
 export function secretsPath(): string {
-  return process.env.TAKT_SECRETS_FILE || join(homedir(), '.config', 'takt', 'secrets.json')
+  return process.env.MESHONAL_SECRETS_FILE || join(homedir(), '.config', 'meshonal', 'secrets.json')
 }
 
 export function assertSecretName(name: string): void {

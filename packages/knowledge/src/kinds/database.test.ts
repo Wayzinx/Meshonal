@@ -42,10 +42,10 @@ it.each([
 })
 it('去注释、限制结果、不重复补 LIMIT', () => {
   expect(guardSql('-- hi\n SELECT 1 /* hi */;')).toBe(
-    'SELECT * FROM (SELECT 1) AS takt_result LIMIT 200',
+    'SELECT * FROM (SELECT 1) AS meshonal_result LIMIT 200',
   )
   expect(guardSql('SELECT 1 LIMIT 10')).toBe(
-    'SELECT * FROM (SELECT 1 LIMIT 10) AS takt_result LIMIT 200',
+    'SELECT * FROM (SELECT 1 LIMIT 10) AS meshonal_result LIMIT 200',
   )
   expect(guardSql('WITH a AS (SELECT 1) SELECT * FROM a', 5)).toContain('LIMIT 5')
 })
@@ -76,10 +76,10 @@ it('SQLite 只读执行、结构索引和实时数据', async (ctx) => {
     ctx.skip()
     return
   }
-  const root = await mkdtemp(join(tmpdir(), 'takt-db-'))
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-db-'))
   roots.push(root)
   await writeFile(
-    join(root, 'takt.config.json'),
+    join(root, 'meshonal.config.json'),
     JSON.stringify({ project: { name: 'test' }, workflows: [] }),
   )
   const path = join(root, 'data.sqlite')
@@ -123,7 +123,7 @@ it('SQLite 只读执行、结构索引和实时数据', async (ctx) => {
   ).toMatchObject({
     executed: {
       kind: 'sql',
-      text: 'SELECT * FROM (SELECT * FROM customers) AS takt_result LIMIT 200',
+      text: 'SELECT * FROM (SELECT * FROM customers) AS meshonal_result LIMIT 200',
     },
   })
   expect((await databaseKind.build!(base, context, () => {})).stats.tables).toBe(1)
@@ -140,10 +140,10 @@ it('SQLite 只读执行、结构索引和实时数据', async (ctx) => {
 })
 it('M4-2：SQL 执行遵守表与 schema 白名单，别名不能绕过脱敏', async () => {
   const sqlite = await import('node:sqlite')
-  const root = await mkdtemp(join(tmpdir(), 'takt-db-policy-'))
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-db-policy-'))
   roots.push(root)
   await writeFile(
-    join(root, 'takt.config.json'),
+    join(root, 'meshonal.config.json'),
     JSON.stringify({ project: { name: 'test' }, workflows: [] }),
   )
   const path = join(root, 'data.sqlite')

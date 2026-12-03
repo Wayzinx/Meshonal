@@ -78,7 +78,7 @@ async function scanEnvironmentHygiene(stores: ProjectStores | undefined, memoryB
   if (!stores) return anomalies
 
   try {
-    const entries = await readdir(join(stores.taktDir, 'worktrees'))
+    const entries = await readdir(join(stores.meshonalDir, 'worktrees'))
     if (entries.length >= 4) {
       anomalies.push({
         kind: 'worktree',

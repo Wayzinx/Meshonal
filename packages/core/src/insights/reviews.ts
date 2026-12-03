@@ -55,7 +55,7 @@ async function targetState(stores: ProjectStores, state: RunState, config: NonNu
       // 读取实时 diff，不登记新产物；读模型不能改变被评审对象的版本。
       try {
         const { createRepoManager } = await executionAdapters()
-        const repos = createRepoManager({ projectDir: stores.projectDir, taktDir: stores.taktDir, repos: stores.config.repos ?? [] })
+        const repos = createRepoManager({ projectDir: stores.projectDir, meshonalDir: stores.meshonalDir, repos: stores.config.repos ?? [] })
         const patches: string[] = []
         for (const ref of [...current].sort((a, b) => a.path.localeCompare(b.path))) {
           const source = sources.find((node) => diffPath(node.id) === ref.path)
@@ -86,7 +86,7 @@ export async function reviewDetail(stores: ProjectStores, runId: string, nodeId:
   const definition = [...definitions(snapshot.nodes), ...state.expansions.flatMap((expansion) => definitions(expansion.nodes ?? []))].find((node) => node.id === nodeId)
   if (!definition?.review) return undefined
   const stored = await readReviewRounds(stores, runId, nodeId)
-  const journal = pre ? pre.journal : await readJsonFile<RuntimeRecord>(join(runDir(stores.taktDir, runId), 'engine.json'))
+  const journal = pre ? pre.journal : await readJsonFile<RuntimeRecord>(join(runDir(stores.meshonalDir, runId), 'engine.json'))
   const progress = journal?.reviews?.[nodeId]
   const rounds = stored
   const ns = state.nodes[nodeId]
@@ -172,7 +172,7 @@ export async function listReviews(stores: ProjectStores, requirementId: string):
       if (list) list.push(event)
       else byNode.set(event.nodeId, [event])
     }
-    const journal = await readJsonFile<RuntimeRecord>(join(runDir(stores.taktDir, state.runId), 'engine.json'))
+    const journal = await readJsonFile<RuntimeRecord>(join(runDir(stores.meshonalDir, state.runId), 'engine.json'))
     // 评代码的节点要现算 worktree diff（起 git 子进程）：节点之间并行，最多 6 个同时跑，结果仍按图里的顺序
     const rows = await mapLimit(reviews, 6, async (node) => {
       const nodeEvents = byNode.get(node.id) ?? []

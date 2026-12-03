@@ -8,10 +8,10 @@ import { createBwrapSandboxProvider, createDockerSandboxProvider, createLocalSan
 import { collect } from './runtime.js'
 import { runProcess } from '../../harness/src/process.js'
 
-const providers = [createLocalSandboxProvider(), createBwrapSandboxProvider(), createDockerSandboxProvider({ image: process.env.TAKT_TEST_DOCKER_IMAGE ?? 'node:22-bookworm-slim' })]
+const providers = [createLocalSandboxProvider(), createBwrapSandboxProvider(), createDockerSandboxProvider({ image: process.env.MESHONAL_TEST_DOCKER_IMAGE ?? 'node:22-bookworm-slim' })]
 const availability = await Promise.all(providers.map(provider => provider.available()))
 it('CI requires bubblewrap availability', () => {
-  if (process.env.TAKT_REQUIRE_BWRAP === '1') expect(availability[1]).toEqual({ ok: true })
+  if (process.env.MESHONAL_REQUIRE_BWRAP === '1') expect(availability[1]).toEqual({ ok: true })
 })
 
 for (const [index, provider] of providers.entries()) {
@@ -20,13 +20,13 @@ for (const [index, provider] of providers.entries()) {
     let sandbox: Sandbox
     const executable = provider.id === 'docker' ? 'node' : process.execPath
     beforeEach(async () => {
-      root = await realpath(await mkdtemp(join(tmpdir(), 'takt-sandbox-')))
+      root = await realpath(await mkdtemp(join(tmpdir(), 'meshonal-sandbox-')))
       await mkdir(join(root, 'ro')); await mkdir(join(root, 'rw'))
       await writeFile(join(root, 'ro', 'keep'), 'original')
       sandbox = await provider.create({
         workdir: join(root, 'rw'), network: 'none',
         mounts: [{ source: join(root, 'ro'), target: join(root, 'ro'), mode: 'ro' }, { source: join(root, 'rw'), target: join(root, 'rw'), mode: 'rw' }],
-        env: { TAKT_EXPLICIT: 'spec-value' },
+        env: { MESHONAL_EXPLICIT: 'spec-value' },
       })
     }, 180_000)
     afterEach(async () => { vi.unstubAllEnvs(); await sandbox?.dispose(); await rm(root, { recursive: true, force: true }) })
@@ -38,9 +38,9 @@ for (const [index, provider] of providers.entries()) {
       expect(await sandbox.exec(executable, ['-e', 'process.exit(7)'])).toMatchObject({ code: 7 })
     })
     it('filters host environment and applies spec and spawn overrides', async () => {
-      vi.stubEnv('TAKT_HOST_SECRET', 'dummy-do-not-inherit')
+      vi.stubEnv('MESHONAL_HOST_SECRET', 'dummy-do-not-inherit')
       vi.stubEnv('BASH_ENV', '/nonexistent/startup')
-      const result = await sandbox.exec(executable, ['-e', 'console.log(JSON.stringify({secret:process.env.TAKT_HOST_SECRET,bash:process.env.BASH_ENV,path:!!process.env.PATH,explicit:process.env.TAKT_EXPLICIT,cwd:process.cwd()}))'], { env: { TAKT_EXPLICIT: 'override' } })
+      const result = await sandbox.exec(executable, ['-e', 'console.log(JSON.stringify({secret:process.env.MESHONAL_HOST_SECRET,bash:process.env.BASH_ENV,path:!!process.env.PATH,explicit:process.env.MESHONAL_EXPLICIT,cwd:process.cwd()}))'], { env: { MESHONAL_EXPLICIT: 'override' } })
       expect(result.code).toBe(0)
       expect(JSON.parse(result.stdout)).toEqual({ path: true, explicit: 'override', cwd: join(root, 'rw') })
     })
@@ -80,12 +80,12 @@ it('local explicitly provides no mount or network isolation and hostPath is iden
 })
 
 it('runProcess uses local sandbox spawn with stdin, transcript, redaction and cancellation', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'takt-process-sandbox-'))
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-process-sandbox-'))
   const sandbox = await createLocalSandboxProvider().create({ workdir: root, mounts: [], env: { TEST_API_KEY: 'dummy-private-value' } })
   const spawn = vi.spyOn(sandbox, 'spawn')
   try {
     const transcript = join(root, 'transcript.jsonl')
-    const result = await runProcess(process.execPath, ['-e', 'process.stdin.pipe(process.stdout); console.log(process.env.TEST_API_KEY)'], { prompt: '', cwd: root, sandbox, env: { TAKT_TRANSCRIPT: transcript } }, { stdin: 'input\n' })
+    const result = await runProcess(process.execPath, ['-e', 'process.stdin.pipe(process.stdout); console.log(process.env.TEST_API_KEY)'], { prompt: '', cwd: root, sandbox, env: { MESHONAL_TRANSCRIPT: transcript } }, { stdin: 'input\n' })
     expect(result.ok).toBe(true)
     expect(result.stdout).toContain('input')
     expect(result.stdout).toContain('[REDACTED]')

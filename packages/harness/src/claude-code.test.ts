@@ -147,15 +147,15 @@ describe('Claude adapter', () => {
     const result = await createClaudeCodeHarness({ bin: '/custom/claude' }).run(request, event => events.push(event))
     expect(runProcess).toHaveBeenCalledWith('/custom/claude', ['-p', '--output-format', 'stream-json', '--verbose',
       '--model', 'opus', '--effort', 'high', '--resume', 'old', '--append-system-prompt', 'system', '--permission-mode', 'bypassPermissions', '--setting-sources', 'project,local',
-      '--settings', expect.stringMatching(/takt-claude-.*settings\.json$/)],
-    { ...request, env: { CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1', TEST: '1', TAKT_GUARD_ROOTS: JSON.stringify([req.cwd]) } }, { stdin: req.prompt, onLine: expect.any(Function) })
+      '--settings', expect.stringMatching(/meshonal-claude-.*settings\.json$/)],
+    { ...request, env: { CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1', TEST: '1', MESHONAL_GUARD_ROOTS: JSON.stringify([req.cwd]) } }, { stdin: req.prompt, onLine: expect.any(Function) })
     expect(result.ok).toBe(true)
     expect(events.some(event => event.type === 'usage')).toBe(true)
   })
 
-  it('不加载个人 ~/.claude 设置；TAKT_CLAUDE_SETTING_SOURCES 可放开', async () => {
+  it('不加载个人 ~/.claude 设置；MESHONAL_CLAUDE_SETTING_SOURCES 可放开', async () => {
     mockOutput('{"type":"result","result":"done"}')
-    await createClaudeCodeHarness().run({ ...req, env: { TAKT_CLAUDE_SETTING_SOURCES: 'user,project,local' } }, () => {})
+    await createClaudeCodeHarness().run({ ...req, env: { MESHONAL_CLAUDE_SETTING_SOURCES: 'user,project,local' } }, () => {})
     const args = vi.mocked(runProcess).mock.calls[0]![1]
     expect(args.slice(args.indexOf('--setting-sources'), args.indexOf('--setting-sources') + 2)).toEqual(['--setting-sources', 'user,project,local'])
   })
@@ -163,7 +163,7 @@ describe('Claude adapter', () => {
   it('流水线里默认关自动记忆，env 显式给了就按给的', async () => {
     mockOutput('{"type":"result","result":"done"}')
     await createClaudeCodeHarness().run({ ...req, env: { CLAUDE_CODE_DISABLE_AUTO_MEMORY: '0' } }, () => {})
-    expect(vi.mocked(runProcess).mock.calls[0]![2].env).toEqual({ CLAUDE_CODE_DISABLE_AUTO_MEMORY: '0', TAKT_GUARD_ROOTS: JSON.stringify([req.cwd]) })
+    expect(vi.mocked(runProcess).mock.calls[0]![2].env).toEqual({ CLAUDE_CODE_DISABLE_AUTO_MEMORY: '0', MESHONAL_GUARD_ROOTS: JSON.stringify([req.cwd]) })
   })
 
   it('新会话不附加 resume/model/system 参数', async () => {
@@ -188,12 +188,12 @@ describe('Claude adapter', () => {
     const hook = settings!.hooks.PreToolUse[0]!
     expect(hook.matcher).toBe('Bash')
     expect(hook.hooks[0]).toMatchObject({ type: 'command', timeout: 10, command: expect.stringMatching(/'--no-warnings' '.*command-guard\.(?:js|ts)'$/) })
-    expect(vi.mocked(runProcess).mock.calls[0]![2].env!.TAKT_GUARD_ROOTS).toBe(JSON.stringify([req.cwd, '/work/ws']))
+    expect(vi.mocked(runProcess).mock.calls[0]![2].env!.MESHONAL_GUARD_ROOTS).toBe(JSON.stringify([req.cwd, '/work/ws']))
     expect(existsSync(file)).toBe(false)
   })
 
   it.each([
-    ['TAKT_COMMAND_GUARD=off', { env: { TAKT_COMMAND_GUARD: 'off' } }],
+    ['MESHONAL_COMMAND_GUARD=off', { env: { MESHONAL_COMMAND_GUARD: 'off' } }],
     ['只读调用', { readOnly: true }],
     ['docker 沙箱', { sandbox: { id: 's', provider: 'docker', spec: { workdir: '/w', mounts: [] } } as unknown as HarnessRequest['sandbox'] }],
   ])('%s 时不注入命令守卫', async (_label, patch) => {
@@ -235,7 +235,7 @@ describe('cca 账号变体', () => {
   const launcher = ['/bin/zsh', '-ic', 'cca "$@"', 'cca', 'max']
   const account = () => createClaudeCodeHarness({ id: 'claude-code.max', displayName: 'Claude Code · max', launcher })
 
-  it('经 cca 启动：启动前缀在前，takt 的参数原样跟在后面；提示词仍走 stdin', async () => {
+  it('经 cca 启动：启动前缀在前，meshonal 的参数原样跟在后面；提示词仍走 stdin', async () => {
     mockOutput(fixture)
     const result = await account().run({ ...req, model: 'opus' }, () => {})
     expect(result.ok).toBe(true)

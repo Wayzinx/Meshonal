@@ -19,10 +19,10 @@ afterEach(async () => {
   for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true })
 })
 async function setup() {
-  const root = await mkdtemp(join(tmpdir(), 'takt-kb-risks-'))
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-kb-risks-'))
   roots.push(root)
   await writeFile(
-    join(root, 'takt.config.json'),
+    join(root, 'meshonal.config.json'),
     JSON.stringify({ project: { name: 'test' }, workflows: [] }),
   )
   const stores = await openProject(root)

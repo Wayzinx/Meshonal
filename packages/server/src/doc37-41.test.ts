@@ -21,16 +21,16 @@ afterEach(async () => {
     await rm(root, { recursive: true, force: true })
   }
   vi.unstubAllEnvs()
-  if (prevVaultDir === undefined) delete process.env.TAKT_VAULT_DIR
-  else process.env.TAKT_VAULT_DIR = prevVaultDir
+  if (prevVaultDir === undefined) delete process.env.MESHONAL_VAULT_DIR
+  else process.env.MESHONAL_VAULT_DIR = prevVaultDir
 })
 
 async function createFixture() {
-  const root = await mkdtemp(join(tmpdir(), 'takt-doc37-41-http-'))
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-doc37-41-http-'))
   roots.push(root)
   const vaultDir = join(root, 'vault')
-  prevVaultDir = process.env.TAKT_VAULT_DIR
-  process.env.TAKT_VAULT_DIR = vaultDir
+  prevVaultDir = process.env.MESHONAL_VAULT_DIR
+  process.env.MESHONAL_VAULT_DIR = vaultDir
 
   const stores = await initProject(root, { name: 'doc37-41-http' })
   const req = await stores.workspaces.createRequirement({ title: '设计文档 37-41 HTTP 集成验证' })
@@ -182,7 +182,7 @@ describe('docs/design 37-41 HTTP routes integration', () => {
     expect(privacy.restoredText).toBe(sample)
     expect(privacy.matches.length).toBeGreaterThanOrEqual(2)
 
-    await recordEgressReceipt(f.stores.taktDir, {
+    await recordEgressReceipt(f.stores.meshonalDir, {
       sink: 'github',
       urlOrHost: 'https://api.github.com/repos/org/repo/pulls/1',
       method: 'POST',
@@ -209,11 +209,11 @@ describe('docs/design 37-41 HTTP routes integration', () => {
     }
     vi.stubEnv('HOME', home)
     vi.stubEnv('USERPROFILE', home)
-    vi.stubEnv('TAKT_SESSION_DISCOVERY_ROOTS', await realpath(f.root))
+    vi.stubEnv('MESHONAL_SESSION_DISCOVERY_ROOTS', await realpath(f.root))
     expect(await f.call('/api/space/devices/external-sessions')).toEqual([{
       harness: 'codex', sessionId: 'this-project', projectName: expect.any(String), updatedAt: expect.any(String),
     }])
-    vi.stubEnv('TAKT_SESSION_DISCOVERY_ROOTS', await realpath(other))
+    vi.stubEnv('MESHONAL_SESSION_DISCOVERY_ROOTS', await realpath(other))
     expect(await f.call('/api/space/devices/external-sessions')).toEqual([])
   })
 
@@ -254,7 +254,7 @@ describe('docs/design 37-41 HTTP routes integration', () => {
 
     const bundle = await f.call('/api/space/export', 'POST')
     expect(bundle.manifest.schema).toBe('meshonal.space-pack.v1')
-    expect(bundle.contents['takt.config.template.json']).toBeTruthy()
+    expect(bundle.contents['meshonal.config.template.json']).toBeTruthy()
 
     const dryImport = await f.call('/api/space/import', 'POST', {
       bundle,

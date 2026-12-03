@@ -1,7 +1,7 @@
 /**
  * 存储与引擎的接口。实现放在 store/、engine/ 下；server 和 cli 只依赖这些接口。
  *
- * 存储是"文件优先"的：所有状态都在被管理项目的 `.takt/` 目录里，人和 agent 都能直接读，
+ * 存储是"文件优先"的：所有状态都在被管理项目的 `.meshonal/` 目录里，人和 agent 都能直接读，
  * git 友好，可以随项目一起审阅。布局见 docs/design/06-追溯与审计.md。
  */
 import type {
@@ -53,7 +53,7 @@ import type {
   RunId,
   RunState,
   SandboxProvider,
-  TaktConfig,
+  MeshonalConfig,
   TraceGraph,
   WorkflowDefinition,
   WorkflowSnapshot,
@@ -176,7 +176,7 @@ export interface AttentionStore {
 }
 
 /** 一个项目的全部存储。 */
-/** 需求群聊：每个需求一个房间，消息只追加（.takt/chat/<REQ>.jsonl）。 */
+/** 需求群聊：每个需求一个房间，消息只追加（.meshonal/chat/<REQ>.jsonl）。 */
 export interface ChatStore {
   getRoom(requirementId: RequirementId): Promise<Room | undefined>
   /** 需求创建时调用：建房间，默认成员为需求负责人 + Lead。已存在则返回现有房间。 */
@@ -217,10 +217,10 @@ export interface RepoManager {
 /** 一个项目空间的全部存储。 */
 export interface ProjectStores {
   projectDir: string
-  /** `.takt/` 的绝对路径。 */
-  taktDir: string
-  config: TaktConfig
-  /** 解析后的目录约定（新空间为顶层目录，旧项目为 .takt/ 下的目录）。 */
+  /** `.meshonal/` 的绝对路径。 */
+  meshonalDir: string
+  config: MeshonalConfig
+  /** 解析后的目录约定（新空间为顶层目录，旧项目为 .meshonal/ 下的目录）。 */
   paths: { agents: string; workflows: string; skills: string; knowledge: string; requirements: string; evals?: string }
   workspaces: WorkspaceStore
   events: EventStore
@@ -236,7 +236,7 @@ export interface ProjectStores {
 }
 
 /**
- * 质量日志：.takt/quality/log.jsonl 是唯一权威记录（哈希链 + 锚点），缺陷 / 归因 / 样本 / 评测是可重建的读模型（.takt/quality/views/）。
+ * 质量日志：.meshonal/quality/log.jsonl 是唯一权威记录（哈希链 + 锚点），缺陷 / 归因 / 样本 / 评测是可重建的读模型（.meshonal/quality/views/）。
  * 写入在同一把提交锁里完成：查重（幂等键）→ 检查 baseRevision → 追加 → 更新锚点。人工结论不会被自动结果覆盖。
  */
 export interface QualityStore {
@@ -364,7 +364,7 @@ export interface Insights {
 
 // ============================================================ 知识库（docs/design/23）
 
-/** 密钥：配置里只存引用（${env:NAME} 或 secret:<name>），明文在 ~/.takt/secrets.json（0600）或环境变量。 */
+/** 密钥：配置里只存引用（${env:NAME} 或 secret:<name>），明文在 ~/.meshonal/secrets.json（0600）或环境变量。 */
 export interface SecretResolver {
   resolve(ref: string): Promise<string | undefined>
   set(name: string, value: string): Promise<void>
@@ -394,7 +394,7 @@ export interface KnowledgeKindContext {
   stores: ProjectStores
   /** knowledge/<id>/（配置、上传文档、评测集）。 */
   baseDir: string
-  /** .takt/knowledge/<id>/v<version>/（索引，可重建）。 */
+  /** .meshonal/knowledge/<id>/v<version>/（索引，可重建）。 */
   indexDir: string
   secrets: SecretResolver
   /** 有嵌入模型时提供。 */
@@ -410,7 +410,7 @@ export interface KnowledgeBuildProgress {
   error?: { ref: string; message: string }
 }
 
-/** 谁在查：记进 .takt/knowledge/queries.jsonl，用于使用统计、线上采集与引用检测。 */
+/** 谁在查：记进 .meshonal/knowledge/queries.jsonl，用于使用统计、线上采集与引用检测。 */
 export interface KnowledgeCaller {
   queryId?: string
   runId?: RunId
@@ -446,7 +446,7 @@ export interface KnowledgeKind {
   query(kb: KnowledgeBase, q: KnowledgeQuery, ctx: KnowledgeKindContext, retrieval: KnowledgeRetrieval): Promise<KnowledgeHit[] | { hits: KnowledgeHit[]; executed?: KnowledgeExecution }>
 }
 
-/** 知识库存储与生命周期：配置在 knowledge/<id>/kb.json，构建产物在 .takt/knowledge/<id>/。写操作都记 space-events。 */
+/** 知识库存储与生命周期：配置在 knowledge/<id>/kb.json，构建产物在 .meshonal/knowledge/<id>/。写操作都记 space-events。 */
 export interface KnowledgeStore {
   kinds(): KnowledgeKind[]
   /** 本空间的知识库，加上已绑定的共享知识库。 */

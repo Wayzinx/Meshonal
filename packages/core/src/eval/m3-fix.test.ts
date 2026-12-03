@@ -13,7 +13,7 @@ import type { AgentProfile, EvalCase, HarnessAdapter, HarnessRequest, WorkflowDe
 const roots: string[] = []
 afterEach(async () => { await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true }))) })
 async function setup() {
-  const root = await mkdtemp(join(tmpdir(), 'takt-fix-eval-')); roots.push(root)
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-fix-eval-')); roots.push(root)
   const stores = await initProject(root)
   const profile: AgentProfile = { role: 'dev', title: '', description: '', instructions: 'role', skills: [], writeScope: ['**'], harness: { harness: 'mock', model: 'tested' } }
   const harness: HarnessAdapter = { id: 'mock', displayName: '', available: async () => ({ ok: true }), run: async () => ({ ok: true, finalText: 'done' }) }
@@ -43,7 +43,7 @@ it.each([
 
 it('m3-fix 1/26：命令拒绝绝对、穿越及符号链接路径，错误不泄漏路径', async () => {
   const { root, stores, deps, value } = await setup()
-  const outside = await mkdtemp(join(tmpdir(), 'takt-private-')); roots.push(outside)
+  const outside = await mkdtemp(join(tmpdir(), 'meshonal-private-')); roots.push(outside)
   const privateFile = join(outside, 'private.txt'); await writeFile(privateFile, 'private marker')
   await symlink(outside, join(root, 'linked'), 'dir')
   await mkdir(join(root, 'skills-variant')); await symlink(privateFile, join(root, 'skills-variant/leak'))
@@ -54,7 +54,7 @@ it('m3-fix 1/26：命令拒绝绝对、穿越及符号链接路径，错误不�
     expect(result.message).toContain('变体路径无效')
     expect(result.message).not.toContain(privateFile)
   }
-  await expect(readFile(join(stores.taktDir, 'evals/runs'))).rejects.toThrow()
+  await expect(readFile(join(stores.meshonalDir, 'evals/runs'))).rejects.toThrow()
 })
 
 it.each(['schema', 'completion', 'pass'])('M5：保留旧模板、schema 与 completion 可读，拒绝整节点执行 (%s)', async (mode) => {
@@ -65,7 +65,7 @@ it.each(['schema', 'completion', 'pass'])('M5：保留旧模板、schema 与 com
   let replay = false
   const prompts: HarnessRequest[] = []
   deps.harnesses.mock.run = async (request) => {
-    if (request.env?.TAKT_ROLE === 'evaluator') return { ok: true, finalText: '', structured: { checks: [{ id: 'c1', criterion: '标准的不同措辞', pass: true, evidence: '输出核对' }], score: 100, reason: '核对通过' } }
+    if (request.env?.MESHONAL_ROLE === 'evaluator') return { ok: true, finalText: '', structured: { checks: [{ id: 'c1', criterion: '标准的不同措辞', pass: true, evidence: '输出核对' }], score: 100, reason: '核对通过' } }
     prompts.push(request)
     const checks = [{ id: 'c1', criterion: '标准不同措辞', pass: true, evidence: 'artifact.log' }]
     return { ok: true, finalText: '', structured: { ...(replay && mode === 'schema' ? {} : { valid: true }), ...(replay && mode === 'completion' ? {} : { checks }) } }

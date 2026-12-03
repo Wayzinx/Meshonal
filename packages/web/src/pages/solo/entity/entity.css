@@ -157,7 +157,7 @@
 }
 .ent-live[data-live]::before {
   background: var(--st-success);
-  animation: ent-live calc(var(--takt) * 2) ease-in-out infinite;
+  animation: ent-live calc(var(--beat) * 2) ease-in-out infinite;
 }
 @keyframes ent-live {
   50% {

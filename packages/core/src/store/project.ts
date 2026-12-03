@@ -3,7 +3,7 @@ import { mkdir, readdir, readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { createQualityStore } from '../quality/index.js'
 import type { ProjectStores } from '../interfaces.js'
-import type { AgentProfile, SkillRecord, TaktConfig } from '../types.js'
+import type { AgentProfile, SkillRecord, MeshonalConfig } from '../types.js'
 import { parseFrontmatter } from '../util/frontmatter.js'
 import { FsChatStore } from './fs-chat.js'
 import { FsAttentionStore } from './fs-attention.js'
@@ -13,10 +13,10 @@ import { FsWorkspaceStore } from './fs-workspace.js'
 import { fileExists, isEnoent, readJsonFile, toJsonText, writeFileIfAbsent } from './fs-utils.js'
 import { withLock } from './locks.js'
 
-const CONFIG_FILE = 'takt.config.json'
-export async function resolvePaths(projectDir: string, config: TaktConfig): Promise<ProjectStores['paths']> {
-  const legacy = config.paths?.requirements === '.takt/workspaces' || (await Promise.all(['workspaces', 'agents', 'workflows'].map((dir) => fileExists(path.join(projectDir, '.takt', dir))))).some(Boolean)
-  const root = legacy ? '.takt' : ''
+const CONFIG_FILE = 'meshonal.config.json'
+export async function resolvePaths(projectDir: string, config: MeshonalConfig): Promise<ProjectStores['paths']> {
+  const legacy = config.paths?.requirements === '.meshonal/workspaces' || (await Promise.all(['workspaces', 'agents', 'workflows'].map((dir) => fileExists(path.join(projectDir, '.meshonal', dir))))).some(Boolean)
+  const root = legacy ? '.meshonal' : ''
   return Object.fromEntries(['agents', 'workflows', 'skills', 'knowledge', 'requirements', 'evals'].map((key) => {
     const name = key as keyof ProjectStores['paths']
     return [name, path.resolve(projectDir, config.paths?.[name] ?? path.join(root, legacy && name === 'requirements' ? 'workspaces' : name))]
@@ -28,17 +28,17 @@ export async function initProject(projectDir: string, options?: { name?: string;
   await mkdir(projectDir, { recursive: true })
   const configFile = path.join(projectDir, CONFIG_FILE)
   await withLock(configFile, async () => {
-    const config: TaktConfig = {
+    const config: MeshonalConfig = {
       project: { name: options?.name ?? path.basename(path.resolve(projectDir)) },
-      workflows: [options?.layout === 'legacy' ? '.takt/workflows/sdlc.workflow.ts' : 'workflows/sdlc.workflow.ts'],
+      workflows: [options?.layout === 'legacy' ? '.meshonal/workflows/sdlc.workflow.ts' : 'workflows/sdlc.workflow.ts'],
       paths: options?.layout === 'legacy'
-        ? { agents: '.takt/agents', workflows: '.takt/workflows', skills: '.takt/skills', knowledge: '.takt/knowledge', requirements: '.takt/workspaces' }
+        ? { agents: '.meshonal/agents', workflows: '.meshonal/workflows', skills: '.meshonal/skills', knowledge: '.meshonal/knowledge', requirements: '.meshonal/workspaces' }
         : { agents: 'agents', workflows: 'workflows', skills: 'skills', knowledge: 'knowledge', requirements: 'requirements' },
     }
     await writeFileIfAbsent(configFile, toJsonText(config))
   })
   const stores = await openProject(projectDir)
-  for (const dir of [...Object.values(stores.paths), ...['objects', 'runs', 'chat'].map((name) => path.join(stores.taktDir, name))]) await mkdir(dir, { recursive: true })
+  for (const dir of [...Object.values(stores.paths), ...['objects', 'runs', 'chat'].map((name) => path.join(stores.meshonalDir, name))]) await mkdir(dir, { recursive: true })
   return stores
 }
 
@@ -48,29 +48,29 @@ export async function openProject(projectDir: string): Promise<ProjectStores> {
   const configFile = path.join(root, CONFIG_FILE)
   const config = await readJsonFile<unknown>(configFile)
   if (config === undefined) throw new Error(`未找到配置文件：${configFile}`)
-  const taktDir = path.join(root, '.takt')
+  const meshonalDir = path.join(root, '.meshonal')
   const checked = assertConfig(config, configFile)
   const paths = await resolvePaths(root, checked)
-  const chat = new FsChatStore(taktDir)
+  const chat = new FsChatStore(meshonalDir)
   const stores: ProjectStores = {
     projectDir: root,
-    taktDir,
+    meshonalDir,
     config: checked,
     paths, chat,
-    workspaces: new FsWorkspaceStore(taktDir, paths.requirements, chat),
-    events: new FsEventStore(taktDir),
-    runs: new FsRunStore(taktDir),
-    attention: new FsAttentionStore(taktDir),
+    workspaces: new FsWorkspaceStore(meshonalDir, paths.requirements, chat),
+    events: new FsEventStore(meshonalDir),
+    runs: new FsRunStore(meshonalDir),
+    attention: new FsAttentionStore(meshonalDir),
   }
   stores.quality = createQualityStore(stores)
   return stores
 }
 
-/** 优先传解析后的 paths；兼容旧调用方传 .takt 或模板根目录。 */
+/** 优先传解析后的 paths；兼容旧调用方传 .meshonal 或模板根目录。 */
 export async function loadProfiles(source: string | ProjectStores['paths']): Promise<Record<string, AgentProfile>> {
   let dir: string
   if (typeof source !== 'string') dir = source.agents
-  else if (path.basename(source) === '.takt' && await fileExists(path.join(path.dirname(source), CONFIG_FILE))) dir = (await openProject(path.dirname(source))).paths.agents
+  else if (path.basename(source) === '.meshonal' && await fileExists(path.join(path.dirname(source), CONFIG_FILE))) dir = (await openProject(path.dirname(source))).paths.agents
   else dir = path.basename(source) === 'agents' ? source : path.join(source, 'agents')
   let entries
   try {
@@ -102,9 +102,9 @@ async function findProjectRoot(start: string): Promise<string> {
   }
 }
 
-function assertConfig(value: unknown, file: string): TaktConfig {
+function assertConfig(value: unknown, file: string): MeshonalConfig {
   if (typeof value !== 'object' || value === null) throw new Error(`配置不是对象：${file}`)
-  const config = value as TaktConfig
+  const config = value as MeshonalConfig
   if (typeof config.project?.name !== 'string' || config.project.name === '' || !Array.isArray(config.workflows)) {
     throw new Error(`配置缺 project.name 或 workflows：${file}`)
   }

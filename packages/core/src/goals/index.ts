@@ -63,25 +63,25 @@ const CIRCUIT_BASE_MS = 5 * 60_000
 const CIRCUIT_MAX_MS = 60 * 60_000
 const STAGNANT_LIMIT = 6
 
-const goalsDir = (taktDir: string) => join(taktDir, 'goals')
-const goalPath = (taktDir: string, reqId: string) => join(goalsDir(taktDir), `${assertRequirementId(reqId)}.json`)
-const drivePath = (taktDir: string, reqId: string) => join(goalsDir(taktDir), `${assertRequirementId(reqId)}.drive.json`)
+const goalsDir = (meshonalDir: string) => join(meshonalDir, 'goals')
+const goalPath = (meshonalDir: string, reqId: string) => join(goalsDir(meshonalDir), `${assertRequirementId(reqId)}.json`)
+const drivePath = (meshonalDir: string, reqId: string) => join(goalsDir(meshonalDir), `${assertRequirementId(reqId)}.drive.json`)
 
-export async function readRequirementGoal(taktDir: string, requirementId: string): Promise<LegacyRequirementGoal | undefined> {
-  return readJsonFile<LegacyRequirementGoal>(goalPath(taktDir, requirementId))
+export async function readRequirementGoal(meshonalDir: string, requirementId: string): Promise<LegacyRequirementGoal | undefined> {
+  return readJsonFile<LegacyRequirementGoal>(goalPath(meshonalDir, requirementId))
 }
 
-export async function readGoalDriveState(taktDir: string, requirementId: string): Promise<GoalDriveState | undefined> {
-  return readJsonFile<GoalDriveState>(drivePath(taktDir, requirementId))
+export async function readGoalDriveState(meshonalDir: string, requirementId: string): Promise<GoalDriveState | undefined> {
+  return readJsonFile<GoalDriveState>(drivePath(meshonalDir, requirementId))
 }
 
-export async function listGoalDriveStates(taktDir: string): Promise<GoalDriveState[]> {
+export async function listGoalDriveStates(meshonalDir: string): Promise<GoalDriveState[]> {
   try {
-    const files = await readdir(goalsDir(taktDir))
+    const files = await readdir(goalsDir(meshonalDir))
     const drives: GoalDriveState[] = []
     for (const file of files) {
       if (!file.endsWith('.drive.json')) continue
-      const item = await readJsonFile<GoalDriveState>(join(goalsDir(taktDir), file))
+      const item = await readJsonFile<GoalDriveState>(join(goalsDir(meshonalDir), file))
       if (item?.requirementId) drives.push(item)
     }
     return drives.sort((a, b) => a.requirementId.localeCompare(b.requirementId))
@@ -90,23 +90,23 @@ export async function listGoalDriveStates(taktDir: string): Promise<GoalDriveSta
   }
 }
 
-export async function saveGoalDriveState(taktDir: string, state: GoalDriveState): Promise<GoalDriveState> {
-  await mkdir(goalsDir(taktDir), { recursive: true })
-  await writeFileAtomic(drivePath(taktDir, state.requirementId), `${JSON.stringify(state, null, 2)}\n`)
+export async function saveGoalDriveState(meshonalDir: string, state: GoalDriveState): Promise<GoalDriveState> {
+  await mkdir(goalsDir(meshonalDir), { recursive: true })
+  await writeFileAtomic(drivePath(meshonalDir, state.requirementId), `${JSON.stringify(state, null, 2)}\n`)
   return state
 }
 
 export async function setLegacyGoalDriveEnabled(
-  taktDir: string,
+  meshonalDir: string,
   requirementId: string,
   enabled: boolean,
   actor: Actor,
   reason?: string,
   now = new Date(),
 ): Promise<GoalDriveState> {
-  return withFileLock(join(goalsDir(taktDir), `${requirementId}.drive`), async () => {
+  return withFileLock(join(goalsDir(meshonalDir), `${requirementId}.drive`), async () => {
     const iso = now.toISOString()
-    const prev = await readGoalDriveState(taktDir, requirementId)
+    const prev = await readGoalDriveState(meshonalDir, requirementId)
     const next: GoalDriveState = {
       ...(prev ?? {
         requirementId,
@@ -125,13 +125,13 @@ export async function setLegacyGoalDriveEnabled(
       updatedAt: iso,
       ...(enabled ? { enabledBy: actor, enabledAt: iso, failures: 0, stagnant: 0, circuitUntil: undefined, circuitKind: undefined, nextWakeAt: iso } : {}),
     }
-    return saveGoalDriveState(taktDir, next)
+    return saveGoalDriveState(meshonalDir, next)
   })
 }
 
-export async function setGoalDriveEnabled(taktDir: string, requirementId: string, enabled: boolean, actor: Actor, reason?: string) {
-  const stores = await openProject(dirname(taktDir))
-  if (stores.taktDir !== taktDir) throw new Error('持续推进必须指定本空间的 .takt 目录')
+export async function setGoalDriveEnabled(meshonalDir: string, requirementId: string, enabled: boolean, actor: Actor, reason?: string) {
+  const stores = await openProject(dirname(meshonalDir))
+  if (stores.meshonalDir !== meshonalDir) throw new Error('持续推进必须指定本空间的 .meshonal 目录')
   const requirement = await stores.workspaces.getRequirement(requirementId)
   if (!requirement) throw new Error(`需求不存在：${requirementId}`)
   if (actor.type !== 'human') throw new Error('持续推进必须由人控制')
@@ -173,16 +173,16 @@ export function createLegacyGoalDriver(deps: GoalDriverDeps) {
     if (inFlight.has(requirementId)) return { requirementId, action: 'skipped', reason: '正在调度中' }
     inFlight.add(requirementId)
     try {
-      return await withFileLock(join(goalsDir(stores.taktDir), `${requirementId}.drive`), async () => {
+      return await withFileLock(join(goalsDir(stores.meshonalDir), `${requirementId}.drive`), async () => {
         const now = nowFn()
         const iso = new Date(now).toISOString()
-        const drive = await readGoalDriveState(stores.taktDir, requirementId)
+        const drive = await readGoalDriveState(stores.meshonalDir, requirementId)
         if (!drive?.enabled) return { requirementId, action: 'skipped', reason: '未开启持续推进' }
 
         const req = await stores.workspaces.getRequirement(requirementId)
-        const goal = await readRequirementGoal(stores.taktDir, requirementId)
+        const goal = await readRequirementGoal(stores.meshonalDir, requirementId)
         if (!req || req.status === 'archived' || req.status === 'delivered' || goal?.status === 'accepted') {
-          await saveGoalDriveState(stores.taktDir, { ...drive, phase: 'done', reason: '需求已交付或归档，持续推进收敛完成', updatedAt: iso })
+          await saveGoalDriveState(stores.meshonalDir, { ...drive, phase: 'done', reason: '需求已交付或归档，持续推进收敛完成', updatedAt: iso })
           return { requirementId, action: 'done', reason: '需求已交付或归档' }
         }
 
@@ -195,7 +195,7 @@ export function createLegacyGoalDriver(deps: GoalDriverDeps) {
         const pendingAtt = (await stores.attention.list({ requirementId, pending: true })).filter((a) => a.kind !== 'assumption')
         if (pendingAtt.length > 0) {
           const ask = pendingAtt[0]!.ask.slice(0, 120)
-          await saveGoalDriveState(stores.taktDir, { ...drive, phase: 'waiting', reason: `等待人工处理：${ask}`, updatedAt: iso })
+          await saveGoalDriveState(stores.meshonalDir, { ...drive, phase: 'waiting', reason: `等待人工处理：${ask}`, updatedAt: iso })
           return { requirementId, action: 'waiting', reason: ask }
         }
 
@@ -206,7 +206,7 @@ export function createLegacyGoalDriver(deps: GoalDriverDeps) {
             const live = await runLiveness(stores, run.runId, run)
             if (live === 'interrupted') {
               await deps.resumeRun(requirementId, run.runId)
-              await saveGoalDriveState(stores.taktDir, {
+              await saveGoalDriveState(stores.meshonalDir, {
                 ...drive,
                 phase: 'driving',
                 reason: `自动恢复中断的运行 ${run.runId}`,
@@ -218,7 +218,7 @@ export function createLegacyGoalDriver(deps: GoalDriverDeps) {
               return { requirementId, action: 'resumed_interrupted', reason: run.runId }
             }
             if (live === 'active') {
-              await saveGoalDriveState(stores.taktDir, { ...drive, phase: 'driving', reason: `运行 ${run.runId} 正在执行中`, lastRunId: run.runId, updatedAt: iso })
+              await saveGoalDriveState(stores.meshonalDir, { ...drive, phase: 'driving', reason: `运行 ${run.runId} 正在执行中`, lastRunId: run.runId, updatedAt: iso })
               return { requirementId, action: 'skipped', reason: '已有运行在执行中' }
             }
           }
@@ -227,7 +227,7 @@ export function createLegacyGoalDriver(deps: GoalDriverDeps) {
         // 若有未满足验收项（或无 goal 定义但需求仍为 active）则检查冷却与速率上限
         const unmet = goal ? goal.criteria.filter((c) => c.required !== false && c.status === 'pending') : []
         if (goal && unmet.length === 0) {
-          await saveGoalDriveState(stores.taktDir, { ...drive, phase: 'waiting', reason: '必选验收项已全部满足，等待人工验收交付', updatedAt: iso })
+          await saveGoalDriveState(stores.meshonalDir, { ...drive, phase: 'waiting', reason: '必选验收项已全部满足，等待人工验收交付', updatedAt: iso })
           return { requirementId, action: 'waiting', reason: '等待人工验收交付' }
         }
 
@@ -240,12 +240,12 @@ export function createLegacyGoalDriver(deps: GoalDriverDeps) {
         const ticksThisHour = sameHour ? (drive.ticksThisHour ?? 0) : 0
         if (ticksThisHour >= MAX_TICKS_PER_HOUR) {
           const nextWake = new Date((sameHour ? windowStart : now) + 3600_000).toISOString()
-          await saveGoalDriveState(stores.taktDir, { ...drive, phase: 'waiting', reason: `本小时推进次数已达上限（${MAX_TICKS_PER_HOUR}），稍后自动继续`, nextWakeAt: nextWake, updatedAt: iso })
+          await saveGoalDriveState(stores.meshonalDir, { ...drive, phase: 'waiting', reason: `本小时推进次数已达上限（${MAX_TICKS_PER_HOUR}），稍后自动继续`, nextWakeAt: nextWake, updatedAt: iso })
           return { requirementId, action: 'waiting', reason: '达到每小时推进上限' }
         }
 
         if (drive.stagnant >= STAGNANT_LIMIT) {
-          await saveGoalDriveState(stores.taktDir, { ...drive, enabled: false, phase: 'paused', reason: `连续 ${drive.stagnant} 轮无实质推进动作，已自动暂停防止空转；请检查卡点后再恢复`, updatedAt: iso })
+          await saveGoalDriveState(stores.meshonalDir, { ...drive, enabled: false, phase: 'paused', reason: `连续 ${drive.stagnant} 轮无实质推进动作，已自动暂停防止空转；请检查卡点后再恢复`, updatedAt: iso })
           return { requirementId, action: 'paused', reason: '连续停滞自动暂停' }
         }
 
@@ -276,7 +276,7 @@ export function createLegacyGoalDriver(deps: GoalDriverDeps) {
           const actions = outcome?.actions ?? []
           const worked = actions.some((a) => ['start_run', 'resume_run', 'retry_run', 'dispatch_task', 'request_human'].includes(a))
           const stagnant = worked ? 0 : drive.stagnant + 1
-          await saveGoalDriveState(stores.taktDir, {
+          await saveGoalDriveState(stores.meshonalDir, {
             ...drive,
             phase: worked ? 'driving' : 'idle',
             reason: outcome?.error ? `推进异常：${outcome.error}` : worked ? `已自动触发推进：${actions.join('、')}` : '本轮未产生实质动作',
@@ -298,7 +298,7 @@ export function createLegacyGoalDriver(deps: GoalDriverDeps) {
           const failures = drive.failures + 1
           const openCircuit = Boolean(kind) && failures >= CIRCUIT_THRESHOLD
           const backoffMs = openCircuit ? Math.min(CIRCUIT_MAX_MS, CIRCUIT_BASE_MS * Math.pow(2, Math.max(0, failures - CIRCUIT_THRESHOLD))) : cooldownMs
-          await saveGoalDriveState(stores.taktDir, {
+          await saveGoalDriveState(stores.meshonalDir, {
             ...drive,
             phase: openCircuit ? 'circuit_open' : 'idle',
             reason: openCircuit ? `连续 ${failures} 次环境故障（${kind}），熔断冷却 ${Math.round(backoffMs / 60_000)} 分钟` : `推进失败：${message.slice(0, 180)}`,
@@ -316,7 +316,7 @@ export function createLegacyGoalDriver(deps: GoalDriverDeps) {
   }
 
   async function tickAll(): Promise<GoalDriveTickResult[]> {
-    const states = await listGoalDriveStates(stores.taktDir)
+    const states = await listGoalDriveStates(stores.meshonalDir)
     const results: GoalDriveTickResult[] = []
     for (const st of states) {
       if (!st.enabled) continue

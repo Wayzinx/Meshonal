@@ -12,7 +12,7 @@ const roots: string[] = []
 afterEach(async () => { await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true }))) })
 
 async function setup() {
-  const root = await mkdtemp(join(tmpdir(), 'takt-receipts-')); roots.push(root)
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-receipts-')); roots.push(root)
   const stores = await initProject(root)
   const requirement = await stores.workspaces.createRequirement({ title: '回执' })
   const post = (runId: string, status: DelegationStatus) => stores.chat.post(requirement.id, {
@@ -31,20 +31,20 @@ it.each(['chat', 'room', 'messages', 'no-candidates'] as const)('无待更新回
   const { stores, requirement, post } = await setup()
   if (scenario === 'no-candidates') await post('finished', 'done')
   else {
-    const target = scenario === 'chat' ? join(stores.taktDir, 'chat')
-      : scenario === 'room' ? join(stores.taktDir, 'chat', requirement.id)
-        : join(stores.taktDir, 'chat', requirement.id, 'messages.jsonl')
+    const target = scenario === 'chat' ? join(stores.meshonalDir, 'chat')
+      : scenario === 'room' ? join(stores.meshonalDir, 'chat', requirement.id)
+        : join(stores.meshonalDir, 'chat', requirement.id, 'messages.jsonl')
     await rm(target, { recursive: true, force: true })
   }
-  const before = (await readdir(stores.taktDir, { recursive: true })).sort()
+  const before = (await readdir(stores.meshonalDir, { recursive: true })).sort()
   const lock = vi.spyOn(fileLocks, 'withFileLock')
   try {
     if (scenario !== 'no-candidates') expect(await stores.chat.list(requirement.id)).toEqual([])
-    expect((await readdir(stores.taktDir, { recursive: true })).sort()).toEqual(before)
+    expect((await readdir(stores.meshonalDir, { recursive: true })).sort()).toEqual(before)
     expect(await recoverTaskReceipts(stores)).toEqual([])
-    expect((await readdir(stores.taktDir, { recursive: true })).sort()).toEqual(before)
+    expect((await readdir(stores.meshonalDir, { recursive: true })).sort()).toEqual(before)
     expect(await expireTaskReceipts(stores, Date.now() + 31 * 60_000)).toEqual([])
-    expect((await readdir(stores.taktDir, { recursive: true })).sort()).toEqual(before)
+    expect((await readdir(stores.meshonalDir, { recursive: true })).sort()).toEqual(before)
     expect(lock).not.toHaveBeenCalled()
   } finally { lock.mockRestore() }
 })

@@ -3,7 +3,7 @@ import { ArrowUpRight, Bug, PencilLine, Plus, ScanSearch } from 'lucide-react'
 import type { DefectDetail, DefectMergeSuggestion, Observation, RequirementDetail } from '@meshonal/core'
 import { invalidate, useAsync, useSource } from '../../api'
 import { EmptyState, ErrorState, Segmented, SkeletonRows, toast } from '../../components/ui'
-import { TaktLoader } from '../../components/takt'
+import { MeshonalLoader } from '../../components/meshonal'
 import { actorName, fmtDate, fmtRelative } from '../../lib/format'
 import { Link, setQuery, useLocation } from '../../lib/router'
 import { DEFECT_STATUS, OBS_KIND, OBS_SOURCE, ORIGIN, pct, SEVERITY } from '../eval/labels'
@@ -113,7 +113,7 @@ function Detail({ d, detail, defects, merges }: { d: DefectDetail; detail?: Requ
 
       {d.attributing ? (
         <div className="df-attributing">
-          <TaktLoader label="auditor 正在读取缺陷、预检结果和溯源链上的各环节产物（只读、新会话）" />
+          <MeshonalLoader label="auditor 正在读取缺陷、预检结果和溯源链上的各环节产物（只读、新会话）" />
         </div>
       ) : !a ? (
         <div className="df-start">

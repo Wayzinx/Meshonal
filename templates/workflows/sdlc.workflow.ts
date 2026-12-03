@@ -3,7 +3,7 @@
  *
  * 来源：browser-nav-sdlc 原型的 7 个阶段；默认保留需求、系分、用例三处人工评审。
  * 约定：
- * - 产物路径都相对需求的公共存放区（.takt/workspaces/<REQ>/）；
+ * - 产物路径都相对需求的公共存放区（.meshonal/workspaces/<REQ>/）；
  * - 用例文件 cases/<CaseID>.json 至少包含 { id, title, covers: ["AC-1", ...] }；
  * - 用例执行器把结果写到 evidence/summary.json：{ cases: [{ id, status: "passed" | "failed" | "error", evidence?: string }] }。
  *
@@ -52,7 +52,7 @@ async function runCases(ctx: NodeContext) {
   const command = String(ctx.args.caseCommand ?? 'npm test')
   await rm(join(ctx.workspaceDir, 'evidence/summary.json'), { force: true })
   try {
-    await execute('/bin/sh', ['-c', command], { cwd: ctx.projectDir, signal: ctx.signal, env: { ...process.env, TAKT_WORKSPACE: ctx.workspaceDir }, maxBuffer: 16 * 1024 * 1024 })
+    await execute('/bin/sh', ['-c', command], { cwd: ctx.projectDir, signal: ctx.signal, env: { ...process.env, MESHONAL_WORKSPACE: ctx.workspaceDir }, maxBuffer: 16 * 1024 * 1024 })
   } catch (err) {
     ctx.signal?.throwIfAborted()
     ctx.log(`用例命令退出码非 0（失败用例会在 summary 里体现）：${(err as Error).message.slice(0, 300)}`)

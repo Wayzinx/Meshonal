@@ -10,13 +10,13 @@ vi.mock('./process.js', async importOriginal => ({ ...await importOriginal<typeo
 
 const dirs: string[] = []
 afterEach(async () => { vi.unstubAllEnvs(); await Promise.all(dirs.splice(0).map(dir => rm(dir, { recursive: true, force: true }))) })
-async function temp() { const dir = await mkdtemp(join(tmpdir(), 'takt-setup-')); dirs.push(dir); return dir }
+async function temp() { const dir = await mkdtemp(join(tmpdir(), 'meshonal-setup-')); dirs.push(dir); return dir }
 
 it('密钥按 agent 隔开存：provider 的 ANTHROPIC_API_KEY 不会注入 Claude Code，只认给它填的那一把', async () => {
   const dir = await temp()
   await writeFile(join(dir, 'secrets.json'), JSON.stringify({ ANTHROPIC_API_KEY: 'provider-key', [agentSecretName('dsh', 'DEEPSEEK_API_KEY')]: 'ds-key' }))
-  vi.stubEnv('TAKT_SECRETS_FILE', join(dir, 'secrets.json'))
-  expect(agentSecretName('gemini-cli', 'GEMINI_API_KEY')).toBe('TAKT_GEMINI_CLI_GEMINI_API_KEY')
+  vi.stubEnv('MESHONAL_SECRETS_FILE', join(dir, 'secrets.json'))
+  expect(agentSecretName('gemini-cli', 'GEMINI_API_KEY')).toBe('MESHONAL_GEMINI_CLI_GEMINI_API_KEY')
   expect(agentSecretEnv('dsh')).toEqual({ DEEPSEEK_API_KEY: 'ds-key' })
   expect(agentSecretEnv('claude-code')).toEqual({})
   expect(agentSecretEnv('codex')).toEqual({})
@@ -28,7 +28,7 @@ it('密钥按 agent 隔开存：provider 的 ANTHROPIC_API_KEY 不会注入 Clau
 it('PATH：原 PATH 在前，Meshonal 装的目录和存在的用户级目录补在后面，不重复', async () => {
   const dir = await temp()
   await mkdir(join(dir, 'bin'))
-  vi.stubEnv('TAKT_AGENTS_DIR', dir)
+  vi.stubEnv('MESHONAL_AGENTS_DIR', dir)
   const path = agentSearchPath({ ...process.env, PATH: ['/usr/bin', join(dir, 'bin')].join(delimiter) }).split(delimiter)
   expect(path.slice(0, 2)).toEqual(['/usr/bin', join(dir, 'bin')])
   expect(path.filter(item => item === join(dir, 'bin'))).toHaveLength(1)
@@ -40,14 +40,14 @@ it('配方：每个内置 CLI 都有安装方式或手动说明；npm 装进 Mes
     expect(spec.install.length > 0 || Boolean(spec.manual), id).toBe(true)
     for (const recipe of spec.install) if (recipe.kind === 'script') expect(recipe.url.startsWith('https://'), id).toBe(true)
   }
-  expect(describeInstall({ kind: 'npm', package: '@google/gemini-cli' }, { TAKT_AGENTS_DIR: '/x' })).toBe('npm install -g --prefix /x @google/gemini-cli')
+  expect(describeInstall({ kind: 'npm', package: '@google/gemini-cli' }, { MESHONAL_AGENTS_DIR: '/x' })).toBe('npm install -g --prefix /x @google/gemini-cli')
   expect(managedAgentsDir({})).toMatch(/\.meshonal[/\\]agents$/)
 })
 
 it('适配器建好之后才填的 Key、才装进 Meshonal 目录的 agent，下一次调用就生效，不用重启', async () => {
   const dir = await temp()
-  vi.stubEnv('TAKT_SECRETS_FILE', join(dir, 'secrets.json'))
-  vi.stubEnv('TAKT_AGENTS_DIR', join(dir, 'agents'))
+  vi.stubEnv('MESHONAL_SECRETS_FILE', join(dir, 'secrets.json'))
+  vi.stubEnv('MESHONAL_AGENTS_DIR', join(dir, 'agents'))
   const gemini = createHarnesses({})['gemini-cli']!
   await writeFile(join(dir, 'secrets.json'), JSON.stringify({ [agentSecretName('gemini-cli', 'GEMINI_API_KEY')]: 'later-key' }))
   await mkdir(join(dir, 'agents', 'bin'), { recursive: true })

@@ -45,12 +45,12 @@ function targetKey(target: HarnessCircuitTarget): string {
   return `${target.harness}|${target.provider ?? ''}|${target.model ?? ''}`
 }
 
-function healthFilePath(taktDir: string): string {
-  return join(resolve(taktDir), 'cache', 'harness-health.json')
+function healthFilePath(meshonalDir: string): string {
+  return join(resolve(meshonalDir), 'cache', 'harness-health.json')
 }
 
-async function ensureSpace(taktDir: string): Promise<Map<string, HarnessHealthEntry>> {
-  const root = resolve(taktDir)
+async function ensureSpace(meshonalDir: string): Promise<Map<string, HarnessHealthEntry>> {
+  const root = resolve(meshonalDir)
   let map = spaces.get(root)
   if (!map) {
     map = new Map()
@@ -72,8 +72,8 @@ async function ensureSpace(taktDir: string): Promise<Map<string, HarnessHealthEn
   return map
 }
 
-async function persistSpace(taktDir: string, map: Map<string, HarnessHealthEntry>): Promise<void> {
-  const root = resolve(taktDir)
+async function persistSpace(meshonalDir: string, map: Map<string, HarnessHealthEntry>): Promise<void> {
+  const root = resolve(meshonalDir)
   const file = healthFilePath(root)
   try {
     await mkdir(join(root, 'cache'), { recursive: true })
@@ -89,11 +89,11 @@ async function persistSpace(taktDir: string, map: Map<string, HarnessHealthEntry
 }
 
 export async function checkHarnessCircuit(
-  taktDir: string,
+  meshonalDir: string,
   target: HarnessCircuitTarget,
   now = Date.now(),
 ): Promise<{ open: boolean; remainingMs: number; entry?: HarnessHealthEntry; resetAt?: number }> {
-  const map = await ensureSpace(taktDir)
+  const map = await ensureSpace(meshonalDir)
   const entry = map.get(targetKey(target))
   if (!entry || entry.state !== 'open' || !entry.openUntil) return { open: false, remainingMs: 0, entry }
   const until = Date.parse(entry.openUntil)
@@ -105,14 +105,14 @@ export async function checkHarnessCircuit(
 }
 
 export async function recordHarnessFailure(
-  taktDir: string,
+  meshonalDir: string,
   target: HarnessCircuitTarget,
   kind: string,
   error: string,
   now = Date.now(),
   reset?: RetryAtHint,
 ): Promise<HarnessHealthEntry> {
-  const map = await ensureSpace(taktDir)
+  const map = await ensureSpace(meshonalDir)
   const key = targetKey(target)
   const prev = map.get(key)
   const policy = circuitPolicyForKind(kind)
@@ -142,17 +142,17 @@ export async function recordHarnessFailure(
     ...(vendor ? { resetAt: new Date(vendor.at).toISOString(), resetSource: vendor.source } : {}),
   }
   map.set(key, entry)
-  await persistSpace(taktDir, map)
+  await persistSpace(meshonalDir, map)
   return entry
 }
 
 export async function recordHarnessSuccess(
-  taktDir: string,
+  meshonalDir: string,
   target: HarnessCircuitTarget,
   durationMs: number,
   now = Date.now(),
 ): Promise<HarnessHealthEntry> {
-  const map = await ensureSpace(taktDir)
+  const map = await ensureSpace(meshonalDir)
   const key = targetKey(target)
   const prev = map.get(key)
   const entry: HarnessHealthEntry = {
@@ -172,20 +172,20 @@ export async function recordHarnessSuccess(
     lastSuccessAt: new Date(now).toISOString(),
   }
   map.set(key, entry)
-  await persistSpace(taktDir, map)
+  await persistSpace(meshonalDir, map)
   return entry
 }
 
-export async function listHarnessHealth(taktDir: string, now = Date.now()): Promise<HarnessHealthEntry[]> {
-  const map = await ensureSpace(taktDir)
+export async function listHarnessHealth(meshonalDir: string, now = Date.now()): Promise<HarnessHealthEntry[]> {
+  const map = await ensureSpace(meshonalDir)
   return [...map.values()].map((entry) => {
     const expired = entry.state === 'open' && (!entry.openUntil || Date.parse(entry.openUntil) <= now)
     return expired ? { ...entry, state: 'closed' as const, openUntil: undefined, resetAt: undefined, resetSource: undefined } : entry
   })
 }
 
-export async function resetHarnessCircuit(taktDir: string, harness?: string): Promise<void> {
-  const map = await ensureSpace(taktDir)
+export async function resetHarnessCircuit(meshonalDir: string, harness?: string): Promise<void> {
+  const map = await ensureSpace(meshonalDir)
   if (!harness) {
     map.clear()
   } else {
@@ -193,5 +193,5 @@ export async function resetHarnessCircuit(taktDir: string, harness?: string): Pr
       if (entry.harness === harness) map.delete(key)
     }
   }
-  await persistSpace(taktDir, map)
+  await persistSpace(meshonalDir, map)
 }

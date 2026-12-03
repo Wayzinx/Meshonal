@@ -11,7 +11,7 @@ const git = async (cwd: string, args: string[]) =>
 
 /**
  * 运行做出来的东西在哪、怎么打开（docs/design/17 §代码仓库）。
- * 任务分支由集成节点合进 `takt/<run>/integration`，成品只在集成工作树里，默认分支上没有；
+ * 任务分支由集成节点合进 `meshonal/<run>/integration`，成品只在集成工作树里，默认分支上没有；
  * 网页成品（改动里的 .html）要经 HTTP 打开（ESM 模块在 file:// 下被浏览器拦下），由 meshonal serve 的预览端口提供。
  */
 export interface RunDelivery {
@@ -35,7 +35,7 @@ interface IntegrationResult { repo?: unknown; path?: unknown; branch?: unknown }
 
 /** 集成节点的结果里记着集成工作树的路径和分支；没有集成节点、或工作树已经清掉时返回 undefined。 */
 export async function runDelivery(stores: ProjectStores, state: RunState): Promise<RunDelivery | undefined> {
-  const branch = `takt/${state.runId}/integration`
+  const branch = `meshonal/${state.runId}/integration`
   const found = Object.values(state.nodes).map((node) => node.result as IntegrationResult | undefined)
     .find((result) => !!result && typeof result === 'object' && result.branch === branch && typeof result.path === 'string')
   if (!found) return undefined

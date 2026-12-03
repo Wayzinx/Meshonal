@@ -36,7 +36,7 @@ const PANEL_CLEARANCE = 60
 function useMiniMapPref(): [boolean, (v: boolean) => void] {
   const [on, setOn] = useState(() => {
     try {
-      return localStorage.getItem('takt.minimap') === '1'
+      return localStorage.getItem('meshonal.minimap') === '1'
     } catch {
       return false
     }
@@ -44,7 +44,7 @@ function useMiniMapPref(): [boolean, (v: boolean) => void] {
   const set = (v: boolean) => {
     setOn(v)
     try {
-      localStorage.setItem('takt.minimap', v ? '1' : '0')
+      localStorage.setItem('meshonal.minimap', v ? '1' : '0')
     } catch {
       // 存不下就只在本页生效
     }

@@ -21,7 +21,7 @@ let children: Set<ChildProcess>
 let respond: (request: Request, response: ServerResponse) => void
 
 beforeEach(async () => {
-  root = await mkdtemp(join(tmpdir(), 'takt-cli-link-'))
+  root = await mkdtemp(join(tmpdir(), 'meshonal-cli-link-'))
   checkout = join(root, 'checkout')
   state = join(root, 'isolated', 'links')
   home = join(root, 'home')
@@ -63,8 +63,8 @@ const args = (url = hub, space = 'alpha', node = 'desktop', project = checkout) 
 
 function start(flags: string[], input: string | null = '', env: NodeJS.ProcessEnv = {}) {
   const child = spawn(process.execPath, [resolve('packages/cli/dist/index.js'), 'link', ...flags], {
-    env: { ...process.env, HOME: home, CODEX_HOME: join(home, '.codex'), TAKT_WORKER_CODEX_HOME: undefined,
-      TAKT_LINK_DIR: state, PATH: [bin, process.env.PATH].join(delimiter), ...env },
+    env: { ...process.env, HOME: home, CODEX_HOME: join(home, '.codex'), MESHONAL_WORKER_CODEX_HOME: undefined,
+      MESHONAL_LINK_DIR: state, PATH: [bin, process.env.PATH].join(delimiter), ...env },
     stdio: ['pipe', 'pipe', 'pipe'],
   })
   children.add(child)
@@ -165,20 +165,20 @@ it('默认写到 HOME，拒绝普通 HTTP、URL 凭据、query、fragment 与跳
 
   requests.length = 0
   respond = ({ path }, response) => response.end(JSON.stringify(path.endsWith('/link') ? { token: TOKEN } : { job: null }))
-  await pollAndStop(start(args(), CODE, { TAKT_LINK_DIR: undefined }), TOKEN)
-  expect((await stat(await credential(join(home, '.takt-link')))).mode & 0o777).toBe(0o600)
+  await pollAndStop(start(args(), CODE, { MESHONAL_LINK_DIR: undefined }), TOKEN)
+  expect((await stat(await credential(join(home, '.meshonal-link')))).mode & 0o777).toBe(0o600)
 })
 
 it('拒绝不安全的目录、文件、checkout 及改名的凭据', async () => {
   await mkdir(state, { recursive: true, mode: 0o755 })
   expect((await start(args(), CODE).done).output).toContain('0700')
-  expect((await start(args(), CODE, { TAKT_LINK_DIR: join(checkout, 'links') }).done).status).toBe(2)
+  expect((await start(args(), CODE, { MESHONAL_LINK_DIR: join(checkout, 'links') }).done).status).toBe(2)
   const alias = join(root, 'alias')
   await symlink(checkout, alias)
-  expect((await start(args(), CODE, { TAKT_LINK_DIR: join(alias, 'links') }).done).status).toBe(2)
+  expect((await start(args(), CODE, { MESHONAL_LINK_DIR: join(alias, 'links') }).done).status).toBe(2)
   const rootLink = join(root, 'root-link')
   await symlink(state, rootLink)
-  expect((await start(args(), CODE, { TAKT_LINK_DIR: rootLink }).done).output).toContain('不安全')
+  expect((await start(args(), CODE, { MESHONAL_LINK_DIR: rootLink }).done).output).toContain('不安全')
   expect(requests).toEqual([])
   expect(await readdir(checkout)).toEqual([])
 

@@ -68,7 +68,7 @@ function clipBytes(text: string, maxBytes: number): string {
  */
 function userAgentDirs(): string[] {
   const home = homedir()
-  return [join(process.env.TAKT_AGENTS_DIR || join(home, '.meshonal', 'agents'), 'bin'), join(home, '.local', 'bin'), join(home, '.npm-global', 'bin'), join(home, '.bun', 'bin'), '/opt/homebrew/bin', '/usr/local/bin']
+  return [join(process.env.MESHONAL_AGENTS_DIR || join(home, '.meshonal', 'agents'), 'bin'), join(home, '.local', 'bin'), join(home, '.npm-global', 'bin'), join(home, '.bun', 'bin'), '/opt/homebrew/bin', '/usr/local/bin']
 }
 
 async function trustedPathDirs(cwd: string): Promise<string[]> {
@@ -401,19 +401,19 @@ function acpRunner(command: string[], env: NodeJS.ProcessEnv): AgentRunner {
   })
 }
 
-export function parseCustomAgents(cliFlags?: string[], envRaw = process.env.TAKT_WORKER_AGENTS): CustomAgentSpec[] {
+export function parseCustomAgents(cliFlags?: string[], envRaw = process.env.MESHONAL_WORKER_AGENTS): CustomAgentSpec[] {
   const specs: CustomAgentSpec[] = []
   if (envRaw?.trim()) {
     let parsed: unknown
-    try { parsed = JSON.parse(envRaw) } catch { throw new Error('TAKT_WORKER_AGENTS 必须是合法的 JSON 数组') }
-    if (!Array.isArray(parsed)) throw new Error('TAKT_WORKER_AGENTS 必须是 JSON 数组')
+    try { parsed = JSON.parse(envRaw) } catch { throw new Error('MESHONAL_WORKER_AGENTS 必须是合法的 JSON 数组') }
+    if (!Array.isArray(parsed)) throw new Error('MESHONAL_WORKER_AGENTS 必须是 JSON 数组')
     for (const raw of parsed) {
       const item = rec(raw)
       const id = str(item.id)
       const transport = item.transport === 'acp' ? 'acp' : 'cli'
       const command = Array.isArray(item.command) && item.command.every(c => typeof c === 'string' && c.trim()) ? (item.command as string[]) : undefined
       if (!id || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(id) || !command?.length) {
-        throw new Error('TAKT_WORKER_AGENTS 条目格式不合法，需包含 id 和非空 command 数组')
+        throw new Error('MESHONAL_WORKER_AGENTS 条目格式不合法，需包含 id 和非空 command 数组')
       }
       specs.push({ id, displayName: str(item.displayName), transport, command })
     }
@@ -439,7 +439,7 @@ function parseAntigravityEnv(raw: string | undefined): string[] | undefined {
   if (raw.trim().startsWith('[')) {
     const parsed: unknown = JSON.parse(raw)
     if (Array.isArray(parsed) && parsed.length && parsed.every(s => typeof s === 'string' && s.trim())) return parsed as string[]
-    throw new Error('TAKT_WORKER_ANTIGRAVITY_CMD 数组格式不合法')
+    throw new Error('MESHONAL_WORKER_ANTIGRAVITY_CMD 数组格式不合法')
   }
   return raw.trim().split(/\s+/).filter(Boolean)
 }
@@ -523,9 +523,9 @@ export async function detectLocalAgents(
     }
   }
 
-  // 6. Antigravity（ACP v1：优先显式 TAKT_WORKER_ANTIGRAVITY_CMD，否则自动探测 antigravity-acp / agy）
+  // 6. Antigravity（ACP v1：优先显式 MESHONAL_WORKER_ANTIGRAVITY_CMD，否则自动探测 antigravity-acp / agy）
   if (want('antigravity')) {
-    const envCmd = parseAntigravityEnv(process.env.TAKT_WORKER_ANTIGRAVITY_CMD)
+    const envCmd = parseAntigravityEnv(process.env.MESHONAL_WORKER_ANTIGRAVITY_CMD)
     let resolvedCmd: string[] | undefined
     if (envCmd) {
       const bin = await locateBinary(dirs, cwd, envCmd[0]!)
@@ -543,11 +543,11 @@ export async function detectLocalAgents(
       capabilities.push({ harness: 'antigravity', displayName: 'Antigravity', transport: 'acp', available: true })
       runners.set('antigravity', acpRunner(resolvedCmd, env))
     } else if (onlyHarness === 'antigravity') {
-      capabilities.push({ harness: 'antigravity', displayName: 'Antigravity', transport: 'acp', available: false, reason: '未找到 antigravity-acp / agy，可设置 TAKT_WORKER_ANTIGRAVITY_CMD' })
+      capabilities.push({ harness: 'antigravity', displayName: 'Antigravity', transport: 'acp', available: false, reason: '未找到 antigravity-acp / agy，可设置 MESHONAL_WORKER_ANTIGRAVITY_CMD' })
     }
   }
 
-  // 7. 自定义 Agent（--agent 或 TAKT_WORKER_AGENTS）
+  // 7. 自定义 Agent（--agent 或 MESHONAL_WORKER_AGENTS）
   for (const spec of customSpecs) {
     if (!want(spec.id)) continue
     const bin = await locateBinary(dirs, cwd, spec.command[0]!)

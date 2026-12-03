@@ -23,17 +23,17 @@ describe('团队接口', () => {
     const signal = new AbortController().signal
 
     await expect(source.team(signal)).resolves.toEqual(EMPTY)
-    expect(fetch).toHaveBeenNthCalledWith(1, '/api/s/beta%20lab/space/team', expect.objectContaining({ method: 'GET', headers: { 'x-takt-user': 'bob' }, signal }))
+    expect(fetch).toHaveBeenNthCalledWith(1, '/api/s/beta%20lab/space/team', expect.objectContaining({ method: 'GET', headers: { 'x-meshonal-user': 'bob' }, signal }))
     await expect(source.forSpace('alpha').postTeamMessage(payload, signal)).resolves.toEqual(EMPTY)
     expect(fetch).toHaveBeenNthCalledWith(2, '/api/s/alpha/space/team/messages', {
-      method: 'POST', headers: { 'x-takt-user': 'alice', 'content-type': 'application/json' }, body: JSON.stringify(payload), signal,
+      method: 'POST', headers: { 'x-meshonal-user': 'alice', 'content-type': 'application/json' }, body: JSON.stringify(payload), signal,
     })
   })
 
   it('身份改变时不复用同一空间的旧 me 请求', async () => {
     vi.stubGlobal('location', { pathname: '/s/identity-test/team' })
     const fetch = vi.fn(async (_url: string, init: RequestInit) => {
-      const id = new Headers(init.headers).get('x-takt-user')
+      const id = new Headers(init.headers).get('x-meshonal-user')
       return Response.json({ id, name: id })
     })
     vi.stubGlobal('fetch', fetch)

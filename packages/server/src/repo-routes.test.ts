@@ -17,12 +17,12 @@ const gitRepo = async (dir: string, branch = 'main') => {
   return execFileSync('git', ['rev-parse', 'HEAD'], { cwd: dir, encoding: 'utf8' }).trim()
 }
 async function setup() {
-  const root = await mkdtemp(join(tmpdir(), 'takt-repo-routes-')); roots.push(root)
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-repo-routes-')); roots.push(root)
   const stores = await initSpace(root, 'blank', { name: '仓库' })
-  await writeFile(join(root, 'takt.config.json'), JSON.stringify({ ...stores.config, members: [{ id: 'alice', name: 'alice', role: 'owner' }, { id: 'bob', name: 'bob', role: 'maintainer' }, { id: 'carol', name: 'carol', role: 'member' }] }))
+  await writeFile(join(root, 'meshonal.config.json'), JSON.stringify({ ...stores.config, members: [{ id: 'alice', name: 'alice', role: 'owner' }, { id: 'bob', name: 'bob', role: 'maintainer' }, { id: 'carol', name: 'carol', role: 'member' }] }))
   const server = await createServer({ projectDir: root, port: 0 }); servers.push(server)
   const request = async (path: string, method: string, data?: unknown, user = 'bob') => {
-    const response = await fetch(`${server.url}/api${path}`, { method, headers: { 'content-type': 'application/json', 'x-takt-user': user }, body: data === undefined ? undefined : JSON.stringify(data) })
+    const response = await fetch(`${server.url}/api${path}`, { method, headers: { 'content-type': 'application/json', 'x-meshonal-user': user }, body: data === undefined ? undefined : JSON.stringify(data) })
     return { status: response.status, data: await response.json() as any }
   }
   const repoOf = async (id: string) => (await request('/space', 'GET')).data.repos.find((repo: { id: string }) => repo.id === id)
@@ -31,12 +31,12 @@ async function setup() {
 
 it('绑定时校验远程地址形态和本地目录；仓库 id 报错说明规则', async () => {
   const { root, request } = await setup()
-  const bogus = await request('/space/repos', 'POST', { id: 'qa-admin-r1', url: 'not a url at all', path: '.takt/repos/qa-admin-r1', defaultBranch: 'main', reason: '绑定' })
+  const bogus = await request('/space/repos', 'POST', { id: 'qa-admin-r1', url: 'not a url at all', path: '.meshonal/repos/qa-admin-r1', defaultBranch: 'main', reason: '绑定' })
   expect(bogus.status).toBe(400)
   expect(bogus.data.error).toContain('远程地址不合法：not a url at all')
-  expect((await request('/space/repos', 'POST', { id: 'QA admin', url: 'https://example.com/a.git', path: '.takt/repos/x', defaultBranch: 'main', reason: '绑定' })).data.error).toBe('仓库 id 不合法：QA admin。只能用字母、数字、短横线和下划线，并以字母或数字开头')
+  expect((await request('/space/repos', 'POST', { id: 'QA admin', url: 'https://example.com/a.git', path: '.meshonal/repos/x', defaultBranch: 'main', reason: '绑定' })).data.error).toBe('仓库 id 不合法：QA admin。只能用字母、数字、短横线和下划线，并以字母或数字开头')
   for (const [i, url] of ['https://example.com/a.git', 'git@github.com:org/repo.git', 'ssh://git@host/repo', 'file:///srv/repo.git', '/srv/mirror/repo.git'].entries())
-    expect((await request('/space/repos', 'POST', { id: `r${i}`, url, path: `.takt/repos/r${i}`, defaultBranch: 'main', reason: '绑定' })).status, url).toBe(200)
+    expect((await request('/space/repos', 'POST', { id: `r${i}`, url, path: `.meshonal/repos/r${i}`, defaultBranch: 'main', reason: '绑定' })).status, url).toBe(200)
   // 本地目录：必须是已有 git 仓库的根目录，且有默认分支
   expect((await request('/space/repos', 'POST', { id: 'local', path: 'nope', defaultBranch: 'main', reason: '绑定' })).data.error).toBe('本地目录不存在或不是 git 仓库：nope')
   await gitRepo(join(root, 'app')); await mkdir(join(root, 'app/src'))
@@ -48,13 +48,13 @@ it('绑定时校验远程地址形态和本地目录；仓库 id 报错说明规
 
 it('同步失败返回 git 的具体原因并记成"同步失败"，改对地址同步后恢复；已有镜像跟着换远程', async () => {
   const { root, request, repoOf } = await setup()
-  await request('/space/repos', 'POST', { id: 'r1', url: `file://${join(root, 'missing.git')}`, path: '.takt/repos/r1', defaultBranch: 'main', reason: '绑定' })
+  await request('/space/repos', 'POST', { id: 'r1', url: `file://${join(root, 'missing.git')}`, path: '.meshonal/repos/r1', defaultBranch: 'main', reason: '绑定' })
   const failed = await request('/space/repos/r1/sync', 'POST', { reason: '同步' })
   expect(failed.status).toBe(502)
   expect(failed.data.error).toMatch(/^同步失败（克隆 file:\/\/.+missing\.git）：.+/)
   expect(failed.data.error).not.toBe('服务器内部错误')
   expect(await repoOf('r1')).toMatchObject({ status: 'error', message: failed.data.error })
-  await request('/space/repos', 'POST', { id: 'secret', url: 'https://user:s3cr3t@127.0.0.1:1/repo.git', path: '.takt/repos/secret', defaultBranch: 'main', reason: '绑定' })
+  await request('/space/repos', 'POST', { id: 'secret', url: 'https://user:s3cr3t@127.0.0.1:1/repo.git', path: '.meshonal/repos/secret', defaultBranch: 'main', reason: '绑定' })
   const leaked = await request('/space/repos/secret/sync', 'POST', { reason: '同步' })
   expect(leaked.status).toBe(502)
   expect(leaked.data.error).not.toContain('s3cr3t')
@@ -76,7 +76,7 @@ it('解绑仓库：要 maintainer 和原因，运行中的任务在用它的工�
   await gitRepo(join(root, 'app'))
   await gitRepo(join(root, 'remote'))
   await request('/space/repos', 'POST', { id: 'app', path: 'app', defaultBranch: 'main', reason: '绑定' })
-  await request('/space/repos', 'POST', { id: 'mirror', url: join(root, 'remote'), path: '.takt/repos/mirror', defaultBranch: 'main', reason: '绑定' })
+  await request('/space/repos', 'POST', { id: 'mirror', url: join(root, 'remote'), path: '.meshonal/repos/mirror', defaultBranch: 'main', reason: '绑定' })
   await request('/space/repos/mirror/sync', 'POST', { reason: '同步' })
   expect((await request('/space/repos/app', 'DELETE', { reason: '绑错了' }, 'carol')).data.error).toContain('解绑代码仓库需要 maintainer')
   expect((await request('/space/repos/app', 'DELETE', {})).status).toBe(400)
@@ -91,7 +91,7 @@ it('解绑仓库：要 maintainer 和原因，运行中的任务在用它的工�
   const removed = await request('/space/repos/mirror', 'DELETE', { reason: '不再需要' })
   expect(removed.status, JSON.stringify(removed.data)).toBe(200)
   expect(removed.data.repos.map((repo: { id: string }) => repo.id)).toEqual(['app'])
-  await access(join(root, '.takt/repos/mirror'))
+  await access(join(root, '.meshonal/repos/mirror'))
   expect(await repoOf('mirror')).toBeUndefined()
   // 运行结束后可以解绑本地仓库，目录还在
   await stores.runs.save({ ...(await stores.runs.get('busy-run'))!, status: 'succeeded' })

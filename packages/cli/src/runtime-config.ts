@@ -1,4 +1,4 @@
-import type { ModelProvider, ProviderConfig, TaktConfig, TaktPlugin } from '@meshonal/core'
+import type { ModelProvider, ProviderConfig, MeshonalConfig, MeshonalPlugin } from '@meshonal/core'
 import { createProvider, providerConfig, collectSecrets, createRedactor } from '@meshonal/harness'
 
 const nativeProtocols = new Set(['openai-chat', 'anthropic-messages'])
@@ -6,7 +6,7 @@ const knownProtocols = new Set([...nativeProtocols, 'openai-responses', 'gemini'
 const object = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 const nonempty = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0
 
-export function normalizeConfig(config: TaktConfig): TaktConfig {
+export function normalizeConfig(config: MeshonalConfig): MeshonalConfig {
   for (const key of ['providers', 'models', 'roles'] as const) {
     if (config[key] !== undefined && !object(config[key])) throw new Error(`配置 ${key} 必须是对象`)
   }
@@ -45,7 +45,7 @@ export function normalizeConfig(config: TaktConfig): TaktConfig {
 }
 
 // 插件工厂按 provider id 注册；也允许按 protocol 注册供多个配置复用，id 优先。
-export function runtimeProviders(config: TaktConfig, factories: NonNullable<TaktPlugin['providers']>): Record<string, ModelProvider> {
+export function runtimeProviders(config: MeshonalConfig, factories: NonNullable<MeshonalPlugin['providers']>): Record<string, ModelProvider> {
   for (const key of Object.keys(factories)) {
     if (nativeProtocols.has(key)) throw new Error(`插件 provider 名称冲突：${key}`)
   }
@@ -68,7 +68,7 @@ export function runtimeProviders(config: TaktConfig, factories: NonNullable<Takt
   return result
 }
 
-export function redactConfigError(config: TaktConfig, error: unknown): string {
+export function redactConfigError(config: MeshonalConfig, error: unknown): string {
   const message = error instanceof Error ? error.message : String(error)
   return createRedactor(collectSecrets(undefined, config.providers))(message)
 }

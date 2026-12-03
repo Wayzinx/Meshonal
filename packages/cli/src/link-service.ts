@@ -72,7 +72,7 @@ ${argsXml}
   <dict>
     <key>PATH</key>
     <string>${xmlEscape(pathEnv)}</string>
-    <key>TAKT_LINK_MANAGED</key>
+    <key>MESHONAL_LINK_MANAGED</key>
     <string>1</string>
   </dict>
   <key>RunAtLoad</key>
@@ -99,7 +99,7 @@ Wants=network-online.target
 Type=simple
 WorkingDirectory=${cwd}
 Environment="PATH=${pathEnv.replaceAll('"', '\\"')}"
-Environment="TAKT_LINK_MANAGED=1"
+Environment="MESHONAL_LINK_MANAGED=1"
 ExecStart=${execStart}
 Restart=always
 RestartSec=5
@@ -126,7 +126,7 @@ export async function installLinkService(options: LinkServiceOptions): Promise<{
   const home = options.home ? await realpath(options.home) : resolvedHome
   const programArgs = buildLinkServiceArgs({ ...options, project: cwd })
   const pathEnv = process.env.PATH ?? '/usr/local/bin:/usr/bin:/bin'
-  const linkDir = process.env.TAKT_LINK_DIR ?? join(home, '.takt-link')
+  const linkDir = process.env.MESHONAL_LINK_DIR ?? join(home, '.meshonal-link')
   const logDir = join(linkDir, 'logs')
 
   if (platform === 'darwin') {

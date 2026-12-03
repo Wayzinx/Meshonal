@@ -15,11 +15,11 @@ export const crudBody = (request: IncomingMessage) => body(request, false, 30 * 
 export async function deleteRequirement(stores: ProjectStores, id: string, author: ReturnType<typeof actor>, reason: string): Promise<{ deleted: string }> {
   safeId(id); text(reason, 'reason')
   requireRole(stores, author, 'member', 'requirement.delete')
-  return spaceLock(join(stores.taktDir, `crud-${id}`), async () => {
+  return spaceLock(join(stores.meshonalDir, `crud-${id}`), async () => {
     await requirement(stores, id)
     if ((await stores.runs.list({ requirementId: id })).length) throw new HttpError(409, '需求已有运行记录，只能归档')
     await auditSpace(stores, author, reason, `requirement.delete ${id}`)
-    await new FsWorkspaceStore(stores.taktDir, stores.paths.requirements, stores.chat).deleteRequirement(id)
+    await new FsWorkspaceStore(stores.meshonalDir, stores.paths.requirements, stores.chat).deleteRequirement(id)
     return { deleted: id }
   })
 }

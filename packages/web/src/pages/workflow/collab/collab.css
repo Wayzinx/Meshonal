@@ -220,7 +220,7 @@
 }
 .wfc-line.is-hl {
   background: var(--st-running-soft);
-  animation: wfc-flash calc(var(--takt) * 2) var(--ease) both;
+  animation: wfc-flash calc(var(--beat) * 2) var(--ease) both;
 }
 .wfc-line.is-focus .wfc-ln {
   color: var(--text);

@@ -1,5 +1,5 @@
 /**
- * 基于 fetch 的 SSE：EventSource 发不了请求头，管家的线程流 / feed 要带 `x-takt-user`（按人存的会话），
+ * 基于 fetch 的 SSE：EventSource 发不了请求头，管家的线程流 / feed 要带 `x-meshonal-user`（按人存的会话），
  * 否则服务端回落到缺省 owner，别人的会话一律 404（评审发现 #2）。
  * 行为对齐 EventSource：断线 3 秒后重连；4xx（除 408 / 429）不再重连，避免无限重试一个打不开的流。
  */

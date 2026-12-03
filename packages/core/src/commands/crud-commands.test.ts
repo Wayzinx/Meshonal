@@ -10,7 +10,7 @@ import { sha256 } from '../util/hash.js'
 const roots: string[] = []
 afterEach(async () => { for (const dir of roots.splice(0)) await rm(dir, { recursive: true, force: true }) })
 async function setup() {
-  const root = await mkdtemp(join(tmpdir(), 'takt-crud-')); roots.push(root)
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-crud-')); roots.push(root)
   const stores = await initProject(root), audit = vi.fn(async () => {})
   stores.config.members = [{ id: 'alice', name: 'Alice', role: 'owner' }, { id: 'bob', name: 'Bob', role: 'viewer' }]
   const route: RouteDecision = { tier: 'T1', workflowId: 'quick-fix', reason: '单面', surfaces: [], roles: [], gates: [], adjustments: [], decidedBy: { type: 'human', id: 'alice' }, at: new Date().toISOString() }

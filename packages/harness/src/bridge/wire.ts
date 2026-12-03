@@ -10,7 +10,7 @@ export type StreamEvent =
   | { type: 'finish'; reason: 'end_turn' | 'tool_use' | 'max_tokens' }
 /** namespaces：展平后的函数名 → Codex 的命名空间与原名（MCP 工具分组，不同组可以同名）。 */
 export interface BridgeRequest { messages: Wire[]; tools: Wire[]; custom: Set<string>; namespaces: Map<string, { namespace: string; name: string }>; options: Wire }
-export const marker = 'takt-bridge-v1:'
+export const marker = 'meshonal-bridge-v1:'
 export function encodeThinking(text: string, signature = ''): string {
   return marker + Buffer.from(JSON.stringify({ text, signature })).toString('base64url')
 }

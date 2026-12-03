@@ -8,7 +8,7 @@ import { registerDefectCommands } from './defect.js'
 const roots: string[] = []
 afterEach(async () => { vi.restoreAllMocks(); await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true }))) })
 it('提供可注册的 eval/defect 分发函数并实际落盘缺陷、输出成绩单、支持套件对比与评委校准', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'takt-eval-cli-')); roots.push(root)
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-eval-cli-')); roots.push(root)
   const stores = await initProject(root)
   await stores.workspaces.createRequirement({ id: 'REQ-001', title: 'CLI' })
   const handlers = new Map<string, (cli: EvalCli) => Promise<number>>()

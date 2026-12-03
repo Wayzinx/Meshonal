@@ -15,7 +15,7 @@ export function validateWebSuiteCases(cases: unknown[]): EvalSuiteCase[] {
       if (!record(fixture)) throw new HttpError(400, '内联夹具必须是路径到文本的映射')
       for (const [path, content] of Object.entries(fixture)) {
         artifactPath(path)
-        if (typeof content !== 'string' || /(^|\/)\.(?:git|takt)(\/|$)|^takt\.config\.json$/i.test(path)) throw new HttpError(400, '内联夹具不能写入项目或仓库元数据')
+        if (typeof content !== 'string' || /(^|\/)\.(?:git|meshonal)(\/|$)|^meshonal\.config\.json$/i.test(path)) throw new HttpError(400, '内联夹具不能写入项目或仓库元数据')
       }
     }
   }

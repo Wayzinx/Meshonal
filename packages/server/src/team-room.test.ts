@@ -30,17 +30,17 @@ const last = (data: Snapshot) => data.messages.at(-1)
 async function request(server: RunningServer, space: string, user: string, input?: Record<string, unknown>) {
   const path = `/api${space ? `/s/${space}` : ''}/space/team${input ? '/messages' : ''}`
   const res = await fetch(server.url + path, {
-    method: input ? 'POST' : 'GET', headers: { 'x-takt-user': user, 'content-type': 'application/json' },
+    method: input ? 'POST' : 'GET', headers: { 'x-meshonal-user': user, 'content-type': 'application/json' },
     body: input ? JSON.stringify(input) : undefined,
   })
   return { status: res.status, data: await res.json() as Snapshot }
 }
 
 async function fixture(options: Partial<ServerOptions> = {}) {
-  const root = await mkdtemp(join(tmpdir(), 'takt-team-room-'))
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-team-room-'))
   cleanups.push(() => rm(root, { recursive: true, force: true }))
   const config = async (space: string, extra: Record<string, unknown> = {}) => {
-    const path = join(root, space, 'takt.config.json')
+    const path = join(root, space, 'meshonal.config.json')
     await writeFile(path, JSON.stringify({ ...JSON.parse(await readFile(path, 'utf8')), ...extra }))
   }
   const members = [
@@ -203,7 +203,7 @@ it('中断后的重放补记回执，不重新执行已入队的作业', async (
   })
   const input = vibe('interrupted', '做一次')
   expect((await request(server, 'alpha', 'bob', input)).status).toBe(200)
-  const file = join(alpha.taktDir, 'chat', '.team-room.json')
+  const file = join(alpha.meshonalDir, 'chat', '.team-room.json')
   const onDisk = JSON.parse(await readFile(file, 'utf8')) as { messages: TeamMessage[]; receipts: Record<string, { finished?: true }> }
   onDisk.messages.pop()
   delete Object.values(onDisk.receipts)[0]!.finished
@@ -253,19 +253,19 @@ it('按空间配置调用无工具模型回答追问；模型失败降级且不�
 
 it('完整 Hub 在默认与显式空间路由共享同一管家，跨空间或个人路由无法取到它，重启后可以继续', async () => {
   const { server, start } = await fixture()
-  const user = { 'x-takt-user': 'alice', 'content-type': 'application/json' }
+  const user = { 'x-meshonal-user': 'alice', 'content-type': 'application/json' }
   const threads = '/space/steward/threads'
   const create = await fetch(`${server.url}/api/s/alpha${threads}`, { method: 'POST', headers: user, body: JSON.stringify({ text: '记录 Alpha 的交付约定' }) })
   expect(create.status).toBe(200)
   const { thread } = await create.json() as { thread: { id: string } }
-  const read = (hub: RunningServer, prefix: string) => fetch(`${hub.url}/api${prefix}/${thread.id}`, { headers: { 'x-takt-user': 'bob' } })
+  const read = (hub: RunningServer, prefix: string) => fetch(`${hub.url}/api${prefix}/${thread.id}`, { headers: { 'x-meshonal-user': 'bob' } })
   expect((await read(server, threads)).status).toBe(200)
   expect((await read(server, `/s/beta${threads}`)).status).toBe(404)
   expect((await read(server, '/steward/threads')).status).toBe(404)
   await server.close()
   const restart = await start()
   const continueTurn = await fetch(`${restart.url}/api/s/alpha${threads}/${thread.id}/messages`, {
-    method: 'POST', headers: { ...user, 'x-takt-user': 'bob' }, body: JSON.stringify({ text: '接着聊验收范围' }),
+    method: 'POST', headers: { ...user, 'x-meshonal-user': 'bob' }, body: JSON.stringify({ text: '接着聊验收范围' }),
   })
   expect(continueTurn.status).toBe(200)
   expect(await continueTurn.json()).toMatchObject({ threadId: thread.id, author: { type: 'human', id: 'bob' } })

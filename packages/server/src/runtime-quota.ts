@@ -33,11 +33,11 @@ export class RuntimeQuotaService {
     this.collectFast = options.fastCollector ?? collectLocalFastQuotas
   }
 
-  private stateFor(taktDir: string): SpaceQuotaState {
-    let state = this.states.get(taktDir)
+  private stateFor(meshonalDir: string): SpaceQuotaState {
+    let state = this.states.get(meshonalDir)
     if (!state) {
       state = { loaded: false, updatedAtMs: 0, lastManualRefreshMs: 0, lastSettledProbeMs: 0, agents: [] }
-      this.states.set(taktDir, state)
+      this.states.set(meshonalDir, state)
     }
     return state
   }
@@ -45,7 +45,7 @@ export class RuntimeQuotaService {
   private async ensureLoaded(stores: ProjectStores, state: SpaceQuotaState): Promise<void> {
     if (state.loaded) return
     state.loaded = true
-    const cached = await readCachedQuotaSnapshot(stores.taktDir)
+    const cached = await readCachedQuotaSnapshot(stores.meshonalDir)
     if (cached?.agents.length) {
       state.agents = cached.agents
       const ts = cached.updatedAt ? Date.parse(cached.updatedAt) : 0
@@ -68,7 +68,7 @@ export class RuntimeQuotaService {
 
   private runSingleflight(stores: ProjectStores, state: SpaceQuotaState, allowCliProbe: boolean): Promise<QuotaSnapshot> {
     if (state.inFlight) return state.inFlight
-    const cacheDir = join(stores.taktDir, 'cache')
+    const cacheDir = join(stores.meshonalDir, 'cache')
     const work = (async () => {
       try {
         const nextAgents = await this.collectAll({
@@ -82,7 +82,7 @@ export class RuntimeQuotaService {
         state.agents = [...merged.values()]
         state.updatedAtMs = this.now().getTime()
         const snapshot = this.view(state)
-        await writeCachedQuotaSnapshot(stores.taktDir, { ...snapshot, refreshing: false })
+        await writeCachedQuotaSnapshot(stores.meshonalDir, { ...snapshot, refreshing: false })
         return snapshot
       } finally {
         state.inFlight = undefined
@@ -94,7 +94,7 @@ export class RuntimeQuotaService {
 
   /** 按需读取：立即返回缓存，仅当缓存为空或过期超过 3 分钟时触发单飞后台刷新（零空闲轮询）。 */
   async get(stores: ProjectStores, sync = false): Promise<QuotaSnapshot> {
-    const state = this.stateFor(stores.taktDir)
+    const state = this.stateFor(stores.meshonalDir)
     await this.ensureLoaded(stores, state)
     const nowMs = this.now().getTime()
     const isStale = state.updatedAtMs === 0 || nowMs - state.updatedAtMs > STALE_TTL_MS
@@ -108,7 +108,7 @@ export class RuntimeQuotaService {
 
   /** 手动强制刷新：带 30 秒冷却，防止频繁拉起本地探测命令。 */
   async refresh(stores: ProjectStores): Promise<QuotaSnapshot> {
-    const state = this.stateFor(stores.taktDir)
+    const state = this.stateFor(stores.meshonalDir)
     await this.ensureLoaded(stores, state)
     const nowMs = this.now().getTime()
     if (state.inFlight) return state.inFlight
@@ -121,18 +121,18 @@ export class RuntimeQuotaService {
 
   /** 任务完工后防抖刷新：Codex / Claude 走 0ms 本地文件读取，CLI 探测至少间隔 5 分钟。 */
   async onSettled(stores: ProjectStores): Promise<void> {
-    const state = this.stateFor(stores.taktDir)
+    const state = this.stateFor(stores.meshonalDir)
     await this.ensureLoaded(stores, state)
     if (state.inFlight) return
     const nowMs = this.now().getTime()
-    const cacheDir = join(stores.taktDir, 'cache')
+    const cacheDir = join(stores.meshonalDir, 'cache')
     const fast = await this.collectFast({ cacheDir, previous: state.agents, now: this.now }).catch(() => [])
     if (fast.length) {
       const merged = new Map(state.agents.map(item => [item.harness, item]))
       for (const item of fast) merged.set(item.harness, reconcileQuotaAgent(merged.get(item.harness), item))
       state.agents = [...merged.values()]
       state.updatedAtMs = nowMs
-      await writeCachedQuotaSnapshot(stores.taktDir, { ...this.view(state), refreshing: false })
+      await writeCachedQuotaSnapshot(stores.meshonalDir, { ...this.view(state), refreshing: false })
     }
     if (nowMs - state.lastSettledProbeMs >= SETTLED_CLI_DEBOUNCE_MS) {
       state.lastSettledProbeMs = nowMs

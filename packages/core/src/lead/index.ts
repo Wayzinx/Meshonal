@@ -98,7 +98,7 @@ export function createLeadRuntime(options: LeadRuntimeOptions) {
       if (observed && observed.workflowId !== 'lead') await refreshPresence(observed.requirementId)
     }
     if (!['node.started', 'node.finished', 'run.finished', 'human.requested', 'review.exhausted', 'budget.warning', 'budget.exhausted', 'retry.suppressed', 'route.decided'].includes(event.type)) return
-    const file = join(stores.taktDir, 'runs', runId, 'lead-projection.json')
+    const file = join(stores.meshonalDir, 'runs', runId, 'lead-projection.json')
     await withFileLock(file, async () => {
       const projection = await readJsonFile<{ events: number[]; stages: string[] }>(file) ?? { events: [], stages: [] }
       if (projection.events.includes(event.seq)) return
@@ -521,7 +521,7 @@ export function createLeadRuntime(options: LeadRuntimeOptions) {
     }
     if (state?.workflowId.startsWith('task:')) { await resumeTask(state.runId); return true }
     if (state?.workflowId !== 'lead') return false
-    const handled = await serial(state.requirementId, () => withFileLock(join(stores.taktDir, 'runs', input.runId, 'lead-approval'), async () => {
+    const handled = await serial(state.requirementId, () => withFileLock(join(stores.meshonalDir, 'runs', input.runId, 'lead-approval'), async () => {
       const item = (await stores.attention.list()).find((item) => item.requestId === input.requestId)
       if (!item?.answeredAt || (item.answeredBy?.type !== 'human' && !(item.form === 'answer' && item.handedBack && item.answeredBy?.type === 'system'))) throw new Error('必须由人先回答待办')
       const events = await stores.events.read(item.runId, { types: ['log'] })

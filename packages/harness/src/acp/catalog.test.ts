@@ -8,7 +8,7 @@ import { runtimeHarnesses } from '../../../cli/src/catalog.js'
 import type { ProjectContext } from '../../../cli/src/project.js'
 
 it('目录输出 ACP 来源、实际命令、覆盖与 custom；无密钥值且保留停用项', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'takt-acp-catalog-'))
+  const dir = await mkdtemp(join(tmpdir(), 'meshonal-acp-catalog-'))
   try {
     const stores = await initProject(dir)
     stores.config.harnesses = [

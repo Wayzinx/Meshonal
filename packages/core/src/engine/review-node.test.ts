@@ -20,7 +20,7 @@ const changes = { verdict: 'request_changes', summary: '补充空名字规则', 
 const def = (nodes: NodeDef[]) => defineWorkflow({ id: 'review', title: '交叉评审', version: '1', stages: [{ id: 's', title: '评审阶段' }], nodes })
 const reviewNode = (patch: Partial<ReviewNodeDef> = {}) => review({ id: 'review', title: '评审', stage: 's', needs: ['write'], target: ['spec.md'], author: { role: 'author' }, reviewers: [{ role: 'r1', focus: '可实现性', checklist: ['覆盖 AC'] }], rubric: '完整', maxRounds: 2, onExhausted: 'fail', ...patch })
 async function fixture(handler: (req: HarnessRequest) => Promise<unknown>) {
-  const root = await mkdtemp(join(tmpdir(), 'takt-review-node-')); roots.push(root)
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-review-node-')); roots.push(root)
   const stores = await initProject(root)
   const requirementId = (await stores.workspaces.createRequirement({ title: '评审测试' })).id
   const calls: HarnessRequest[] = []
@@ -48,8 +48,8 @@ it.each(['all', 'majority', 'score'] as const)('通过规则 %s', (mode) => {
 it('独立会话评审 → 作者逐条回应 → 新版本复审；读模型和消息、审计可回读', async () => {
   let count = 0
   const f = await fixture(async (req) => {
-    if (req.env!.TAKT_ROLE === 'author') {
-      await writeFile(join(req.env!.TAKT_WORKSPACE!, 'spec.md'), '修订后的完整版本')
+    if (req.env!.MESHONAL_ROLE === 'author') {
+      await writeFile(join(req.env!.MESHONAL_WORKSPACE!, 'spec.md'), '修订后的完整版本')
       return { responses: [{ round: 1, reviewer: 'r1', issueId: 'I1', action: 'fixed', note: '已补充' }] }
     }
     if (++count === 2) { expect(req.prompt).toContain('已补充'); expect(req.prompt).toContain('"version":2') }
@@ -72,7 +72,7 @@ it('独立会话评审 → 作者逐条回应 → 新版本复审；读模型和
 it('人工拒绝触发作者修改；换引擎恢复不重复评审、不复用上一轮批准', async () => {
   let reviews = 0
   const f = await fixture(async (req) => {
-    if (req.env!.TAKT_ROLE === 'author') { expect(req.prompt).toContain('补充边界'); return { responses: [] } }
+    if (req.env!.MESHONAL_ROLE === 'author') { expect(req.prompt).toContain('补充边界'); return { responses: [] } }
     reviews++; return approve
   })
   const workflow = def([f.write, reviewNode({ humanSignoff: true })])
@@ -93,7 +93,7 @@ it('人工拒绝触发作者修改；换引擎恢复不重复评审、不复用�
 })
 
 it('三轮用完打回上游，保留历史、注入反馈；再次超限交人', async () => {
-  const f = await fixture(async (req) => req.env!.TAKT_ROLE === 'author'
+  const f = await fixture(async (req) => req.env!.MESHONAL_ROLE === 'author'
     ? { responses: [{ round: Number(/按第 (\d+) 轮/.exec(req.prompt)?.[1]), reviewer: 'r1', issueId: 'I1', action: 'fixed', note: '声称已补充，等待复核' }] } : changes)
   const feedback: Array<string | undefined> = []
   const workflow = def([{ ...f.write, run: async (ctx) => { feedback.push(ctx.feedback); await writeFile(join(ctx.workspaceDir, 'spec.md'), `设计 ${feedback.length}`) } },
@@ -117,7 +117,7 @@ it('三轮用完打回上游，保留历史、注入反馈；再次超限交人'
 it.each(['fail', 'terminate', 'retry', 'invalid', 'missing-response'] as const)('评审边界：%s', async (mode) => {
   let reviews = 0
   const f = await fixture(async (req) => {
-    if (req.env!.TAKT_ROLE === 'author') return { responses: [] }
+    if (req.env!.MESHONAL_ROLE === 'author') return { responses: [] }
     reviews++
     return mode === 'invalid' ? { verdict: 'not-a-verdict', summary: '', issues: [] } : mode === 'retry' && reviews > 1 ? approve : changes
   })
@@ -134,7 +134,7 @@ it.each(['fail', 'terminate', 'retry', 'invalid', 'missing-response'] as const)(
 
 it('planner 内 review 的打回限定本 item；换实例恢复', async () => {
   let reviewed = 0
-  const f = await fixture(async (req) => req.env!.TAKT_NODE === 'plan'
+  const f = await fixture(async (req) => req.env!.MESHONAL_NODE === 'plan'
     ? { items: [{ key: 'one', title: '任务' }] } : ++reviewed === 1 ? changes : approve)
   const workflow = def([planner({ id: 'plan', title: '拆分', role: 'author', prompt: '拆分', maxItems: 1, expand: () => [f.write,
     reviewNode({ maxRounds: 1, onExhausted: { rework: 'write' }, humanSignoff: true })] })])
@@ -213,8 +213,8 @@ it('评审 harness 覆盖与运行参数被写入快照，代码评审过滤其�
 it('同内容 diff 在下一运行复用版本仍可评审；作者修订 diff 后第二轮正确读取', async () => {
   let reviewed = 0
   const f = await fixture(async (req) => {
-    if (req.env!.TAKT_ROLE === 'author') {
-      await writeFile(join(req.env!.TAKT_WORKSPACE!, 'tasks/app.diff'), 'revised diff')
+    if (req.env!.MESHONAL_ROLE === 'author') {
+      await writeFile(join(req.env!.MESHONAL_WORKSPACE!, 'tasks/app.diff'), 'revised diff')
       return { responses: [{ round: 1, reviewer: 'r1', issueId: 'I1', action: 'fixed', note: '修复' }] }
     }
     return ++reviewed === 1 ? changes : approve
@@ -235,7 +235,7 @@ it('同内容 diff 在下一运行复用版本仍可评审；作者修订 diff �
 
 it('相同时间与相同内容的重评不丢历史；人裁决打回后可完成新一轮', async () => {
   let calls = 0
-  const f = await fixture(async (req) => req.env!.TAKT_ROLE === 'author'
+  const f = await fixture(async (req) => req.env!.MESHONAL_ROLE === 'author'
     ? { responses: [{ round: 1, reviewer: 'r1', issueId: 'I1', action: 'fixed', note: '完成' }] }
     : ++calls <= 2 ? changes : approve)
   const workflow = def([f.write, reviewNode({ maxRounds: 1, onExhausted: 'human' })])
@@ -254,9 +254,9 @@ it('打回意见注入 agent prompt；重新生成后通过并保留两轮历史
   let writes = 0
   let reviews = 0
   const f = await fixture(async (req) => {
-    if (req.env!.TAKT_NODE === 'write') {
+    if (req.env!.MESHONAL_NODE === 'write') {
       if (++writes === 2) expect(req.prompt).toContain('上一次评审未通过，意见如下：')
-      await writeFile(join(req.env!.TAKT_WORKSPACE!, 'spec.md'), `第 ${writes} 次产出`)
+      await writeFile(join(req.env!.MESHONAL_WORKSPACE!, 'spec.md'), `第 ${writes} 次产出`)
       return '完成'
     }
     return ++reviews === 1 ? changes : approve
@@ -271,7 +271,7 @@ it('打回意见注入 agent prompt；重新生成后通过并保留两轮历史
 
 it.each([2, 0])('重复重大问题按配置早停，0 关闭（%s）', async (stopAfterNoProgress) => {
   let round = 0
-  const f = await fixture(async (req) => req.env!.TAKT_ROLE === 'author'
+  const f = await fixture(async (req) => req.env!.MESHONAL_ROLE === 'author'
     ? { responses: [{ round, reviewer: 'r1', issueId: 'I1', action: 'fixed', note: '已修' }] }
     : (++round, { ...changes, issues: changes.issues.map(issue => ({ ...issue, ...(round > 1 ? { key: 'ISS-1' } : {}) })) }))
   const state = await createEngine(f.deps).start({ requirementId: f.requirementId,
@@ -290,7 +290,7 @@ it.each(['deferred', 'declined'] as const)('同一 major 每轮改写措辞，�
   let reviews = 0
   const title = '关键依赖正文未纳入本轮冻结送审范围'
   const f = await fixture(async req => {
-    if (req.env!.TAKT_ROLE === 'author') return { responses: [{ round: 1, reviewer: 'r1', issueId: 'R1', action, note: '只能修改 target，需 Lead 补齐材料' }] }
+    if (req.env!.MESHONAL_ROLE === 'author') return { responses: [{ round: 1, reviewer: 'r1', issueId: 'R1', action, note: '只能修改 target，需 Lead 补齐材料' }] }
     return { verdict: 'request_changes', summary: title, issues: [{ id: 'R1', severity: 'major', title, duty: 'Lead／送审材料提供方',
       description: `第 ${++reviews} 轮仍需正文，换一种措辞`, ...(reviews > 1 ? { key: 'ISS-1' } : {}) }] }
   })
@@ -298,7 +298,7 @@ it.each(['deferred', 'declined'] as const)('同一 major 每轮改写措辞，�
     workflow: def([f.write, reviewNode({ maxRounds: 3, onExhausted: 'human' })]) })
   expect(state.status).toBe('waiting_human')
   expect(reviews).toBe(1)
-  expect(f.calls.filter(req => req.env!.TAKT_ROLE === 'author')).toHaveLength(1)
+  expect(f.calls.filter(req => req.env!.MESHONAL_ROLE === 'author')).toHaveLength(1)
   expect((await reviewDetail(f.stores, state.runId, 'review'))?.rounds).toMatchObject([{ stopReason: 'author_cannot_fix', responses: [{ action }] }])
   const events = await f.stores.events.read(state.runId)
   expect(events.find(event => event.type === 'review.exhausted')?.data).toMatchObject({ rounds: 1, action: 'human', reason: 'author_cannot_fix' })
@@ -314,7 +314,7 @@ it('作者申请已存在参考材料，下一轮冻结正文并在换实例恢�
   let reviews = 0
   let outage = true
   const f = await fixture(async req => {
-    if (req.env!.TAKT_ROLE === 'author') {
+    if (req.env!.MESHONAL_ROLE === 'author') {
       expect(req.prompt).toContain('needsReferences')
       return { responses: [{ round: 1, reviewer: 'r1', issueId: 'I1', action: 'deferred', note: '请核对已有材料', needsReferences: ['reference.md', 'reference.*'] }] }
     }
@@ -335,7 +335,7 @@ it('作者申请已存在参考材料，下一轮冻结正文并在换实例恢�
   expect(snapshots[0]!.files.some(file => file.role === 'reference')).toBe(false)
   expect(snapshot.files.filter(file => file.role === 'reference')).toMatchObject([{ ref: { path: 'reference.md', version: 1, workspace: f.requirementId } }])
   expect(snapshot.files.filter(file => file.role === 'reference')).toHaveLength(1)
-  const file = join(f.stores.taktDir, snapshot.dir, 'files', 'reference/reference.md')
+  const file = join(f.stores.meshonalDir, snapshot.dir, 'files', 'reference/reference.md')
   expect(await readFile(file, 'utf8')).toBe('已有依赖正文 v1')
   expect((await stat(file)).mode & 0o222).toBe(0)
   await writeFile(join(f.stores.workspaces.dir(f.requirementId), 'reference.md'), '恢复前改写的当前正文')
@@ -345,7 +345,7 @@ it('作者申请已存在参考材料，下一轮冻结正文并在换实例恢�
   const resumed = await createEngine({ ...f.deps, stores: await openProject(f.stores.projectDir) }).resume(first.runId, workflow)
   expect(resumed.status).toBe('succeeded')
   const after = (await f.stores.events.read(first.runId, { types: ['snapshot.created'] })).at(-1)!.data as EventPayloads['snapshot.created']
-  expect(await readFile(join(f.stores.taktDir, after.dir, 'files', 'reference/reference.md'), 'utf8')).toBe('已有依赖正文 v1')
+  expect(await readFile(join(f.stores.meshonalDir, after.dir, 'files', 'reference/reference.md'), 'utf8')).toBe('已有依赖正文 v1')
   expect(f.calls.at(-1)!.prompt).toContain('reference/reference.md')
   expect((await reviewDetail(f.stores, first.runId, 'review'))?.rounds).toHaveLength(2)
   expect(await f.stores.events.verify(first.runId)).toEqual({ ok: true })
@@ -353,7 +353,7 @@ it('作者申请已存在参考材料，下一轮冻结正文并在换实例恢�
 
 it.each(['spec.md', 'reference.*'])('重复申请已提供材料不能延长评审：%s', async path => {
   let reviews = 0
-  const f = await fixture(async req => req.env!.TAKT_ROLE === 'author'
+  const f = await fixture(async req => req.env!.MESHONAL_ROLE === 'author'
     ? { responses: [{ round: 1, reviewer: 'r1', issueId: 'I1', action: 'deferred', note: '暂缓', needsReferences: [path] }] }
     : (++reviews, changes))
   await f.stores.workspaces.writeArtifact({ ref: { workspace: f.requirementId, path: 'reference.md' }, content: '已提供', kind: 'input', author: { type: 'system', id: 'test' } })
@@ -367,7 +367,7 @@ it.each(['spec.md', 'reference.*'])('重复申请已提供材料不能延长评�
 it('打回重做后的修订继续携带作者补充的参考材料', async () => {
   let reviews = 0
   const f = await fixture(async req => {
-    if (req.env!.TAKT_ROLE === 'author') return { responses: [{ round: 1, reviewer: 'r1', issueId: 'I1', action: 'deferred', note: '补充依据', needsReferences: ['reference.md'] }] }
+    if (req.env!.MESHONAL_ROLE === 'author') return { responses: [{ round: 1, reviewer: 'r1', issueId: 'I1', action: 'deferred', note: '补充依据', needsReferences: ['reference.md'] }] }
     reviews++
     if (reviews > 1) expect(req.prompt).toContain('reference/reference.md')
     return reviews < 3 ? { ...changes, issues: changes.issues.map(issue => ({ ...issue, ...(reviews > 1 ? { key: 'ISS-1' } : {}) })) } : approve
@@ -380,7 +380,7 @@ it('打回重做后的修订继续携带作者补充的参考材料', async () =
 })
 
 it('缺失参考材料不进入快照且报告必需输入缺失', async () => {
-  const f = await fixture(async req => req.env!.TAKT_ROLE === 'author'
+  const f = await fixture(async req => req.env!.MESHONAL_ROLE === 'author'
     ? { responses: [{ round: 1, reviewer: 'r1', issueId: 'I1', action: 'deferred', note: '暂缓', needsReferences: ['missing/**'] }] } : changes)
   const state = await createEngine(f.deps).start({ requirementId: f.requirementId, workflow: def([f.write, reviewNode({ maxRounds: 3, onExhausted: 'human' })]) })
   expect(state.nodes.review?.status).toBe('blocked')
@@ -391,7 +391,7 @@ it('缺失参考材料不进入快照且报告必需输入缺失', async () => {
 it('重大问题有一条 fixed 时继续评审；minor 的 fixed 不掩盖重大问题均无法修复', async () => {
   for (const severity of ['major', 'minor'] as const) {
     let reviews = 0
-    const f = await fixture(async req => req.env!.TAKT_ROLE === 'author'
+    const f = await fixture(async req => req.env!.MESHONAL_ROLE === 'author'
       ? { responses: [{ round: 1, reviewer: 'r1', issueId: 'I1', action: 'deferred', note: '等 Lead' }, { round: 1, reviewer: 'r1', issueId: 'I2', action: 'fixed', note: '已改' }] }
       : ++reviews === 1 ? { ...changes, issues: [...changes.issues, { id: 'I2', severity, description: '第二个问题' }] } : approve)
     const state = await createEngine(f.deps).start({ requirementId: f.requirementId, workflow: def([f.write, reviewNode({ maxRounds: 3, onExhausted: 'human' })]) })
@@ -401,12 +401,12 @@ it('重大问题有一条 fixed 时继续评审；minor 的 fixed 不掩盖重�
 })
 
 it.each(['conflict', 'minor', 'agree'] as const)('裁决只处理含 blocker 的结论冲突：%s', async (mode) => {
-  const f = await fixture(async (req) => req.env!.TAKT_ROLE === 'r2' && mode !== 'agree'
+  const f = await fixture(async (req) => req.env!.MESHONAL_ROLE === 'r2' && mode !== 'agree'
     ? { ...changes, issues: [{ ...changes.issues[0], severity: mode === 'conflict' ? 'blocker' : 'minor' }] } : approve)
   const state = await createEngine(f.deps).start({ requirementId: f.requirementId, workflow: def([f.write,
     reviewNode({ reviewers: [{ role: 'r1' }, { role: 'r2' }], arbiter: { role: 'r3', focus: '独立裁决' }, maxRounds: 1 })]) })
   expect(state.status).toBe(mode === 'minor' ? 'failed' : 'succeeded')
-  const arbitrations = f.calls.filter((req) => req.env!.TAKT_ROLE === 'r3')
+  const arbitrations = f.calls.filter((req) => req.env!.MESHONAL_ROLE === 'r3')
   expect(arbitrations).toHaveLength(mode === 'conflict' ? 1 : 0)
   const detail = await reviewDetail(f.stores, state.runId, 'review')
   expect(detail?.rounds[0]?.records.filter((record) => record.arbiter)).toHaveLength(arbitrations.length)
@@ -435,7 +435,7 @@ it('打回生成新修订、全局序号与独立文件，移除运行日志仍�
   expect(files).toEqual(expect.arrayContaining(['reviews/review/r1-round-1.json', 'reviews/review/r2-round-1.json']))
   const summary = await f.stores.workspaces.readArtifact({ workspace: f.requirementId, path: 'reviews/review/summary.md' })
   expect(summary?.toString()).toContain('修订 1'); expect(summary?.toString()).toContain('修订 2')
-  await rm(join(f.stores.taktDir, 'runs', state.runId, 'engine.json'))
+  await rm(join(f.stores.meshonalDir, 'runs', state.runId, 'engine.json'))
   const detail = await reviewDetail(f.stores, state.runId, 'review')
   expect(detail?.rounds.map((round) => [round.revision, round.round, round.seq])).toEqual([[1, 1, 1], [2, 1, 2]])
   expect(detail?.rounds[1]?.continuity).toMatchObject([{ observation: 'not_observed' }])
@@ -472,7 +472,7 @@ it('问题需人工处置，指纹变化后重新打开；审计、处置历史�
   await recordIssues({ timestamp: () => new Date().toISOString(), emit: async (type, data, nodeId) => {
     await f.stores.events.append(state.runId, { type, data, nodeId, actor: { type: 'system', id: 'test' } })
   } }, 'review', ledger, next.records[0]!, 1)
-  await rm(join(f.stores.taktDir, 'runs', state.runId, 'engine.json'))
+  await rm(join(f.stores.meshonalDir, 'runs', state.runId, 'engine.json'))
   expect((await reviewDetail(f.stores, state.runId, 'review'))?.facets?.open.blocker).toBe(1)
 })
 
@@ -511,11 +511,11 @@ it('revise 失败后 retry 保留评审阶段与问题，从作者回应接着�
   const roles: string[] = []
   let authors = 0, reviews = 0
   const f = await fixture(async req => {
-    const role = req.env!.TAKT_ROLE!
+    const role = req.env!.MESHONAL_ROLE!
     roles.push(role)
     if (role === 'author') {
       if (++authors === 1) throw new Error('作者回应失败')
-      await writeFile(join(req.env!.TAKT_WORKSPACE!, 'spec.md'), '修复后的版本')
+      await writeFile(join(req.env!.MESHONAL_WORKSPACE!, 'spec.md'), '修复后的版本')
       return { responses: [{ round: 1, reviewer: 'r1', issueId: 'I1', action: 'fixed', note: '已补充' }] }
     }
     return ++reviews === 1 ? changes : approve
@@ -536,11 +536,11 @@ it('revise 失败后 retry 保留评审阶段与问题，从作者回应接着�
 it('作者遗漏一条回应后只读修正补齐，归一全局编号，再继续复审', async () => {
   let reviews = 0, authors = 0
   const f = await fixture(async req => {
-    if (req.env!.TAKT_ROLE !== 'author') return ++reviews === 1 ? { ...changes, issues: [...changes.issues, { id: 'I2', severity: 'major', description: '补充证据' }] } : approve
+    if (req.env!.MESHONAL_ROLE !== 'author') return ++reviews === 1 ? { ...changes, issues: [...changes.issues, { id: 'I2', severity: 'major', description: '补充证据' }] } : approve
     authors++
     const first = { round: 99, reviewer: 'r1', issueId: 'I1', action: 'fixed', note: '已修' }
     if (authors === 1) {
-      await writeFile(join(req.env!.TAKT_WORKSPACE!, 'spec.md'), '完整修订')
+      await writeFile(join(req.env!.MESHONAL_WORKSPACE!, 'spec.md'), '完整修订')
       return { responses: [first] }
     }
     expect(req.readOnly).toBe(true)

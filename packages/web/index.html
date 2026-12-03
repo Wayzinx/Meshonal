@@ -10,7 +10,7 @@
       // 首帧前确定主题，避免闪烁
       try {
         var q = new URLSearchParams(location.search).get('theme')
-        var t = q === 'dark' || q === 'light' ? q : localStorage.getItem('takt.theme')
+        var t = q === 'dark' || q === 'light' ? q : localStorage.getItem('meshonal.theme')
         if (t === 'dark' || t === 'light') document.documentElement.setAttribute('data-theme', t)
       } catch (e) {}
     </script>

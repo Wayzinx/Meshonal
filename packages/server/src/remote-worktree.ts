@@ -33,7 +33,7 @@ export async function prepareRemotePatch(cwd: string, base: string, patch: strin
   if (!entries.length) throw new Error('远端补丁没有可校验的文件')
   for (const entry of entries) {
     const file = /^[-0-9]+\t[-0-9]+\t(.+)$/s.exec(entry)?.[1]
-    if (!file || isAbsolute(file) || /(^|\/)\.(?:git|takt)(\/|$)/i.test(file) || !writeScope.some(scope => matchGlob(scope, assertArtifactPath(file)))) {
+    if (!file || isAbsolute(file) || /(^|\/)\.(?:git|meshonal)(\/|$)/i.test(file) || !writeScope.some(scope => matchGlob(scope, assertArtifactPath(file)))) {
       throw new Error('远端补丁包含未授权的文件路径')
     }
     await assertNoSymlinks(cwd, join(cwd, file))

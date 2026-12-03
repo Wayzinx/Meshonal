@@ -25,23 +25,23 @@ const roots: string[] = []
 afterEach(async () => { await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true }))) })
 const profile = (role: string, scope: string[] = []): AgentProfile => ({ role, title: role, description: role, instructions: `角色说明 ${role}`, harness: { harness: 'mock' }, writeScope: scope, skills: [] })
 async function setup(turns: Array<LeadTurn | Record<string, unknown>>, hooks: { lead?: (request: HarnessRequest) => Promise<void>; task?: (request: HarnessRequest) => Promise<void>; workflows?: LeadWorkflowAccess; layout?: 'space' | 'legacy' } = {}) {
-  const root = await mkdtemp(join(tmpdir(), 'takt-lead-test-')); roots.push(root)
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-lead-test-')); roots.push(root)
   const stores = await initProject(root, { layout: hooks.layout })
   stores.config.lead = { harness: { harness: 'mock' }, progressUpdates: true }
   stores.config.members = [{ id: 'alice', name: 'Alice', role: 'owner' }, { id: 'bob', name: 'Bob', role: 'member' }]
   const requirement = await stores.workspaces.createRequirement({ title: '需求', owner: 'alice' })
-  const folder = hooks.layout === 'legacy' ? '.takt/workspaces' : 'requirements'
+  const folder = hooks.layout === 'legacy' ? '.meshonal/workspaces' : 'requirements'
   const profiles = { lead: profile('lead'), pm: profile('pm', [`${folder}/**/spec/**`]), reviewer: profile('reviewer') }
   const requests: HarnessRequest[] = []
   let index = 0
   const harness: HarnessAdapter = { id: 'mock', displayName: 'Mock', capabilities: { structuredOutput: true }, available: async () => ({ ok: true }),
     async run(request) {
       requests.push(request)
-      if (request.env?.TAKT_ROLE === 'lead') {
+      if (request.env?.MESHONAL_ROLE === 'lead') {
         await hooks.lead?.(request)
         return { ok: true, finalText: '', structured: turns[index++] }
       }
-      if (request.env?.TAKT_ROLE === 'reviewer') return { ok: true, finalText: '', structured: { verdict: 'approve', summary: '通过', issues: [] } }
+      if (request.env?.MESHONAL_ROLE === 'reviewer') return { ok: true, finalText: '', structured: { verdict: 'approve', summary: '通过', issues: [] } }
       await hooks.task?.(request)
       return { ok: true, finalText: '任务完成' }
     },
@@ -232,9 +232,9 @@ it('禁止动作与非法参数逐条失败，后续合法动作仍执行', asyn
 })
 
 it.each(['space', 'legacy'] as const)('dispatch_task 在 %s 布局生成 agent → review 运行、版本和任务状态卡片', async (layout) => {
-  const spec = task({ writeScope: [layout === 'space' ? 'requirements/**/spec/**' : '.takt/workspaces/**/spec/**'] })
+  const spec = task({ writeScope: [layout === 'space' ? 'requirements/**/spec/**' : '.meshonal/workspaces/**/spec/**'] })
   const { stores, lead, requirement, message } = await setup([{ reply: '派发产品', actions: [{ type: 'dispatch_task', task: spec }] }], {
-    layout, task: async (request) => { await writeFile(join(request.env!.TAKT_WORKSPACE!, 'spec/prd.md'), 'AC-2：新描述') },
+    layout, task: async (request) => { await writeFile(join(request.env!.MESHONAL_WORKSPACE!, 'spec/prd.md'), 'AC-2：新描述') },
   })
   await stores.workspaces.writeArtifact({ ref: { workspace: requirement.id, path: 'spec/prd.md' }, content: 'AC-2：旧描述', kind: 'spec', author: { type: 'human', id: 'alice' }, reason: '初版' })
   const trigger = await message()
@@ -411,10 +411,10 @@ it('start_run 启动普通 workflow；resume_run 不代答人工待办，人工�
 
 it('临时任务评审进入人工裁决后，重建运行时可从保存的 TaskSpec 恢复，保留 origin 和写权限', async () => {
   const { stores, lead, send, options, requests } = await setup([{ reply: '派发', actions: [{ type: 'dispatch_task', task: task({ review: { reviewers: ['reviewer'], maxRounds: 1 } }) }] }], {
-    task: async (request) => { await writeFile(join(request.env!.TAKT_WORKSPACE!, 'spec/prd.md'), '新 PRD') },
+    task: async (request) => { await writeFile(join(request.env!.MESHONAL_WORKSPACE!, 'spec/prd.md'), '新 PRD') },
   })
   const original = options.harnesses.mock.run
-  options.harnesses.mock.run = async (request, emit) => request.env?.TAKT_ROLE === 'reviewer'
+  options.harnesses.mock.run = async (request, emit) => request.env?.MESHONAL_ROLE === 'reviewer'
     ? { ok: true, finalText: '', structured: { verdict: 'reject', summary: '需要人工决策', issues: [] } }
     : original(request, emit)
   const requirement = (await stores.workspaces.listRequirements())[0]!
@@ -431,7 +431,7 @@ it('临时任务评审进入人工裁决后，重建运行时可从保存的 Tas
   expect(await restarted.onAttention(answered)).toBe(true)
   await restarted.drain()
   expect(await stores.runs.get(runId)).toMatchObject({ status: 'succeeded', origin: (before as TaskRunState).origin })
-  expect(requests.filter((request) => request.env?.TAKT_ROLE === 'pm')).toHaveLength(1)
+  expect(requests.filter((request) => request.env?.MESHONAL_ROLE === 'pm')).toHaveLength(1)
   expect(await stores.events.verify(runId)).toEqual({ ok: true })
 })
 
@@ -460,7 +460,7 @@ it('派发后的后台任务可在进行中由后续 Lead 回合查询状态', a
     { reply: '任务正在处理', actions: [] },
   ], {
     lead: async () => { if (++leadCalls === 2) { taskWrite(); await leadGate } },
-    task: async (request) => { await writeGate; await mkdir(join(request.env!.TAKT_WORKSPACE!, 'spec'), { recursive: true }); await writeFile(join(request.env!.TAKT_WORKSPACE!, 'spec/prd.md'), '并发完成'); finishLead() },
+    task: async (request) => { await writeGate; await mkdir(join(request.env!.MESHONAL_WORKSPACE!, 'spec'), { recursive: true }); await writeFile(join(request.env!.MESHONAL_WORKSPACE!, 'spec/prd.md'), '并发完成'); finishLead() },
   })
   await send()
   try { await expect(send()).resolves.toMatchObject({ run: { status: 'succeeded' } }) }
@@ -478,11 +478,11 @@ it('并发派发同角色任务时，每次 harness 调用仍取得各自收窄�
     if (++started === 2) ready()
     await gate
     const name = request.prompt.includes('只写 a.md') ? 'a' : 'b'
-    await mkdir(join(request.env!.TAKT_WORKSPACE!, 'spec'), { recursive: true })
-    await writeFile(join(request.env!.TAKT_WORKSPACE!, `spec/${name}.md`), name)
+    await mkdir(join(request.env!.MESHONAL_WORKSPACE!, 'spec'), { recursive: true })
+    await writeFile(join(request.env!.MESHONAL_WORKSPACE!, `spec/${name}.md`), name)
   } })
   await send(); await lead.drain()
-  const taskRequests = requests.filter((request) => request.env?.TAKT_ROLE === 'pm')
+  const taskRequests = requests.filter((request) => request.env?.MESHONAL_ROLE === 'pm')
   expect(taskRequests).toHaveLength(2)
   for (const request of taskRequests) {
     const name = request.prompt.includes('只写 a.md') ? 'a' : 'b'
@@ -553,7 +553,7 @@ it('状态灯覆盖 thinking、working、idle，回调不重复通知同状态',
   let release!: () => void
   const gate = new Promise<void>((resolve) => { release = resolve })
   const { options, stores, requirement, message } = await setup([{ reply: '派发', actions: [{ type: 'dispatch_task', task: task({ inputs: [], review: false }) }] }], {
-    task: async (request) => { await gate; await mkdir(join(request.env!.TAKT_WORKSPACE!, 'spec'), { recursive: true }); await writeFile(join(request.env!.TAKT_WORKSPACE!, 'spec/prd.md'), '内容') },
+    task: async (request) => { await gate; await mkdir(join(request.env!.MESHONAL_WORKSPACE!, 'spec'), { recursive: true }); await writeFile(join(request.env!.MESHONAL_WORKSPACE!, 'spec/prd.md'), '内容') },
   })
   const onPresence = vi.fn()
   const lead = createLeadRuntime({ ...options, onPresence })
@@ -613,7 +613,7 @@ it('completion 透传，impact 保留在 TaskSpec，不额外改变角色权限'
 
 it.each(['semantic', 'cosmetic'] as const)('任务改写已有产物透传 %s，仅语义变更传播 stale，重复收尾幂等', async (impact) => {
   const { stores, requirement, lead, send } = await setup([{ reply: '修改', actions: [{ type: 'dispatch_task', task: task({ impact, review: false }) }] }], {
-    task: async (request) => { await writeFile(join(request.env!.TAKT_WORKSPACE!, 'spec/prd.md'), '新的描述') },
+    task: async (request) => { await writeFile(join(request.env!.MESHONAL_WORKSPACE!, 'spec/prd.md'), '新的描述') },
   })
   await stores.workspaces.writeArtifact({ ref: { workspace: requirement.id, path: 'spec/prd.md' }, kind: 'spec', content: '旧描述', author: { type: 'human', id: 'alice' }, reason: '初版' })
   const main = await createEngine({ stores, profiles: {}, harnesses: {}, knowledge: [] }).start({ requirementId: requirement.id, workflow: { id: 'main', title: '主流程', version: '1', stages: [], nodes: [
@@ -694,7 +694,7 @@ it.each(['dead', 'missing', 'live'] as const)('run.resume 命令区分中断与�
     } }, snapshotWorkflow(workflow))
   if (owner !== 'missing') {
     const { stdout } = await promisify(execFile)(process.execPath, ['-e', 'console.log(process.pid)'])
-    await writeFile(join(stores.taktDir, 'runs', runId, 'lease.json'), JSON.stringify({ pid: owner === 'live' ? process.pid : Number(stdout.trim()), host: hostname(), startedAt: new Date().toISOString() }))
+    await writeFile(join(stores.meshonalDir, 'runs', runId, 'lease.json'), JSON.stringify({ pid: owner === 'live' ? process.pid : Number(stdout.trim()), host: hostname(), startedAt: new Date().toISOString() }))
   }
   const turn = (await send())!
   await lead.drain()

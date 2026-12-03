@@ -23,7 +23,7 @@ afterEach(async () => {
 })
 
 async function fixture() {
-  const parent = await mkdtemp(join(tmpdir(), 'takt-feishu-bindings-'))
+  const parent = await mkdtemp(join(tmpdir(), 'meshonal-feishu-bindings-'))
   roots.push(parent)
   const root = join(parent, 'feishu')
   const bindings = new FeishuBindings(root)
@@ -34,7 +34,7 @@ async function fixture() {
     async function call(method: string, user?: string, payload?: unknown) {
       const match = router.match(method, path)!
       const stream = Readable.from(payload === undefined ? [] : [Buffer.from(JSON.stringify(payload))])
-      const request = Object.assign(stream, { method, headers: user === undefined ? {} : { 'x-takt-user': user } }) as IncomingMessage
+      const request = Object.assign(stream, { method, headers: user === undefined ? {} : { 'x-meshonal-user': user } }) as IncomingMessage
       return await match.handler({ stores, request, response: {} as ServerResponse, params: match.params, url: new URL(`http://localhost${path}?spaceId=beta`) }) as { configured: boolean; binding: FeishuBinding | null }
     }
     return { get: (user?: string) => call('GET', user), put: (user: string | undefined, payload: unknown) => call('PUT', user, payload) }

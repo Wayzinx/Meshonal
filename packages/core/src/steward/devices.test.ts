@@ -15,7 +15,7 @@ afterEach(async () => {
 })
 
 async function setup(devices?: StewardSpaceDevices) {
-  dir = await mkdtemp(join(tmpdir(), 'takt-steward-devices-'))
+  dir = await mkdtemp(join(tmpdir(), 'meshonal-steward-devices-'))
   const stores = await initProject(join(dir, 'space'))
   const store = new StewardStore(join(dir, 'steward'))
   const deps: StewardDeps = {

@@ -9,7 +9,7 @@
 
    ```sh
    gh api repos/your-org/shop --jq '.id'
-   gh api users/takt-bot --jq '.id'
+   gh api users/meshonal-bot --jq '.id'
    gh api users/alice --jq '.id'
    ```
 
@@ -17,11 +17,11 @@
 
    | 变量 | 内容 |
    | --- | --- |
-   | `TAKT_GITHUB_TOKEN` | 专用用户的仓库级令牌 |
-   | `TAKT_GITHUB_BOT_ID` | 专用用户的数字 ID，例如 `12345` |
-   | `TAKT_GITHUB_BOT_LOGIN` | 专用用户的登录名，例如 `takt-bot` |
-   | `TAKT_GITHUB_WEBHOOK_SECRET` | 与仓库 Webhook 共用的随机密钥 |
-   | `TAKT_GITHUB_BINDINGS` | 如下所示的 JSON 数组 |
+   | `MESHONAL_GITHUB_TOKEN` | 专用用户的仓库级令牌 |
+   | `MESHONAL_GITHUB_BOT_ID` | 专用用户的数字 ID，例如 `12345` |
+   | `MESHONAL_GITHUB_BOT_LOGIN` | 专用用户的登录名，例如 `meshonal-bot` |
+   | `MESHONAL_GITHUB_WEBHOOK_SECRET` | 与仓库 Webhook 共用的随机密钥 |
+   | `MESHONAL_GITHUB_BINDINGS` | 如下所示的 JSON 数组 |
 
    ```json
    [{"repo":"your-org/shop","repoId":123456,"spaceId":"shop","members":{"45678":"alice"},"privateReplies":false}]
@@ -35,9 +35,9 @@
 
 | 评论 | 空间内的动作 |
 | --- | --- |
-| `@takt-bot 这个导出功能应该怎么验收？` | 在共享会话讨论 |
-| `@takt-bot /workflow delivery 增加订单 CSV 导出` | 创建需求并请求启动指定流程 |
-| `@takt-bot /vibe mac-dev 给导出按钮加加载反馈` | 把任务派给指定在线节点 |
+| `@meshonal-bot 这个导出功能应该怎么验收？` | 在共享会话讨论 |
+| `@meshonal-bot /workflow delivery 增加订单 CSV 导出` | 创建需求并请求启动指定流程 |
+| `@meshonal-bot /vibe mac-dev 给导出按钮加加载反馈` | 把任务派给指定在线节点 |
 
 查看聊天回复、需求、运行和作业状态可打开 Meshonal 空间。默认情况下，原 Issue 收到处理回执。管理员确认**私有仓库全体读者都可以阅读空间管家的回复**后，可在该仓库绑定中设置 `privateReplies: true`。Hub 回帖前检查仓库可见性，公开或 internal 仓库始终只收回执。已经发布的回复遵循 GitHub 此后对仓库和读者权限的更改。
 

@@ -28,12 +28,12 @@ describe('空间设备接口', () => {
     await expect(source.devices(signal)).resolves.toEqual(list)
     await expect(source.forSpace('alpha').createDeviceLink(payload, signal)).resolves.toEqual(link)
     await expect(source.forSpace('alpha').revokeDevice('runner/old', signal)).resolves.toBeUndefined()
-    expect(fetch).toHaveBeenNthCalledWith(1, '/api/s/beta%20lab/space/devices', { method: 'GET', headers: { 'x-takt-user': 'bob' }, body: undefined, signal })
+    expect(fetch).toHaveBeenNthCalledWith(1, '/api/s/beta%20lab/space/devices', { method: 'GET', headers: { 'x-meshonal-user': 'bob' }, body: undefined, signal })
     expect(fetch).toHaveBeenNthCalledWith(2, '/api/s/alpha/space/devices/link', {
-      method: 'POST', headers: { 'x-takt-user': 'alice', 'content-type': 'application/json' }, body: JSON.stringify(payload), signal, cache: 'no-store',
+      method: 'POST', headers: { 'x-meshonal-user': 'alice', 'content-type': 'application/json' }, body: JSON.stringify(payload), signal, cache: 'no-store',
     })
     expect(fetch).toHaveBeenNthCalledWith(3, '/api/s/alpha/space/devices/runner%2Fold', {
-      method: 'DELETE', headers: { 'x-takt-user': 'alice', 'content-type': 'application/json' }, body: '{}', signal,
+      method: 'DELETE', headers: { 'x-meshonal-user': 'alice', 'content-type': 'application/json' }, body: '{}', signal,
     })
   })
 

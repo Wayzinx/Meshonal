@@ -5,7 +5,7 @@
 **协议已经加好**，不要改 `packages/core/src/{types,interfaces,api}.ts`；确需改动写进交付说明的"协议变更请求"。本轮新增：
 - api.ts 路由表"角色与自动化"一节：`/api/space/agents*`、`/api/space/automations*`、`/api/space/channels*`；
 - api.ts：`SettingSource`、`AgentRoleView`、`AgentRoleWrite`、`AutomationsView`、`AutomationView`、`ChannelView`、`AutomationRunRecord`、`AutomationDelivery`；
-- types.ts：`AgentProfile.knowledge`，`TaktConfig.automations` / `channels`，`AutomationEvent`、`AutomationTrigger`、`AutomationAction`、`AutomationConfig`、`ChannelConfig`。
+- types.ts：`AgentProfile.knowledge`，`MeshonalConfig.automations` / `channels`，`AutomationEvent`、`AutomationTrigger`、`AutomationAction`、`AutomationConfig`、`ChannelConfig`。
 
 多空间 serve 下这些路由同样挂在 `/api/s/:space/...`，和现有空间接口一致。
 
@@ -21,7 +21,7 @@
 ## 任务 1：角色结构化读写
 
 1. **GET `/api/space/agents`、`/api/space/agents/:role`**：
-   - 来源合并：空间档案（`paths.agents`，默认 `agents/` 或旧项目的 `.takt/agents/`）> 插件 `roles` > 内置；`origin` 标出来源；
+   - 来源合并：空间档案（`paths.agents`，默认 `agents/` 或旧项目的 `.meshonal/agents/`）> 插件 `roles` > 内置；`origin` 标出来源；
    - `effective`：档案写了 `harness` → `source: 'role'`；否则 `config.roles[role]` → `'space-default'`；否则内置默认 → `'builtin'`。复用引擎里现有的选择逻辑，不要另写一套，保证界面显示的和真正跑的一致；
    - `usedBy`：扫描已注册的 workflow，列出 `role` 等于它的节点；节点自己写了 `harness` 的把它放进 `harness`；
    - `problems`：引用了不存在的技能、知识库、模型别名，或 harness 未注册。
@@ -39,7 +39,7 @@
 ## 任务 2：自动化与通知渠道
 
 1. **配置读写**：
-   - `automations[]` / `channels[]` 存在 `takt.config.json`，PUT / DELETE 走现有配置写回（原子写、修订记录、写后热加载，不重启 serve）；
+   - `automations[]` / `channels[]` 存在 `meshonal.config.json`，PUT / DELETE 走现有配置写回（原子写、修订记录、写后热加载，不重启 serve）；
    - `id` 只允许 `[a-z0-9][a-z0-9-]{0,39}`；
    - 校验：cron 必须是 5 段且每段合法；`start_workflow.workflowId` 已注册；定时触发的 `start_workflow` 必须有 `requirementId`；`digest` / `notify` 至少一个渠道；渠道 id 存在；
    - `GET /api/space/automations` 返回 `AutomationsView`：
@@ -67,17 +67,17 @@
      - 末尾是等人的事和失败的运行；
      - 没有任何变化时 `skipped`，不发空消息。
    - `notify`：渲染 `text` 里的占位符；没有事件上下文的占位符留空。
-   - **链接**：基址取 `TAKT_PUBLIC_URL` 环境变量，没有就用 serve 的地址；链接到需求页 `/req/:id`、运行页 `/run/:runId`（多空间加 `/s/:space` 前缀，和前端路由一致）。
+   - **链接**：基址取 `MESHONAL_PUBLIC_URL` 环境变量，没有就用 serve 的地址；链接到需求页 `/req/:id`、运行页 `/run/:runId`（多空间加 `/s/:space` 前缀，和前端路由一致）。
 4. **渠道发送**（`packages/core` 或 server 里一个 `sendToChannel(channel, message, fetch)`）：
    - **飞书 / Lark**：
      - `{ msg_type: 'text', content: { text } }`；
      - 有 `secretEnv` 时按飞书签名规则带 `timestamp` 与 `sign`（HmacSHA256，key 为 `timestamp + "\n" + secret`，对空串签名，Base64）；
      - 响应 `code !== 0` 视为失败并带上 `msg`。
    - **Slack**：`{ text }`。
-   - **Webhook**：`{ automation: { id, title }, event, text, links }`，有 `secretEnv` 时加 `X-Takt-Signature: sha256=<hex(hmac(body))>`。
+   - **Webhook**：`{ automation: { id, title }, event, text, links }`，有 `secretEnv` 时加 `X-Meshonal-Signature: sha256=<hex(hmac(body))>`。
    - **通用**：超时 10 秒；失败重试 1 次（间隔 2 秒）；每个渠道各自记 `AutomationDelivery`；错误信息里不能出现地址和密钥（用现有 redactor）。
 5. **执行记录**：
-   - 存 `.takt/automations/runs.jsonl`（只追加），每个自动化保留最近 200 条，超过的在写入时裁掉；
+   - 存 `.meshonal/automations/runs.jsonl`（只追加），每个自动化保留最近 200 条，超过的在写入时裁掉；
    - `GET .../runs` 返回最近 20 条；
    - 执行开始写 `running`，结束写终态；serve 重启时残留的 `running` 改成 `failed`（"serve 重启，执行中断"）；
    - 自动化被删后它的记录保留，列表里不再出现。

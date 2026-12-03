@@ -56,7 +56,7 @@ function result(runId: string, caseId: string, variant: string, pass: boolean, s
     reference: { score: Math.max(0, score - 6), reason: pass ? '与参考版本覆盖一致，额外补了边界值' : '缺少参考版本中的边界用例' },
     usage: usage(18_000 + i * 900, 3_200 + i * 210),
     durationMs: 52_000 + i * 4_100,
-    outputDir: `.takt/evals/runs/${runId}/${caseId}/${variant}/`,
+    outputDir: `.meshonal/evals/runs/${runId}/${caseId}/${variant}/`,
   }
 }
 

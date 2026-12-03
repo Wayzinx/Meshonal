@@ -20,7 +20,7 @@ it('与引擎共用选择函数：节点 > 档案 > 空间 > mock', () => {
   expect(selectHarness('dev', { harness: 'node' }, context)).toEqual({ harness: 'node' })
 })
 it('启动时读取新档案覆盖缓存；未写 harness 使用空间路由，已有档案保持优先', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'takt-role-refresh-')); roots.push(root)
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-role-refresh-')); roots.push(root)
   const stores = await initProject(root)
   stores.config.roles = { dev: { harness: 'space' } }
   const req = await stores.workspaces.createRequirement({ title: '角色刷新' })

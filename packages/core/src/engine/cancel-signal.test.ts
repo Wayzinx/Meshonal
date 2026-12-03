@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { afterEach, expect, it, vi } from 'vitest'
 import sdlc from '../../../../templates/workflows/sdlc.workflow.js'
-import example from '../../../../examples/hello-delivery/.takt/workflows/sdlc.workflow.js'
+import example from '../../../../examples/hello-delivery/.meshonal/workflows/sdlc.workflow.js'
 import { initProject } from '../store/project.js'
 import type { NodeDef, ScriptNodeDef, WorkflowDefinition } from '../types.js'
 import { createEngine } from './index.js'
@@ -25,7 +25,7 @@ function runCases(nodes: NodeDef[]): ScriptNodeDef {
 }
 
 it.each(['function', 'template', 'example'] as const)('%s：NodeContext.signal 取消真实子进程，不吞 abort 或产生晚到产物', async (kind) => {
-  const root = await mkdtemp(join(tmpdir(), 'takt-cancel-signal-'))
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-cancel-signal-'))
   roots.push(root)
   const stores = await initProject(root)
   const requirementId = (await stores.workspaces.createRequirement({ title: '取消' })).id
@@ -73,7 +73,7 @@ it.each(['function', 'template', 'example'] as const)('%s：NodeContext.signal �
 
 it('两份模板只允许 design knowledge 差异，runCases 都透传 signal', async () => {
   const template = await readFile(new URL('../../../../templates/workflows/sdlc.workflow.ts', import.meta.url), 'utf8')
-  const exampleText = await readFile(new URL('../../../../examples/hello-delivery/.takt/workflows/sdlc.workflow.ts', import.meta.url), 'utf8')
+  const exampleText = await readFile(new URL('../../../../examples/hello-delivery/.meshonal/workflows/sdlc.workflow.ts', import.meta.url), 'utf8')
   const designKnowledge = /^      knowledge: \[.*$/m
   expect(template.replace(designKnowledge, '')).toBe(exampleText.replace(designKnowledge, ''))
 })

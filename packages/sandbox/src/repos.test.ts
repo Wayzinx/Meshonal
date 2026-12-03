@@ -10,7 +10,7 @@ const exec = promisify(execFile)
 let root: string
 async function git(dir: string, ...args: string[]) { return (await exec('git', ['-C', dir, ...args])).stdout.trim() }
 beforeEach(async () => {
-  root = await mkdtemp(join(tmpdir(), 'takt-repos-'))
+  root = await mkdtemp(join(tmpdir(), 'meshonal-repos-'))
   await mkdir(join(root, 'repo'))
   await git(join(root, 'repo'), 'init', '-b', 'main')
   await git(join(root, 'repo'), 'config', 'user.name', 'Test')
@@ -21,7 +21,7 @@ beforeEach(async () => {
 })
 afterEach(async () => { await rm(root, { recursive: true, force: true }) })
 function manager(remote = false) {
-  return createRepoManager({ projectDir: root, taktDir: join(root, '.takt'), repos: [{ id: 'app', path: 'repo', defaultBranch: 'main', ...(remote ? { url: join(root, 'repo') } : {}) }] })
+  return createRepoManager({ projectDir: root, meshonalDir: join(root, '.meshonal'), repos: [{ id: 'app', path: 'repo', defaultBranch: 'main', ...(remote ? { url: join(root, 'repo') } : {}) }] })
 }
 
 it('creates isolated parallel worktrees, includes staged/unstaged/untracked diffs and removes them', async () => {
@@ -31,7 +31,7 @@ it('creates isolated parallel worktrees, includes staged/unstaged/untracked diff
     manager().createWorktree({ repoId: 'app', runId: 'run-1', nodeId: 'plan_a' }),
   ])
   expect(one.path).not.toBe(two.path)
-  expect(one.branch).toBe('takt/run-1/plan/a')
+  expect(one.branch).toBe('meshonal/run-1/plan/a')
   expect(one.base).toBe((await repos.sync('app')).head)
   await writeFile(join(one.path, 'file.txt'), 'staged\n')
   await git(one.path, 'add', 'file.txt')
@@ -57,7 +57,7 @@ it('mirrors and fetches the latest default branch without overwriting active tas
   expect(first.base).not.toBe(second.base)
   expect(await readFile(join(first.path, 'file.txt'), 'utf8')).toBe('base\n')
   expect(await readFile(join(second.path, 'file.txt'), 'utf8')).toBe('new-base\n')
-  expect(await git(join(root, '.takt/repos/app'), 'rev-parse', first.branch)).toBe(first.base)
+  expect(await git(join(root, '.meshonal/repos/app'), 'rev-parse', first.branch)).toBe(first.base)
   const pinned = await repos.createWorktree({ repoId: 'app', runId: 'run-2', nodeId: 'pinned', base: first.base })
   expect(pinned.base).toBe(first.base)
   await Promise.all([first, second, pinned].map(tree => repos.removeWorktree(tree.path)))
@@ -82,7 +82,7 @@ it('shares only missing directories before bootstrap, preserves tracked director
   await writeFile(join(root, 'repo', 'tracked', 'file'), 'tracked')
   await git(join(root, 'repo'), 'add', 'tracked')
   await git(join(root, 'repo'), 'commit', '-m', 'tracked directory')
-  const repos = createRepoManager({ projectDir: root, taktDir: join(root, '.takt'), repos: [{ id: 'app', path: 'repo', defaultBranch: 'main', share: ['node_modules', 'tracked', 'missing'], bootstrap: 'cat node_modules/dependency.txt > boot.txt; echo bootstrap-ok' }] })
+  const repos = createRepoManager({ projectDir: root, meshonalDir: join(root, '.meshonal'), repos: [{ id: 'app', path: 'repo', defaultBranch: 'main', share: ['node_modules', 'tracked', 'missing'], bootstrap: 'cat node_modules/dependency.txt > boot.txt; echo bootstrap-ok' }] })
   const created = await repos.createWorktree({ repoId: 'app', runId: 'run-boot', nodeId: 'dev' })
   expect(await readlink(join(created.path, 'node_modules'))).toBe(await realpath(join(root, 'repo', 'node_modules')))
   expect((await lstat(join(created.path, 'tracked'))).isSymbolicLink()).toBe(false)
@@ -95,10 +95,10 @@ it('remote mirror uses a working checkout as share source', async () => {
   await writeFile(join(root, 'repo', 'shared', 'file'), 'remote')
   await git(join(root, 'repo'), 'add', 'shared')
   await git(join(root, 'repo'), 'commit', '-m', 'share source')
-  const repos = createRepoManager({ projectDir: root, taktDir: join(root, '.takt'), repos: [{ id: 'app', url: join(root, 'repo'), path: 'unused', defaultBranch: 'main', share: ['node_modules'] }] })
+  const repos = createRepoManager({ projectDir: root, meshonalDir: join(root, '.meshonal'), repos: [{ id: 'app', url: join(root, 'repo'), path: 'unused', defaultBranch: 'main', share: ['node_modules'] }] })
   const one = await repos.createWorktree({ repoId: 'app', runId: 'run-remote', nodeId: 'one' })
   expect(one.bootstrap?.shared).toEqual([])
-  const checkout = join(root, '.takt/repos/app-checkout')
+  const checkout = join(root, '.meshonal/repos/app-checkout')
   expect(await readFile(join(checkout, 'shared/file'), 'utf8')).toBe('remote')
   await mkdir(join(checkout, 'node_modules'))
   await writeFile(join(checkout, 'node_modules/dependency'), 'cached')
@@ -109,7 +109,7 @@ it('remote mirror uses a working checkout as share source', async () => {
 
 it('bootstrap failure includes the final 40 lines and cleans failed worktree for retry', async () => {
   const config = { id: 'app', path: 'repo', defaultBranch: 'main', bootstrap: 'i=1; while [ "$i" -le 50 ]; do echo "line-$i"; i=$((i+1)); done; echo error-tail >&2; exit 7' }
-  const repos = createRepoManager({ projectDir: root, taktDir: join(root, '.takt'), repos: [config] })
+  const repos = createRepoManager({ projectDir: root, meshonalDir: join(root, '.meshonal'), repos: [config] })
   const input = { repoId: 'app', runId: 'run-failed', nodeId: 'dev' }
   let message = ''
   try { await repos.createWorktree(input) } catch (error) { message = (error as Error).message }
@@ -118,13 +118,13 @@ it('bootstrap failure includes the final 40 lines and cleans failed worktree for
   expect(message).toContain('line-12\n')
   expect(message).not.toContain('line-11\n')
   expect(message).toContain('error-tail')
-  await expect(access(join(root, '.takt/worktrees/run-failed/dev'))).rejects.toThrow()
-  const retry = createRepoManager({ projectDir: root, taktDir: join(root, '.takt'), repos: [{ ...config, bootstrap: 'echo repaired' }] })
+  await expect(access(join(root, '.meshonal/worktrees/run-failed/dev'))).rejects.toThrow()
+  const retry = createRepoManager({ projectDir: root, meshonalDir: join(root, '.meshonal'), repos: [{ ...config, bootstrap: 'echo repaired' }] })
   expect((await retry.createWorktree(input)).bootstrap?.output).toBe('repaired')
 })
 
 it.each(['../outside', '/absolute', '.git/config'])('rejects unsafe shared directory %s', async share => {
-  const repos = createRepoManager({ projectDir: root, taktDir: join(root, '.takt'), repos: [{ id: 'app', path: 'repo', defaultBranch: 'main', share: [share] }] })
+  const repos = createRepoManager({ projectDir: root, meshonalDir: join(root, '.meshonal'), repos: [{ id: 'app', path: 'repo', defaultBranch: 'main', share: [share] }] })
   await expect(repos.createWorktree({ repoId: 'app', runId: 'run-unsafe', nodeId: 'dev' })).rejects.toThrow('相对目录')
 })
 
@@ -144,6 +144,6 @@ it('commit 只提交任务改动（不含同步的技能），多个上游合并
   expect(stacked.base).toBe(head)
   expect(await readFile(join(stacked.path, 'file.txt'), 'utf8')).toBe('one\n')
   await expect(repos.createWorktree({ repoId: 'app', runId: 'run-1', nodeId: 'four', base: head, merge: [other] })).rejects.toThrow('叠加上游任务的改动冲突：file.txt')
-  await expect(access(join(root, '.takt/worktrees/run-1/four'))).rejects.toThrow()
-  expect(await git(join(root, 'repo'), 'branch', '--list', 'takt/run-1/four')).toBe('')
+  await expect(access(join(root, '.meshonal/worktrees/run-1/four'))).rejects.toThrow()
+  expect(await git(join(root, 'repo'), 'branch', '--list', 'meshonal/run-1/four')).toBe('')
 })

@@ -9,7 +9,7 @@ const roots: string[] = []
 const author = { type: 'human', id: 'alice' } as const
 const reason = '空间验收'
 afterEach(async () => { for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true }) })
-async function root() { const dir = await mkdtemp(join(tmpdir(), 'takt-spaces-')); roots.push(dir); return dir }
+async function root() { const dir = await mkdtemp(join(tmpdir(), 'meshonal-spaces-')); roots.push(dir); return dir }
 it('三种模板、唯一性与点目录发现规则', async () => {
   const spacesDir = await root(), deps = { spacesDir }
   for (const template of ['blank', 'standard', 'quick'] as const) {
@@ -21,7 +21,7 @@ it('三种模板、唯一性与点目录发现规则', async () => {
   await expect(createSpace(deps, { id: 'another', name: ' S T A N D A R D ', template: 'blank', reason }, author)).rejects.toMatchObject({ status: 409 })
   await expect(createSpace(deps, { id: 'blank', name: 'different', template: 'blank', reason }, author)).rejects.toMatchObject({ status: 409 })
   await expect(createSpace(deps, { id: '../bad', name: 'bad', template: 'blank', reason }, author)).rejects.toMatchObject({ status: 409 })
-  for (const name of ['.archive', '.shared', '.steward', '.takt']) await initSpace(join(spacesDir, name), 'blank')
+  for (const name of ['.archive', '.shared', '.steward', '.meshonal']) await initSpace(join(spacesDir, name), 'blank')
   expect((await discoverSpaces(spacesDir)).map((space) => space.config.project.name).sort()).toEqual(['blank', 'quick', 'standard'])
 })
 it('按 parts 复制资产与配置，保留源并将创建者设为 owner', async () => {
@@ -34,7 +34,7 @@ it('按 parts 复制资产与配置，保留源并将创建者设为 owner', asy
   source.config.models = { model: { provider: 'test', id: 'model' } }
   source.config.providers = { test: { protocol: 'openai', baseUrl: 'http://localhost', apiKeyEnv: 'TEST_KEY' } } as never
   source.config.knowledgeBindings = [{ baseId: 'wiki', enabled: true }] as never
-  await writeFile(join(source.projectDir, 'takt.config.json'), JSON.stringify(source.config))
+  await writeFile(join(source.projectDir, 'meshonal.config.json'), JSON.stringify(source.config))
   await createSpace(deps, { id: 'copied', name: '复制', template: { copyFrom: 'source', parts: ['agents', 'skills', 'workflows', 'knowledge', 'models', 'members'] }, reason }, { type: 'human', id: 'bob' })
   const copied = await openProject(join(spacesDir, 'copied'))
   expect(copied.config.models).toEqual(source.config.models)
@@ -60,12 +60,12 @@ it('归档、恢复、删除、权限、审计哈希链', async () => {
   expect(await deleteSpace(deps, archived.id, archived.id, author, reason)).toEqual({ deleted: archived.id })
   // 早期空间没写 space.id，ID 来自目录名；归档后目录名带 @时间戳，列表和恢复都得认回原 ID
   await createSpace(deps, { id: 'legacy', name: '老空间', template: 'blank', reason }, author)
-  const legacy = join(spacesDir, 'legacy/takt.config.json'), config = JSON.parse(await readFile(legacy, 'utf8'))
+  const legacy = join(spacesDir, 'legacy/meshonal.config.json'), config = JSON.parse(await readFile(legacy, 'utf8'))
   delete config.space; await writeFile(legacy, JSON.stringify(config))
   const old = await archiveSpace(deps, 'legacy', author, reason)
   expect(await listSpaces(deps, true)).toMatchObject([{ id: old.id, name: '老空间', archived: true }])
   expect((await restoreSpace(deps, old.id, author, reason)).id).toBe('legacy')
-  const audit = join(spacesDir, '.takt/space-admin.jsonl'), scratch = await root()
+  const audit = join(spacesDir, '.meshonal/space-admin.jsonl'), scratch = await root()
   await mkdir(join(scratch, 'runs/space'), { recursive: true }); await copyFile(audit, join(scratch, 'runs/space/events.jsonl'))
   expect(await new FsEventStore(scratch).verify('space')).toEqual({ ok: true })
 })
@@ -82,7 +82,7 @@ it('服务端命令表 reason / actor、单空间限制；配置 merge patch 验
   expect((await openProject(stores.projectDir)).config.project.description).toBeUndefined()
   for (const patch of [{ workflows: [] }, { project: { name: null } }, { members: [{ id: 'bad', role: 'admin' }] }, { repos: [{ id: 'bad' }] }, { project: { id: 'bad' } }]) expect((await commands.run('config.patch', { patch }, { actor: author, reason })).ok).toBe(false)
   await expect(createSpace({}, { id: 'no', name: 'no', template: 'blank', reason }, author)).rejects.toMatchObject({ status: 409 })
-  const logs = await readFile(join(stores.taktDir, 'space-events.jsonl'), 'utf8')
+  const logs = await readFile(join(stores.meshonalDir, 'space-events.jsonl'), 'utf8')
   expect(logs).toContain('config.patch')
 })
 it.each([
@@ -95,7 +95,7 @@ it.each([
   const input = { name: '直接创建', template: 'blank' as const, ...(inputReason === undefined ? {} : { reason: inputReason }) }
   await createSpace(deps, { ...input, id: 'direct' }, author, commandReason)
   expect((await registry.run('space.create', { ...input, id: 'command', name: '命令创建' }, { actor: author, reason: commandReason })).ok).toBe(true)
-  const entries = (await readFile(join(spacesDir, '.takt/space-admin.jsonl'), 'utf8')).trim().split('\n').map((line) => JSON.parse(JSON.parse(line).data.message))
+  const entries = (await readFile(join(spacesDir, '.meshonal/space-admin.jsonl'), 'utf8')).trim().split('\n').map((line) => JSON.parse(JSON.parse(line).data.message))
   const supplied = commandReason?.trim() ? commandReason : inputReason?.trim() ? inputReason : undefined
   expect(entries.map((entry) => entry.reason)).toEqual([supplied ?? '新建空间 direct', ...Array(3).fill(supplied ?? '新建空间 command')])
   for (const id of ['space.update', 'space.archive', 'space.restore']) {
@@ -121,8 +121,8 @@ it('M4-28：坏配置和重复 ID 不阻断健康空间发现', async () => {
   const spacesDir = await root()
   await createSpace({ spacesDir }, { id: 'good', name: '健康', template: 'blank' }, author)
   await mkdir(join(spacesDir, 'bad'))
-  await writeFile(join(spacesDir, 'bad/takt.config.json'), '{broken')
+  await writeFile(join(spacesDir, 'bad/meshonal.config.json'), '{broken')
   await mkdir(join(spacesDir, 'duplicate'))
-  await copyFile(join(spacesDir, 'good/takt.config.json'), join(spacesDir, 'duplicate/takt.config.json'))
+  await copyFile(join(spacesDir, 'good/meshonal.config.json'), join(spacesDir, 'duplicate/meshonal.config.json'))
   expect((await discoverSpaces(spacesDir)).map(stores => stores.config.space?.id)).toEqual(['good'])
 })

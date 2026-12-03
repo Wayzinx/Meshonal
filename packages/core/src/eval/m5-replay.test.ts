@@ -23,7 +23,7 @@ afterEach(async () => {
 })
 
 async function fixture(options: { role?: Checkpoint['role']; status?: 'done' | 'error' | 'skipped'; snapshot?: boolean; harness?: string; readOnly?: boolean } = {}) {
-  const root = await mkdtemp(join(tmpdir(), 'takt-m5-replay-')); roots.push(root)
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-m5-replay-')); roots.push(root)
   const stores = await initProject(root)
   const req = await stores.workspaces.createRequirement({ id: 'REQ-1', title: '检查点回放' })
   const run: RunState = { runId: 'original', requirementId: req.id, workflowId: 'flow', workflowVersion: '1', status: 'succeeded',
@@ -33,9 +33,9 @@ async function fixture(options: { role?: Checkpoint['role']; status?: 'done' | '
     subject: 'reviewer', attempt: 1, duties: ['核对输入'], scheduledAt: at }
   const manifest: SnapshotManifest = { checkpointId: point.id, dir: 'snapshots/original/point', duties: point.duties!, readOnly: 'permissions', createdAt: at,
     files: [{ path: 'target/input.md', role: 'target', source: 'artifact', sha256: sha256('frozen material'), size: 15 }] }
-  const path = join(stores.taktDir, manifest.dir, 'files/target/input.md')
+  const path = join(stores.meshonalDir, manifest.dir, 'files/target/input.md')
   await mkdir(dirname(path), { recursive: true }); await writeFile(path, 'frozen material')
-  await writeFile(join(stores.taktDir, manifest.dir, 'manifest.json'), JSON.stringify(manifest))
+  await writeFile(join(stores.meshonalDir, manifest.dir, 'manifest.json'), JSON.stringify(manifest))
   const invocation: InvocationStart = { id: 'original-call', nodeId: 'review', attempt: 1, checkpointId: point.id, role: point.role,
     agentRole: 'reviewer', fallbackIndex: 0, recipeKey: 'original-recipe', harness: options.harness ?? 'mock', model: { requested: 'tested', resolved: 'tested' }, effort: {}, skills: [], at }
   await stores.events.append(run.runId, { type: 'checkpoint.scheduled', nodeId: 'review', actor: person, data: point })
@@ -57,7 +57,7 @@ async function fixture(options: { role?: Checkpoint['role']; status?: 'done' | '
       expect(request.tools).toEqual({ writeScope: [], allowBash: false })
       expect(request.cwd).not.toContain(root)
       onEvent({ type: 'started', model: 'reported-actual', skills: [] })
-      if (request.env?.TAKT_ROLE === 'evaluator') {
+      if (request.env?.MESHONAL_ROLE === 'evaluator') {
         const payload = JSON.parse(request.prompt.split('\n')[1]!)
         expect(Object.keys(payload).sort()).toEqual(['kind', 'materials', 'output'])
         expect(request.prompt).not.toContain('CANDIDATE_SECRET_LABEL')
@@ -87,7 +87,7 @@ it('mock 端到端：冻结材料、独立目录、默认三次、误报、匿�
   expect(finished.candidates?.candidate).toMatch(/^[a-f0-9]{64}$/)
   expect(await readFile(f.path, 'utf8')).toBe('frozen material')
   expect(await f.stores.runs.list()).toHaveLength(1)
-  const log = (await readFile(join(f.stores.taktDir, 'quality/log.jsonl'), 'utf8')).trim().split('\n').map(line => JSON.parse(line))
+  const log = (await readFile(join(f.stores.meshonalDir, 'quality/log.jsonl'), 'utf8')).trim().split('\n').map(line => JSON.parse(line))
   const starts = log.filter(e => e.kind === 'invocation.started')
   const ends = log.filter(e => e.kind === 'invocation.finished')
   expect(starts).toHaveLength(12); expect(ends).toHaveLength(12)
@@ -198,7 +198,7 @@ it('请求重复数优先于配置；环境与评委错误均为证据不足', a
   f.stores.config.eval = { repeats: 2 }
   const sample = await addEvalSample(f.stores, { kind: 'clean', checkpointId: f.point.id, reason: '人确认' }, person)
   vi.mocked(f.harness.run).mockImplementation(async request => {
-    if (request.env?.TAKT_ROLE === 'evaluator') return { ok: true, finalText: '{}', structured: {} }
+    if (request.env?.MESHONAL_ROLE === 'evaluator') return { ok: true, finalText: '{}', structured: {} }
     return { ok: true, finalText: '', structured: { issues: [] } }
   })
   const a = await waitEvalRun(f.stores, (await runEval(f.deps, { target: sample.target, repeats: 1, variants: [{ id: 'baseline', label: '基线' }] })).id)
@@ -238,7 +238,7 @@ it('must_catch 仅接受人工确认的五条件，追加校验缺陷 baseRevisi
   expect(await addEvalSample(f.stores, { ...request, baseRevision: 1 }, person)).toEqual(sample)
   expect(await listEvalCases(f.stores)).toHaveLength(1)
   vi.mocked(f.harness.run).mockImplementation(async request => {
-    if (request.env?.TAKT_ROLE === 'evaluator') {
+    if (request.env?.MESHONAL_ROLE === 'evaluator') {
       const payload = JSON.parse(request.prompt.split('\n')[1]!)
       expect(payload.expectIssue).toBe('字段遗漏')
       expect(payload.output).toEqual({ issues: [{ severity: 'major', description: '字段遗漏' }] })
@@ -287,7 +287,7 @@ it.each(['missing', 'tampered', 'traversal', 'symlink'] as const)('快照 %s 拒
   const sample = await addEvalSample(f.stores, { kind: 'clean', checkpointId: f.point.id, reason: '人工确认' }, person)
   if (mode === 'missing') await rm(f.path)
   if (mode === 'tampered') await writeFile(f.path, 'tampered')
-  if (mode === 'symlink') { await rm(f.path); await symlink(join(f.root, 'takt.config.yaml'), f.path) }
+  if (mode === 'symlink') { await rm(f.path); await symlink(join(f.root, 'meshonal.config.yaml'), f.path) }
   if (mode === 'traversal') await f.stores.events.append('original', { type: 'snapshot.created', nodeId: 'review', actor: person,
     data: { ...f.manifest, files: [{ ...f.manifest.files[0]!, path: '../escape' }] } })
   const run = await runEval(f.deps, { target: sample.target, variants: [{ id: 'baseline', label: '基线' }] })
@@ -316,7 +316,7 @@ it('旧评测运行首次读取导入日志，重复读取幂等，不补造新�
   const f = await fixture()
   const legacy = { id: 'eval-legacy', target: { kind: 'node', workflowId: 'flow', nodeId: 'old' }, variants: [{ id: 'baseline', label: '旧基线' }],
     caseIds: [], status: 'done', startedAt: at, by: person, results: [] }
-  const dir = join(f.stores.taktDir, 'evals/runs')
+  const dir = join(f.stores.meshonalDir, 'evals/runs')
   await mkdir(dir, { recursive: true }); await writeFile(join(dir, 'eval-legacy.json'), JSON.stringify(legacy))
   expect(await getEvalRun(f.stores, legacy.id)).toEqual(legacy)
   const size = (await f.stores.quality!.status()).entries

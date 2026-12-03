@@ -12,7 +12,7 @@ const roots: string[] = []
 afterEach(async () => { await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true }))) })
 const profile = (role: string): AgentProfile => ({ role, title: role, description: role, instructions: '', harness: { harness: 'mock' }, writeScope: [], skills: [] })
 async function setup(turns: HarnessResult[], workflows: WorkflowDefinition[] = []) {
-  const root = await mkdtemp(join(tmpdir(), 'takt-lead-failure-')); roots.push(root)
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-lead-failure-')); roots.push(root)
   const stores = await initProject(root)
   stores.config.lead = { harness: { harness: 'mock' } }
   stores.config.members = [{ id: 'alice', name: 'Alice', role: 'owner' }]

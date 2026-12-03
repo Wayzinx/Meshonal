@@ -251,9 +251,9 @@ export interface RemoteTarget {
 /** 选哪个 harness 和模型；fallback 按顺序尝试。 */
 export interface HarnessSelector {
   harness: string
-  /** 模型：TaktConfig.models 里的别名，或 harness 认识的原始模型名。 */
+  /** 模型：MeshonalConfig.models 里的别名，或 harness 认识的原始模型名。 */
   model?: string
-  /** 把模型指到另一家 LLM API（TaktConfig.providers 的 id）；harness 必须声明 customProvider。 */
+  /** 把模型指到另一家 LLM API（MeshonalConfig.providers 的 id）；harness 必须声明 customProvider。 */
   provider?: string
   effort?: Effort
   /** 可选：将调用路由到远端设备池（docs/design/35）。 */
@@ -398,7 +398,7 @@ export interface HumanNodeDef extends BaseNodeDef {
   ask: string
   form: 'approve' | 'answer' | 'choice'
   choices?: string[]
-  /** 等人限时（docs/design/26 §3）；缺省用 TaktConfig.human。 */
+  /** 等人限时（docs/design/26 §3）；缺省用 MeshonalConfig.human。 */
   timebox?: HumanTimebox
   /** form 为 answer 时的默认假设：到交还时限无人回答就按它继续（审批与选择永不自动作答）。 */
   assumption?: string
@@ -788,7 +788,7 @@ export interface SnapshotNode {
     stopAfterNoProgress?: number
     arbiter?: { role: string; focus?: string; harness?: string }
   }
-  /** 写代码的节点绑定的仓库（TaktConfig.repos 的 id）。 */
+  /** 写代码的节点绑定的仓库（MeshonalConfig.repos 的 id）。 */
   repo?: string
 }
 
@@ -1358,11 +1358,11 @@ export interface ModelProvider {
 
 // ============================================================ 插件
 
-/** 插件：npm 包或 .takt/plugins/*.ts 的默认导出。apiVersion 主版本不匹配时拒绝加载。 */
-export interface TaktPlugin {
+/** 插件：npm 包或 .meshonal/plugins/*.ts 的默认导出。apiVersion 主版本不匹配时拒绝加载。 */
+export interface MeshonalPlugin {
   name: string
   apiVersion: 1
-  harnesses?: Array<HarnessAdapter | ((ctx: { config: TaktConfig; projectDir: string }) => HarnessAdapter)>
+  harnesses?: Array<HarnessAdapter | ((ctx: { config: MeshonalConfig; projectDir: string }) => HarnessAdapter)>
   providers?: Record<string, (config: ProviderConfig) => ModelProvider>
   knowledge?: Array<(ctx: { projectDir: string; options?: Record<string, unknown> }) => KnowledgeSource>
   workflows?: WorkflowDefinition[]
@@ -1373,7 +1373,7 @@ export interface TaktPlugin {
 // ============================================================ 角色（子 Agent）
 
 /**
- * 角色档案：`.takt/agents/<role>.md`，frontmatter 写结构化字段，正文写角色说明。
+ * 角色档案：`.meshonal/agents/<role>.md`，frontmatter 写结构化字段，正文写角色说明。
  * 用户可以自定义任意角色；planner 节点只能从 allowedRoles 里选。
  */
 export interface AgentProfile {
@@ -1714,7 +1714,7 @@ export interface LeadActionResult {
 
 // ============================================================ 项目配置
 
-export interface TaktConfig {
+export interface MeshonalConfig {
   project: {
     name: string
     description?: string
@@ -1727,7 +1727,7 @@ export interface TaktConfig {
   members?: SpaceMember[]
   /** 绑定的代码仓库。 */
   repos?: RepoBinding[]
-  /** 目录约定；不写时新空间用顶层 agents/ workflows/ skills/ knowledge/ requirements/，旧项目沿用 .takt/ 下的目录。 */
+  /** 目录约定；不写时新空间用顶层 agents/ workflows/ skills/ knowledge/ requirements/，旧项目沿用 .meshonal/ 下的目录。 */
   paths?: { agents?: string; workflows?: string; skills?: string; knowledge?: string; requirements?: string; evals?: string }
   sandbox?: {
     provider: 'local' | 'bwrap' | 'docker' | (string & {})
@@ -2029,7 +2029,7 @@ export interface EvalCaseResult {
   usage: Usage
   durationMs: number
   error?: string
-  /** 输出快照的存放路径（.takt/evals/runs/<run>/<case>/<variant>/）。 */
+  /** 输出快照的存放路径（.meshonal/evals/runs/<run>/<case>/<variant>/）。 */
   outputDir?: string
 }
 
@@ -2057,7 +2057,7 @@ export interface EvalRun {
   status: 'running' | 'done' | 'failed' | 'refused'
   /** 隔离校验（docs/design/21 §5）：simulated 只用于 mock harness，报告里显式标注。 */
   isolation?: { ok: boolean; mode?: 'sandbox' | 'harness_readonly' | 'simulated'; reasons?: string[] }
-  /** 变体 id → 不可变候选包 id（.takt/quality/candidates/<id>/）。 */
+  /** 变体 id → 不可变候选包 id（.meshonal/quality/candidates/<id>/）。 */
   candidates?: Record<string, string>
   repeats?: number
   report?: EvalReport
@@ -2112,10 +2112,10 @@ export interface Checkpoint {
   scheduledAt: Timestamp
 }
 
-/** 检查点的只读快照清单（.takt/snapshots/<runId>/<检查点安全名>/manifest.json）。 */
+/** 检查点的只读快照清单（.meshonal/snapshots/<runId>/<检查点安全名>/manifest.json）。 */
 export interface SnapshotManifest {
   checkpointId: string
-  /** 相对 .takt/ 的快照目录。 */
+  /** 相对 .meshonal/ 的快照目录。 */
   dir: string
   files: Array<{
     /** 快照内的相对路径。 */
@@ -2283,7 +2283,7 @@ export interface EvalReport {
   judge?: { recipeKey?: string; blind: boolean }
 }
 
-/** 质量日志（.takt/quality/log.jsonl）：缺陷、归因、样本、评测的唯一权威记录，复用事件存储的哈希链与锚点。 */
+/** 质量日志（.meshonal/quality/log.jsonl）：缺陷、归因、样本、评测的唯一权威记录，复用事件存储的哈希链与锚点。 */
 export type QualityLogKind =
   | 'observation.recorded'
   | 'defect.created'

@@ -35,7 +35,7 @@ afterEach(async () => {
 
 describe('P3 Core 自闭环能力（Dataset CRUD / 人工标注队列 / 变更回归联动）', () => {
   it('Dataset CRUD：saveSuiteCasesJsonl 与 manifest 持久化、重名校验及 disabled 用例跳过', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'takt-p3-dataset-'))
+    const root = await mkdtemp(join(tmpdir(), 'meshonal-p3-dataset-'))
     roots.push(root)
     const suiteDir = join(root, 'suite-a')
     const cases: EvalSuiteCase[] = [
@@ -68,9 +68,9 @@ describe('P3 Core 自闭环能力（Dataset CRUD / 人工标注队列 / 变更�
   })
 
   it('人工标注队列：优先抽样失败样本、自动去重与 dev/holdout 切分，驱动真实 Meta-Eval 校准', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'takt-p3-ann-'))
+    const root = await mkdtemp(join(tmpdir(), 'meshonal-p3-ann-'))
     roots.push(root)
-    const taktDir = join(root, '.takt')
+    const meshonalDir = join(root, '.meshonal')
     const cases: EvalSuiteCase[] = Array.from({ length: 12 }, (_, i) => ({
       id: `c-${i + 1}`,
       title: `用例 ${i + 1}`,
@@ -90,16 +90,16 @@ describe('P3 Core 自闭环能力（Dataset CRUD / 人工标注队列 / 变更�
     )
 
     // 抽样 12 条，优先排失败题在前，且重复抽样自动去重
-    const first = await enqueueAnnotationsFromSuiteRun(taktDir, run, { limit: 12 })
+    const first = await enqueueAnnotationsFromSuiteRun(meshonalDir, run, { limit: 12 })
     expect(first.added).toHaveLength(12)
     expect(first.added[0]!.judgeOutcome).toBe('fail')
-    const second = await enqueueAnnotationsFromSuiteRun(taktDir, run, { limit: 12 })
+    const second = await enqueueAnnotationsFromSuiteRun(meshonalDir, run, { limit: 12 })
     expect(second.added).toHaveLength(0)
 
     // 将其中 10 条放到 holdout、2 条放 dev，全部按裁判结果一致标完 → Kappa=1, FAR=0, ready=true
-    const items = await loadAnnotations(taktDir)
+    const items = await loadAnnotations(meshonalDir)
     for (const [i, item] of items.entries()) {
-      await labelAnnotation(taktDir, item.id, {
+      await labelAnnotation(meshonalDir, item.id, {
         split: i < 10 ? 'holdout' : 'dev',
         humanOutcome: item.judgeOutcome === 'pass' ? 'pass' : 'fail',
         labeledBy: 'alice',
@@ -107,22 +107,22 @@ describe('P3 Core 自闭环能力（Dataset CRUD / 人工标注队列 / 变更�
       })
     }
 
-    const cal = await calibrateFromAnnotations(taktDir, { suiteId: 'st' })
+    const cal = await calibrateFromAnnotations(meshonalDir, { suiteId: 'st' })
     expect(cal.sampleCount).toBe(12)
     expect(cal.report.ready).toBe(true)
     expect(cal.report.holdout.n).toBe(10)
     expect(cal.report.holdout.falseAcceptRate).toBe(0)
     expect(cal.report.holdout.cohensKappa).toBe(1)
 
-    const persisted = await loadLatestCalibration(taktDir)
+    const persisted = await loadLatestCalibration(meshonalDir)
     expect(persisted?.report.ready).toBe(true)
 
-    expect(await deleteAnnotation(taktDir, items[0]!.id)).toBe(true)
-    expect((await loadAnnotations(taktDir)).length).toBe(11)
+    expect(await deleteAnnotation(meshonalDir, items[0]!.id)).toBe(true)
+    expect((await loadAnnotations(meshonalDir)).length).toBe(11)
   })
 
   it('变更回归联动：按显式绑定与技能目录约定发现套件，并计算门禁与落盘变更事件', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'takt-p3-hooks-'))
+    const root = await mkdtemp(join(tmpdir(), 'meshonal-p3-hooks-'))
     roots.push(root)
     const stores = await initProject(root)
 
@@ -134,7 +134,7 @@ describe('P3 Core 自闭环能力（Dataset CRUD / 人工标注队列 / 变更�
     expect(skillMatches.map((m) => m.suiteId)).toContain('skill-greeting')
 
     // 2) 显式 workflow binding (auto_run + minPassPowK)
-    const wfSuiteDir = join(stores.taktDir, 'evals', 'suites', 'wf-main')
+    const wfSuiteDir = join(stores.meshonalDir, 'evals', 'suites', 'wf-main')
     await saveSuiteManifest(wfSuiteDir, {
       id: 'wf-main',
       title: '主流程回归',
@@ -164,7 +164,7 @@ describe('P3 Core 自闭环能力（Dataset CRUD / 人工标注队列 / 变更�
     expect(gate.warnings.length).toBeGreaterThanOrEqual(2)
 
     // 4) 记录与更新变更事件
-    const ev = await recordChangeEvent(stores.taktDir, {
+    const ev = await recordChangeEvent(stores.meshonalDir, {
       actor: 'alice',
       reason: '优化 prompt',
       targetKind: 'workflow',
@@ -172,8 +172,8 @@ describe('P3 Core 自闭环能力（Dataset CRUD / 人工标注队列 / 变更�
       summary: '修改流水线 sdlc',
       matchedSuites: [{ suiteId: 'wf-main', suiteTitle: '主流程回归', kind: 'workflow', mode: 'auto_run', status: 'running' }],
     })
-    await updateChangeEventSuite(stores.taktDir, ev.id, 'wf-main', { status: 'regressed', gatePassed: false, regressionCount: 1 })
-    const listed = await listChangeEvents(stores.taktDir)
+    await updateChangeEventSuite(stores.meshonalDir, ev.id, 'wf-main', { status: 'regressed', gatePassed: false, regressionCount: 1 })
+    const listed = await listChangeEvents(stores.meshonalDir)
     expect(listed[0]?.matchedSuites[0]).toMatchObject({ status: 'regressed', gatePassed: false, regressionCount: 1 })
   })
 })

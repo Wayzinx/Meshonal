@@ -12,7 +12,7 @@ afterEach(async () => {
 
 describe('RuntimeQuotaService', () => {
   it('合并并发 singleflight 刷新、遵守 30s 冷却并在报错时保留已知配额', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'takt-srv-quota-'))
+    const dir = await mkdtemp(join(tmpdir(), 'meshonal-srv-quota-'))
     dirs.push(dir)
     const stores = await initProject(dir)
     let nowMs = Date.parse('2026-11-28T12:00:00Z')
@@ -38,7 +38,7 @@ describe('RuntimeQuotaService', () => {
     expect(calls).toBe(1)
     expect(a.agents[0]?.pools?.[0]?.windows[0]?.remainingPct).toBe(72)
     expect(b.agents[0]?.pools?.[0]?.windows[0]?.remainingPct).toBe(72)
-    expect((await readCachedQuotaSnapshot(stores.taktDir))?.agents[0]?.harness).toBe('codex')
+    expect((await readCachedQuotaSnapshot(stores.meshonalDir))?.agents[0]?.harness).toBe('codex')
 
     // 手动刷新首次执行（报错但保留旧数值并标 stale）
     nowMs += 40_000

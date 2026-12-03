@@ -165,7 +165,7 @@ describe('可视化块', () => {
   })
 })
 async function fixture() {
-  const root = await mkdtemp(join(tmpdir(), 'takt-steward-'))
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-steward-'))
   roots.push(root)
   const stores = await initProject(join(root, 'shop'), { name: '商店' })
   let now = new Date('2026-11-06T10:00:00Z'),
@@ -851,7 +851,7 @@ describe('问答与工具', () => {
   })
   it('禁读内部/密钥/穿越/软链与大文件，脱敏配置', async () => {
     const f = await fixture()
-    for (const path of ['../outside', '.takt/runs/a', 'agents/x.secret.md', '/etc/passwd'])
+    for (const path of ['../outside', '.meshonal/runs/a', 'agents/x.secret.md', '/etc/passwd'])
       await expect(readStewardFile(f.stores.projectDir, path)).rejects.toThrow()
     await symlink(f.root, join(f.stores.projectDir, 'agents/outside'))
     await expect(readStewardFile(f.stores.projectDir, 'agents/outside/file')).rejects.toThrow(
@@ -1359,8 +1359,8 @@ it('流式正文透传，提案事件和建议不超过三条', async () => {
 })
 
 it.each([
-  '.TAKT/knowledge/queries.jsonl',
-  '.Takt/steward/bob/thread.json',
+  '.MESHONAL/knowledge/queries.jsonl',
+  '.Meshonal/steward/bob/thread.json',
   '.env',
   '.env.local',
   '.git/config',

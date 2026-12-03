@@ -6,8 +6,8 @@ import { promptWithInstructions } from '../parse.js'
 import type { EventSink, StreamParser } from '../parse.js'
 import { finalizeResult, runProcess } from '../process.js'
 
-const PROMPT_DIR_PREFIX = 'takt-cli-prompt-'
-const PROBE_DIR_PREFIX = 'takt-cli-probe-'
+const PROMPT_DIR_PREFIX = 'meshonal-cli-prompt-'
+const PROBE_DIR_PREFIX = 'meshonal-cli-probe-'
 const PROBE_TIMEOUT_MS = 5_000
 
 // 诊断类事件只记事件和错误，不能进 finalText；工具事件同理。

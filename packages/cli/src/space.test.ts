@@ -9,7 +9,7 @@ import { loadRuntime } from './project.js'
 
 const roots: string[] = []
 afterEach(async () => { vi.restoreAllMocks(); await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true }))) })
-async function temp() { const root = await mkdtemp(join(tmpdir(), 'takt-cli-space-')); roots.push(root); return root }
+async function temp() { const root = await mkdtemp(join(tmpdir(), 'meshonal-cli-space-')); roots.push(root); return root }
 async function cli(root: string, args: string[], expected = 0) {
   const output: string[] = []
   const stdout = vi.spyOn(process.stdout, 'write').mockImplementation((value) => { output.push(String(value)); return true })
@@ -27,16 +27,16 @@ it.each(['space', 'legacy'])('init %s 按 stores.paths 复制完整模板且运�
   const args = layout === 'space' ? ['init'] : ['init', '--layout', layout]
   await cli(root, args)
   let stores = await openProject(root)
-  expect(stores.paths.agents).toBe(join(root, layout === 'space' ? 'agents' : '.takt/agents'))
+  expect(stores.paths.agents).toBe(join(root, layout === 'space' ? 'agents' : '.meshonal/agents'))
   for (const name of ['sdlc.workflow.ts', 'meshonal-standard.workflow.ts', 'meshonal-standard.hooks.ts', 'meshonal-standard.integration.ts']) expect(await readFile(join(stores.paths.workflows, name), 'utf8')).toBeTruthy()
   await writeFile(join(root, 'package.json'), '{"type":"module"}')
   await symlink(resolve('node_modules'), join(root, 'node_modules'), 'dir')
   expect((await loadRuntime(root)).workflows.map((workflow) => workflow.id).sort()).toEqual(['meshonal-standard', 'quick-fix', 'sdlc'])
-  // 自定义路径是加载来源，不退回写死的 .takt/agents。
+  // 自定义路径是加载来源，不退回写死的 .meshonal/agents。
   const custom = join(root, 'custom-roles'); await mkdir(custom)
   await writeFile(join(custom, 'custom.md'), '---\nharness: mock\n---\n定制角色')
   stores.config.paths = { ...stores.config.paths, agents: 'custom-roles' }
-  await writeFile(join(root, 'takt.config.json'), JSON.stringify(stores.config))
+  await writeFile(join(root, 'meshonal.config.json'), JSON.stringify(stores.config))
   await writeFile(join(stores.paths.agents, 'only-old.md'), '---\nharness: mock\n---\n旧目录角色')
   const profiles = (await loadRuntime(root)).profiles
   expect(profiles.custom?.instructions).toBe('定制角色')
@@ -72,13 +72,13 @@ it('repo/member/skill/chat 的全部新增命令持久化，并拒绝重复、�
   await symlink(resolve('node_modules'), join(root, 'node_modules'), 'dir')
   const config = (await openProject(root)).config
   config.lead = { harness: { harness: 'mock' } }
-  await writeFile(join(root, 'takt.config.json'), JSON.stringify(config))
-  await writeFile(join(root, '.takt/mock.json'), JSON.stringify({ steps: [{ match: { role: 'lead' }, structured: { reply: '需求已创建', actions: [] } }] }))
+  await writeFile(join(root, 'meshonal.config.json'), JSON.stringify(config))
+  await writeFile(join(root, '.meshonal/mock.json'), JSON.stringify({ steps: [{ match: { role: 'lead' }, structured: { reply: '需求已创建', actions: [] } }] }))
   const message = await cli(root, ['chat', 'post', 'REQ-001', '@lead 现在进展如何'])
   expect(message.mentions).toEqual(['lead'])
   expect((await cli(root, ['chat', 'ls', 'REQ-001'])).some((entry: { id: string }) => entry.id === message.id)).toBe(true)
   expect((await (await openProject(root)).runs.list()).map((run) => run.workflowId)).toEqual(['lead'])
-  const events = (await readFile(join(root, '.takt/space-events.jsonl'), 'utf8')).trim().split('\n').map((line) => JSON.parse(line))
+  const events = (await readFile(join(root, '.meshonal/space-events.jsonl'), 'utf8')).trim().split('\n').map((line) => JSON.parse(line))
   expect(events).toHaveLength(7)
   expect(events.filter((event: { data: { message: string } }) => event.data.message.includes('requirement.create'))).toHaveLength(2)
   for (const args of [['skill', 'bad'], ['workflow', 'edit', 'x'], ['repo', 'add'], ['member', 'ls', 'extra'], ['chat', 'post', 'REQ-001']]) await cli(root, args, 2)

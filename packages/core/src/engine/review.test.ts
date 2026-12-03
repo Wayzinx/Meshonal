@@ -14,7 +14,7 @@ afterEach(async () => {
 })
 
 async function fixture() {
-  const root = await mkdtemp(join(tmpdir(), 'takt-engine-review-'))
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-engine-review-'))
   roots.push(root)
   const stores = await initProject(root)
   const requirement = await stores.workspaces.createRequirement({ title: '引擎审查' })
@@ -232,8 +232,8 @@ it('harness 按 available 和可重试错误降级，知识与实时事件落盘
     run: async (req, onEvent) => {
       calls.push('mock')
       expect(req.prompt).toContain('业务证据摘要')
-      expect(req.env).toMatchObject({ TAKT_ROLE: 'dev', TAKT_NODE: 'fallback', TAKT_WORKSPACE: stores.workspaces.dir(requirementId) })
-      expect(req.env?.TAKT_TRANSCRIPT).toContain(`/runs/${req.env?.TAKT_RUN_ID}/transcripts/fallback.jsonl`)
+      expect(req.env).toMatchObject({ MESHONAL_ROLE: 'dev', MESHONAL_NODE: 'fallback', MESHONAL_WORKSPACE: stores.workspaces.dir(requirementId) })
+      expect(req.env?.MESHONAL_TRANSCRIPT).toContain(`/runs/${req.env?.MESHONAL_RUN_ID}/transcripts/fallback.jsonl`)
       onEvent({ type: 'started', sessionId: 'session-1' })
       onEvent({ type: 'message', role: 'assistant', text: '正在执行' })
       onEvent({ type: 'tool_call', tool: 'read', input: 'spec.md', output: '证据', ok: true })
@@ -321,8 +321,8 @@ it('同一引擎并发运行两个 workflow，合法写入不会互相触发守�
     run: async (req) => {
       if (++entered === 2) release()
       await barrier
-      await writeFile(join(req.cwd, `${req.env!.TAKT_NODE}.txt`), '合法写入')
-      await new Promise((resolve) => setTimeout(resolve, req.env!.TAKT_NODE === 'a' ? 20 : 60))
+      await writeFile(join(req.cwd, `${req.env!.MESHONAL_NODE}.txt`), '合法写入')
+      await new Promise((resolve) => setTimeout(resolve, req.env!.MESHONAL_NODE === 'a' ? 20 : 60))
       return { ok: true, finalText: '完成' }
     },
   }

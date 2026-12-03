@@ -27,7 +27,7 @@ export async function appendEvalObject(stores: ProjectStores, kind: Extract<Qual
   const data = structuredClone(value), frozen = structuredClone(options)
   const quality = qualityStore(stores)
   // 保留读改写锁，避免重复创建与退役互相覆盖；CAS 由质量日志提交锁兜底。
-  return withFileLock(join(stores.taktDir, 'quality', 'eval-mutations'), async () => {
+  return withFileLock(join(stores.meshonalDir, 'quality', 'eval-mutations'), async () => {
     const old = (await evalView(stores, kind.startsWith('sample.') ? 'samples' : 'evaluations')).find(row => row.id === data.id)
     const revision = evalRevision(old)
     if (frozen.baseRevision !== undefined && frozen.baseRevision !== revision) throw new QualityConflictError('评测对象已改变；请重新读取并提交 baseRevision')

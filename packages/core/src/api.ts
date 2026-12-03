@@ -89,7 +89,7 @@
  * | POST | /api/commands/:id                              | 请求体 CommandRunRequest → CommandRunResponse |
  * | GET  | /api/lessons?status=                           | Lesson[] |
  * | PATCH| /api/lessons/:id                               | 请求体 LessonUpdateRequest → Lesson |
- * | GET  | /api/me                                        | Viewer（当前用户：请求头 x-takt-user，缺省为空间第一个 owner） |
+ * | GET  | /api/me                                        | Viewer（当前用户：请求头 x-meshonal-user，缺省为空间第一个 owner） |
  * | PATCH| /api/space/repos/:repoId                       | 请求体 RepoUpdateRequest → SpaceDetail |
  * | --- 评测与归因（docs/design/20） | | |
  * | GET  | /api/eval/scorecards?by=node|recipe|skill&workflow= | NodeScorecard[] |
@@ -142,7 +142,7 @@
  * | DELETE| /api/spaces/:id                               | 请求体 { confirm: <id>, reason } → 204（只允许已归档的空间） |
  * | POST | /api/workflows/:id/convert                     | 请求体 WorkflowConvertRequest → WorkflowConvertResult（把不可编辑写法改写为 defineWorkflow；baseRev 不一致 409） |
  *
- * —— 个人管家（docs/design/22）；按 x-takt-user 区分个人历史 ——
+ * —— 个人管家（docs/design/22）；按 x-meshonal-user 区分个人历史 ——
  * | GET  | /api/steward/threads?archived=1                | StewardThread[]（默认不含已归档；archived=1 只列已归档。置顶的排最前，其余按 updatedAt 倒序） |
  * | PATCH| /api/steward/threads/:id                       | 请求体 StewardThreadPatch → StewardThread（docs/design/30 §2：重命名、置顶、归档、换 harness / 模型） |
  * | DELETE| /api/steward/threads/:id                      | → 204（连同消息删除；有未决提案的会话 409，先处理或归档） |
@@ -236,7 +236,7 @@
  * | PUT  | /api/knowledge/bindings                        | 请求体 { bindings, reason } → KnowledgeBinding[] |
  * | GET  | /api/knowledge/secrets                         | string[]（只返回名字） |
  * | PUT  | /api/knowledge/secrets/:name                   | 请求体 { value } → { name }（只写不读） |
- * | POST | /api/knowledge/migrate                         | 请求体 { dryRun? } → KnowledgeMigration（旧 takt.config.json knowledge 条目 → kb.json） |
+ * | POST | /api/knowledge/migrate                         | 请求体 { dryRun? } → KnowledgeMigration（旧 meshonal.config.json knowledge 条目 → kb.json） |
  *
  * 任务卡片（RoomMessage kind=task）是只追加的：同一 taskRunId 每次状态变化追加一条，前端按 taskRunId 只显示最新一条。
  * 群聊 SSE 除 RoomMessage 外还会发 `event: lead`，data 为 LeadPresence。
@@ -1448,7 +1448,7 @@ export interface ModelInfo {
   kind?: 'chat' | 'embedding'
 }
 
-/** 设置页「模型与 Harness」的可编辑视图（docs/design/27 §4）：只含 takt.config.json 里运行时相关的几段。 */
+/** 设置页「模型与 Harness」的可编辑视图（docs/design/27 §4）：只含 meshonal.config.json 里运行时相关的几段。 */
 export interface RuntimeConfig {
   /** 这几段内容的哈希；PATCH 时作为 baseRevision。 */
   revision: string
@@ -1585,7 +1585,7 @@ export interface EvalRunRequest {
   /** 判分用的模型（rubric / 参考对比）；缺省用 evaluator 角色的默认 harness。 */
   judge?: HarnessSelector
   reason?: string
-  /** 每个样本每个变体重复次数（缺省 TaktConfig.eval.repeats，再缺省 3）。 */
+  /** 每个样本每个变体重复次数（缺省 MeshonalConfig.eval.repeats，再缺省 3）。 */
   repeats?: number
 }
 

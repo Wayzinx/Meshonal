@@ -19,8 +19,8 @@ export function checkTeamPath(file: string): Promise<void> {
 export async function teamFileLock<T>(file: string, fn: () => Promise<T>): Promise<T> {
   await checkTeamPath(file)
   const parts = file.split(sep)
-  const takt = parts.lastIndexOf('.takt')
-  const lock = takt >= 0 ? join(parts.slice(0, takt + 1).join(sep), 'runs', '.locks', `${sha256(file)}.lock`) : `${file}.lock`
+  const meshonal = parts.lastIndexOf('.meshonal')
+  const lock = meshonal >= 0 ? join(parts.slice(0, meshonal + 1).join(sep), 'runs', '.locks', `${sha256(file)}.lock`) : `${file}.lock`
   await checkTeamPath(lock)
   const info = await lstat(lock).catch(error => { if (!missingFile(error)) throw error })
   if (info && (!info.isFile() || info.nlink !== 1)) throw new Error('Team Hub 锁必须是普通文件')

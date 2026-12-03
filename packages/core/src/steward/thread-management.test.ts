@@ -10,7 +10,7 @@ import type { StewardMessage, StewardStreamEvent } from '../api.js'
 const roots: string[] = []
 afterEach(async () => { await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true }))) })
 async function fixture() {
-  const root = await mkdtemp(join(tmpdir(), 'takt-threads-')); roots.push(root)
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-threads-')); roots.push(root)
   const store = new StewardStore(join(root, 'steward/alice'))
   const thread = await store.createThread('原始标题', '2026-11-01T00:00:00Z')
   return { store, thread }
@@ -106,7 +106,7 @@ it('重启中断、回复失败、重试清理状态，按会话选择运行配�
   } finally { agent.close() }
 })
 it('标题超过 20 字带省略号；摘要去掉 Markdown；上下文标签只是编号时去查真实标题', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'takt-threads-')); roots.push(root)
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-threads-')); roots.push(root)
   const store = new StewardStore(join(root, 'steward/alice'), async (space, id) => (space === 'std' && id === 'REQ-001' ? '问候语支持空名字' : undefined))
   expect((await store.createThread('standard-delivery 有哪些需求？各自什么状态', '2026-11-01T00:00:00Z')).title).toBe('standard-delivery 有哪…')
   const thread = await store.createThread('短\n标题', '2026-11-01T00:00:00Z', [{ type: 'requirement', spaceId: 'std', id: 'REQ-001', label: 'REQ-001' }])

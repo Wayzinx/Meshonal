@@ -9,34 +9,34 @@ const roots: string[] = [], servers: RunningServer[] = []
 afterEach(async () => { for (const server of servers.splice(0)) await server.close(); for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true }) })
 
 async function setup() {
-  const root = await mkdtemp(join(tmpdir(), 'takt-route-roles-')); roots.push(root)
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-route-roles-')); roots.push(root)
   const stores = await initSpace(root, 'quick', { name: '权限' })
   const members = (['owner', 'maintainer', 'member', 'viewer'] as const).map((role) => ({ id: role, name: role, role }))
-  await writeFile(join(root, 'takt.config.json'), JSON.stringify({ ...stores.config, members }))
+  await writeFile(join(root, 'meshonal.config.json'), JSON.stringify({ ...stores.config, members }))
   const server = await createServer({ projectDir: root, port: 0 }); servers.push(server)
   const request = async (path: string, method: string, user: string, data?: unknown) => {
-    const response = await fetch(`${server.url}/api${path}`, { method, headers: { 'content-type': 'application/json', 'x-takt-user': user }, body: data === undefined ? undefined : JSON.stringify(data) })
+    const response = await fetch(`${server.url}/api${path}`, { method, headers: { 'content-type': 'application/json', 'x-meshonal-user': user }, body: data === undefined ? undefined : JSON.stringify(data) })
     return { status: response.status, data: await response.json() as any }
   }
   return { request }
 }
 
 it('匿名 web 即使是旧配置里的 owner 也不能写空间或流水线', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'takt-anonymous-role-')); roots.push(root)
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-anonymous-role-')); roots.push(root)
   const stores = await initSpace(root, 'blank')
-  await writeFile(join(root, 'takt.config.json'), JSON.stringify({ ...stores.config, members: [{ id: 'web', name: 'web', role: 'owner' }, { id: 'alice', name: 'alice', role: 'owner' }] }))
+  await writeFile(join(root, 'meshonal.config.json'), JSON.stringify({ ...stores.config, members: [{ id: 'web', name: 'web', role: 'owner' }, { id: 'alice', name: 'alice', role: 'owner' }] }))
   const server = await createServer({ projectDir: root, port: 0 }); servers.push(server)
   for (const [path, method, input] of [['/space/members', 'PUT', { members: [], reason: '修改' }], ['/workflows', 'POST', { id: 'anonymous', reason: '新建' }]] as const) {
-    const response = await fetch(`${server.url}/api${path}`, { method, headers: { 'content-type': 'application/json', 'x-takt-user': 'web' }, body: JSON.stringify(input) })
+    const response = await fetch(`${server.url}/api${path}`, { method, headers: { 'content-type': 'application/json', 'x-meshonal-user': 'web' }, body: JSON.stringify(input) })
     expect(response.status).toBe(403)
   }
   expect((await (await fetch(`${server.url}/api/me`)).json()).id).toBe('alice')
 })
 
 it('只剩历史 web owner 的空间也不能通过无身份的命令请求绕过权限', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'takt-web-command-')); roots.push(root)
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-web-command-')); roots.push(root)
   const stores = await initSpace(root, 'blank')
-  await writeFile(join(root, 'takt.config.json'), JSON.stringify({ ...stores.config, members: [{ id: 'web', name: 'web', role: 'owner' }] }))
+  await writeFile(join(root, 'meshonal.config.json'), JSON.stringify({ ...stores.config, members: [{ id: 'web', name: 'web', role: 'owner' }] }))
   const server = await createServer({ projectDir: root, port: 0 }); servers.push(server)
   const response = await fetch(`${server.url}/api/commands/config.patch`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ input: { patch: { project: { name: '匿名改名' } } }, reason: '权限探测' }) })
   expect(response.status).toBe(403)

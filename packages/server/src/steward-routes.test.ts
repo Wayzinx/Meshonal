@@ -12,7 +12,7 @@ import type { StewardMessage } from '../../core/src/api.js'
 const cleanup: Array<() => Promise<unknown>> = []
 afterEach(async () => { for (const fn of cleanup.splice(0).reverse()) await fn() })
 async function fixture(onLeadMention?: StewardRouteDeps['onLeadMention']) {
-  const root = await mkdtemp(join(tmpdir(), 'takt-steward-http-')); cleanup.push(() => rm(root, { recursive: true, force: true }))
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-steward-http-')); cleanup.push(() => rm(root, { recursive: true, force: true }))
   const stores = await initProject(root, { name: '商店' })
   const router = createRouter<Handler>(), registered: string[] = [], connections = new Set<() => void>()
   const registry = new Map([[root.split('/').at(-1)!, stores]])
@@ -28,7 +28,7 @@ async function fixture(onLeadMention?: StewardRouteDeps['onLeadMention']) {
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
   cleanup.push(async () => { await registration.close(); await new Promise<void>((resolve, reject) => { server.close((error) => error ? reject(error) : resolve()); server.closeAllConnections() }) })
   const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`
-  const request = (path: string, user = 'alice', method = 'GET', value?: unknown) => fetch(`${base}/api/steward${path}`, { method, headers: { 'x-takt-user': user, ...(method === 'GET' ? {} : { 'content-type': 'application/json' }) }, ...(value === undefined ? {} : { body: JSON.stringify(value) }) })
+  const request = (path: string, user = 'alice', method = 'GET', value?: unknown) => fetch(`${base}/api/steward${path}`, { method, headers: { 'x-meshonal-user': user, ...(method === 'GET' ? {} : { 'content-type': 'application/json' }) }, ...(value === undefined ? {} : { body: JSON.stringify(value) }) })
   return { root, stores, registered, registration, base, request, connections, registry }
 }
 it('实现协议中的管家路由与重发，用户会话/提案/偏好/反馈隔离', async () => {
@@ -56,10 +56,10 @@ it('实现协议中的管家路由与重发，用户会话/提案/偏好/反馈�
   expect((await f.request(exportPath, 'alice', 'POST', {})).status).toBe(400)
   expect((await f.request(exportPath, 'alice', 'POST', { spaceId: 'missing-space' })).status).toBe(404)
   const other = await initProject(join(f.root, 'other-tenant'))
-  await writeFile(join(other.projectDir, 'takt.config.json'), JSON.stringify({ ...other.config, members: [{ id: 'bob', name: 'Bob', role: 'owner' }] }))
+  await writeFile(join(other.projectDir, 'meshonal.config.json'), JSON.stringify({ ...other.config, members: [{ id: 'bob', name: 'Bob', role: 'owner' }] }))
   f.registry.set('other-tenant', other)
   expect((await f.request(exportPath, 'alice', 'POST', { spaceId: 'other-tenant' })).status).toBe(403)
-  const members = (role: string) => writeFile(join(f.root, 'takt.config.json'), JSON.stringify({ ...f.stores.config, members: [{ id: 'alice', name: 'Alice', role }] }))
+  const members = (role: string) => writeFile(join(f.root, 'meshonal.config.json'), JSON.stringify({ ...f.stores.config, members: [{ id: 'alice', name: 'Alice', role }] }))
   await members('viewer')
   expect((await f.request(exportPath, 'alice', 'POST', { spaceId: target })).status).toBe(403)
   await members('member')
@@ -78,7 +78,7 @@ it('路径穿越、坏请求、非法来源和未授权空间不会进入工具'
   const crossOrigin = await fetch(`${f.base}/api/steward/profile`, { method: 'PUT', headers: { 'content-type': 'application/json', origin: 'https://attacker.test' }, body: '{"content":"bad"}' })
   expect(crossOrigin.status).toBe(403)
   const config = { ...f.stores.config, members: [{ id: 'alice', name: 'Alice', role: 'owner' }] }
-  await writeFile(join(f.root, 'takt.config.json'), JSON.stringify(config))
+  await writeFile(join(f.root, 'meshonal.config.json'), JSON.stringify(config))
   const deps = createStewardDeps({ projectDir: f.root }, 'bob')
   expect(await deps.spaces()).toEqual([])
   await expect(deps.open(f.root.split('/').at(-1)!)).rejects.toMatchObject({ status: 403 })
@@ -88,7 +88,7 @@ it('SSE 能在回复完成后重放持久化消息，断开会清理连接', asy
   await f.registration.agents.get('alice')!.drain()
   expect((await f.registration.agents.get('alice')!.store.messages(created.thread.id)).some((m) => m.status === 'done' && m.role === 'steward')).toBe(true)
   const controller = new AbortController()
-  const response = await fetch(`${f.base}/api/steward/threads/${created.thread.id}/stream`, { headers: { 'x-takt-user': 'alice' }, signal: controller.signal })
+  const response = await fetch(`${f.base}/api/steward/threads/${created.thread.id}/stream`, { headers: { 'x-meshonal-user': 'alice' }, signal: controller.signal })
   expect(response.headers.get('content-type')).toContain('text/event-stream')
   const reader = response.body!.getReader(); let content = ''
   while (!content.includes('"type":"done"')) content += new TextDecoder().decode((await reader.read()).value)
@@ -101,7 +101,7 @@ it('页面事件返回 204，指标有七日趋势，全局 SSE 推送动态', a
   expect((await f.request('/events', 'alice', 'POST', { type: 'dialog.submit', feature: 'requirement.create', ms: 100 })).status).toBe(204)
   const metrics = await (await f.request('/metrics')).json() as Array<{ feature: string; metric: string; value: number; trend: number[] }>
   expect(metrics.find((m) => m.feature === 'requirement.create' && m.metric === 'completion_ms')).toMatchObject({ value: 100, trend: expect.any(Array) })
-  const controller = new AbortController(), response = await fetch(`${f.base}/api/steward/stream`, { headers: { 'x-takt-user': 'alice' }, signal: controller.signal })
+  const controller = new AbortController(), response = await fetch(`${f.base}/api/steward/stream`, { headers: { 'x-meshonal-user': 'alice' }, signal: controller.signal })
   const reader = response.body!.getReader(); const first = new TextDecoder().decode((await reader.read()).value)
   expect(first).toContain('"type":"unread"')
   await f.registration.agents.get('alice')!.store.feed({ type: 'unread', at: new Date().toISOString(), count: 9 })
@@ -122,7 +122,7 @@ it('真实命令表创建需求并撤销；新文件撤销后恢复不存在状�
   await expect(readFile(join(f.root, 'agents/new.md'))).rejects.toMatchObject({ code: 'ENOENT' })
 })
 it('真实 config.patch：待批期间成员被人改过就 409 stale，不覆盖别人加的成员；未读数接口只回一个数', async () => {
-  const f = await fixture(), file = join(f.root, 'takt.config.json')
+  const f = await fixture(), file = join(f.root, 'meshonal.config.json')
   const config = { ...JSON.parse(await readFile(file, 'utf8')), members: [{ id: 'alice', name: 'Alice', role: 'owner' }] }
   await writeFile(file, JSON.stringify(config))
   const created = await (await f.request('/threads', 'alice', 'POST', { text: '你好' })).json() as { thread: { id: string } }
@@ -156,11 +156,11 @@ it('管家提案新建 workflow：带 edits 一次建好节点并预览，批准
   expect(await (await f.request(`/proposals/${p.id}/approve`, 'alice', 'POST', { hash: p.hash })).json()).toMatchObject({ status: 'applied', undoUntil: expect.any(String) })
   const workflows = (await agent.deps.open(space.id)).workflows
   expect((await workflows.get('game')).model.nodes.map((node) => node.id)).toEqual(['plan', 'approve-plan'])
-  expect(JSON.parse(await readFile(join(f.root, 'takt.config.json'), 'utf8')).workflows).toContain('workflows/game.workflow.ts')
+  expect(JSON.parse(await readFile(join(f.root, 'meshonal.config.json'), 'utf8')).workflows).toContain('workflows/game.workflow.ts')
   await expect(agent.proposals.create(thread, '重复', '测试', [{ kind: 'command', spaceId: space.id, commandId: 'workflow.create', input: { workflowId: 'game' } }])).rejects.toThrow('已存在')
   expect(await (await f.request(`/proposals/${p.id}/undo`, 'alice', 'POST', {})).json()).toMatchObject({ status: 'reverted' })
   await expect(readFile(join(f.root, 'workflows/game.workflow.ts'))).rejects.toMatchObject({ code: 'ENOENT' })
-  expect(JSON.parse(await readFile(join(f.root, 'takt.config.json'), 'utf8')).workflows).not.toContain('workflows/game.workflow.ts')
+  expect(JSON.parse(await readFile(join(f.root, 'meshonal.config.json'), 'utf8')).workflows).not.toContain('workflows/game.workflow.ts')
   const quick = await agent.proposals.create(thread, '从模板新建', '测试', [{ kind: 'command', spaceId: space.id, commandId: 'workflow.create', input: { workflowId: 'hotfix', template: 'quick-fix' } }])
   expect(quick.previews).toMatchObject([{ kind: 'text', title: '新建 workflows/hotfix.workflow.ts' }])
   expect(await (await f.request(`/proposals/${quick.id}/approve`, 'alice', 'POST', { hash: quick.hash })).json()).toMatchObject({ status: 'applied' })
@@ -212,7 +212,7 @@ it('Solo find/picks 参数校验、真实快照、用户偏好与访问范围隔
   expect(await (await f.request('/picks')).json()).toEqual({ items: [] })
   expect((await (await f.request('/find?q=req-02', 'bob')).json()).items).toHaveLength(1)
   expect((await (await f.request('/picks', 'bob')).json()).items).toHaveLength(1)
-  await writeFile(join(f.root, 'takt.config.json'), JSON.stringify({ ...f.stores.config, members: [{ id: 'alice', name: 'Alice', role: 'owner' }] }))
+  await writeFile(join(f.root, 'meshonal.config.json'), JSON.stringify({ ...f.stores.config, members: [{ id: 'alice', name: 'Alice', role: 'owner' }] }))
   expect(await (await f.request('/find?q=req-02', 'bob')).json()).toEqual({ ambiguous: false, items: [] })
   expect(await (await f.request(`/find?q=req-02&space=${spaceId}`, 'bob')).json()).toEqual({ ambiguous: false, items: [] })
   expect(await (await f.request('/picks', 'bob')).json()).toEqual({ items: [] })
@@ -307,10 +307,10 @@ it('真实 config.patch 多步执行、撤销保留 hash 与批准人审计', as
     { kind: 'command', spaceId: space.id, commandId: 'config.patch', input: { patch: { budget: { tokens: 456 } } } },
   ])
   expect(await (await f.request(`/proposals/${p.id}/approve`, 'alice', 'POST', { hash: p.hash })).json()).toMatchObject({ status: 'applied', hash: p.hash })
-  expect(JSON.parse(await readFile(join(f.root, 'takt.config.json'), 'utf8')).budget.tokens).toBe(456)
+  expect(JSON.parse(await readFile(join(f.root, 'meshonal.config.json'), 'utf8')).budget.tokens).toBe(456)
   expect(await (await f.request(`/proposals/${p.id}/undo`, 'alice', 'POST', {})).json()).toMatchObject({ status: 'reverted' })
-  expect(JSON.parse(await readFile(join(f.root, 'takt.config.json'), 'utf8')).budget).toBeUndefined()
-  const events = (await readFile(join(f.root, '.takt/space-events.jsonl'), 'utf8')).trim().split('\n').map(line => JSON.parse(line))
+  expect(JSON.parse(await readFile(join(f.root, 'meshonal.config.json'), 'utf8')).budget).toBeUndefined()
+  const events = (await readFile(join(f.root, '.meshonal/space-events.jsonl'), 'utf8')).trim().split('\n').map(line => JSON.parse(line))
   expect(events.every(e => e.actor.type === 'human' && e.actor.id === 'alice')).toBe(true)
   const audits = events.map(e => String(e.data.message))
   expect(audits.some(message => message.includes('requested') && message.includes('onBehalfOf') && message.includes('alice'))).toBe(true)
@@ -319,12 +319,12 @@ it('真实 config.patch 多步执行、撤销保留 hash 与批准人审计', as
 
 it('同空间成员续聊保留作者，个人会话和非成员隔离', async () => {
   const f = await fixture()
-  const configPath = join(f.root, 'takt.config.json')
+  const configPath = join(f.root, 'meshonal.config.json')
   const config = JSON.parse(await readFile(configPath, 'utf8'))
   config.members = [{ id: 'alice', name: 'Alice', role: 'owner' }, { id: 'bob', name: 'Bob', role: 'member' }, { id: 'eve', name: 'Eve', role: 'viewer' }]
   await writeFile(configPath, JSON.stringify(config))
   const shared = (path: string, id: string, text?: string) => fetch(`${f.base}/api/space/steward/threads${path}`, {
-    method: text ? 'POST' : 'GET', headers: { 'x-takt-user': id, 'content-type': 'application/json' }, body: text && JSON.stringify({ text }),
+    method: text ? 'POST' : 'GET', headers: { 'x-meshonal-user': id, 'content-type': 'application/json' }, body: text && JSON.stringify({ text }),
   })
   const created = await shared('', 'alice', '查一下空间的需求')
   expect(created.status).toBe(200)

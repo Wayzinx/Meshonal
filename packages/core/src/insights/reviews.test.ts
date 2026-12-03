@@ -13,7 +13,7 @@ const roots: string[] = []
 afterEach(async () => { await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true }))) })
 
 it('代码评审读取实时 diff 判断过期，不登记新版本；工作树已移除时返回 unknown', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'takt-review-freshness-')); roots.push(root)
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-review-freshness-')); roots.push(root)
   const source = join(root, 'app')
   await mkdir(source)
   execFileSync('git', ['init', '--quiet', '-b', 'main'], { cwd: source })
@@ -23,7 +23,7 @@ it('代码评审读取实时 diff 判断过期，不登记新版本；工作树�
   const stores = await initProject(root)
   stores.config.repos = [{ id: 'app', path: 'app', defaultBranch: 'main' }]
   const requirementId = (await stores.workspaces.createRequirement({ title: '代码评审' })).id
-  const repos = createRepoManager({ projectDir: root, taktDir: stores.taktDir, repos: stores.config.repos })
+  const repos = createRepoManager({ projectDir: root, meshonalDir: stores.meshonalDir, repos: stores.config.repos })
   const tree = await repos.createWorktree({ repoId: 'app', runId: 'run-code-review', nodeId: 'code' })
   await writeFile(join(tree.path, 'app.ts'), 'export const value = 2\n')
   const patch = (await repos.diff(tree.path, tree.base)).patch
@@ -53,7 +53,7 @@ it('代码评审读取实时 diff 判断过期，不登记新版本；工作树�
 })
 
 it('分支没走到、被跳过的评审节点是"跳过"，不是"评审中"', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'takt-review-skipped-')); roots.push(root)
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-review-skipped-')); roots.push(root)
   const stores = await initProject(root)
   const requirementId = (await stores.workspaces.createRequirement({ title: '跳过的评审' })).id
   const run: RunState = { runId: 'run-skipped-review', requirementId, workflowId: 'w', workflowVersion: '1', status: 'succeeded', startedAt: new Date().toISOString(), args: {}, expansions: [],

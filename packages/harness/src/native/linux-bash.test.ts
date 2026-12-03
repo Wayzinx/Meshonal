@@ -11,7 +11,7 @@ import type { HarnessEvent, ModelProvider } from '@meshonal/core'
 
 const dirs: string[] = []
 async function paths(scope: string[]) {
-  const root = await realpath(await mkdtemp(join(tmpdir(), 'takt-linux-bash-')))
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'meshonal-linux-bash-')))
   dirs.push(root)
   await mkdir(join(root, 'allowed', 'deep'), { recursive: true })
   await writeFile(join(root, 'allowed', 'deep', 'yes.txt'), 'original')
@@ -52,7 +52,7 @@ it('maps full subtrees to directory binds but never expands a file glob to its p
 
 const available = process.platform === 'linux' && await sandboxAvailable()
 it('CI requires a usable Linux native bash sandbox', () => {
-  if (process.env.TAKT_REQUIRE_BWRAP === '1') expect(available).toBe(true)
+  if (process.env.MESHONAL_REQUIRE_BWRAP === '1') expect(available).toBe(true)
 })
 describe.skipIf(!available)('real Linux native bash', () => {
   it('writes allowed subtrees, denies other writes, and keeps file glob scopes narrow', async () => {

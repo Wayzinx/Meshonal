@@ -35,7 +35,7 @@ function expectReaped() {
   for (const pid of pids) expect(() => process.kill(pid, 0)).toThrow()
 }
 
-beforeEach(async () => { dir = await fs.mkdtemp(join(tmpdir(), 'takt-process-')) })
+beforeEach(async () => { dir = await fs.mkdtemp(join(tmpdir(), 'meshonal-process-')) })
 afterEach(async () => {
   vi.restoreAllMocks()
   for (const pid of pids) {
@@ -50,11 +50,11 @@ describe('runProcess', () => {
     const path = join(dir, 'nested', 'transcript.jsonl')
     const lines: string[] = []
     const text = '{"text":"你好"}\n\n{"done":true}'
-    const first = await run(`process.stdout.write(${JSON.stringify(text)})`, { env: { TAKT_TRANSCRIPT: path } }, { onLine: line => lines.push(line) })
+    const first = await run(`process.stdout.write(${JSON.stringify(text)})`, { env: { MESHONAL_TRANSCRIPT: path } }, { onLine: line => lines.push(line) })
     expect(first).toMatchObject({ ok: true, stdout: text, stderr: '', exitCode: 0, transcriptPath: path })
     expect(lines).toEqual(['{"text":"你好"}', '', '{"done":true}'])
     expect(await fs.readFile(path, 'utf8')).toBe(`${text}\n`)
-    await run('console.log("next")', { env: { TAKT_TRANSCRIPT: path } })
+    await run('console.log("next")', { env: { MESHONAL_TRANSCRIPT: path } })
     expect(await fs.readFile(path, 'utf8')).toBe(`${text}\nnext\n`)
   })
 
@@ -73,7 +73,7 @@ describe('runProcess', () => {
   })
 
   it('设置 cwd 并继承和覆盖环境变量', async () => {
-    const result = await run('console.log(JSON.stringify({cwd:process.cwd(), value:process.env.TAKT_PROCESS_TEST, path:process.env.PATH}))', { env: { TAKT_PROCESS_TEST: 'injected' } })
+    const result = await run('console.log(JSON.stringify({cwd:process.cwd(), value:process.env.MESHONAL_PROCESS_TEST, path:process.env.PATH}))', { env: { MESHONAL_PROCESS_TEST: 'injected' } })
     expect(JSON.parse(result.stdout)).toEqual({ cwd: await fs.realpath(dir), value: 'injected', path: process.env.PATH })
   })
 
@@ -95,7 +95,7 @@ describe('runProcess', () => {
 
   it('ENOENT 以返回值报告并关闭 transcript', async () => {
     const path = join(dir, 'transcript')
-    const result = await runProcess(join(dir, 'missing-command'), [], request({ env: { TAKT_TRANSCRIPT: path } }))
+    const result = await runProcess(join(dir, 'missing-command'), [], request({ env: { MESHONAL_TRANSCRIPT: path } }))
     expect(result).toMatchObject({ ok: false, spawnErrorCode: 'ENOENT', transcriptPath: path })
     expect(result.error).toContain('ENOENT')
     expect(await fs.readFile(path, 'utf8')).toBe('')
@@ -110,7 +110,7 @@ describe('runProcess', () => {
     controller.abort()
     const marker = join(dir, 'started')
     const path = join(dir, 'log')
-    const result = await run(`require('node:fs').writeFileSync(${JSON.stringify(marker)}, 'yes')`, { signal: controller.signal, env: { TAKT_TRANSCRIPT: path } })
+    const result = await run(`require('node:fs').writeFileSync(${JSON.stringify(marker)}, 'yes')`, { signal: controller.signal, env: { MESHONAL_TRANSCRIPT: path } })
     expect(result).toMatchObject({ ok: false, error: expect.stringContaining('cancelled before spawn') })
     await expect(fs.stat(marker)).rejects.toMatchObject({ code: 'ENOENT' })
     await expect(fs.stat(path)).rejects.toMatchObject({ code: 'ENOENT' })
@@ -171,7 +171,7 @@ describe('runProcess', () => {
 
   it('onLine 抛错转为失败且仍保存原始行、回收进程', async () => {
     const path = join(dir, 'log')
-    const result = await run(aliveCode, { env: { TAKT_TRANSCRIPT: path } }, { onLine() { throw new Error('parser broke') } })
+    const result = await run(aliveCode, { env: { MESHONAL_TRANSCRIPT: path } }, { onLine() { throw new Error('parser broke') } })
     expect(result).toMatchObject({ ok: false, error: expect.stringContaining('parser broke') })
     expect(await fs.readFile(path, 'utf8')).toBe(result.stdout)
     expectReaped()
@@ -187,7 +187,7 @@ describe('runProcess', () => {
   it('transcript 创建失败不会启动进程', async () => {
     const path = join(dir, 'file')
     await fs.writeFile(path, 'not a directory')
-    const result = await run(aliveCode, { env: { TAKT_TRANSCRIPT: join(path, 'log') } })
+    const result = await run(aliveCode, { env: { MESHONAL_TRANSCRIPT: join(path, 'log') } })
     expect(result).toMatchObject({ ok: false, error: expect.stringContaining('Transcript open failed') })
     expect(pids.size).toBe(0)
   })
@@ -201,7 +201,7 @@ describe('runProcess', () => {
       close = vi.spyOn(handle, 'close')
       return handle
     })
-    const result = await run(aliveCode, { env: { TAKT_TRANSCRIPT: join(dir, 'log') } })
+    const result = await run(aliveCode, { env: { MESHONAL_TRANSCRIPT: join(dir, 'log') } })
     expect(result).toMatchObject({ ok: false, error: expect.stringContaining('ENOSPC') })
     expect(close).toHaveBeenCalledOnce()
     expectReaped()
@@ -228,7 +228,7 @@ describe('runProcess', () => {
       return handle
     })
     const set = vi.spyOn(globalThis, 'setTimeout')
-    const result = await run('console.log("done")', { env: { TAKT_TRANSCRIPT: join(dir, 'log') } })
+    const result = await run('console.log("done")', { env: { MESHONAL_TRANSCRIPT: join(dir, 'log') } })
     expect(result).toMatchObject({ ok: false, exitCode: 0, stdout: 'done\n', error: expect.stringContaining('late write failure') })
     expect(set.mock.calls.some(call => call[1] === 5_000)).toBe(false)
   })
@@ -260,9 +260,9 @@ describe('runProcess', () => {
 
   it('不把外层 Claude Code 会话的标记和消息令牌传给子进程；请求显式给的照传', async () => {
     vi.stubEnv('CLAUDE_CODE_SESSION_ID', 'host-session'); vi.stubEnv('CLAUDE_CODE_MESSAGING_TOKEN', 'host-token'); vi.stubEnv('CLAUDECODE', '1')
-    vi.stubEnv('TAKT_KEEP', 'kept')
+    vi.stubEnv('MESHONAL_KEEP', 'kept')
     try {
-      const code = 'console.log(JSON.stringify({ s: process.env.CLAUDE_CODE_SESSION_ID, t: process.env.CLAUDE_CODE_MESSAGING_TOKEN, c: process.env.CLAUDECODE, k: process.env.TAKT_KEEP }))'
+      const code = 'console.log(JSON.stringify({ s: process.env.CLAUDE_CODE_SESSION_ID, t: process.env.CLAUDE_CODE_MESSAGING_TOKEN, c: process.env.CLAUDECODE, k: process.env.MESHONAL_KEEP }))'
       expect(JSON.parse((await run(code)).stdout)).toEqual({ k: 'kept' })
       expect(JSON.parse((await run(code, { env: { CLAUDECODE: 'explicit' } })).stdout)).toEqual({ c: 'explicit', k: 'kept' })
     } finally { vi.unstubAllEnvs() }

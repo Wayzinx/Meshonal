@@ -8,7 +8,7 @@ import { assertNodeId, runDir } from './paths.js'
 export type RunGraphNode = { id: string; needs: string[]; parent?: string; kind?: NodeKind; title?: string; role?: string; stage?: string; harness?: string }
 
 export async function loadRunGraph(stores: ProjectStores, runId: string): Promise<RunGraphNode[]> {
-  const file = path.join(runDir(stores.taktDir, runId), 'engine.json')
+  const file = path.join(runDir(stores.meshonalDir, runId), 'engine.json')
   const record = await readJsonFile<{ nodes?: RunGraphNode[] }>(file)
   const records = record?.nodes ?? []
   if (!Array.isArray(records) || records.some((node) => !node || typeof node.id !== 'string'

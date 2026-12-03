@@ -9,12 +9,12 @@ import { createRunEngine, loadRuntime } from '../../packages/cli/src/project.js'
 import workflow from './workflows/quick-fix.workflow.js'
 
 const example = dirname(fileURLToPath(import.meta.url))
-const root = process.env.TAKT_DEMO_DIR ? await mkdir(process.env.TAKT_DEMO_DIR, { recursive: true }).then(() => process.env.TAKT_DEMO_DIR as string) : await mkdtemp(join(tmpdir(), 'takt-quick-'))
-for (const name of ['src', 'tests', 'package.json', 'agents', 'workflows', 'takt.config.json']) await cp(join(example, name), join(root, name), { recursive: true })
-const config = JSON.parse(await readFile(join(root, 'takt.config.json'), 'utf8'))
+const root = process.env.MESHONAL_DEMO_DIR ? await mkdir(process.env.MESHONAL_DEMO_DIR, { recursive: true }).then(() => process.env.MESHONAL_DEMO_DIR as string) : await mkdtemp(join(tmpdir(), 'meshonal-quick-'))
+for (const name of ['src', 'tests', 'package.json', 'agents', 'workflows', 'meshonal.config.json']) await cp(join(example, name), join(root, name), { recursive: true })
+const config = JSON.parse(await readFile(join(root, 'meshonal.config.json'), 'utf8'))
 config.project.name = '快速修复示例'
 config.space = { ...config.space, id: 'quick-delivery' }
-await writeFile(join(root, 'takt.config.json'), JSON.stringify(config, null, 2) + '\n')
+await writeFile(join(root, 'meshonal.config.json'), JSON.stringify(config, null, 2) + '\n')
 await symlink(resolve('node_modules'), join(root, 'node_modules'), 'dir')
 for (const args of [['init', '-b', 'main'], ['add', 'src', 'tests', 'package.json'], ['-c', 'user.name=Demo', '-c', 'user.email=demo@localhost', 'commit', '-m', '演示基线']]) execFileSync('git', args, { cwd: root, stdio: 'pipe' })
 const stores = await initProject(root)
@@ -31,7 +31,7 @@ const script = { steps: [
     '{{workspace}}/cases/TC-GREET-002.json': JSON.stringify({ id: 'TC-GREET-002', input: '', expected: 'Hello, stranger!', covers: ['AC-2'] }) }, finalText: '规格已登记' },
   { match: { nodeId: 'implement' }, fail: '演示：相同输入下编译器不可用', times: 2 },
 ] }
-await writeFile(join(root, '.takt/mock.json'), JSON.stringify(script))
+await writeFile(join(root, '.meshonal/mock.json'), JSON.stringify(script))
 const context = await loadRuntime(root)
 const route = await routeRequirement({ stores: context.stores, requirementId: req.id, by, workflows: [{ id: workflow.id, snapshot: snapshotWorkflow(workflow) }] })
 assert.equal(route.tier, 'T1'); assert.equal(route.workflowId, 'quick-fix')
@@ -45,7 +45,7 @@ const pending = (await reopened.attention.list({ pending: true })).find((item) =
 assert(pending)
 assert.deepEqual(pending.choices, ['再试一次', '交给人处理', '终止运行'])
 await reopened.attention.answer(pending.requestId, { decision: 'choice', answer: '再试一次', by })
-await writeFile(join(root, '.takt/mock.json'), JSON.stringify({ steps: [
+await writeFile(join(root, '.meshonal/mock.json'), JSON.stringify({ steps: [
   { match: { nodeId: 'implement' }, writes: { 'src/greet.js': await readFile(join(example, 'fixtures/greet.fixed.js'), 'utf8'), '{{workspace}}/tasks/change.md': '空名字回退 stranger，待交付门禁执行冻结用例。' },
     structured: { summary: '已实现空名字回退', checks: [{ id: 'c1', criterion: '改动符合验收标准且自测结果有证据', pass: true, evidence: 'Mock 自检；tasks/change.md，真实测试随后由交付门禁运行' }] } },
   { match: { nodeId: 'review-code', role: 'reviewer' }, structured: { verdict: 'approve', summary: 'Mock 独立评审', issues: [] } },

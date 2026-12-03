@@ -2,7 +2,7 @@ import { mkdir, writeFile, mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
-import type { HarnessAdapter, ProviderConfig, TaktConfig } from '@meshonal/core'
+import type { HarnessAdapter, ProviderConfig, MeshonalConfig } from '@meshonal/core'
 import { ModelCatalog } from './model-catalog.js'
 import { MODEL_CACHE_TTL } from './model-cache.js'
 import { createModelsDev, enrichModel } from './model-metadata.js'
@@ -12,10 +12,10 @@ import { testRuntime } from './runtime-test.js'
 const dirs: string[] = []
 afterEach(async () => { vi.useRealTimers(); vi.unstubAllEnvs(); await Promise.all(dirs.splice(0).map(dir => rm(dir, { recursive: true, force: true }))) })
 const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status })
-const config = (provider: Partial<ProviderConfig> = {}): TaktConfig => ({ project: { name: '模型目录' }, workflows: [],
+const config = (provider: Partial<ProviderConfig> = {}): MeshonalConfig => ({ project: { name: '模型目录' }, workflows: [],
   providers: { ds: { protocol: 'openai-chat', preset: 'deepseek', apiKeyEnv: 'CATALOG_API_KEY', ...provider } } })
 async function fixture(fetcher: typeof fetch, now?: () => number) {
-  const dir = await mkdtemp(join(tmpdir(), 'takt-models-')); dirs.push(dir)
+  const dir = await mkdtemp(join(tmpdir(), 'meshonal-models-')); dirs.push(dir)
   vi.stubEnv('CATALOG_API_KEY', 'synthetic-catalog-secret')
   return { dir, catalog: new ModelCatalog(dir, fetcher, now) }
 }

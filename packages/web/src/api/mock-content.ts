@@ -341,7 +341,7 @@ export const TERMINAL_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="640"
 <circle cx="22" cy="20" r="5" fill="#ff5f57"/><circle cx="40" cy="20" r="5" fill="#febc2e"/><circle cx="58" cy="20" r="5" fill="#28c840"/>
 <text x="320" y="24" text-anchor="middle" font-family="SF Mono,Menlo,monospace" font-size="11" fill="#6f7380">npm test — hello-delivery</text>
 <g font-family="SF Mono,Menlo,monospace" font-size="13">
-<text x="24" y="64" fill="#a3a6b1">$ TAKT_WORKSPACE=.takt/workspaces/REQ-001 npm test</text>
+<text x="24" y="64" fill="#a3a6b1">$ MESHONAL_WORKSPACE=.meshonal/workspaces/REQ-001 npm test</text>
 <text x="24" y="96" fill="#3dbd85">✓ TC-GREET-001  正常名字返回问候语        2ms</text>
 <text x="24" y="122" fill="#ec5f69">✕ TC-GREET-002  空名字返回 stranger       3ms</text>
 <text x="48" y="150" fill="#a3a6b1">expected: "Hello, stranger!"</text>

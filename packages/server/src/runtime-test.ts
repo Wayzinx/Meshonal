@@ -1,11 +1,11 @@
 import { harnessAvailability } from './harness-availability.js'
 import { providerRequest, listProviderModels } from './provider-request.js'
 import { testPairing } from './pairing-test.js'
-import { type ProviderBridge, type HarnessAdapter, type RuntimeTestRequest, type RuntimeTestResult, type TaktConfig } from '@meshonal/core'
+import { type ProviderBridge, type HarnessAdapter, type RuntimeTestRequest, type RuntimeTestResult, type MeshonalConfig } from '@meshonal/core'
 import { providerConfig, collectSecrets, createRedactor } from '@meshonal/harness'
 import { HttpError } from './http.js'
 
-export async function testRuntime(config: TaktConfig, request: RuntimeTestRequest,
+export async function testRuntime(config: MeshonalConfig, request: RuntimeTestRequest,
   harnesses: () => Promise<Record<string, HarnessAdapter>>, bridge?: ProviderBridge, fetcher: typeof fetch = fetch, projectDir?: string): Promise<RuntimeTestResult> {
   if (!request.target || !['provider', 'model', 'harness', 'pairing'].includes(request.target.kind)) throw new HttpError(400, 'target.kind 必须是 provider、model、harness 或 pairing')
   const target = request.target

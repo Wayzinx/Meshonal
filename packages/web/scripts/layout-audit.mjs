@@ -205,7 +205,7 @@ const report = []
 for (const view of VIEWS) {
   const context = await browser.newContext({ viewport: { width: view.width, height: view.height }, colorScheme: view.theme, deviceScaleFactor: 1 })
   // 主题跟系统走：colorScheme 已经切了；清掉手动选过的主题
-  await context.addInitScript(() => { try { localStorage.removeItem('takt.theme') } catch {} })
+  await context.addInitScript(() => { try { localStorage.removeItem('meshonal.theme') } catch {} })
   const page = await context.newPage()
   for (const p of PAGES.filter((p) => (!p.minWidth || view.width >= p.minWidth) && (!view.mobile || p.mobile))) {
     const id = `${p.name}-${view.theme}-${view.width}`.replace(/[\s/]+/g, '_')

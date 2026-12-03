@@ -21,7 +21,7 @@ export async function callReadOnly(deps: EngineDeps, input: { cwd: string; promp
     const isolation = checkReplayIsolation(harness, input.cwd, sandbox)
     if (!isolation.ok) throw new Error(isolation.reasons!.join('；'))
     const skills = await loadedSkills(input.cwd, harness.id)
-    const env: Record<string, string> = { TAKT_ROLE: input.profile.role, TAKT_NODE: input.role, TAKT_WORKSPACE: input.cwd }
+    const env: Record<string, string> = { MESHONAL_ROLE: input.profile.role, MESHONAL_NODE: input.role, MESHONAL_WORKSPACE: input.cwd }
     const apiKey = pairing?.mode !== 'bridge' && provider?.apiKeyEnv ? resolveSecret(provider.apiKeyEnv) : undefined
     if (provider?.apiKeyEnv && apiKey) env[provider.apiKeyEnv] = apiKey
     const request: HarnessRequest = { cwd: input.cwd, prompt: input.prompt, systemAppend: input.profile.instructions, model, modelConfig, provider,

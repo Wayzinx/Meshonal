@@ -21,7 +21,7 @@ const collected = new FinalizationRegistry<{ root: string; ref: WeakRef<WriteGua
 // 同根的受控写入串行记账，避免交叠窗口把另一笔写入算进自己的哈希变化。
 export function systemWrite<T>(root: string, paths: string[], fn: () => Promise<T>): Promise<T> {
   root = resolve(root)
-  return withLock(join(root, '.takt/system-write'), async () => {
+  return withLock(join(root, '.meshonal/system-write'), async () => {
     const live: WriteGuard[] = []
     const entries = guards.get(root)
     for (const ref of entries ?? []) {
@@ -34,10 +34,10 @@ export function systemWrite<T>(root: string, paths: string[], fn: () => Promise<
     let finish!: () => void
     const change: SystemChange = { done: new Promise<void>(resolve => { finish = resolve }) }
     const scan = async () => {
-      const files = await listFiles(root, paths, { ignore: ['**/.git', '**/node_modules', '.takt/runs', '.takt/objects', '.takt/repos', '.takt/quarantine'] })
+      const files = await listFiles(root, paths, { ignore: ['**/.git', '**/node_modules', '.meshonal/runs', '.meshonal/objects', '.meshonal/repos', '.meshonal/quarantine'] })
       const hashes = new Map<string, string>()
       await Promise.all(files.map(async file => {
-        try { hashes.set(file, file.startsWith('.takt/worktrees/')
+        try { hashes.set(file, file.startsWith('.meshonal/worktrees/')
           ? await worktreeHash(root, file, worktreeCaches.get(live[0]!)!)
           : sha256(await readFile(join(root, file)))) } catch (error) { if (!isEnoent(error)) throw error }
       }))
@@ -58,15 +58,15 @@ function metadata(file: string, requirements: string): boolean {
   const relative = file.startsWith(`${requirements}/`) ? file.slice(requirements.length + 1) : ''
   if (/^[^/]+\/(manifest\.json|requirement\.json|comments\.jsonl)(?:\.[\da-f]+\.tmp|\.lock)?$/.test(relative)) return true
   // 质量日志、缓存、渠道投递、目标驱动与 RSI 运行态同属平台元数据；实时同步不归因给正在执行的模型。候选包和快照不豁免。
-  return /^\.takt\/quality\/(?:log\.jsonl|anchor\.json|cursors\.json|views\/[^/]+\.json|eval-mutations|defect-projections)(?:\.[\da-f]+\.tmp|\.lock)?$/.test(file) ||
+  return /^\.meshonal\/quality\/(?:log\.jsonl|anchor\.json|cursors\.json|views\/[^/]+\.json|eval-mutations|defect-projections)(?:\.[\da-f]+\.tmp|\.lock)?$/.test(file) ||
     // space-steward：管家的会话、提案、撤销记录和动态。人在节点执行期间和管家对话、批准提案是常态，不能算到 agent 头上。
-    /^\.takt\/(runs|objects|chat|cache|channels|goals|rsi|space-steward)\//.test(file) ||
-    /^\.takt\/budgets\/ledger\.json(?:\.[\da-f]+\.tmp)?$/.test(file) ||
-    /^\.takt\/(?:agent-edit|automations\/start|system-write)\.lock$/.test(file) ||
-    /^\.takt\/attention\.jsonl(?:\.[\da-f]+\.tmp|\.lock)?$/.test(file) ||
+    /^\.meshonal\/(runs|objects|chat|cache|channels|goals|rsi|space-steward)\//.test(file) ||
+    /^\.meshonal\/budgets\/ledger\.json(?:\.[\da-f]+\.tmp)?$/.test(file) ||
+    /^\.meshonal\/(?:agent-edit|automations\/start|system-write)\.lock$/.test(file) ||
+    /^\.meshonal\/attention\.jsonl(?:\.[\da-f]+\.tmp|\.lock)?$/.test(file) ||
     // 空间审计日志：serve 里配置、经验、知识库、命令等几十处都会追加，带哈希链，篡改由 verify 发现
-    /^\.takt\/space-events\.jsonl(?:\.[\da-f]+\.tmp|\.lock)?$/.test(file) ||
-    /^\.takt\/workspaces\/[^/]+\/(manifest\.json|requirement\.json|comments\.jsonl)(?:\.[\da-f]+\.tmp)?$/.test(file)
+    /^\.meshonal\/space-events\.jsonl(?:\.[\da-f]+\.tmp|\.lock)?$/.test(file) ||
+    /^\.meshonal\/workspaces\/[^/]+\/(manifest\.json|requirement\.json|comments\.jsonl)(?:\.[\da-f]+\.tmp)?$/.test(file)
 }
 
 async function worktreeHash(root: string, file: string, cache: Map<string, CachedHash>): Promise<string> {
@@ -80,15 +80,15 @@ async function worktreeHash(root: string, file: string, cache: Map<string, Cache
 }
 
 async function snapshot(root: string, requirements: string, cache: Map<string, CachedHash>): Promise<Map<string, string>> {
-  const files = await listFiles(root, ['**'], { ignore: ['**/.git', '**/node_modules', '.takt/runs', '.takt/objects', '.takt/worktrees', '.takt/repos', '.takt/quarantine'] })
+  const files = await listFiles(root, ['**'], { ignore: ['**/.git', '**/node_modules', '.meshonal/runs', '.meshonal/objects', '.meshonal/worktrees', '.meshonal/repos', '.meshonal/quarantine'] })
   let worktrees: string[] = []
-  try { worktrees = await listFiles(join(root, '.takt/worktrees'), ['**'], { ignore: ['**/.git', '**/node_modules'] }) } catch (error) { if (!isEnoent(error)) throw error }
+  try { worktrees = await listFiles(join(root, '.meshonal/worktrees'), ['**'], { ignore: ['**/.git', '**/node_modules'] }) } catch (error) { if (!isEnoent(error)) throw error }
   const map = new Map<string, string>()
   await Promise.all(files.filter((file) => !metadata(file, requirements)).map(async (file) => {
     try { map.set(file, sha256(await readFile(join(root, file)))) } catch (error) { if (!isEnoent(error)) throw error }
   }))
   for (const path of worktrees) {
-    const file = `.takt/worktrees/${path}`
+    const file = `.meshonal/worktrees/${path}`
     try { map.set(file, await worktreeHash(root, file, cache)) } catch (error) { if (!isEnoent(error)) throw error }
   }
   for (const file of cache.keys()) if (!map.has(file)) cache.delete(file)
@@ -97,7 +97,7 @@ async function snapshot(root: string, requirements: string, cache: Map<string, C
 
 async function humanVersions(root: string, requirements: string): Promise<Map<string, string>> {
   const versions = new Map<string, string>()
-  const manifests = await listFiles(root, [`${requirements}/*/manifest.json`], { ignore: ['**/.git', '**/node_modules', '.takt/runs', '.takt/objects', '.takt/worktrees', '.takt/repos', '.takt/quarantine'] })
+  const manifests = await listFiles(root, [`${requirements}/*/manifest.json`], { ignore: ['**/.git', '**/node_modules', '.meshonal/runs', '.meshonal/objects', '.meshonal/worktrees', '.meshonal/repos', '.meshonal/quarantine'] })
   for (const file of manifests) {
     const manifest = await readJsonFile<{ artifacts: ArtifactRecord[] }>(join(root, file))
     for (const artifact of manifest?.artifacts ?? []) {
@@ -113,7 +113,7 @@ export class WriteGuard {
   private clock = 0
   private readonly windows: Window[] = []
   private readonly outputWindows: Array<{ workspace: string; outputs: string[]; start: number; end: number }> = []
-  constructor(private readonly root: string, private readonly requirements = '.takt/workspaces') {
+  constructor(private readonly root: string, private readonly requirements = '.meshonal/workspaces') {
     worktreeCaches.set(this, this.worktreeHashes)
     const key = resolve(root), ref = new WeakRef(this)
     const entries = guards.get(key) ?? new Set<WeakRef<WriteGuard>>()
@@ -170,13 +170,13 @@ export class WriteGuard {
     const window: Window = { scope, start: 0, end: Infinity }
     // 初始快照与系统写共用同一把根锁：快照期间不会有受控写入插进来，窗口从快照后的状态开始，
     // 后续受控窗口的 before/after 才能和这份基线一致。
-    const { before, humans } = await withLock(join(this.root, '.takt/system-write'), async () => {
+    const { before, humans } = await withLock(join(this.root, '.meshonal/system-write'), async () => {
       const [baseline, versions] = await Promise.all([snapshot(this.root, this.requirements, this.worktreeHashes), humanVersions(this.root, this.requirements)])
       window.start = ++this.clock
       this.windows.push(window)
       return { before: baseline, humans: versions }
     })
-    return async () => withLock(join(this.root, '.takt/system-write'), async () => {
+    return async () => withLock(join(this.root, '.meshonal/system-write'), async () => {
       try {
         await Promise.all(this.windows.filter(w => w.change && w.end === Infinity).map(w => w.change!.done))
         const [after, latestHumans] = await Promise.all([snapshot(this.root, this.requirements, this.worktreeHashes), humanVersions(this.root, this.requirements)])
@@ -186,7 +186,7 @@ export class WriteGuard {
         const paths = [...candidates].filter(file => {
           // 受控窗口也会记下元数据文件的前后哈希；快照不含它们，不能拿来比
           if (metadata(file, this.requirements)) return false
-          if (peers.some(peer => !peer.change && (file.startsWith('.takt/worktrees/') && !peer.system
+          if (peers.some(peer => !peer.change && (file.startsWith('.meshonal/worktrees/') && !peer.system
             ? peer.scope.worktrees?.some(path => file.startsWith(`${path}/`))
             : allowed(peer.scope, file)))) return false
           let expected = before.get(file)

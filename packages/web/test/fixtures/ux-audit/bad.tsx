@@ -4,7 +4,7 @@ export function Bad({ q }: { q: { data?: string[] } }) {
   return (
     <div>
       <p>加载中</p>
-      <p>请修改 takt.config.json 后重启</p>
+      <p>请修改 meshonal.config.json 后重启</p>
       {list.data?.map((x) => <span key={x}>{x}</span>)}
       {q.data}
     </div>

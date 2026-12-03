@@ -44,10 +44,10 @@ const shellQuote = (part: string) => `'${part.replaceAll("'", `'\\''`)}'`
 
 /**
  * 本机档（没有沙箱或 local 沙箱）且会用 Bash 时注入命令守卫（36 §3.3）：bypassPermissions 下没有别的关口。
- * 放行范围是工作目录和读写挂载；TAKT_COMMAND_GUARD=off 可以关。
+ * 放行范围是工作目录和读写挂载；MESHONAL_COMMAND_GUARD=off 可以关。
  */
 function commandGuard(req: HarnessRequest): { settings: string; roots: string[] } | undefined {
-  if ((req.env?.TAKT_COMMAND_GUARD ?? process.env.TAKT_COMMAND_GUARD) === 'off' || !GUARD_SCRIPT) return undefined
+  if ((req.env?.MESHONAL_COMMAND_GUARD ?? process.env.MESHONAL_COMMAND_GUARD) === 'off' || !GUARD_SCRIPT) return undefined
   if (req.readOnly || req.mcpServers?.length || (req.sandbox && req.sandbox.provider !== 'local')) return undefined
   const roots = [req.cwd, ...(req.sandbox?.spec.mounts ?? []).filter((mount) => mount.mode === 'rw').map((mount) => mount.target)]
   const command = [process.execPath, '--no-warnings', ...(GUARD_SCRIPT.endsWith('.ts') ? ['--import', pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href] : []), GUARD_SCRIPT].map(shellQuote).join(' ')
@@ -155,7 +155,7 @@ export function createClaudeCodeHarness(options: ClaudeCodeOptions = {}): Harnes
       if (req.systemAppend) args.push('--append-system-prompt', req.systemAppend)
       args.push('--permission-mode', 'bypassPermissions')
       // 流水线里的 agent 不加载个人 ~/.claude 设置（钩子、插件、env、个人 skills）：结果可复现，也不会被个人钩子拖到超时
-      args.push('--setting-sources', processReq.env?.TAKT_CLAUDE_SETTING_SOURCES ?? process.env.TAKT_CLAUDE_SETTING_SOURCES ?? 'project,local')
+      args.push('--setting-sources', processReq.env?.MESHONAL_CLAUDE_SETTING_SOURCES ?? process.env.MESHONAL_CLAUDE_SETTING_SOURCES ?? 'project,local')
       // 接别家 API 时 Claude Code 仍按 Anthropic 价目算 total_cost_usd，不能当真；成本由引擎按模型价格算
       const sink = req.provider ? withoutCost(onEvent) : onEvent
       const parser = createClaudeCodeParser(sink)
@@ -165,12 +165,12 @@ export function createClaudeCodeHarness(options: ClaudeCodeOptions = {}): Harnes
       let proc: Awaited<ReturnType<typeof runProcess>>
       try {
         const guard = commandGuard(processReq)
-        if (guard || req.mcpServers?.length) tempDir = await mkdtemp(join(tmpdir(), 'takt-claude-'))
+        if (guard || req.mcpServers?.length) tempDir = await mkdtemp(join(tmpdir(), 'meshonal-claude-'))
         if (guard) {
           const file = join(tempDir!, 'settings.json')
           await writeFile(file, guard.settings, { mode: 0o600 })
           args.push('--settings', file)
-          processReq = { ...processReq, env: { ...processReq.env, TAKT_GUARD_ROOTS: JSON.stringify(guard.roots) } }
+          processReq = { ...processReq, env: { ...processReq.env, MESHONAL_GUARD_ROOTS: JSON.stringify(guard.roots) } }
         }
         if (req.mcpServers?.length) {
           const file = join(tempDir!, 'mcp.json')

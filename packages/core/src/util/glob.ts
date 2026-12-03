@@ -1,7 +1,7 @@
 import { readdir } from 'node:fs/promises'
 import { join, posix } from 'node:path'
 
-const defaultIgnore = ['**/.git', '**/node_modules', '**/.takt/objects', '**/.takt/runs', '**/dist']
+const defaultIgnore = ['**/.git', '**/node_modules', '**/.meshonal/objects', '**/.meshonal/runs', '**/dist']
 
 export function matchGlob(pattern: string, path: string): boolean {
   let source = '^'

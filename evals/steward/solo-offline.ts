@@ -22,8 +22,8 @@ const casesFile = join(here, 'offline-cases.jsonl')
 /** 离线确定性基准套件：走真实存储、离线工具、消息持久化与统一 Trace + 混合 Grader，不调用模型。 */
 export async function evalSoloOffline(options: { repeats?: number; outDir?: string; baseline?: string } = {}): Promise<EvalSuiteRun> {
   const cases = await loadSuiteCasesJsonl(casesFile)
-  const repeats = options.repeats ?? (process.env.TAKT_EVAL_REPEATS ? Number(process.env.TAKT_EVAL_REPEATS) : 1)
-  const outDir = options.outDir ?? process.env.TAKT_EVAL_OUT_DIR
+  const repeats = options.repeats ?? (process.env.MESHONAL_EVAL_REPEATS ? Number(process.env.MESHONAL_EVAL_REPEATS) : 1)
+  const outDir = options.outDir ?? process.env.MESHONAL_EVAL_OUT_DIR
 
   const run = await runEvalSuite(
     {
@@ -34,7 +34,7 @@ export async function evalSoloOffline(options: { repeats?: number; outDir?: stri
       cases,
     },
     async (testCase) => {
-      const root = await mkdtemp(join(tmpdir(), 'takt-solo-eval-'))
+      const root = await mkdtemp(join(tmpdir(), 'meshonal-solo-eval-'))
       const agent = new StewardAgent(createStewardDeps({ spacesDir: root }, 'solo-eval'), 'solo-eval')
       try {
         for (const id of ['shop', 'other']) {
@@ -95,7 +95,7 @@ export async function evalSoloOffline(options: { repeats?: number; outDir?: stri
     },
   )
 
-  const baselinePath = options.baseline ?? process.env.TAKT_EVAL_BASELINE
+  const baselinePath = options.baseline ?? process.env.MESHONAL_EVAL_BASELINE
   const comparison = baselinePath ? compareSuiteRuns(await loadSuiteRun(baselinePath), run) : undefined
   console.log(formatSuiteReport(run, comparison))
   if (run.summary.failedTrials > 0 || run.summary.insufficientTrials > 0) {

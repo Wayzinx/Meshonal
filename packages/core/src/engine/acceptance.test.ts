@@ -40,7 +40,7 @@ afterEach(async () => {
 })
 
 async function tempProject(label: string): Promise<string> {
-  const root = await mkdtemp(path.join(tmpdir(), `takt-acceptance-${label}-`))
+  const root = await mkdtemp(path.join(tmpdir(), `meshonal-acceptance-${label}-`))
   roots.push(root)
   return root
 }
@@ -120,8 +120,8 @@ function depsOf(
 
 /** agent 产物必须写进公共存放区，引擎才能按 outputs 收集到版本。 */
 async function writeWorkspaceFile(env: Record<string, string> | undefined, relative: string): Promise<void> {
-  const workspace = env?.TAKT_WORKSPACE
-  if (workspace === undefined) throw new Error('harness 未收到 TAKT_WORKSPACE')
+  const workspace = env?.MESHONAL_WORKSPACE
+  if (workspace === undefined) throw new Error('harness 未收到 MESHONAL_WORKSPACE')
   const file = path.join(workspace, relative)
   await mkdir(path.dirname(file), { recursive: true })
   await writeFile(file, relative)
@@ -585,7 +585,7 @@ describe('边界 6：harnessOverride 强制所有模型节点走覆盖 harness',
           seen.push('rubric')
           return structuredOk({ score: 90, pass: true, message: 'ok' })
         }
-        if (text.includes('TC-1') || req.env?.TAKT_ROLE === 'judge') {
+        if (text.includes('TC-1') || req.env?.MESHONAL_ROLE === 'judge') {
           seen.push('judge')
           return structuredOk({
             verdicts: [{ subject: 'TC-1', category: 'product_bug', confidence: 0.9, rationale: '回归失败', evidence: [] }],

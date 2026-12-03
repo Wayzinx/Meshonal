@@ -30,7 +30,7 @@ async function commit(title: string): Promise<string> {
   return git('rev-parse', 'HEAD')
 }
 beforeEach(async () => {
-  root = await mkdtemp(join(tmpdir(), 'takt-history-'))
+  root = await mkdtemp(join(tmpdir(), 'meshonal-history-'))
 })
 afterEach(async () => {
   const actual = await vi.importActual<typeof import('node:child_process')>('node:child_process')

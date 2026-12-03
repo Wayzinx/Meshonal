@@ -10,14 +10,14 @@ import { eventsFile } from './paths.js'
 
 const runId = 'run-20261112-000001'
 const by = { type: 'human', id: 'alice' } as const
-let root: string, taktDir: string, file: string, store: FsEventStore, status: RunStatus
-const stores = () => ({ taktDir, runs: { get: async (id: string) => (id === runId ? { status } : undefined) } }) as unknown as Parameters<typeof compactRunEvents>[0]
+let root: string, meshonalDir: string, file: string, store: FsEventStore, status: RunStatus
+const stores = () => ({ meshonalDir, runs: { get: async (id: string) => (id === runId ? { status } : undefined) } }) as unknown as Parameters<typeof compactRunEvents>[0]
 
 beforeEach(async () => {
-  root = await mkdtemp(path.join(tmpdir(), 'takt-compact-'))
-  taktDir = path.join(root, '.takt')
-  file = eventsFile(taktDir, runId)
-  store = new FsEventStore(taktDir)
+  root = await mkdtemp(path.join(tmpdir(), 'meshonal-compact-'))
+  meshonalDir = path.join(root, '.meshonal')
+  file = eventsFile(meshonalDir, runId)
+  store = new FsEventStore(meshonalDir)
   status = 'succeeded'
 })
 afterEach(() => rm(root, { recursive: true, force: true }))
@@ -60,12 +60,12 @@ it('thinking_tokens：噪声行原样进归档，保留行字节、seq、hash �
   // 读取、游标跨空洞、冷缓存校验、压缩后接着追加
   expect(await store.read(runId)).toEqual(readBefore)
   expect((await store.read(runId, { afterSeq: 5 })).map(e => e.seq)).toEqual([32, 43])
-  expect(await new FsEventStore(taktDir).verify(runId)).toEqual({ ok: true })
+  expect(await new FsEventStore(meshonalDir).verify(runId)).toEqual({ ok: true })
   const next = await log('压缩之后')
   expect(next.seq).toBe(44)
   expect(next.prevHash).toBe(JSON.parse(after.at(-1)!).hash)
   expect(await store.verify(runId)).toEqual({ ok: true })
-  expect(await new FsEventStore(taktDir).verify(runId)).toEqual({ ok: true })
+  expect(await new FsEventStore(meshonalDir).verify(runId)).toEqual({ ok: true })
 })
 
 it('归档被改动或缺失：verify 失败并写明原因', async () => {
@@ -76,14 +76,14 @@ it('归档被改动或缺失：verify 失败并写明原因', async () => {
   const archive = path.join(path.dirname(file), 'events.archive.1.jsonl.gz')
   const original = await readFile(archive)
   await writeFile(archive, gzipSync(gunzipSync(original).toString('utf8').replace('"estimated_tokens\\":3', '"estimated_tokens\\":4')))
-  expect(await new FsEventStore(taktDir).verify(runId)).toMatchObject({ ok: false, brokenAt: 2, reason: '归档被改动：events.archive.1.jsonl.gz' })
+  expect(await new FsEventStore(meshonalDir).verify(runId)).toMatchObject({ ok: false, brokenAt: 2, reason: '归档被改动：events.archive.1.jsonl.gz' })
   await rm(archive)
-  expect(await new FsEventStore(taktDir).verify(runId)).toMatchObject({ ok: false, brokenAt: 2, reason: '归档缺失：events.archive.1.jsonl.gz' })
+  expect(await new FsEventStore(meshonalDir).verify(runId)).toMatchObject({ ok: false, brokenAt: 2, reason: '归档缺失：events.archive.1.jsonl.gz' })
   // 归档原样放回又能通过；没有压缩记录的老日志仍要求 seq 连续
   await writeFile(archive, original)
-  expect(await new FsEventStore(taktDir).verify(runId)).toEqual({ ok: true })
+  expect(await new FsEventStore(meshonalDir).verify(runId)).toEqual({ ok: true })
   await rm(path.join(path.dirname(file), EVENT_COMPACTION_FILE))
-  expect(await new FsEventStore(taktDir).verify(runId)).toEqual({ ok: false, brokenAt: 2 })
+  expect(await new FsEventStore(meshonalDir).verify(runId)).toEqual({ ok: false, brokenAt: 2 })
 })
 
 it('运行中拒绝；dry-run 只报数不改文件；没有可压缩的行时什么也不写', async () => {
@@ -147,9 +147,9 @@ it('最后一行永远留在主日志；两次压缩各留一个归档，verify 
   expect((await lines()).map(seqOf)).toEqual([1, 48])
   expect((await lines()).at(-1)).toBe(last)
   expect((await readCompactions(file)).map(r => [r.archive, r.dropped])).toEqual([['events.archive.1.jsonl.gz', 3], ['events.archive.2.jsonl.gz', 43]])
-  expect(await new FsEventStore(taktDir).verify(runId)).toEqual({ ok: true })
+  expect(await new FsEventStore(meshonalDir).verify(runId)).toEqual({ ok: true })
   expect((await log('继续')).seq).toBe(49)
-  expect(await new FsEventStore(taktDir).verify(runId)).toEqual({ ok: true })
+  expect(await new FsEventStore(meshonalDir).verify(runId)).toEqual({ ok: true })
 })
 
 it('换文件中途中断（归档和记录已写、主日志还是旧的）：重复行原样相同，verify 只计一次', async () => {
@@ -161,12 +161,12 @@ it('换文件中途中断（归档和记录已写、主日志还是旧的）：�
   await compactRunEvents(stores(), runId, { by })
   await copyFile(original, `${file}.tmp`)
   await rename(`${file}.tmp`, file)
-  expect(await new FsEventStore(taktDir).verify(runId)).toEqual({ ok: true })
+  expect(await new FsEventStore(meshonalDir).verify(runId)).toEqual({ ok: true })
   // 同一 seq 内容不同则不行
   const text = await readFile(original, 'utf8')
   await writeFile(`${file}.tmp`, text.replace('"estimated_tokens\\":2', '"estimated_tokens\\":9'))
   await rename(`${file}.tmp`, file)
-  expect(await new FsEventStore(taktDir).verify(runId)).toMatchObject({ ok: false, brokenAt: 3 })
+  expect(await new FsEventStore(meshonalDir).verify(runId)).toMatchObject({ ok: false, brokenAt: 3 })
 })
 
 it('原链已断就拒绝压缩，原文件不动', async () => {

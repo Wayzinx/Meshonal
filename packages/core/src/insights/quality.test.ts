@@ -15,7 +15,7 @@ const actor = { type: 'system', id: 'test' } as const
 const requirementId = 'REQ-1'
 const at = '2026-11-06T00:00:00.000Z'
 beforeEach(async () => {
-  root = await mkdtemp(join(tmpdir(), 'takt-quality-'))
+  root = await mkdtemp(join(tmpdir(), 'meshonal-quality-'))
   stores = await initProject(root)
   await stores.workspaces.createRequirement({ id: requirementId, title: 'test' })
   events = []

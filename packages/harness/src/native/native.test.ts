@@ -6,7 +6,7 @@ import type { ChatRequest, ChatResponse, HarnessEvent, HarnessRequest, ModelProv
 import { createNativeHarness } from './index.js'
 
 const dirs: string[] = []
-async function temp(): Promise<string> { const dir = await mkdtemp(join(tmpdir(), 'takt-native-')); dirs.push(dir); return dir }
+async function temp(): Promise<string> { const dir = await mkdtemp(join(tmpdir(), 'meshonal-native-')); dirs.push(dir); return dir }
 afterEach(async () => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); vi.restoreAllMocks(); await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true }))) })
 
 function end(content = 'done', extra: Partial<ChatResponse> = {}): ChatResponse {

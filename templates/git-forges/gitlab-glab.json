@@ -4,7 +4,7 @@
   "termPr": "MR",
   "enabled": false,
   "mode": "advise",
-  "botLogin": "takt-bot",
+  "botLogin": "meshonal-bot",
   "pollIntervalSec": 60,
   "timeoutSec": 15,
   "authErrorPatterns": ["401 Unauthorized", "not logged in", "token expired"],

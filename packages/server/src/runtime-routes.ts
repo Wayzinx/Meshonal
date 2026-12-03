@@ -1,6 +1,6 @@
 import { clearHarnessAvailability } from './harness-availability.js'
 import { assertSecretName, harnessSelectors, patchRuntimeConfig, providerProtocols, readRuntimeConfig, RuntimeConfigError, selectHarness, setLocalSecret, systemWrite, validateHarnessSelector,
-  type EngineDeps, type ProviderBridge, type ProjectStores, type RuntimeConfig, type RuntimeTestRequest, type TaktConfig } from '@meshonal/core'
+  type EngineDeps, type ProviderBridge, type ProjectStores, type RuntimeConfig, type RuntimeTestRequest, type MeshonalConfig } from '@meshonal/core'
 import { ACP_PRESETS, PROVIDER_PRESETS, createHarnesses, providerConfig, collectSecrets, createRedactor, withProviderPresets } from '@meshonal/harness'
 import { actor, authorize, body, HttpError, text } from './http.js'
 import type { Handler } from './routes.js'
@@ -17,7 +17,7 @@ export interface RuntimeCallbacks {
   bridge?: ProviderBridge
   catalogFetch?: typeof fetch
   quotaOptions?: RuntimeQuotaOptions
-  prepareRuntime?(stores: ProjectStores, config: TaktConfig): Promise<() => void>
+  prepareRuntime?(stores: ProjectStores, config: MeshonalConfig): Promise<() => void>
 }
 const presets: RuntimeConfig['presets'] = {
   providers: Object.entries(PROVIDER_PRESETS).map(([id, config]) => ({ id, displayName: providerBrands[id]!, protocol: config.protocol, baseURL: config.baseURL, ...('apiKeyEnv' in config ? { apiKeyEnv: config.apiKeyEnv } : {}), ...('endpoints' in config ? { endpoints: config.endpoints } : {}) })),
@@ -25,7 +25,7 @@ const presets: RuntimeConfig['presets'] = {
 }
 
 /** 角色档案（含备用）还指着的 harness 不能删或停用：档案不走配置校验，删掉后这个角色会在加载时被悄悄跳过。 */
-function assertProfilesKeepHarnesses(runtime: EngineDeps | undefined, config: TaktConfig, builtinHarnesses: string[]) {
+function assertProfilesKeepHarnesses(runtime: EngineDeps | undefined, config: MeshonalConfig, builtinHarnesses: string[]) {
   if (!runtime) return
   const after = new Set([
     ...builtinHarnesses.filter(id => !config.harnessOverrides?.[id]?.disabled),
@@ -43,7 +43,7 @@ function assertProfilesKeepHarnesses(runtime: EngineDeps | undefined, config: Ta
   if (users.size) throw new RuntimeConfigError(400, [...users].map(([id, roles]) => `harness ${id} 仍被角色使用：${roles.join('、')}`).join('；') + '。先在角色设置里换掉再删除或停用')
 }
 
-function view(config: TaktConfig): RuntimeConfig {
+function view(config: MeshonalConfig): RuntimeConfig {
   const value = readRuntimeConfig(config, presets, providerConfig)
   const redact = createRedactor(collectSecrets(undefined, config.providers))
   // 旧配置允许内联 header/env；设置页只得到遮盖值，补丁回传遮盖值时沿用原值。
@@ -131,7 +131,7 @@ export function runtimeRoutes(add: (method: string, path: string, handler: Handl
     const reason = text(input.reason, 'reason（修改原因）')
     const value = method === 'PUT' ? text(input.value, 'value') : null
     const name = agentSecretName(found.key, params.env!)
-    return systemWrite(stores.projectDir, ['.takt/space-events.jsonl*'], async () => {
+    return systemWrite(stores.projectDir, ['.meshonal/space-events.jsonl*'], async () => {
       await auditSpace(stores, actor(request, stores), reason, JSON.stringify({ agent: params.harness, name, operation: method }))
       const status = await setLocalSecret(name, value)
       // 填了密钥就该重新探测"自带账号是否就绪"（例如 DeepSeek 的 MISSING_CREDENTIAL）
@@ -145,7 +145,7 @@ export function runtimeRoutes(add: (method: string, path: string, handler: Handl
     const input = await body(request, true)
     const reason = text(input.reason, 'reason（修改原因）')
     const value = method === 'PUT' ? text(input.value, 'value') : null
-    return systemWrite(stores.projectDir, ['.takt/space-events.jsonl*'], async () => {
+    return systemWrite(stores.projectDir, ['.meshonal/space-events.jsonl*'], async () => {
       await auditSpace(stores, actor(request, stores), reason, JSON.stringify({ name: params.name!, operation: method }))
       return setLocalSecret(params.name!, value)
     })

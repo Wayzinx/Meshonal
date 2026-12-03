@@ -3,7 +3,7 @@
 **先读**：`AGENTS.md`、`docs/design/19-外部参考与改进.md`、你负责的那一节。
 **协议已经加好**（全部是可选字段，旧数据兼容），不要改 `packages/core/src/{types,interfaces,api}.ts`；确需改动写进交付说明的"协议变更请求"。本轮新增的协议要点：
 
-- types.ts：`BaseNodeDef.goal / owner`、`AgentNodeDef.completion / strictOutputs`、`CompletionCheck`、`GateCheck` 的 `acceptance`、`VerdictCategory` 新增 `test_data / deployment / permission / external_dependency`、`ReviewNodeDef.stopAfterNoProgress / arbiter`、`ReviewIssue.title / category / groupKey / fingerprint`、`ReviewRecord.arbiter`、`IssueObservation / ReviewContinuity / ReviewDisposition`、`ReviewRound.revision / seq / targetFingerprint / continuity / stopReason`、`Tier / RunBudget / WorkflowMeta / RouteDecision`、`SnapshotNode.goal / owner / completion`、`NodeState.revision / summary / checks / failures`、`FailureRecord`、`RunState.kind / origin / route / budget`、新事件（`node.checks`、`retry.suppressed`、`budget.warning / exhausted`、`route.decided`、`review.arbitrated / disposition`、`worktree.bootstrapped`、`lesson.recalled / learned / updated`；`artifact.edited.impact`、`human.answered.boundTo`、`review.exhausted.reason`）、`ContextSource 'lesson'`、`QualityMetrics`、`Lesson`、`SpaceMember.duties`、`RepoBinding.bootstrap / share`、`RoomMessage.route`（kind `route`）、`LeadPresence / Room.lead`、`TaskSpec.impact / completion`、`LeadAction` 的 `command` 与 `start_run.budget`、`TaktConfig.route / budget / retry / lessons`。
+- types.ts：`BaseNodeDef.goal / owner`、`AgentNodeDef.completion / strictOutputs`、`CompletionCheck`、`GateCheck` 的 `acceptance`、`VerdictCategory` 新增 `test_data / deployment / permission / external_dependency`、`ReviewNodeDef.stopAfterNoProgress / arbiter`、`ReviewIssue.title / category / groupKey / fingerprint`、`ReviewRecord.arbiter`、`IssueObservation / ReviewContinuity / ReviewDisposition`、`ReviewRound.revision / seq / targetFingerprint / continuity / stopReason`、`Tier / RunBudget / WorkflowMeta / RouteDecision`、`SnapshotNode.goal / owner / completion`、`NodeState.revision / summary / checks / failures`、`FailureRecord`、`RunState.kind / origin / route / budget`、新事件（`node.checks`、`retry.suppressed`、`budget.warning / exhausted`、`route.decided`、`review.arbitrated / disposition`、`worktree.bootstrapped`、`lesson.recalled / learned / updated`；`artifact.edited.impact`、`human.answered.boundTo`、`review.exhausted.reason`）、`ContextSource 'lesson'`、`QualityMetrics`、`Lesson`、`SpaceMember.duties`、`RepoBinding.bootstrap / share`、`RoomMessage.route`（kind `route`）、`LeadPresence / Room.lead`、`TaskSpec.impact / completion`、`LeadAction` 的 `command` 与 `start_run.budget`、`MeshonalConfig.route / budget / retry / lessons`。
 - interfaces.ts：`AttentionItem.kind / boundTo / stale / owner / assignees`、`AttentionStore.answer(..., { boundTo })`、`LessonStore`、`LessonRecall`、`ProjectStores.lessons`、`EngineDeps.lessons`、`StartRunInput.budget / route / kind / origin`、`RepoManager.createWorktree` 返回 `bootstrap`。
 - api.ts：`ReviewFacets`、`ReviewSummary.revision / facets`、`NodeDetail.review.facets / dispositions`、`NodeDetail.goal / summary / completion / completionChecks / failures`、`GraphNode.revision / round / reworks / goal / summary`、`RunDetail.budget / quality`、`BudgetStatus`、`RequirementSummary.current / tier / quality`、`ProjectOverview.totals.verified / intercepted`、`RunSummary.tier`、`ReviewDispositionRequest`、`RoutePreviewRequest`、`CommandInfo / CommandRunRequest / CommandRunResponse`、`LessonUpdateRequest`、`ArtifactEditRequest.impact`、`EditableWorkflow.meta` 的新键与 `setMetaValue` 编辑。
 - 共用函数：`packages/core/src/util/budget.ts`（`budgetUsage`、`mergeBudget`、`BUDGET_WARNING_RATIO`）——预算口径只在这里定义。
@@ -19,7 +19,7 @@
 
 1. **完成标准**（`completion.ts`）：agent 节点有 `completion` 时，在 prompt 末尾追加固定格式的"完成标准（逐条自检）"段，并把结果 JSON 的 schema 扩展为必须含 `checks: CompletionCheck[]`（每条一项，id 为 `c1..cn`）。执行后校验：缺项、`pass: false`、`pass: true` 但 `evidence` 为空 → 节点失败，error 为 `完成标准未满足：c2 …`；无论通过与否都发 `node.checks` 并写 `NodeState.checks`。
 2. **小结与目标**：结果 JSON 里有字符串 `summary` 时写入 `NodeState.summary`（截断 80 字），否则取最终消息的第一行。没有 resultSchema 也没有 completion 的节点不强制 JSON。
-3. **输出契约**：`strictOutputs: true` 时，节点在存放区新建 / 修改的、不在 outputs 声明里的文件，移到 `.takt/quarantine/<runId>/<nodeId>/`（保留相对路径）并发 `guard.violation`（rule `output-contract`，action `reverted`）；非 strict 维持现有 `artifact.untracked`。
+3. **输出契约**：`strictOutputs: true` 时，节点在存放区新建 / 修改的、不在 outputs 声明里的文件，移到 `.meshonal/quarantine/<runId>/<nodeId>/`（保留相对路径）并发 `guard.violation`（rule `output-contract`，action `reverted`）；非 strict 维持现有 `artifact.untracked`。
 4. **失败指纹**（`fingerprint.ts`）：
    - 输入身份 = 节点 inputs 的 `path@version` 排序拼接 + worktree HEAD（有 worktree 时 `git rev-parse HEAD`），取 sha256 前 16 位；
    - 指纹 = sha256(`nodeId:code:target:inputs`) 前 16 位，计入 `NodeState.failures`；
@@ -176,7 +176,7 @@
 4. **worktree 引导**（`packages/sandbox/src/repos.ts`）：
    - `createWorktree` 后对 `share` 里的目录：主检出（本地 path 或镜像的工作副本）里有、worktree 里没有的，软链进去；
    - 执行 `bootstrap`（worktree 内 shell，超时 10 分钟），返回 `bootstrap` 信息；失败抛错，错误信息带输出末尾 40 行。
-   - 另外修复：`syncSkills` 在源技能更新（内容哈希不同）时覆盖目标副本（目标里用户自建的同名技能仍不覆盖：用一个 `.takt-skill` 标记文件区分）。
+   - 另外修复：`syncSkills` 在源技能更新（内容哈希不同）时覆盖目标副本（目标里用户自建的同名技能仍不覆盖：用一个 `.meshonal-skill` 标记文件区分）。
 5. **质量度量**（insights）：
    - `qualityMetrics(events, workspace)` → `QualityMetrics`：
      - verified：gate.result 里通过的检查数 + 通过的评审轮数；
@@ -263,7 +263,7 @@
   - `NodeDetail.review.revision`；
   - `SnapshotNode.writeScope` 与 `checks[].role`：在 `store/snapshot.ts` 里填；
   - `ProjectOverview.totals.interceptedBy`；
-  - `GET /api/me` → `Viewer`：请求头 `x-takt-user`，缺省为空间第一个 owner；answer、dispose 等写操作的 actor 用它；
+  - `GET /api/me` → `Viewer`：请求头 `x-meshonal-user`，缺省为空间第一个 owner；answer、dispose 等写操作的 actor 用它；
   - `PATCH /api/space/repos/:repoId` → `SpaceDetail`：reason 进空间审计。
 - **评测与归因**：m3-eval 并行开发，产出 `packages/server/src/eval-routes.ts` 的 `registerEvalRoutes`、`packages/cli/src/commands/{eval,defect}.ts` 的 `registerEvalCommands / registerDefectCommands`、`packages/core/src/commands/eval-commands.ts` 的 `evalCommandSpecs`、读模型用的 `recipeOf(events, nodeId)`。由你在 router、CLI 入口和命令注册表里注册，并把 `NodeDetail.recipe` 接上。调度方会在 m3-eval 完成后通知你做这一步；在那之前先完成其余接入。
 - 演示补充：`demo:standard` 结束后录入一个缺陷并跑预检 + 归因（mock 剧本）+ 确认，断言生成了回归用例、成绩单出现 escapes。
@@ -275,7 +275,7 @@
 ### 已完成
 
 - Server：路由预览、命令列表与执行、经验列表与编辑、评审问题处置、`/api/me`、仓库 PATCH；读模型补齐档位、当前节点、预算、质量及来源计数、目标与小结、完成标准与自检、失败指纹、评审修订 / facets / dispositions、审批过期。产物编辑接受 cosmetic / semantic。成员数组及带 reason 对象均可提交，并保留 duties。
-- CLI：`route`、`run auto` 与预算参数、`cmd`、`lessons`、`review dispose`。Server serve、CLI 和 Lead 使用同一套命令注册与校验；serve 中 HTTP 与 Lead 使用同一 registry 实例。缺省本地身份与空间 owner 对齐，显式 HTTP 用户由 `x-takt-user` 决定。
+- CLI：`route`、`run auto` 与预算参数、`cmd`、`lessons`、`review dispose`。Server serve、CLI 和 Lead 使用同一套命令注册与校验；serve 中 HTTP 与 Lead 使用同一 registry 实例。缺省本地身份与空间 owner 对齐，显式 HTTP 用户由 `x-meshonal-user` 决定。
 - Lead：运行 / 临时任务继续复用既有执行器、来源记录与任务卡片；Room 返回 presence，群聊 SSE 推送具名 `lead` 事件。经验库启用时注入 LessonStore / LessonRecall，运行终结后执行 learnFromRun。
 - 模板：quick-fix（T0/T1、T0 跳过短 spec、独立代码评审、测试命令与 acceptance）；标准流程增加 T2/T3 元数据、目标、职责、自检、独立 verifier 交付门禁；添加 verifier 角色。quick-fix 在实现工作树执行测试，要求本轮汇总和逐条证据，避免检查原始检出或复用旧证据。项目需提供对应测试入口；T0 需已有明确 spec 与用例。
 - 示例：标准演示验证修订 2 / 第 1 轮、facets、node.checks、acceptance 与 quality；群聊演示验证 auto、路由卡、route.decided、presence；quick 演示验证重复失败抑制、待办、人工再试、真实用例与最终交付校验。LLM 输出和独立评审使用 mock，问候语用例由本地真实脚本执行，不是线上产品验收。
@@ -334,7 +334,7 @@
 启动 `npm run meshonal -- serve --spaces examples --port 4872` 后，对 hello-delivery 使用 curl 实测：
 
 - 无请求头时，`GET /api/s/hello-delivery/me` 返回 `id=web`、`member.role=owner`。
-- 带 `x-takt-user: demo-owner` 时，`/me` 返回同名身份、`member.role=owner`。
+- 带 `x-meshonal-user: demo-owner` 时，`/me` 返回同名身份、`member.role=owner`。
 - 两种身份均使用 `{"hint":"小修复"}`（不带 reason）POST `/api/s/hello-delivery/requirements/REQ-001/route`，均成功返回 RouteDecision：T1 → sdlc，包含 gates、roles 和对应 decidedBy。
 - 命令目录回读确认 route.preview 是 query / read / viewer；预览前后运行列表一致，没有启动运行。
 - 检查完成后关闭本轮启动的服务进程，4872 无监听。
@@ -390,7 +390,7 @@
 - 原始 standard-delivery 示例空间当前没有运行记录，curl 的 scorecards 返回合法空数组；非空成绩单和 escapes 已由带实际运行数据的入口测试与标准演示验证。
 - 服务检查后已关闭，4872 无监听；`git diff --check` 通过。
 
-最终日志与回读：`/tmp/m3-eval-final-*.log`、`/tmp/m3-eval-curl-*.json`，汇总归档在 `/tmp/m3-eval-wiring-evidence/`。标准演示本轮运行 `run-20261106-095401-687d`，独立证据空间 `/var/folders/v1/n6z6msv922g3jqc1ylnmb2qm0000gn/T/takt-standard-delivery-1CGnwo`。
+最终日志与回读：`/tmp/m3-eval-final-*.log`、`/tmp/m3-eval-curl-*.json`，汇总归档在 `/tmp/m3-eval-wiring-evidence/`。标准演示本轮运行 `run-20261106-095401-687d`，独立证据空间 `/var/folders/v1/n6z6msv922g3jqc1ylnmb2qm0000gn/T/meshonal-standard-delivery-1CGnwo`。
 
 ### 未做、已知问题与协议变更请求
 

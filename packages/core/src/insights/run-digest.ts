@@ -20,7 +20,7 @@ const fingerprint = (value: unknown) => createHash('sha1').update(JSON.stringify
 export async function runDigest<T>(
   stores: ProjectStores, state: RunState, name: string, compute: (events: EventEnvelope[]) => T | Promise<T>, extra?: unknown,
 ): Promise<T> {
-  const file = eventsFile(stores.taktDir, state.runId)
+  const file = eventsFile(stores.meshonalDir, state.runId)
   const info = await stat(file).catch(() => undefined)
   if (!info) return compute(await stores.events.read(state.runId))
   const id = `${name}\0${file}`

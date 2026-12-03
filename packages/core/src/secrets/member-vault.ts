@@ -31,14 +31,14 @@ function assertSeg(value: string, label: string): string {
 }
 
 export function defaultVaultRoot(): string {
-  return process.env.TAKT_VAULT_DIR || join(homedir(), '.config', 'takt', 'vault')
+  return process.env.MESHONAL_VAULT_DIR || join(homedir(), '.config', 'meshonal', 'vault')
 }
 
 function parseMasterKey(raw: string): Buffer {
   const trimmed = raw.trim()
   if (/^[0-9a-fA-F]{64}$/.test(trimmed)) return Buffer.from(trimmed, 'hex')
   const buf = Buffer.from(trimmed, 'base64')
-  if (buf.length !== 32) throw new Error('TAKT_VAULT_MASTER_KEY 必须是 32 字节（64 位 hex 或 base64）')
+  if (buf.length !== 32) throw new Error('MESHONAL_VAULT_MASTER_KEY 必须是 32 字节（64 位 hex 或 base64）')
   return buf
 }
 
@@ -47,7 +47,7 @@ async function loadOrCreateMasterKey(vaultRoot: string, explicitKey?: Buffer): P
     if (explicitKey.length !== 32) throw new Error('主密钥长度必须为 32 字节')
     return explicitKey
   }
-  if (process.env.TAKT_VAULT_MASTER_KEY?.trim()) return parseMasterKey(process.env.TAKT_VAULT_MASTER_KEY)
+  if (process.env.MESHONAL_VAULT_MASTER_KEY?.trim()) return parseMasterKey(process.env.MESHONAL_VAULT_MASTER_KEY)
 
   const keyFile = join(vaultRoot, 'vault.key')
   await assertNoSymlinks(vaultRoot, keyFile)

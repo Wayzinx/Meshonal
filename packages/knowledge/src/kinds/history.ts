@@ -26,9 +26,9 @@ export const historyKind: KnowledgeKind = {
       kb.config.source !== 'workspace' ? createGitHistorySource({ root }) : undefined,
       kb.config.source !== 'git-history'
         ? createWorkspaceSource({
-            taktDir: kb.config.workspacePath
+            meshonalDir: kb.config.workspacePath
               ? await safePath(ctx.stores.projectDir, String(kb.config.workspacePath))
-              : ctx.stores.taktDir,
+              : ctx.stores.meshonalDir,
           })
         : undefined,
     ].filter((total) => !!total)

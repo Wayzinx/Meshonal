@@ -14,9 +14,9 @@ const adapter = (id: string, availability: Awaited<ReturnType<HarnessAdapter['av
   ({ id, displayName: id, capabilities: {}, available: async () => availability, run: async () => ({ ok: true, finalText: '' }) })
 
 async function fixture() {
-  const dir = await mkdtemp(join(tmpdir(), 'takt-agent-setup-')); dirs.push(dir)
-  vi.stubEnv('TAKT_SECRETS_FILE', join(dir, 'secrets.json'))
-  vi.stubEnv('TAKT_AGENTS_DIR', join(dir, 'agents'))
+  const dir = await mkdtemp(join(tmpdir(), 'meshonal-agent-setup-')); dirs.push(dir)
+  vi.stubEnv('MESHONAL_SECRETS_FILE', join(dir, 'secrets.json'))
+  vi.stubEnv('MESHONAL_AGENTS_DIR', join(dir, 'agents'))
   const stores = await initProject(join(dir, 'space'))
   stores.config.members = [{ id: 'owner', name: 'Owner', role: 'owner' }, { id: 'member', name: 'Member', role: 'member' }]
   const harnesses: Record<string, HarnessAdapter> = {
@@ -30,7 +30,7 @@ async function fixture() {
     const url = new URL(path, 'http://localhost')
     const match = router.match(method, url.pathname)!
     const stream = Readable.from(value === undefined ? [] : [JSON.stringify(value)]) as IncomingMessage
-    stream.headers = { 'x-takt-user': user }; stream.url = path; stream.method = method
+    stream.headers = { 'x-meshonal-user': user }; stream.url = path; stream.method = method
     return match.handler({ stores, request: stream, response: {} as ServerResponse, url, params: match.params } satisfies RequestContext) as Promise<T>
   }
   return { dir, request, stores }
@@ -55,8 +55,8 @@ it('按状态列出：没装给 npm 安装命令（装进 Meshonal 自己的目�
 it('给 agent 填密钥：按 agent 隔开的名字存进本机密钥库，只回状态不回值；不认识的变量和非 owner 拒绝', async () => {
   const f = await fixture()
   const status = await f.request('/api/space/runtime/agents/dsh/keys/DEEPSEEK_API_KEY', 'PUT', { value: 'sk-synthetic-deepseek-1234', reason: '接 DeepSeek' })
-  expect(status).toEqual({ name: 'TAKT_DSH_DEEPSEEK_API_KEY', source: 'local' })
-  expect(JSON.parse(await readFile(join(f.dir, 'secrets.json'), 'utf8'))).toEqual({ TAKT_DSH_DEEPSEEK_API_KEY: 'sk-synthetic-deepseek-1234' })
+  expect(status).toEqual({ name: 'MESHONAL_DSH_DEEPSEEK_API_KEY', source: 'local' })
+  expect(JSON.parse(await readFile(join(f.dir, 'secrets.json'), 'utf8'))).toEqual({ MESHONAL_DSH_DEEPSEEK_API_KEY: 'sk-synthetic-deepseek-1234' })
   const view = await f.request<AgentSetupView>('/api/space/runtime/agents')
   expect(view.agents.find(agent => agent.harness === 'dsh')!.keys).toEqual([expect.objectContaining({ env: 'DEEPSEEK_API_KEY', present: true })])
   expect(JSON.stringify(view)).not.toContain('sk-synthetic')

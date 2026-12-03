@@ -7,7 +7,7 @@ import { promisify } from 'node:util'
 const execFileAsync = promisify(execFile)
 
 /** 构建时由 link-download.mjs 替换为 16 位十六进制内容指纹；开发态保持占位符。 */
-export const LINK_BUILD_ID = '__TAKT_LINK_BUILD_ID__'
+export const LINK_BUILD_ID = '__MESHONAL_LINK_BUILD_ID__'
 const BUILD_ID_RE = /^[a-f0-9]{16}$/
 export const MAX_LINK_BUNDLE_BYTES = 4 * 1024 * 1024
 const SHA256_RE = /^[a-f0-9]{64}$/i
@@ -23,7 +23,7 @@ export function currentLinkBuildId(): string | undefined {
 }
 
 export function isManagedLinkService(): boolean {
-  return process.env.TAKT_LINK_MANAGED === '1'
+  return process.env.MESHONAL_LINK_MANAGED === '1'
 }
 
 export async function canSelfUpdateScript(scriptPath = process.argv[1], force = false): Promise<boolean> {

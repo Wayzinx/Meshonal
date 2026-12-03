@@ -86,7 +86,7 @@ export async function runWorkflowBenchmark(options: WorkflowBenchOptions): Promi
       { id: suiteId, title: suiteTitle, kind: 'workflow', defaultRepeats: repeats, cases: options.cases },
       async (rawCase) => {
         const tc = rawCase as WorkflowBenchCase
-        const projectDir = await mkdtemp(join(tmpdir(), 'takt-wf-bench-'))
+        const projectDir = await mkdtemp(join(tmpdir(), 'meshonal-wf-bench-'))
         tempDirs.push(projectDir)
 
         if (tc.input.fixtureDir && (await fileExists(tc.input.fixtureDir))) {

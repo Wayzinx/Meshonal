@@ -9,17 +9,17 @@ import { parseGitSource } from './skill-import.js'
 const roots: string[] = [], servers: RunningServer[] = []
 afterEach(async () => { for (const server of servers.splice(0)) await server.close(); for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true }) })
 async function setup() {
-  const root = await mkdtemp(join(tmpdir(), 'takt-skill-http-')); roots.push(root)
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-skill-http-')); roots.push(root)
   const server = await createServer({ spacesDir: root, port: 0 }); servers.push(server)
   const request = async (path: string, method = 'GET', data?: unknown, user = 'alice') => {
-    const response = await fetch(server.url + '/api' + path, { method, headers: { 'content-type': 'application/json', 'x-takt-user': user }, body: data === undefined ? undefined : JSON.stringify(data) })
+    const response = await fetch(server.url + '/api' + path, { method, headers: { 'content-type': 'application/json', 'x-meshonal-user': user }, body: data === undefined ? undefined : JSON.stringify(data) })
     return { status: response.status, data: response.status === 204 ? undefined : await response.json() as any }
   }
   expect((await request('/spaces', 'POST', { id: 'fresh', name: '新空间', template: 'blank' })).status).toBe(200)
   expect((await request('/spaces', 'POST', { id: 'other', name: '另一个', template: 'blank' })).status).toBe(200)
   return { root, request, space: join(root, 'fresh') }
 }
-const audit = async (space: string) => (await readFile(join(space, '.takt/space-events.jsonl'), 'utf8')).trim().split('\n').map((line) => JSON.parse(JSON.parse(line).data.message))
+const audit = async (space: string) => (await readFile(join(space, '.meshonal/space-events.jsonl'), 'utf8')).trim().split('\n').map((line) => JSON.parse(JSON.parse(line).data.message))
 
 /** 测试用的最小 zip：deflate / stored，可以塞一个符号链接条目。 */
 function zip(entries: Array<{ name: string; data?: string; link?: string }>): Buffer {
@@ -100,7 +100,7 @@ it('上传 zip：找出包里所有技能，跳过符号链接；改名会同步
   expect(done.data.imported).toEqual([{ name: 'alpha', files: 2, replaced: false }, { name: 'beta-renamed', files: 1, replaced: false }])
   expect(await readFile(join(space, 'skills/alpha/scripts/a.py'), 'utf8')).toBe('print("a")')
   expect(await readFile(join(space, 'skills/beta-renamed/SKILL.md'), 'utf8')).toBe('---\nname: beta-renamed\ndescription: 名字不合法\n---\n')
-  expect(await readdir(join(space, '.takt/skill-import'))).toEqual([])
+  expect(await readdir(join(space, '.meshonal/skill-import'))).toEqual([])
   expect((await request('/s/fresh/space/skills/import', 'POST', { token: preview.data.token, picks: [{ dir: 'pack/pack/alpha', name: 'alpha' }], reason: '再来' })).status).toBe(404)
 
   // 文件夹上传 + 同名冲突
@@ -126,7 +126,7 @@ it('上传 zip：找出包里所有技能，跳过符号链接；改名会同步
 
 it('导入目标路径上有符号链接时拒绝写入', async () => {
   const { request, space } = await setup()
-  const outside = await mkdtemp(join(tmpdir(), 'takt-skill-out-')); roots.push(outside)
+  const outside = await mkdtemp(join(tmpdir(), 'meshonal-skill-out-')); roots.push(outside)
   await symlink(outside, join(space, 'skills/evil'))
   expect((await request('/s/fresh/space/skills/evil/file?path=SKILL.md', 'PUT', { content: 'x', reason: '逃逸' })).status).toBe(400)
   expect(await readdir(outside)).toEqual([])

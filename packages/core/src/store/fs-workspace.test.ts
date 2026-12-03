@@ -10,13 +10,13 @@ const system: Actor = { type: 'system', id: 'test' }
 
 describe('FsWorkspaceStore', () => {
   let root: string
-  let taktDir: string
+  let meshonalDir: string
   let store: FsWorkspaceStore
 
   beforeEach(async () => {
-    root = await mkdtemp(path.join(tmpdir(), 'takt-store-ws-'))
-    taktDir = path.join(root, '.takt')
-    store = new FsWorkspaceStore(taktDir)
+    root = await mkdtemp(path.join(tmpdir(), 'meshonal-store-ws-'))
+    meshonalDir = path.join(root, '.meshonal')
+    store = new FsWorkspaceStore(meshonalDir)
   })
 
   afterEach(async () => {
@@ -31,7 +31,7 @@ describe('FsWorkspaceStore', () => {
     const input = { ref, author: { type: 'human' as const, id: 'tester' }, reason: '证据无效' }
     expect(await store.withdrawArtifact(input)).toMatchObject({ version: 2 })
     expect(await store.withdrawArtifact(input)).toMatchObject({ version: 2 })
-    const reopened = new FsWorkspaceStore(taktDir)
+    const reopened = new FsWorkspaceStore(meshonalDir)
     expect(await reopened.listArtifacts(ref.workspace)).toEqual([])
     expect(await reopened.readArtifact(ref)).toBeUndefined()
     expect(await reopened.readArtifact({ ...ref, version: 2 })).toBeUndefined()
@@ -101,7 +101,7 @@ describe('FsWorkspaceStore', () => {
     expect(record?.versions[0]?.producedBy?.nodeId).toBe('write-spec')
     expect(record?.versions[0]?.size).toBeGreaterThan(0)
     // 内容同时进内容寻址目录，供历史版本读取
-    expect(await fileExists(path.join(taktDir, 'objects', record!.versions[0]!.sha256))).toBe(true)
+    expect(await fileExists(path.join(meshonalDir, 'objects', record!.versions[0]!.sha256))).toBe(true)
 
     const content = await store.readArtifact({ workspace: 'REQ-001', path: 'spec/spec.md' })
     expect(content?.toString('utf8')).toContain('AC-001-01')
@@ -222,8 +222,8 @@ describe('FsWorkspaceStore', () => {
   })
 
   it('并发写入同一产物不丢版本（跨实例共享队列）', async () => {
-    const a = new FsWorkspaceStore(taktDir)
-    const b = new FsWorkspaceStore(taktDir)
+    const a = new FsWorkspaceStore(meshonalDir)
+    const b = new FsWorkspaceStore(meshonalDir)
     await a.createRequirement({ id: 'REQ-100', title: '并发' })
     await Promise.all([
       a.writeArtifact({
@@ -244,8 +244,8 @@ describe('FsWorkspaceStore', () => {
   })
 
   it('并发写入多个产物不会互相覆盖 manifest', async () => {
-    const a = new FsWorkspaceStore(taktDir)
-    const b = new FsWorkspaceStore(taktDir)
+    const a = new FsWorkspaceStore(meshonalDir)
+    const b = new FsWorkspaceStore(meshonalDir)
     await a.createRequirement({ id: 'REQ-200', title: '并发多文件' })
     await Promise.all(
       Array.from({ length: 10 }, (_, i) =>
@@ -298,7 +298,7 @@ describe('FsWorkspaceStore', () => {
   })
 
   it('相对与绝对路径实例并发写入共享锁，dir 返回绝对路径', async () => {
-    const other = new FsWorkspaceStore(path.relative(process.cwd(), taktDir))
+    const other = new FsWorkspaceStore(path.relative(process.cwd(), meshonalDir))
     expect(path.isAbsolute(other.dir('REQ-001'))).toBe(true)
     const requirements = await Promise.all(Array.from({ length: 12 }, (_, i) =>
       (i % 2 ? store : other).createRequirement({ title: `r${i}` })))

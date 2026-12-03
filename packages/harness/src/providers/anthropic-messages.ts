@@ -7,7 +7,7 @@ type Block = Record<string, unknown>
 type Message = { role: 'user' | 'assistant'; content: Block[] }
 
 function resultToolName(req: ChatRequest): string {
-  let name = 'takt_structured_result'
+  let name = 'meshonal_structured_result'
   while (req.tools?.some(tool => tool.name === name)) name += '_'
   return name
 }

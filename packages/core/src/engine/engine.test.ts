@@ -40,7 +40,7 @@ class MemoryHarness implements HarnessAdapter {
 async function fixture(respond: ConstructorParameters<typeof MemoryHarness>[0] = () => {
   throw new Error('此场景不应调用 harness')
 }) {
-  const root = await mkdtemp(join(tmpdir(), 'takt-engine-basic-'))
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-engine-basic-'))
   roots.push(root)
   const stores = await initProject(root, { layout: 'legacy' })
   const requirement = await stores.workspaces.createRequirement({ title: '引擎基本验收' })
@@ -66,8 +66,8 @@ async function writeText(root: string, relative: string, content: string) {
 }
 
 function workspaceOf(req: HarnessRequest): string {
-  const workspace = req.env?.TAKT_WORKSPACE
-  if (!workspace) throw new Error('harness 缺少 TAKT_WORKSPACE')
+  const workspace = req.env?.MESHONAL_WORKSPACE
+  if (!workspace) throw new Error('harness 缺少 MESHONAL_WORKSPACE')
   return workspace
 }
 
@@ -101,7 +101,7 @@ describe('core-engine：简报六类基本验收', () => {
       agent({
         id: 'draft', title: '编写规格', role: 'dev', needs: ['prepare'],
         inputs: [{ path: ref.path }], outputs: [{ path: 'spec/spec.md', kind: 'spec' }],
-        writeScope: ['.takt/workspaces/**/spec/**'], prompt: '根据输入写 AC-1',
+        writeScope: ['.meshonal/workspaces/**/spec/**'], prompt: '根据输入写 AC-1',
         resultSchema: { type: 'object', required: ['written'], properties: { written: { type: 'boolean' } } },
       }),
       gate({
@@ -117,7 +117,7 @@ describe('core-engine：简报六类基本验收', () => {
     expect(state.status).toBe('succeeded')
     expect(Object.values(state.nodes).map((node) => node.status)).toEqual(['succeeded', 'succeeded', 'succeeded'])
     expect(harness.calls).toHaveLength(1)
-    expect(harness.calls[0]).toMatchObject({ cwd: root, env: { TAKT_RUN_ID: state.runId, TAKT_NODE: 'draft', TAKT_ROLE: 'dev' } })
+    expect(harness.calls[0]).toMatchObject({ cwd: root, env: { MESHONAL_RUN_ID: state.runId, MESHONAL_NODE: 'draft', MESHONAL_ROLE: 'dev' } })
 
     const reopened = await openProject(root)
     expect(await reopened.runs.get(state.runId)).toEqual(state)
@@ -221,9 +221,9 @@ describe('core-engine：简报六类基本验收', () => {
   it('loop + judge：首轮 product_bug 只修代码，第二轮无失败，未命中的路由 skipped', async () => {
     const verdict = { subject: 'TC-1', category: 'product_bug', confidence: 0.99, rationale: '返回值违反 AC-1', evidence: ['evidence/TC-1.txt'] }
     const { stores, requirementId, harness, deps } = await fixture((req) => {
-      if (req.env?.TAKT_ROLE === 'judge') return jsonResult({ verdicts: [verdict] })
-      if (req.env?.TAKT_NODE === 'cycle/fix-code') return { ok: true, finalText: '已修复产品代码' }
-      throw new Error(`不应运行的修复节点：${req.env?.TAKT_NODE}`)
+      if (req.env?.MESHONAL_ROLE === 'judge') return jsonResult({ verdicts: [verdict] })
+      if (req.env?.MESHONAL_NODE === 'cycle/fix-code') return { ok: true, finalText: '已修复产品代码' }
+      throw new Error(`不应运行的修复节点：${req.env?.MESHONAL_NODE}`)
     })
     const iterations: Array<number | undefined> = []
     const observed: Array<{ iteration: number | undefined; result: unknown }> = []
@@ -253,7 +253,7 @@ describe('core-engine：简报六类基本验收', () => {
       { iteration: 1, result: { verdicts: [verdict], routed: { 'fix-code': ['TC-1'] } } },
       { iteration: 2, result: { verdicts: [], routed: {} } },
     ])
-    expect(harness.calls.map((req) => req.env?.TAKT_NODE)).toEqual(['cycle/judge', 'cycle/fix-code'])
+    expect(harness.calls.map((req) => req.env?.MESHONAL_NODE)).toEqual(['cycle/judge', 'cycle/fix-code'])
     expect(state.nodes.cycle?.status).toBe('succeeded')
     expect(state.nodes['cycle/run']).toMatchObject({ iteration: 2, result: { failures: [] } })
     for (const id of ['fix-code', 'fix-script', 'fix-case']) expect(state.nodes[`cycle/${id}`]?.status).toBe('skipped')
@@ -390,7 +390,7 @@ describe('core-engine：简报六类基本验收', () => {
 
   it('真实 SDLC 模板：停 answer-clarify，回答后 resume 停 review-spec', async () => {
     const { root, stores, requirementId, harness, deps } = await fixture(async (req) => {
-      switch (req.env?.TAKT_NODE) {
+      switch (req.env?.MESHONAL_NODE) {
         case 'clarify':
           await writeText(workspaceOf(req), 'spec/clarify.md', '请确认 AC-1 的范围。')
           break
@@ -398,7 +398,7 @@ describe('core-engine：简报六类基本验收', () => {
           await writeText(workspaceOf(req), 'spec/spec.md', '# 规格\nAC-1: 输入有效需求后生成规格。')
           break
         default:
-          throw new Error(`人工评审前不应运行 ${req.env?.TAKT_NODE}`)
+          throw new Error(`人工评审前不应运行 ${req.env?.MESHONAL_NODE}`)
       }
       return { ok: true, finalText: '产物已写入' }
     })
@@ -410,7 +410,7 @@ describe('core-engine：简报六类基本验收', () => {
     expect(paused.nodes.clarify?.status).toBe('succeeded')
     expect(paused.nodes['answer-clarify']?.status).toBe('waiting_human')
     expect(paused.nodes.spec?.status).toBe('pending')
-    expect(harness.calls.map((req) => req.env?.TAKT_NODE)).toEqual(['clarify'])
+    expect(harness.calls.map((req) => req.env?.MESHONAL_NODE)).toEqual(['clarify'])
     const firstPending = await stores.attention.list({ pending: true })
     expect(firstPending).toHaveLength(1)
     expect(firstPending[0]).toMatchObject({ nodeId: 'answer-clarify', form: 'answer' })
@@ -423,7 +423,7 @@ describe('core-engine：简报六类基本验收', () => {
     expect(resumed.nodes['answer-clarify']).toMatchObject({ status: 'succeeded', result: { decision: 'answer', answer: '确认 AC-1 范围。' } })
     expect(resumed.nodes.spec?.status).toBe('succeeded')
     expect(resumed.nodes['review-spec']?.status).toBe('waiting_human')
-    expect(harness.calls.map((req) => req.env?.TAKT_NODE)).toEqual(['clarify', 'spec'])
+    expect(harness.calls.map((req) => req.env?.MESHONAL_NODE)).toEqual(['clarify', 'spec'])
     for (const node of sdlc.nodes.filter((node) => !['clarify', 'answer-clarify', 'spec', 'review-spec'].includes(node.id))) {
       expect(resumed.nodes[node.id]?.status, node.id).toBe('pending')
     }

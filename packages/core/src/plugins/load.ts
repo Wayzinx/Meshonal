@@ -3,13 +3,13 @@ import { isAbsolute, resolve, extname } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { promisify } from 'node:util'
 import { validateWorkflow } from './workflow.js'
-import type { HarnessAdapter, KnowledgeSource, TaktConfig, TaktPlugin, WorkflowDefinition } from '../types.js'
+import type { HarnessAdapter, KnowledgeSource, MeshonalConfig, MeshonalPlugin, WorkflowDefinition } from '../types.js'
 
 export type PluginImporter = (url: string) => Promise<{ default?: unknown }>
 export interface LoadedPlugins {
   names: string[]
   harnesses: Record<string, HarnessAdapter>
-  providers: NonNullable<TaktPlugin['providers']>
+  providers: NonNullable<MeshonalPlugin['providers']>
   knowledge: KnowledgeSource[]
   workflows: WorkflowDefinition[]
   roles: Record<string, string>
@@ -23,12 +23,12 @@ async function pluginURL(entry: string, projectDir: string): Promise<string> {
   const { stdout } = await execute(process.execPath, [
     '--experimental-import-meta-resolve', '--input-type=module', '--eval',
     'process.stdout.write(import.meta.resolve(process.argv[1], process.argv[2]))',
-    entry, pathToFileURL(resolve(projectDir, 'takt.config.json')).href,
+    entry, pathToFileURL(resolve(projectDir, 'meshonal.config.json')).href,
   ], { timeout: 10_000 })
   return stdout
 }
 
-export async function loadPlugins(config: TaktConfig, projectDir: string, importer?: PluginImporter): Promise<LoadedPlugins> {
+export async function loadPlugins(config: MeshonalConfig, projectDir: string, importer?: PluginImporter): Promise<LoadedPlugins> {
   const result: LoadedPlugins = {
     names: [], harnesses: Object.create(null), providers: Object.create(null), knowledge: [], workflows: [], roles: Object.create(null),
   }
@@ -45,8 +45,8 @@ export async function loadPlugins(config: TaktConfig, projectDir: string, import
       const url = await pluginURL(entry, projectDir)
       if (/\.[cm]?ts$/.test(extname(new URL(url).pathname)) && !importer) throw new Error('TypeScript 插件需要注入 importer')
       const module = await (importer ? importer(url) : import(url)) as { default?: unknown }
-      const plugin = module.default as TaktPlugin | undefined
-      if (!plugin || typeof plugin !== 'object') throw new Error('插件必须 default 导出 TaktPlugin')
+      const plugin = module.default as MeshonalPlugin | undefined
+      if (!plugin || typeof plugin !== 'object') throw new Error('插件必须 default 导出 MeshonalPlugin')
       if (plugin.apiVersion !== 1) throw new Error('插件 apiVersion 必须为 1')
       claim('plugin', plugin.name)
       result.names.push(plugin.name)

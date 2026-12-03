@@ -18,20 +18,20 @@ const testCase = JSON.stringify({ id: 'TC-1', input: '', expected: 'Hello, stran
 
 /** 用示例应用（src/greet.js + tests/run-cases.mjs）真实跑 quick-fix 模板；各角色都是 mock harness。 */
 async function fixture() {
-  const root = await mkdtemp(join(tmpdir(), 'takt-quick-fix-')); roots.push(root)
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-quick-fix-')); roots.push(root)
   const stores = await initProject(root)
   const app = join(root, 'app'); await mkdir(app)
   for (const name of ['src', 'tests', 'package.json']) await cp(new URL(name, example), join(app, name), { recursive: true })
   git(app, ['init', '-b', 'main']); git(app, ['add', '.']); git(app, ['-c', 'user.name=Test', '-c', 'user.email=test@localhost', 'commit', '-m', 'base'])
   stores.config.repos = [{ id: 'app', path: 'app', defaultBranch: 'main' }]
-  await writeFile(join(root, 'takt.config.json'), JSON.stringify(stores.config))
+  await writeFile(join(root, 'meshonal.config.json'), JSON.stringify(stores.config))
   const req = await stores.workspaces.createRequirement({ title: '空名字回退 stranger' })
   await stores.workspaces.writeArtifact({ ref: { workspace: req.id, path: 'inputs/prd.md' }, kind: 'input', author: { type: 'human', id: 'alice' },
     content: '空名字回退 stranger\n```diff\n--- a/src/greet.js\n+++ b/src/greet.js\n-  return `Hello, ${name}!`\n+  return `Hello, ${name || \'stranger\'}!`\n```', reason: '需求' })
   const calls: string[] = []
   const run = async (request: HarnessRequest): Promise<HarnessResult> => {
-    const node = request.env!.TAKT_NODE!, workspace = request.env!.TAKT_WORKSPACE!
-    calls.push(`${node}:${request.env!.TAKT_ROLE}`)
+    const node = request.env!.MESHONAL_NODE!, workspace = request.env!.MESHONAL_WORKSPACE!
+    calls.push(`${node}:${request.env!.MESHONAL_ROLE}`)
     if (node === 'spec') {
       await mkdir(join(workspace, 'spec'), { recursive: true }); await mkdir(join(workspace, 'cases'), { recursive: true })
       await writeFile(join(workspace, 'spec/quick.md'), spec); await writeFile(join(workspace, 'cases/TC-1.json'), testCase)
@@ -47,7 +47,7 @@ async function fixture() {
   }
   const profiles = Object.fromEntries(['pm', 'dev', 'reviewer', 'verifier'].map((role): [string, AgentProfile] =>
     [role, { role, title: role, description: '', instructions: '', skills: [], writeScope: ['**'], harness: { harness: 'mock' } }]))
-  const deps = { stores, profiles, knowledge: [], sandbox: createLocalSandboxProvider(), repos: createRepoManager({ projectDir: root, taktDir: stores.taktDir, repos: stores.config.repos }),
+  const deps = { stores, profiles, knowledge: [], sandbox: createLocalSandboxProvider(), repos: createRepoManager({ projectDir: root, meshonalDir: stores.meshonalDir, repos: stores.config.repos }),
     harnesses: { mock: { id: 'mock', displayName: 'mock', capabilities: { structuredOutput: true }, available: async () => ({ ok: true }), run } } }
   return { stores, req, deps, calls }
 }

@@ -9,6 +9,6 @@ export const HOST_SESSION_ENV = ['CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE
 export function childEnv(env?: Record<string, string>): NodeJS.ProcessEnv {
   const inherited = { ...process.env }
   for (const key of HOST_SESSION_ENV) delete inherited[key]
-  delete inherited.TAKT_IDENTITY_GATEWAY_TOKEN
+  delete inherited.MESHONAL_IDENTITY_GATEWAY_TOKEN
   return { ...inherited, ...env }
 }

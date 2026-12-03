@@ -1,5 +1,5 @@
 import { join } from 'node:path'
-import { collectSecrets, createRedactor, resolveSecret, sha256, type CatalogList, type CatalogModel, type HarnessAdapter, type TaktConfig } from '@meshonal/core'
+import { collectSecrets, createRedactor, resolveSecret, sha256, type CatalogList, type CatalogModel, type HarnessAdapter, type MeshonalConfig } from '@meshonal/core'
 import { providerConfig, PROVIDER_PRESETS } from '@meshonal/harness'
 import { ModelCache, modelDeadline } from './model-cache.js'
 import { createModelsDev, enrichModel, modelKey, modelKind, modelMetadata, modelObject, reasoningDefaults, unionEfforts, type ModelsDevData } from './model-metadata.js'
@@ -13,7 +13,7 @@ const validModels = (value: unknown): value is CatalogModel[] => Array.isArray(v
 })
 const validProvider = (value: unknown): value is Discovered => validModels(modelObject(value).models) && validModels(modelObject(value).embeddings)
 
-function manualModels(config: TaktConfig, providerId: string): Discovered {
+function manualModels(config: MeshonalConfig, providerId: string): Discovered {
   const result: Discovered = { models: [], embeddings: [] }
   for (const [alias, model] of Object.entries(config.models ?? {})) {
     if (model.provider !== providerId) continue
@@ -44,11 +44,11 @@ export class ModelCatalog {
   private readonly known = new Map<string, Pick<CatalogModel, 'efforts' | 'defaultEffort'>>()
   readonly metadata: ReturnType<typeof createModelsDev>
 
-  constructor(private readonly taktDir: string, private readonly fetcher: typeof fetch = fetch, private readonly now: () => number = Date.now) {
-    this.metadata = createModelsDev(taktDir, fetcher, now)
+  constructor(private readonly meshonalDir: string, private readonly fetcher: typeof fetch = fetch, private readonly now: () => number = Date.now) {
+    this.metadata = createModelsDev(meshonalDir, fetcher, now)
   }
 
-  fallback(config: TaktConfig, id: string, error?: string): ProviderModels {
+  fallback(config: MeshonalConfig, id: string, error?: string): ProviderModels {
     const provider = providerConfig(id, config.providers![id]!)
     const presetId = provider.preset ?? id
     const preset = Object.hasOwn(PROVIDER_PRESETS, presetId) ? PROVIDER_PRESETS[presetId as keyof typeof PROVIDER_PRESETS] : undefined
@@ -57,7 +57,7 @@ export class ModelCatalog {
     return { models: { models: mergeModels(models, manual.models), source: 'preset', ...(error ? { error } : {}) }, embeddings: manual.embeddings }
   }
 
-  async provider(config: TaktConfig, id: string, refresh = false): Promise<ProviderModels> {
+  async provider(config: MeshonalConfig, id: string, refresh = false): Promise<ProviderModels> {
     const provider = providerConfig(id, config.providers![id]!)
     const redact = createRedactor(collectSecrets(undefined, config.providers))
     const safe = <T>(value: T): T => JSON.parse(redact(JSON.stringify(value))) as T
@@ -65,7 +65,7 @@ export class ModelCatalog {
     if (provider.apiKeyEnv && !resolveSecret(provider.apiKeyEnv)) return safe(this.fallback(config, id, `缺少密钥 ${provider.apiKeyEnv}`))
     let cache = this.providers.get(id)
     if (!cache) {
-      cache = new ModelCache(join(this.taktDir, 'cache/models', `${encodeURIComponent(id)}.json`), validProvider, this.now)
+      cache = new ModelCache(join(this.meshonalDir, 'cache/models', `${encodeURIComponent(id)}.json`), validProvider, this.now)
       this.providers.set(id, cache)
     }
     const result = await cache.get(sha256(JSON.stringify([provider.baseURL, provider.protocol])), async previous => {
@@ -98,7 +98,7 @@ export class ModelCatalog {
       embeddings: mergeModels(value.embeddings, manual.embeddings) })
   }
 
-  enrich(config: TaktConfig, id: string, result: ProviderModels, data?: ModelsDevData): ProviderModels {
+  enrich(config: MeshonalConfig, id: string, result: ProviderModels, data?: ModelsDevData): ProviderModels {
     const provider = providerConfig(id, config.providers![id]!)
     const manual = manualModels(config, id)
     const enrich = (models: CatalogModel[], overrides: CatalogModel[]) => models.map(model => {
@@ -110,7 +110,7 @@ export class ModelCatalog {
     return { models: { ...result.models, models: enrich(result.models.models, manual.models) }, embeddings: enrich(result.embeddings, manual.embeddings) }
   }
 
-  async harness(config: TaktConfig, harness: HarnessAdapter, refresh = false): Promise<CatalogList> {
+  async harness(config: MeshonalConfig, harness: HarnessAdapter, refresh = false): Promise<CatalogList> {
     if (!harness.listModels) return { models: [], source: 'preset', error: '此 harness 未提供自带模型列表' }
     const override = config.harnessOverrides?.[harness.id]
     if (override?.disabled) return { models: [], source: 'preset', error: '本空间已停用' }
@@ -118,7 +118,7 @@ export class ModelCatalog {
     const redact = createRedactor(collectSecrets({ prompt: '', cwd: '', env: { ...custom?.env, ...override?.env } }, config.providers))
     let cache = this.harnesses.get(harness.id)
     if (!cache) {
-      cache = new ModelCache(join(this.taktDir, 'cache/harness-models', `${encodeURIComponent(harness.id)}.json`), (value): value is CatalogModel[] => validModels(value) && value.length > 0, this.now)
+      cache = new ModelCache(join(this.meshonalDir, 'cache/harness-models', `${encodeURIComponent(harness.id)}.json`), (value): value is CatalogModel[] => validModels(value) && value.length > 0, this.now)
       this.harnesses.set(harness.id, cache)
     }
     const result = await cache.get(sha256(JSON.stringify([harness.id, override?.command, override?.env, custom])), async () => {

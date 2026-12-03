@@ -17,7 +17,7 @@ afterEach(async () => {
 
 describe('docs/design/41 个人加密凭据库、三级连接网关、多层预算、Trigger Inbox 与空间移植', () => {
   it('AES-256-GCM 个人凭据库：跨空间/跨成员 AAD 防挪用、绝不回显明文', async () => {
-    const vaultRoot = await mkdtemp(join(tmpdir(), 'takt-vault-'))
+    const vaultRoot = await mkdtemp(join(tmpdir(), 'meshonal-vault-'))
     dirs.push(vaultRoot)
     const vault = new EncryptedMemberVault(vaultRoot)
     const view = await vault.setPat({
@@ -43,7 +43,7 @@ describe('docs/design/41 个人加密凭据库、三级连接网关、多层预�
   })
 
   it('凭据库首次并发初始化的各成员数据均可由新实例解密', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'takt-vault-race-'))
+    const dir = await mkdtemp(join(tmpdir(), 'meshonal-vault-race-'))
     dirs.push(dir)
     const credentials = Array.from({ length: 24 }, (_, i) => ({ spaceId: 'space', memberId: `member-${i}`, connectionId: 'forge', token: `fixture-${i}` }))
     await Promise.all(credentials.map(value => new EncryptedMemberVault(dir).setPat(value)))
@@ -53,7 +53,7 @@ describe('docs/design/41 个人加密凭据库、三级连接网关、多层预�
   })
 
   it('三级外部连接网关：角色资格、可撤销规则覆盖、personal_required Fail-Closed 不借用他人 Token', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'takt-gw-'))
+    const dir = await mkdtemp(join(tmpdir(), 'meshonal-gw-'))
     dirs.push(dir)
     const vault = new EncryptedMemberVault(join(dir, 'vault'))
     await vault.setPat({ spaceId: 'sp1', memberId: 'alice', connectionId: 'gh', token: 'ghp_alice_12345678901234567890', accountLabel: '@alice' })
@@ -68,20 +68,20 @@ describe('docs/design/41 个人加密凭据库、三级连接网关、多层预�
 
     // 1. 角色不符拒绝
     const deniedRole = await authorizeConnectionAction({
-      taktDir: dir, spaceId: 'sp1', connection: conn, responsibleUser: 'alice', role: 'dev', action: 'pr.read', vault,
+      meshonalDir: dir, spaceId: 'sp1', connection: conn, responsibleUser: 'alice', role: 'dev', action: 'pr.read', vault,
     })
     expect(deniedRole.decision).toBe('deny')
 
     // 2. 未绑定个人凭据的 bob 触发 personal_required -> Fail-Closed 绝不借用 alice
     const bobNoCred = await authorizeConnectionAction({
-      taktDir: dir, spaceId: 'sp1', connection: conn, responsibleUser: 'bob', role: 'steward', action: 'pr.read', vault,
+      meshonalDir: dir, spaceId: 'sp1', connection: conn, responsibleUser: 'bob', role: 'steward', action: 'pr.read', vault,
     })
     expect(bobNoCred.decision).toBe('deny')
     expect(bobNoCred.reason).toContain('Fail-Closed')
 
     // 3. alice 调 pr.merge 默认 ask -> 保存可撤销规则后变 allow -> 撤销后回到 ask
     const beforeRule = await authorizeConnectionAction({
-      taktDir: dir, spaceId: 'sp1', connection: conn, responsibleUser: 'alice', role: 'steward', action: 'pr.merge', vault,
+      meshonalDir: dir, spaceId: 'sp1', connection: conn, responsibleUser: 'alice', role: 'steward', action: 'pr.merge', vault,
     })
     expect(beforeRule.decision).toBe('ask')
     expect(beforeRule.credential?.token).toBe('ghp_alice_12345678901234567890')
@@ -90,22 +90,22 @@ describe('docs/design/41 个人加密凭据库、三级连接网关、多层预�
       spaceId: 'sp1', memberId: 'alice', role: 'steward', connectionId: 'gh', action: 'pr.merge', decision: 'allow',
     })
     const withRule = await authorizeConnectionAction({
-      taktDir: dir, spaceId: 'sp1', connection: conn, responsibleUser: 'alice', role: 'steward', action: 'pr.merge', vault,
+      meshonalDir: dir, spaceId: 'sp1', connection: conn, responsibleUser: 'alice', role: 'steward', action: 'pr.merge', vault,
     })
     expect(withRule.decision).toBe('allow')
     expect(withRule.matchedRuleId).toBe(rule.id)
 
     expect(await revokeActionRule(dir, rule.id, { spaceId: 'sp1', memberId: 'bob' })).toBeUndefined()
-    expect((await authorizeConnectionAction({ taktDir: dir, spaceId: 'sp1', connection: conn, responsibleUser: 'alice', role: 'steward', action: 'pr.merge', vault })).decision).toBe('allow')
+    expect((await authorizeConnectionAction({ meshonalDir: dir, spaceId: 'sp1', connection: conn, responsibleUser: 'alice', role: 'steward', action: 'pr.merge', vault })).decision).toBe('allow')
     await revokeActionRule(dir, rule.id, { spaceId: 'sp1', memberId: 'alice' })
     const afterRevoke = await authorizeConnectionAction({
-      taktDir: dir, spaceId: 'sp1', connection: conn, responsibleUser: 'alice', role: 'steward', action: 'pr.merge', vault,
+      meshonalDir: dir, spaceId: 'sp1', connection: conn, responsibleUser: 'alice', role: 'steward', action: 'pr.merge', vault,
     })
     expect(afterRevoke.decision).toBe('ask')
   })
 
   it('跨运行多层预算预留、硬停与结算释放', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'takt-budget-'))
+    const dir = await mkdtemp(join(tmpdir(), 'meshonal-budget-'))
     dirs.push(dir)
     const policies: ScopedBudgetPolicy[] = [
       { id: 'space-monthly', scope: { kind: 'space' }, period: 'monthly', maxCostUsd: 10, warnAtRatio: 0.8, hardStop: true },
@@ -128,7 +128,7 @@ describe('docs/design/41 个人加密凭据库、三级连接网关、多层预�
   })
 
   it('Trigger Inbox 分流、订阅直达绕过管家、超 700 字 Inline & Spill、目标谱系与原子认领锁', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'takt-inbox-'))
+    const root = await mkdtemp(join(tmpdir(), 'meshonal-inbox-'))
     dirs.push(root)
     await initProject(root, { name: 'inbox-space' })
     const stores = await openProject(root)
@@ -141,29 +141,29 @@ describe('docs/design/41 个人加密凭据库、三级连接网关、多层预�
     expect(ancestry).toContain('REQ-41')
 
     // 订阅 PR 线程直接路由给 worker，绕过管家
-    await subscribeThread(stores.taktDir, { threadKey: 'pr:42', targetKind: 'worker', targetId: 'mac-1', requirementId: req.id })
+    await subscribeThread(stores.meshonalDir, { threadKey: 'pr:42', targetKind: 'worker', targetId: 'mac-1', requirementId: req.id })
     const bigBody = 'A'.repeat(900)
     const first = await ingestTrigger(stores, { source: 'github', threadKey: 'pr:42', idempotencyKey: 'evt-1', text: bigBody })
     expect(first.duplicate).toBe(false)
     expect(first.bypassedSteward).toBe(true)
     expect(first.item.routedTo).toBe('worker:mac-1')
     expect(first.item.spillId).toBeTruthy()
-    expect(await readSpillPayload(stores.taktDir, first.item.spillId!)).toBe(bigBody)
+    expect(await readSpillPayload(stores.meshonalDir, first.item.spillId!)).toBe(bigBody)
 
     // 幂等重放不重复建条
     const dup = await ingestTrigger(stores, { source: 'github', threadKey: 'pr:42', idempotencyKey: 'evt-1', text: bigBody })
     expect(dup.duplicate).toBe(true)
 
     // 原子认领锁防并发双跑
-    const lease = await checkoutRequirementLease(stores.taktDir, req.id, 'goal-drive')
-    await expect(checkoutRequirementLease(stores.taktDir, req.id, 'cron-auto')).rejects.toThrow(CheckoutConflictError)
-    await releaseRequirementLease(stores.taktDir, req.id, lease.token)
-    await expect(checkoutRequirementLease(stores.taktDir, req.id, 'cron-auto')).resolves.toBeTruthy()
+    const lease = await checkoutRequirementLease(stores.meshonalDir, req.id, 'goal-drive')
+    await expect(checkoutRequirementLease(stores.meshonalDir, req.id, 'cron-auto')).rejects.toThrow(CheckoutConflictError)
+    await releaseRequirementLease(stores.meshonalDir, req.id, lease.token)
+    await expect(checkoutRequirementLease(stores.meshonalDir, req.id, 'cron-auto')).resolves.toBeTruthy()
   })
 
   it('空间整包导出导入：疑似明文密钥拦截、dry-run 冲突预览、导入后自动化默认暂停', async () => {
-    const src = await mkdtemp(join(tmpdir(), 'takt-exp-src-'))
-    const dst = await mkdtemp(join(tmpdir(), 'takt-exp-dst-'))
+    const src = await mkdtemp(join(tmpdir(), 'meshonal-exp-src-'))
+    const dst = await mkdtemp(join(tmpdir(), 'meshonal-exp-dst-'))
     dirs.push(src, dst)
     await initProject(src, { name: 'source-space' })
     await initProject(dst, { name: 'dest-space' })
@@ -182,8 +182,8 @@ describe('docs/design/41 个人加密凭据库、三级连接网关、多层预�
     await writeFile(join(src, 'flows', 'helpers.ts'), 'export const result = 42\n')
     stores.paths.workflows = join(src, 'flows')
     const pack = await exportSpacePack(stores)
-    expect(pack.contents['takt.config.template.json']).not.toContain('opaque-fixture')
-    expect(pack.contents['takt.config.template.json']).toContain('MY_PROXY_KEY')
+    expect(pack.contents['meshonal.config.template.json']).not.toContain('opaque-fixture')
+    expect(pack.contents['meshonal.config.template.json']).toContain('MY_PROXY_KEY')
     expect(pack.manifest.files.some((f) => f.path === 'agents/dev.md')).toBe(true)
     expect(pack.manifest.pausedOnImport).toContain('automation:nightly')
 
@@ -192,14 +192,14 @@ describe('docs/design/41 个人加密凭据库、三级连接网关、多层预�
     expect(dry.pausedAutomations).toContain('nightly')
 
     const damaged = structuredClone(pack)
-    damaged.contents['takt.config.template.json'] += '\n'
+    damaged.contents['meshonal.config.template.json'] += '\n'
     await expect(importSpacePack(dst, damaged, { dryRun: false, strategy: 'overwrite' })).rejects.toThrow(/清单不匹配/)
     await expect(readFile(join(dst, 'agents', 'dev.md'))).rejects.toMatchObject({ code: 'ENOENT' })
     const applied = await importSpacePack(dst, pack, { dryRun: false, strategy: 'overwrite' })
     expect(applied.applied).toBeGreaterThan(0)
     expect(await readFile(join(dst, 'skills', 'review', 'icon.png'))).toEqual(png)
     expect(await readFile(join(dst, 'workflows', 'helpers.ts'), 'utf8')).toContain('42')
-    const tpl = JSON.parse(await readFile(join(dst, 'takt.config.template.json'), 'utf8')) as { automations: Array<{ enabled: boolean }> }
+    const tpl = JSON.parse(await readFile(join(dst, 'meshonal.config.template.json'), 'utf8')) as { automations: Array<{ enabled: boolean }> }
     expect(tpl.automations[0]!.enabled).toBe(false)
 
     // 若文件含疑似明文 API Key，导出必须阻断

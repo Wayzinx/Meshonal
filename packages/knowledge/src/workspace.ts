@@ -2,17 +2,17 @@ import { join } from 'node:path'
 import type { KnowledgeSource } from '@meshonal/core'
 import { directoryEntries, markdownPages, rankMarkdown } from './markdown.js'
 
-export function createWorkspaceSource({ taktDir }: { taktDir: string }): KnowledgeSource {
+export function createWorkspaceSource({ meshonalDir }: { meshonalDir: string }): KnowledgeSource {
   return {
     id: 'workspace',
     kind: 'workspace',
     intents: ['business', 'history'],
     describe: () =>
-      `过往需求：${taktDir}/workspaces；检索 spec、decisions、reports 中的 Markdown。`,
+      `过往需求：${meshonalDir}/workspaces；检索 spec、decisions、reports 中的 Markdown。`,
     query: async (query2) => {
-      const roots = await directoryEntries(taktDir)
+      const roots = await directoryEntries(meshonalDir)
       if (!roots.some((entry) => entry.name === 'workspaces' && !entry.isSymbolicLink())) return []
-      const root = join(taktDir, 'workspaces')
+      const root = join(meshonalDir, 'workspaces')
       const pages = []
       for (const requirement of await directoryEntries(root)) {
         if (!requirement.isDirectory()) continue

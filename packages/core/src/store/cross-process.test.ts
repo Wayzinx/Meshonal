@@ -13,11 +13,11 @@ import { markArtifactEdited } from './artifact-edits.js'
 
 const roots: string[] = []
 afterEach(async () => { await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true }))) })
-async function temp() { const root = await mkdtemp(path.join(tmpdir(), 'takt-cross-')); roots.push(root); return root }
+async function temp() { const root = await mkdtemp(path.join(tmpdir(), 'meshonal-cross-')); roots.push(root); return root }
 const execute = (script: string, ...args: string[]) => promisify(execFile)(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', script, ...args])
 
 it('两个独立进程同时回答只有一个成功，answeredBy 保留获胜者', async () => {
-  const dir = path.join(await temp(), '.takt')
+  const dir = path.join(await temp(), '.meshonal')
   const store = new FsAttentionStore(dir)
   await store.create({ requestId: 'q', runId: 'r', nodeId: 'n', requirementId: 'REQ-1', ask: '?', form: 'approve' })
   const script = `import { FsAttentionStore } from ${JSON.stringify(new URL('./fs-attention.ts', import.meta.url).href)};
@@ -33,13 +33,13 @@ it('两个独立进程同时回答只有一个成功，answeredBy 保留获胜�
 
 it('多个独立进程追加日志仍保持 seq 连续和整链有效', async () => {
   const root = await temp()
-  const dir = path.join(root, '.takt')
+  const dir = path.join(root, '.meshonal')
   const alias = path.join(await temp(), 'alias')
   await symlink(root, alias, 'dir')
   const script = `import { FsEventStore } from ${JSON.stringify(new URL('./fs-events.ts', import.meta.url).href)};
     const store = new FsEventStore(process.argv[1]);
     for(let i=0;i<12;i++) await store.append('r', { type:'log', actor:{type:'system',id:'child'}, data:{level:'info',message:String(i)} });`
-  await Promise.all([execute(script, dir), execute(script, path.join(alias, '.takt')), execute(script, dir)])
+  await Promise.all([execute(script, dir), execute(script, path.join(alias, '.meshonal')), execute(script, dir)])
   const store = new FsEventStore(dir)
   expect((await store.read('r')).map((e) => e.seq)).toEqual(Array.from({ length: 36 }, (_, i) => i + 1))
   expect(await store.verify('r')).toEqual({ ok: true })
@@ -69,7 +69,7 @@ it('子进程持有的旧快照不能覆盖人工修改；新尝试消费新版�
     await new Promise(resolve => process.stdin.once('data', resolve));
     state.status='succeeded'; state.nodes.reader.status='succeeded'; state.nodes.reader.result='old';
     await store.save(state); console.log('saved');`
-  const child = spawn(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', script, stores.taktDir], { stdio: ['pipe', 'pipe', 'pipe'] })
+  const child = spawn(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', script, stores.meshonalDir], { stdio: ['pipe', 'pipe', 'pipe'] })
   let stderr = ''
   child.stderr.on('data', (chunk) => { stderr += String(chunk) })
   const exited = new Promise<void>((resolve, reject) => {
@@ -86,7 +86,7 @@ it('子进程持有的旧快照不能覆盖人工修改；新尝试消费新版�
     expect(await markArtifactEdited(stores, updated, author, 'edit')).toEqual([{ runId: 'r', nodeId: 'reader' }, { runId: 'r', nodeId: 'after' }])
     child.stdin.end('continue')
     await exited
-    const fresh = new FsRunStore(stores.taktDir)
+    const fresh = new FsRunStore(stores.meshonalDir)
     const readback = (await fresh.get('r'))!
     expect(readback.nodes.reader!.status).toBe('stale')
     expect(readback.nodes.after!.status).toBe('stale')

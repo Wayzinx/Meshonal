@@ -11,8 +11,8 @@ import { setLocalSecret } from './index.js'
 const dirs: string[] = []
 afterEach(async () => { vi.unstubAllEnvs(); await Promise.all(dirs.splice(0).map(dir => rm(dir, { recursive: true, force: true }))) })
 it('普通节点与只读回放只注入所选 provider 密钥，不污染进程环境', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'takt-secret-injection-')); dirs.push(dir)
-  vi.stubEnv('TAKT_SECRETS_FILE', join(dir, 'private/secrets.json'))
+  const dir = await mkdtemp(join(tmpdir(), 'meshonal-secret-injection-')); dirs.push(dir)
+  vi.stubEnv('MESHONAL_SECRETS_FILE', join(dir, 'private/secrets.json'))
   vi.stubEnv('SELECTED_KEY', '')
   await setLocalSecret('SELECTED_KEY', 'synthetic-selected-key')
   await setLocalSecret('UNRELATED_KEY', 'synthetic-unrelated-key')

@@ -39,7 +39,7 @@ export async function workerDirectories(project: string) {
   if (process.platform !== 'darwin' && process.platform !== 'linux') throw new Error('Team Worker 目前仅支持 macOS / Linux')
   const cwd = await realpath(project)
   const home = await realpath(homedir())
-  const operatorConfig = process.env.TAKT_WORKER_CODEX_HOME
+  const operatorConfig = process.env.MESHONAL_WORKER_CODEX_HOME
   const configured = operatorConfig || process.env.CODEX_HOME || join(home, '.codex')
   if (!isAbsolute(configured)) throw new Error('CODEX_HOME 必须是绝对路径')
   const codexHome = await realpath(configured).catch((error: NodeJS.ErrnoException) => {

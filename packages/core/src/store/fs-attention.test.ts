@@ -17,13 +17,13 @@ const item = (requestId: string, fill: Partial<Omit<Parameters<FsAttentionStore[
 
 describe('FsAttentionStore', () => {
   let root: string
-  let taktDir: string
+  let meshonalDir: string
   let store: FsAttentionStore
 
   beforeEach(async () => {
-    root = await mkdtemp(path.join(tmpdir(), 'takt-store-at-'))
-    taktDir = path.join(root, '.takt')
-    store = new FsAttentionStore(taktDir)
+    root = await mkdtemp(path.join(tmpdir(), 'meshonal-store-at-'))
+    meshonalDir = path.join(root, '.meshonal')
+    store = new FsAttentionStore(meshonalDir)
   })
 
   afterEach(async () => {
@@ -56,13 +56,13 @@ describe('FsAttentionStore', () => {
     const before = (await store.list())[0]!
     expect(before).toMatchObject({ decision: 'reject', answeredBy: { type: 'human', id: 'u1' }, answeredAt: answered.answeredAt })
     await expect(store.answer('req-1', { decision: 'approve', by: { type: 'human', id: 'u2' } })).rejects.toBeInstanceOf(AttentionAlreadyAnsweredError)
-    const reread = await new FsAttentionStore(taktDir).list()
+    const reread = await new FsAttentionStore(meshonalDir).list()
     expect(reread).toHaveLength(1)
     expect(reread[0]).toEqual(before)
   })
 
   it('另一个实例能立刻看到写入并回答', async () => {
-    const other = new FsAttentionStore(taktDir)
+    const other = new FsAttentionStore(meshonalDir)
     await store.create(item('req-9', { ask: '跨实例' }))
     expect((await other.list({ pending: true })).map((i) => i.ask)).toEqual(['跨实例'])
     await other.answer('req-9', { decision: 'approve', by: { type: 'human', id: 'u2' } })
@@ -74,8 +74,8 @@ describe('FsAttentionStore', () => {
     await store.create(item(requestId, { nodeId: 'planner/item/ask' }))
     const by = { type: 'human', id: 'reviewer' } as const
     await store.answer(requestId, { answer: '继续', by })
-    expect((await new FsAttentionStore(taktDir).list())[0]?.answer).toBe('继续')
-    const records = (await readFile(path.join(taktDir, 'attention.jsonl'), 'utf8')).trim().split('\n').map((line) => JSON.parse(line))
+    expect((await new FsAttentionStore(meshonalDir).list())[0]?.answer).toBe('继续')
+    const records = (await readFile(path.join(meshonalDir, 'attention.jsonl'), 'utf8')).trim().split('\n').map((line) => JSON.parse(line))
     expect(records).toHaveLength(2)
     expect(records[1].answeredBy).toEqual(by)
     expect(records[1]).not.toHaveProperty('by')

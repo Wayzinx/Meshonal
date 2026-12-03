@@ -17,7 +17,7 @@ const roots: string[] = []
 afterEach(async () => { await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true }))) })
 const person = { type: 'human' as const, id: 'tester' }
 async function fixture(requirementId = 'REQ-001') {
-  const root = await mkdtemp(join(tmpdir(), 'takt-eval-test-')); roots.push(root)
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-eval-test-')); roots.push(root)
   const stores = await initProject(root)
   const requirement = await stores.workspaces.createRequirement({ id: requirementId, title: '交付功能' })
   const profiles: Record<string, AgentProfile> = Object.fromEntries(['pm', 'qa', 'case-author', 'dev', 'auditor', 'evaluator'].map((role) => [role, {
@@ -28,7 +28,7 @@ async function fixture(requirementId = 'REQ-001') {
   const harness: HarnessAdapter = { id: 'mock', displayName: 'fixture', capabilities: { structuredOutput: true, usage: true }, available: async () => ({ ok: true }),
     async run(request) {
       requests.push(request)
-      const role = request.env?.TAKT_ROLE
+      const role = request.env?.MESHONAL_ROLE
       const finish = (structured: unknown) => ({ ok: true, finalText: JSON.stringify(structured), structured, usage: { inputTokens: 10, outputTokens: 5 } })
       if (role === 'auditor') {
         expect(request.sessionId).toBeUndefined(); expect(request.tools?.writeScope).toEqual([])
@@ -44,13 +44,13 @@ async function fixture(requirementId = 'REQ-001') {
         const pass = payload.outputs.some((output) => output.content.includes('GOOD'))
         return finish({ checks: payload.criteria.map((criterion, index) => ({ id: `c${index + 1}`, criterion, pass, evidence: badEvidence ? '' : '检查冻结输出中的 AC-2 实现' })), score: pass ? 95 : 20, reason: pass ? '覆盖完整' : 'AC-2 缺失', rubric: { score: pass ? 95 : 20, reason: 'rubric' }, reference: { score: pass ? 90 : 20, reason: '参考答案' } })
       }
-      const node = request.env?.TAKT_NODE
+      const node = request.env?.MESHONAL_NODE
       let path: string, content: string
       if (node === 'prd') { path = 'spec/prd.md'; content = 'AC-1 正常路径\nAC-2 异常路径' }
       else if (node === 'test-plan') { path = 'design/tests.md'; content = 'AC-1 正常路径计划' }
       else if (node === 'cases') { path = 'cases/TC-1.json'; content = JSON.stringify({ id: 'TC-1', covers: ['AC-1'] }) }
       else { path = 'code/change.md'; content = request.model === 'improved-model' ? 'GOOD AC-1 AC-2' : 'BAD AC-1 AC-2 未实现' }
-      const file = join(request.env!.TAKT_WORKSPACE!, path)
+      const file = join(request.env!.MESHONAL_WORKSPACE!, path)
       await mkdir(dirname(file), { recursive: true }); await writeFile(file, content)
       return finish({ summary: content })
     },

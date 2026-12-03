@@ -6,9 +6,9 @@ import { isEnoent, readJsonFile } from '../store/fs-utils.js'
 
 type ApplyingProposal = Proposal & { applying?: boolean; applyingAt?: string }
 
-/** 管家提案可能落在单空间（.takt/steward）或空间根目录（.steward）两种位置。 */
+/** 管家提案可能落在单空间（.meshonal/steward）或空间根目录（.steward）两种位置。 */
 async function proposalRoots(stores: ProjectStores): Promise<string[]> {
-  return [...new Set([join(stores.taktDir, 'steward'), join(dirname(stores.projectDir), '.steward')])]
+  return [...new Set([join(stores.meshonalDir, 'steward'), join(dirname(stores.projectDir), '.steward')])]
 }
 
 /** 与 server/src/space.ts 同一口径：没写 space.id 的老空间按目录名（去掉归档时间戳）。 */

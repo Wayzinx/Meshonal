@@ -13,7 +13,7 @@ const script = fileURLToPath(new URL('../testing/fake-acp-agent.mjs', import.met
 const dirs: string[] = []
 afterEach(async () => { await Promise.all(dirs.splice(0).map(dir => rm(dir, { recursive: true, force: true }))) })
 async function fixture(scenario: Record<string, unknown> = {}, permissions?: 'allow' | 'reject') {
-  const dir = await mkdtemp(join(tmpdir(), 'takt-acp-')); dirs.push(dir)
+  const dir = await mkdtemp(join(tmpdir(), 'meshonal-acp-')); dirs.push(dir)
   const cwd = join(dir, 'work'); await mkdir(cwd)
   const workspace = join(dir, 'workspace'); await mkdir(workspace)
   const trace = join(dir, 'trace.jsonl'), pid = join(dir, 'pid')
@@ -131,7 +131,7 @@ it('listModels 在临时目录建空会话读模型和思考档，声明了 clos
   expect(await f.harness.listModels!()).toEqual([{ id: 'new', label: 'New', reasoning: true, efforts: ['high'], origin: 'harness' }])
   const calls = await f.messages()
   expect(calls.map(call => call.method)).toEqual(['initialize', 'session/new', 'session/close'])
-  expect(calls[1].params.cwd).toContain('takt-acp-models-')
+  expect(calls[1].params.cwd).toContain('meshonal-acp-models-')
   await expect(readFile(calls[1].params.cwd)).rejects.toThrow()
   expect(() => process.kill(Number(readFileSync(f.pid)), 0)).toThrow()
   expect(f.harness.capabilities).toMatchObject({ modelOverride: true, effortOverride: true })
@@ -165,7 +165,7 @@ it('文件读写、公共存放区、路径穿越与符号链接及硬链接逃�
     { method: 'fs/read_text_file', params: { path: inside, sessionId: 'wrong' } },
     { method: 'terminal/create', params: { command: 'ls' } },
   ]
-  const result = await f.run({ env: { TAKT_WORKSPACE: f.workspace, FAKE_ACP_SCENARIO: JSON.stringify({ requests }) } })
+  const result = await f.run({ env: { MESHONAL_WORKSPACE: f.workspace, FAKE_ACP_SCENARIO: JSON.stringify({ requests }) } })
   expect(result.ok).toBe(true)
   const replies = JSON.parse(result.finalText)
   expect(replies[0].result.content).toBe('two'); expect(replies[1].result).toEqual({})
@@ -260,16 +260,16 @@ it('没有 allow_once 时不能误选 allow_always；无路径与错误会话的
 })
 
 it('claude 预设能改接 anthropic 协议的 API：地址、令牌、模型走环境变量，started 报实际模型；其他预设明确拒绝', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'takt-acp-')); dirs.push(dir)
+  const dir = await mkdtemp(join(tmpdir(), 'meshonal-acp-')); dirs.push(dir)
   const echoEnv = ['ANTHROPIC_BASE_URL', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_MODEL', 'CLAUDE_CODE_OAUTH_TOKEN']
   const configOptions = [{ id: 'model', category: 'model', type: 'select', currentValue: 'opus', options: [{ value: 'opus' }] }]
   const create = (preset: string) => createAcpHarness({ id: preset, kind: 'acp', preset, command: [process.execPath, script],
     env: { FAKE_ACP_SCENARIO: JSON.stringify({ echoEnv, configOptions }), FAKE_ACP_TRACE: join(dir, `${preset}.jsonl`) } }, { projectDir: dir, handshakeTimeoutMs: 1000 })
-  const provider = { id: 'ds', protocol: 'anthropic-messages', baseURL: 'https://ds.invalid/anthropic', apiKeyEnv: 'TAKT_ACP_DS_KEY' }
+  const provider = { id: 'ds', protocol: 'anthropic-messages', baseURL: 'https://ds.invalid/anthropic', apiKeyEnv: 'MESHONAL_ACP_DS_KEY' }
   const claude = create('claude')
   expect(claude.capabilities).toMatchObject({ customProvider: true, providerProtocols: ['anthropic-messages'] })
   const events: HarnessEvent[] = []
-  const result = await claude.run({ prompt: 'x', cwd: dir, timeoutMs: 2000, model: 'ds-flash', provider, env: { TAKT_ACP_DS_KEY: 'fake-ds-key-123' } }, e => events.push(e))
+  const result = await claude.run({ prompt: 'x', cwd: dir, timeoutMs: 2000, model: 'ds-flash', provider, env: { MESHONAL_ACP_DS_KEY: 'fake-ds-key-123' } }, e => events.push(e))
   expect(result.ok).toBe(true)
   expect(result.finalText).not.toContain('fake-ds-key-123')
   expect(JSON.parse(result.finalText)).toMatchObject({ ANTHROPIC_BASE_URL: 'https://ds.invalid/anthropic', ANTHROPIC_MODEL: 'ds-flash', CLAUDE_CODE_OAUTH_TOKEN: '' })
@@ -277,7 +277,7 @@ it('claude 预设能改接 anthropic 协议的 API：地址、令牌、模型走
   const sent = (await readFile(join(dir, 'claude.jsonl'), 'utf8')).trim().split('\n').map(line => JSON.parse(line))
   expect(sent.some(m => m.method === 'session/set_config_option')).toBe(false)
   expect(sent.find(m => m.method === 'session/new')?.params._meta).toEqual({ claudeCode: { options: { settingSources: ['project', 'local'] } } })
-  expect(await claude.run({ prompt: 'x', cwd: dir, timeoutMs: 2000, model: 'ds-flash', provider }, () => {})).toMatchObject({ ok: false, error: expect.stringContaining('TAKT_ACP_DS_KEY') })
+  expect(await claude.run({ prompt: 'x', cwd: dir, timeoutMs: 2000, model: 'ds-flash', provider }, () => {})).toMatchObject({ ok: false, error: expect.stringContaining('MESHONAL_ACP_DS_KEY') })
 
   const gemini = create('gemini')
   expect(gemini.capabilities.customProvider).toBe(false)
@@ -285,22 +285,22 @@ it('claude 预设能改接 anthropic 协议的 API：地址、令牌、模型走
 })
 
 it('引擎给的本机沙箱照常运行并带上沙箱环境变量；真隔离沙箱明确拒绝', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'takt-acp-')); dirs.push(dir)
+  const dir = await mkdtemp(join(tmpdir(), 'meshonal-acp-')); dirs.push(dir)
   const harness = createAcpHarness({ id: 'acp', kind: 'acp', command: [process.execPath, script],
-    env: { FAKE_ACP_SCENARIO: JSON.stringify({ echoEnv: ['TAKT_NODE'] }) } }, { projectDir: dir, handshakeTimeoutMs: 1000 })
-  const sandbox = (provider: string) => ({ id: 's', provider, spec: { env: { TAKT_NODE: 'clarify' } } }) as unknown as HarnessRequest['sandbox']
+    env: { FAKE_ACP_SCENARIO: JSON.stringify({ echoEnv: ['MESHONAL_NODE'] }) } }, { projectDir: dir, handshakeTimeoutMs: 1000 })
+  const sandbox = (provider: string) => ({ id: 's', provider, spec: { env: { MESHONAL_NODE: 'clarify' } } }) as unknown as HarnessRequest['sandbox']
   const ok = await harness.run({ prompt: 'x', cwd: dir, timeoutMs: 2000, sandbox: sandbox('local') }, () => {})
   expect(ok.ok).toBe(true)
-  expect(JSON.parse(ok.finalText)).toEqual({ TAKT_NODE: 'clarify' })
+  expect(JSON.parse(ok.finalText)).toEqual({ MESHONAL_NODE: 'clarify' })
   expect(await harness.run({ prompt: 'x', cwd: dir, timeoutMs: 2000, sandbox: sandbox('bwrap') }, () => {})).toMatchObject({ ok: false, error: expect.stringContaining('bwrap 沙箱') })
 })
 
 it('Claude ACP 的桥地址、NO_PROXY 与令牌进入子进程，回显与事件脱敏', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'takt-acp-bridge-')); dirs.push(dir)
+  const dir = await mkdtemp(join(tmpdir(), 'meshonal-acp-bridge-')); dirs.push(dir)
   const echoEnv = ['ANTHROPIC_BASE_URL', 'ANTHROPIC_AUTH_TOKEN', 'NO_PROXY', 'no_proxy']
   const harness = createAcpHarness({ id: 'claude-acp', kind: 'acp', preset: 'claude', command: [process.execPath, script], env: { FAKE_ACP_SCENARIO: JSON.stringify({ echoEnv }) } }, { projectDir: dir, handshakeTimeoutMs: 1000 })
   const events: HarnessEvent[] = []
-  const result = await harness.run({ prompt: 'OK', cwd: dir, timeoutMs: 2000, provider: { id: 'chat', protocol: 'anthropic-messages', baseURL: 'http://127.0.0.1:12345/r/route', apiKeyEnv: 'TAKT_BRIDGE_TOKEN' }, env: { TAKT_BRIDGE_TOKEN: 'synthetic-bridge-acp-token', NO_PROXY: 'old,127.0.0.1,localhost', no_proxy: '127.0.0.1,localhost' } }, event => events.push(event))
+  const result = await harness.run({ prompt: 'OK', cwd: dir, timeoutMs: 2000, provider: { id: 'chat', protocol: 'anthropic-messages', baseURL: 'http://127.0.0.1:12345/r/route', apiKeyEnv: 'MESHONAL_BRIDGE_TOKEN' }, env: { MESHONAL_BRIDGE_TOKEN: 'synthetic-bridge-acp-token', NO_PROXY: 'old,127.0.0.1,localhost', no_proxy: '127.0.0.1,localhost' } }, event => events.push(event))
   expect(result.ok).toBe(true)
   expect(JSON.parse(result.finalText)).toEqual({ ANTHROPIC_BASE_URL: 'http://127.0.0.1:12345/r/route', ANTHROPIC_AUTH_TOKEN: '[REDACTED]', NO_PROXY: 'old,127.0.0.1,localhost', no_proxy: '127.0.0.1,localhost' })
   expect(JSON.stringify(events)).not.toContain('synthetic-bridge-acp-token')

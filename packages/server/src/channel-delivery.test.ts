@@ -15,7 +15,7 @@ it.each(['feishu', 'slack', 'webhook'] as const)('%s 请求体与签名不发真
   if (kind === 'slack') expect(body).toEqual({ text: '进展' })
   if (kind === 'webhook') {
     expect(body).toEqual(message)
-    expect(init.headers).toMatchObject({ 'X-Takt-Signature': `sha256=${createHmac('sha256', 'fixture-signing').update(init.body as string).digest('hex')}` })
+    expect(init.headers).toMatchObject({ 'X-Meshonal-Signature': `sha256=${createHmac('sha256', 'fixture-signing').update(init.body as string).digest('hex')}` })
   }
 })
 it('失败仅重试一次，HTTP 错误与飞书业务错误脱敏', async () => {

@@ -14,7 +14,7 @@ export async function integrate(ctx: NodeContext): Promise<NodeResult> {
   const stores = await openProject(ctx.projectDir)
   const state = (await stores.runs.get(ctx.runId))!
   const primary = String(ctx.args.repo ?? 'app')
-  const manager = createRepoManager({ projectDir: stores.projectDir, taktDir: stores.taktDir, repos: stores.config.repos ?? [] })
+  const manager = createRepoManager({ projectDir: stores.projectDir, meshonalDir: stores.meshonalDir, repos: stores.config.repos ?? [] })
   const previous = ctx.resultOf('integration') as IntegrationResult | undefined
   const sources = Object.values(state.nodes).filter((node) => node.worktree && node.status === 'succeeded')
   const repos = [...new Set([primary, ...sources.map((node) => node.worktree!.repo)])]
@@ -24,7 +24,7 @@ export async function integrate(ctx: NodeContext): Promise<NodeResult> {
     const existing = previous?.repositories?.[repo] ?? (repo === primary ? previous : undefined)
     const tree = existing?.path ? { path: existing.path, branch: existing.branch }
       : await manager.createWorktree({ repoId: repo, runId: ctx.runId, nodeId: repo === primary ? 'integration' : `integration-${repo}` })
-    const branch = `takt/${ctx.runId}/integration`
+    const branch = `meshonal/${ctx.runId}/integration`
     // 每个仓库拥有独立的分支命名空间；工作树目录仍须在空间内唯一。
     if (tree.branch !== branch) await git(tree.path, ['branch', '-m', branch], ctx.signal)
     const result: IntegrationTree = { path: tree.path, branch, merged: [], conflicts: [] }
@@ -71,7 +71,7 @@ export async function integrate(ctx: NodeContext): Promise<NodeResult> {
 export async function mergeToDefault(ctx: NodeContext): Promise<NodeResult> {
   const stores = await openProject(ctx.projectDir)
   const state = (await stores.runs.get(ctx.runId))!
-  const branch = `takt/${ctx.runId}/integration`
+  const branch = `meshonal/${ctx.runId}/integration`
   // 集成可能跑过几次（集成、集成修复）：取最后结束的那次结果
   const latest = Object.values(state.nodes)
     .filter((node) => (node.result as IntegrationResult | undefined)?.branch === branch && (node.result as IntegrationResult).repositories)
@@ -86,7 +86,7 @@ export async function mergeToDefault(ctx: NodeContext): Promise<NodeResult> {
     if (await git(dir, ['merge-base', '--is-ancestor', tree.branch, into], ctx.signal).then(() => true, () => false)) continue
     const files = (await git(dir, ['diff', '--name-only', `${into}...${tree.branch}`], ctx.signal)).split('\n').filter(Boolean)
     const checkedOut = (await git(dir, ['rev-parse', '--abbrev-ref', 'HEAD'], ctx.signal)) === into
-    const target = checkedOut ? dir : join(stores.taktDir, 'worktrees', ctx.runId, `merge-${repo}`)
+    const target = checkedOut ? dir : join(stores.meshonalDir, 'worktrees', ctx.runId, `merge-${repo}`)
     const prefix = relative(stores.projectDir, dir)
     const watched = !prefix.startsWith('..') && !isAbsolute(prefix)
     const merge = async () => {

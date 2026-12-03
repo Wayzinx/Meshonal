@@ -6,7 +6,7 @@ import { createLessonStore } from './store.js'
 import type { Lesson } from '../types.js'
 
 let dir: string
-beforeEach(async () => { dir = await mkdtemp(join(tmpdir(), 'takt-lessons-store-')) })
+beforeEach(async () => { dir = await mkdtemp(join(tmpdir(), 'meshonal-lessons-store-')) })
 afterEach(async () => { await rm(dir, { recursive: true, force: true }) })
 const by = { type: 'human', id: 'owner' } as const
 const input: Omit<Lesson, 'createdAt' | 'updatedAt'> = { id: 'lesson-one', title: '空值检查', body: '先检查输入。\n保留原有验证。', trigger: { roles: ['dev'], paths: ['src/**'], signatures: ['null'], categories: ['product_bug'] }, status: 'tentative', source: { kind: 'human' }, stats: { recalled: 0, helped: 0, hurt: 0 } }

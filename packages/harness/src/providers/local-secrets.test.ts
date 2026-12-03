@@ -10,8 +10,8 @@ import { collectSecrets, createRedactor } from '../redact.js'
 const dirs: string[] = []
 afterEach(async () => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); await Promise.all(dirs.splice(0).map(dir => rm(dir, { recursive: true, force: true }))) })
 async function setup() {
-  const dir = await mkdtemp(join(tmpdir(), 'takt-provider-secret-')); dirs.push(dir)
-  vi.stubEnv('TAKT_SECRETS_FILE', join(dir, 'secrets.json'))
+  const dir = await mkdtemp(join(tmpdir(), 'meshonal-provider-secret-')); dirs.push(dir)
+  vi.stubEnv('MESHONAL_SECRETS_FILE', join(dir, 'secrets.json'))
   vi.stubEnv('LOCAL_UNIT_KEY', '')
   await setLocalSecret('LOCAL_UNIT_KEY', 'synthetic-local-provider-secret')
   return { protocol: 'openai-chat' as const, baseURL: 'http://localhost.invalid/v1', apiKeyEnv: 'LOCAL_UNIT_KEY' }

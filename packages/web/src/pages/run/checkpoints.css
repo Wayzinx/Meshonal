@@ -499,7 +499,7 @@
     animation: cp-row-in 200ms var(--ease-out-soft) both;
   }
   .cp-live {
-    animation: cp-breathe var(--takt) var(--ease-in-out) infinite;
+    animation: cp-breathe var(--beat) var(--ease-in-out) infinite;
   }
 }
 @keyframes cp-row-in {

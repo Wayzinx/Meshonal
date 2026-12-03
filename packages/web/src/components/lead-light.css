@@ -42,7 +42,7 @@
 /* working：一拍一跳，与全站运行中状态点同拍 */
 .lead-light[data-state='working'] .lead-light-dot {
   background: var(--st-running);
-  animation: takt-beat var(--takt) var(--ease) infinite;
+  animation: meshonal-beat var(--beat) var(--ease) infinite;
 }
 .lead-light[data-state='working'] .lead-light-label {
   color: var(--st-running);
@@ -50,7 +50,7 @@
 /* waiting：琥珀慢闪，两拍一次 */
 .lead-light[data-state='waiting'] .lead-light-dot {
   background: var(--st-waiting);
-  animation: lead-blink calc(var(--takt) * 2) var(--ease-in-out) infinite;
+  animation: lead-blink calc(var(--beat) * 2) var(--ease-in-out) infinite;
 }
 .lead-light[data-state='waiting'] .lead-light-label {
   color: var(--st-waiting);
@@ -67,7 +67,7 @@
 /* idle：暗色缓慢呼吸，四拍一次，幅度很小 */
 .lead-light[data-state='idle'] .lead-light-dot {
   background: var(--text-3);
-  animation: lead-breathe calc(var(--takt) * 4) var(--ease-in-out) infinite;
+  animation: lead-breathe calc(var(--beat) * 4) var(--ease-in-out) infinite;
 }
 @keyframes lead-breathe {
   0%,
@@ -81,7 +81,7 @@
 /* thinking：节拍橙一道窄光扫过圆点；文字用共享 .shimmer-text */
 .lead-light[data-state='thinking'] .lead-light-dot {
   background: linear-gradient(100deg, var(--text-3) 35%, var(--accent-text) 50%, var(--text-3) 65%) 0 0 / 300% 100%;
-  animation: shimmer-text var(--takt) linear infinite;
+  animation: shimmer-text var(--beat) linear infinite;
 }
 /* failed：最近一回合失败，红色实心点 + 文字，不脉动 */
 .lead-light[data-state='failed'] .lead-light-dot {

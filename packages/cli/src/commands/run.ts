@@ -35,7 +35,7 @@ export function instrument(stores: ProjectStores, feed: ProgressFeed, cliOptions
   const runs = Object.create(stores.runs) as ProjectStores['runs']
   runs.create = async (state, workflow) => {
     await stores.runs.create(state, workflow)
-    await saveRunOptions(stores.taktDir, state.runId, cliOptions)
+    await saveRunOptions(stores.meshonalDir, state.runId, cliOptions)
   }
   for (const key of ['get', 'getWorkflow', 'save', 'list', 'saveContext', 'saveCompaction', 'getContext'] as const) {
     ;(runs as unknown as Record<string, unknown>)[key] = (stores.runs[key] as (...a: unknown[]) => unknown).bind(stores.runs)
@@ -92,7 +92,7 @@ export async function resumeWorkflow(cli: ParsedCli): Promise<number> {
 export async function resumeOnce(context: ProjectContext, runId: string, options: RunOptions, printer: Printer, onStarted?: () => void, retry?: { nodeIds?: string[]; reason?: string }): Promise<RunState> {
   const current = await context.stores.runs.get(runId)
   if (!current) throw new Error(`运行不存在：${runId}`)
-  const saved = await readRunOptions(context.stores.taktDir, runId)
+  const saved = await readRunOptions(context.stores.meshonalDir, runId)
   const workflow = await resolveWorkflow(context, saved.workflowPath ?? current.workflowId)
   if (workflow.id !== current.workflowId || workflow.version !== current.workflowVersion) {
     throw new Error(`恢复的 workflow 与运行不匹配：运行是 ${current.workflowId}@${current.workflowVersion}，当前是 ${workflow.id}@${workflow.version}`)
@@ -106,7 +106,7 @@ export async function resumeOnce(context: ProjectContext, runId: string, options
     ...(harness === undefined ? {} : { harness }),
     ...(mockFile === undefined ? {} : { mock: mockFile }),
   }
-  await saveRunOptions(context.stores.taktDir, runId, merged)
+  await saveRunOptions(context.stores.meshonalDir, runId, merged)
   const feed = new ProgressFeed(printer, workflow)
   const monitored = leadEvents(runtime, await createProjectLead(runtime))
   const engine = createRunEngine({ ...monitored, stores: instrument(monitored.stores, feed, merged) }, {

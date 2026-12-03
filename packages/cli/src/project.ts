@@ -74,7 +74,7 @@ export async function loadRuntime(project: string | undefined, options: { mock?:
       workflows.push(workflow)
     }
     const mockScript = options.mock === undefined
-      ? await readMock(join(stores.taktDir, 'mock.json'))
+      ? await readMock(join(stores.meshonalDir, 'mock.json'))
       : await readMock(resolve(process.cwd(), options.mock), true)
     const harnesses = createHarnesses({ config: stores.config, projectDir: stores.projectDir, providers, mockScript })
     for (const [id, harness] of Object.entries(plugins.harnesses)) {
@@ -217,7 +217,7 @@ export function engineDependencies(context: ProjectContext): EngineDeps {
     profiles: context.profiles,
     knowledge: context.knowledge,
     lessons: context.stores.lessons && createLessonRecall({ store: context.stores.lessons, config: context.stores.config.lessons }),
-    repos: createRepoManager({ projectDir: context.stores.projectDir, taktDir: context.stores.taktDir, repos: context.stores.config.repos ?? [] }),
+    repos: createRepoManager({ projectDir: context.stores.projectDir, meshonalDir: context.stores.meshonalDir, repos: context.stores.config.repos ?? [] }),
     skillsDir: context.stores.paths.skills,
   }
 }

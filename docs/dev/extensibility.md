@@ -1,6 +1,6 @@
 # 开发简报：扩展性（M1 第一批）
 
-**背景**：先读 `docs/design/13-扩展性与生态.md`。协议已经加好（只增不改）：`HarnessCapabilities`、`HarnessAdapter.capabilities`、`HarnessSelector.provider`、`HarnessRequest.provider / tools`、`CliHarnessConfig`、`ProviderConfig / ModelConfig / ModelProvider / ChatRequest / ChatResponse / ToolSpec / ToolCall`、`TaktPlugin`、`definePlugin`、`TaktConfig.plugins / harnesses / providers / models`，以及 `api.ts` 的 `HarnessInfo / ModelInfo` 和 `/api/harnesses`、`/api/models`。
+**背景**：先读 `docs/design/13-扩展性与生态.md`。协议已经加好（只增不改）：`HarnessCapabilities`、`HarnessAdapter.capabilities`、`HarnessSelector.provider`、`HarnessRequest.provider / tools`、`CliHarnessConfig`、`ProviderConfig / ModelConfig / ModelProvider / ChatRequest / ChatResponse / ToolSpec / ToolCall`、`MeshonalPlugin`、`definePlugin`、`MeshonalConfig.plugins / harnesses / providers / models`，以及 `api.ts` 的 `HarnessInfo / ModelInfo` 和 `/api/harnesses`、`/api/models`。
 
 本轮拆成 4 个任务，各自的负责范围不重叠。
 
@@ -54,7 +54,7 @@
 **后端（并入 ext-core-cli）**
 1. 引擎把 planner 展开出的节点定义写进 `Expansion.nodes`；`buildRunGraph` 和 stale 传播都从它读，删掉 engine.json 的临时方案（保留对旧运行数据的兼容读取即可）。
 2. `snapshotWorkflow` 填充 human 节点的 `form / choices` 和 rubric 检查的 `threshold`。
-3. 引擎给 `NodeContext.signal` 传入运行的 AbortSignal；取消运行时脚本函数能结束自己启动的子进程。模板 `templates/workflows/sdlc.workflow.ts` 的 `runCases` 用这个 signal（`execFile` 的 `signal` 选项），并同步到 `examples/hello-delivery/.takt/workflows/sdlc.workflow.ts`（两份只允许 design 节点的 knowledge 查询不同）。
+3. 引擎给 `NodeContext.signal` 传入运行的 AbortSignal；取消运行时脚本函数能结束自己启动的子进程。模板 `templates/workflows/sdlc.workflow.ts` 的 `runCases` 用这个 signal（`execFile` 的 `signal` 选项），并同步到 `examples/hello-delivery/.meshonal/workflows/sdlc.workflow.ts`（两份只允许 design 节点的 knowledge 查询不同）。
 4. server 的 `RunDetail` 填 `stages`（用 core 的 `stageProgress`）。
 5. 用量口径统一：`summarizeRun`、`GraphNode.usage` 都按事件日志里全部 `node.finished` 的 usage 累加（loop 每一轮都算），与 RequirementSummary / metrics 一致；加测试锁住"同一运行在运行列表、运行页、需求页显示的 token 相同"。
 

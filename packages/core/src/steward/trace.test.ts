@@ -13,7 +13,7 @@ afterEach(async () => {
 })
 
 it('管家回复自动记录真实 usage、recipeKey 与结构化 Trace，并支持点踩同步与 Bad Case 导出', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'takt-steward-trace-'))
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-steward-trace-'))
   roots.push(root)
   const stores = await initProject(join(root, 'shop'), { name: 'shop' })
   await stores.workspaces.createRequirement({ id: 'REQ-001', title: '订单退款' })

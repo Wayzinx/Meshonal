@@ -16,14 +16,14 @@ describe('docs/design/40 可选 herdr 运行时、终端菜单提取与外部会
     expect((await resolveRuntimeEngine('auto', missing)).engine).toBe('direct')
     expect((await resolveRuntimeEngine('herdr', missing)).fallbackUsed).toBe(true)
 
-    const dir = await mkdtemp(join(tmpdir(), 'takt-herdr-'))
+    const dir = await mkdtemp(join(tmpdir(), 'meshonal-herdr-'))
     dirs.push(dir)
     const sockPath = join(dir, 'herdr.sock')
     const server = createServer((conn) => {
       conn.on('data', (buf) => {
         const req = JSON.parse(buf.toString().trim()) as { method: string }
         if (req.method === 'pane.list') {
-          conn.write(`${JSON.stringify({ result: { panes: [{ paneId: 'p1', name: 'takt:dev', state: 'working' }] } })}\n`)
+          conn.write(`${JSON.stringify({ result: { panes: [{ paneId: 'p1', name: 'meshonal:dev', state: 'working' }] } })}\n`)
         }
       })
     })
@@ -49,7 +49,7 @@ describe('docs/design/40 可选 herdr 运行时、终端菜单提取与外部会
     const yn = detectTerminalMenuPrompt('Apply patch to main.ts? (y/N)')
     expect(yn?.kind).toBe('yes_no')
 
-    const fakeHome = await mkdtemp(join(tmpdir(), 'takt-home-'))
+    const fakeHome = await mkdtemp(join(tmpdir(), 'meshonal-home-'))
     dirs.push(fakeHome)
     const claudeDir = join(fakeHome, '.claude', 'projects', 'demo')
     await mkdir(claudeDir, { recursive: true })

@@ -15,7 +15,7 @@ import './devices.css'
 const TITLE = '设备与 Agent'
 const STATUS: Record<SpaceDevice['status'], string> = { online: '在线', offline: '离线', pending: '待配对' }
 const SOURCE_LABEL: Record<SpaceDevice['source'], string> = { env: '环境变量管理', link: 'Link 配对接入', ssh: 'SSH 托管直连' }
-const explicitUser = (spaceId?: string) => actingUserHeader(false, spaceId)['x-takt-user']
+const explicitUser = (spaceId?: string) => actingUserHeader(false, spaceId)['x-meshonal-user']
 
 export function DevicesPage() {
   const { spaceId } = useLocation()
@@ -162,7 +162,7 @@ function DevicesSession({ spaceId, user }: { spaceId?: string; user?: string }) 
 
       <details className="card device-protocol">
         <summary>接入自有 Agent</summary>
-        <p>已有 Agent 服务可以实现 Worker 协议，由 Hub 管理员通过 <code>TAKT_TEAM_NODES</code> 登记空间、节点和 harness。接入后会显示在下方，可在空间管家的「直接开发」中选择。</p>
+        <p>已有 Agent 服务可以实现 Worker 协议，由 Hub 管理员通过 <code>MESHONAL_TEAM_NODES</code> 登记空间、节点和 harness。接入后会显示在下方，可在空间管家的「直接开发」中选择。</p>
         <a href="https://github.com/Wayzinx/Meshonal/blob/main/examples/team-delivery/README.md#接入已有的-agent-进程" target="_blank" rel="noreferrer">查看 Worker 协议和接入步骤</a>
       </details>
 

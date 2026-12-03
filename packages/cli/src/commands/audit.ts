@@ -13,7 +13,7 @@ export async function runAuditVerify(project: string | undefined, runId: string,
     else printer.text(`${printer.colors.red('✘')} ${runId} 不存在`)
     return false
   }
-  const result = await withLock(join(stores.taktDir, 'runs', runId, 'audit'), async () => {
+  const result = await withLock(join(stores.meshonalDir, 'runs', runId, 'audit'), async () => {
     const initial = await stores.events.verify(runId)
     if (!initial.ok) return { ...initial, untracked: [] }
     const untracked = await stores.workspaces.detectUntracked(run.requirementId)

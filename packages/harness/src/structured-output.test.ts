@@ -10,7 +10,7 @@ const roots: string[] = []
 afterEach(async () => { await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true }))) })
 const schema = { type: 'object', required: ['ok'], properties: { ok: { type: 'boolean' }, note: { type: 'string' } } }
 async function fake(kind: 'claude' | 'codex', value: unknown, exitCode = 0) {
-  const root = await mkdtemp(join(tmpdir(), 'takt-native-schema-')); roots.push(root)
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-native-schema-')); roots.push(root)
   const bin = join(root, 'fake-cli'), captured = join(root, 'args.json')
   const lines = kind === 'claude'
     ? [{ type: 'result', subtype: 'success', structured_output: value, result: 'final', session_id: 'fake-session' }]

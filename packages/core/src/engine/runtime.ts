@@ -35,7 +35,7 @@ import { run as runPlanner } from './nodes/planner.js'
 const done = (node: NodeState) => node.status === 'succeeded' || node.status === 'skipped'
 const errorText = (error: unknown) => error instanceof Error ? error.message : String(error)
 const fresh = (id: string, iteration?: number, attempts = 0): NodeState => ({ id, status: 'pending', attempts, outputs: [], iteration })
-export const runtimeFile = (deps: EngineDeps, runId: string) => join(runDir(deps.stores.taktDir, runId), 'engine.json')
+export const runtimeFile = (deps: EngineDeps, runId: string) => join(runDir(deps.stores.meshonalDir, runId), 'engine.json')
 
 export class Runtime implements HarnessHost {
   readonly graph: Graph = new Map()
@@ -225,7 +225,7 @@ export class Runtime implements HarnessHost {
     if (ns.status === 'stale') return
     if (this.deps.stores.kb) {
       try {
-        await this.guard.system(['.takt/knowledge/queries.jsonl'], () => recordKnowledgeUsage(this, entry.def.id, ns.outputs))
+        await this.guard.system(['.meshonal/knowledge/queries.jsonl'], () => recordKnowledgeUsage(this, entry.def.id, ns.outputs))
       } catch {
         await this.emit('log', { level: 'warn', message: '知识引用统计失败，节点结果保留，请检查查询日志' }, ns.id)
       }
@@ -673,7 +673,7 @@ export class Runtime implements HarnessHost {
     return async ctx => `${notes.join('\n')}\n\n${typeof prompt === 'function' ? await prompt(ctx) : prompt}`
   }
   private environment(ctx: NodeContext): Record<string, string> {
-    return { TAKT_RUN_ID: ctx.runId, TAKT_REQ: ctx.requirementId, TAKT_WORKSPACE: ctx.workspaceDir, TAKT_NODE: ctx.nodeId }
+    return { MESHONAL_RUN_ID: ctx.runId, MESHONAL_REQ: ctx.requirementId, MESHONAL_WORKSPACE: ctx.workspaceDir, MESHONAL_NODE: ctx.nodeId }
   }
   async shell(text: string, ctx: NodeContext, timeoutMs?: number): Promise<{ code: number; output: string }> {
     this.signal.throwIfAborted()

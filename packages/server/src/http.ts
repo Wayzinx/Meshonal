@@ -69,9 +69,9 @@ export async function body(request: IncomingMessage, allowEmpty = false, limit =
   return value as Record<string, unknown>
 }
 
-/** 远程部署由身份网关验证成员并设置 x-takt-user。 */
+/** 远程部署由身份网关验证成员并设置 x-meshonal-user。 */
 export function requestUser(request: IncomingMessage): string | undefined {
-  const value = request.headers['x-takt-user']
+  const value = request.headers['x-meshonal-user']
   return (Array.isArray(value) ? value[0] : value)?.trim() || undefined
 }
 
@@ -89,7 +89,7 @@ const gatewayRequests = new WeakSet<IncomingMessage>()
 
 export function assertApiIdentity(request: IncomingMessage, host: string, gatewayToken?: string): void {
   if (!gatewayToken && (loopback(host) || host === 'localhost') && localRequest(request)) return
-  const supplied = request.headers['x-takt-gateway-token']
+  const supplied = request.headers['x-meshonal-gateway-token']
   const user = requestUser(request)
   if (gatewayToken && typeof supplied === 'string' && Buffer.byteLength(supplied) === Buffer.byteLength(gatewayToken)
     && timingSafeEqual(Buffer.from(supplied), Buffer.from(gatewayToken)) && user && user !== 'web') {

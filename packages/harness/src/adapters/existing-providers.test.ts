@@ -12,12 +12,12 @@ vi.mock('../process.js', async importOriginal => ({
 }))
 
 const req: HarnessRequest = { cwd: tmpdir(), prompt: 'test', model: 'test-model' }
-const keyName = 'TAKT_ADAPTER_TEST_CREDENTIAL'
+const keyName = 'MESHONAL_ADAPTER_TEST_CREDENTIAL'
 const ignore = () => {}
 
 beforeEach(() => {
   // 这里只测连接信息注入；命令守卫在 claude-code.test.ts 单独测
-  vi.stubEnv('TAKT_COMMAND_GUARD', 'off')
+  vi.stubEnv('MESHONAL_COMMAND_GUARD', 'off')
   vi.mocked(runProcess).mockReset().mockImplementation(async (bin, _args, _req, options) => {
     options?.onLine?.(bin === 'claude' ? '{"type":"result","result":"done"}' : '{"type":"turn.completed"}')
     return { ok: true, stdout: '', stderr: '', exitCode: 0 }
@@ -184,7 +184,7 @@ function claudeModelEnv(model: string): Record<string, string> {
 }
 
 it('Claude 桥接注入本机地址与令牌，并把 NO_PROXY 保留给子进程', async () => {
-  const env = { TAKT_BRIDGE_TOKEN: 'synthetic-bridge-key', NO_PROXY: 'old,127.0.0.1,localhost', no_proxy: '127.0.0.1,localhost' }
-  await createClaudeCodeHarness().run({ ...req, env, provider: { id: 'chat', protocol: 'anthropic-messages', baseURL: 'http://127.0.0.1:12345/r/test', apiKeyEnv: 'TAKT_BRIDGE_TOKEN' } }, ignore)
+  const env = { MESHONAL_BRIDGE_TOKEN: 'synthetic-bridge-key', NO_PROXY: 'old,127.0.0.1,localhost', no_proxy: '127.0.0.1,localhost' }
+  await createClaudeCodeHarness().run({ ...req, env, provider: { id: 'chat', protocol: 'anthropic-messages', baseURL: 'http://127.0.0.1:12345/r/test', apiKeyEnv: 'MESHONAL_BRIDGE_TOKEN' } }, ignore)
   expect(vi.mocked(runProcess).mock.calls[0]![2].env).toMatchObject({ ...env, ANTHROPIC_BASE_URL: 'http://127.0.0.1:12345/r/test', ANTHROPIC_AUTH_TOKEN: 'synthetic-bridge-key' })
 })

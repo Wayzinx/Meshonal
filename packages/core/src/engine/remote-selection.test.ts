@@ -6,7 +6,7 @@ import { createEngine } from './index.js'
 import { isRemoteTarget, resolveHarnessSelector, validateWorkflowHarnesses } from './selection.js'
 import { agent, defineWorkflow } from '../dsl.js'
 import { initProject } from '../store/project.js'
-import type { AgentProfile, HarnessAdapter, HarnessRequest, HarnessSelector, TaktConfig } from '../types.js'
+import type { AgentProfile, HarnessAdapter, HarnessRequest, HarnessSelector, MeshonalConfig } from '../types.js'
 
 let dir: string | undefined
 afterEach(async () => {
@@ -37,7 +37,7 @@ const remoteAdapter = (id: string, ok = true, onRun?: (req: HarnessRequest) => P
 
 describe('远端 Harness 选择与 DAG 执行', () => {
   it('按 RemoteTarget 区分本地、远端与 any 回退', () => {
-    const config: TaktConfig = { project: { name: 'test' }, workflows: [] }
+    const config: MeshonalConfig = { project: { name: 'test' }, workflows: [] }
     expect(isRemoteTarget(undefined)).toBe(false)
     expect(isRemoteTarget({ locality: 'local' })).toBe(false)
     expect(isRemoteTarget({ locality: 'any' })).toBe(false)
@@ -55,7 +55,7 @@ describe('远端 Harness 选择与 DAG 执行', () => {
   })
 
   it('DAG 节点可通过 target 路由到远端适配器、传递输入输出清单，并在远端不可用时降级到本地', async () => {
-    dir = await mkdtemp(join(tmpdir(), 'takt-remote-engine-'))
+    dir = await mkdtemp(join(tmpdir(), 'meshonal-remote-engine-'))
     const stores = await initProject(dir)
     const req = await stores.workspaces.createRequirement({ title: '跨机编排验证' })
     await stores.workspaces.writeArtifact({
@@ -70,7 +70,7 @@ describe('远端 Harness 选择与 DAG 执行', () => {
       if (selector.harness === 'claude-code') {
         return remoteAdapter('claude-code', true, async (reqInput) => {
           seenEnv.push(reqInput.env)
-          await writeFile(join(reqInput.env!.TAKT_WORKSPACE!, 'report.md'), 'remote done')
+          await writeFile(join(reqInput.env!.MESHONAL_WORKSPACE!, 'report.md'), 'remote done')
         })
       }
       if (selector.harness === 'antigravity') return remoteAdapter('antigravity', false)
@@ -102,7 +102,7 @@ describe('远端 Harness 选择与 DAG 执行', () => {
     expect(run.status).toBe('succeeded')
     expect(run.nodes['step-remote']?.status).toBe('succeeded')
     expect(run.nodes['step-fallback']?.status).toBe('succeeded')
-    expect(JSON.parse(seenEnv[0]?.TAKT_INPUTS ?? '[]')).toEqual(['inputs/prd.md'])
-    expect(JSON.parse(seenEnv[0]?.TAKT_EXPECTED_OUTPUTS ?? '[]')).toEqual(['report.md'])
+    expect(JSON.parse(seenEnv[0]?.MESHONAL_INPUTS ?? '[]')).toEqual(['inputs/prd.md'])
+    expect(JSON.parse(seenEnv[0]?.MESHONAL_EXPECTED_OUTPUTS ?? '[]')).toEqual(['report.md'])
   })
 })

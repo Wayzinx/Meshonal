@@ -10,7 +10,7 @@ import { systemWrite } from '../engine/guard.js'
 import { GoalValidationError, GoalVersionConflictError, goalsDir } from './store.js'
 
 /**
- * 持续推进控制：每个需求一份 sidecar（.takt/goals/<id>.drive.json），独立于目标 objective/criteria 版本。
+ * 持续推进控制：每个需求一份 sidecar（.meshonal/goals/<id>.drive.json），独立于目标 objective/criteria 版本。
  * - version 只由人的控制动作（enable / pause / resume）递增；driver 的 phase / nextWakeAt / heartbeat 更新不碰它。
  *   这样页面上的暂停按钮不会因为后台每秒写状态而 409。
  * - 没有 sidecar 的历史目标默认不开启，避免一次升级把存量需求全部启动。
@@ -156,7 +156,7 @@ export const driveFile = (stores: ProjectStores, id: string): string =>
   join(goalsDir(stores), `${assertRequirementId(id)}.drive.json`)
 
 export const driveLeaseFile = (stores: ProjectStores, id: string): string =>
-  join(stores.taktDir, 'runs', '.goal-drive', `${assertRequirementId(id)}.lease`)
+  join(stores.meshonalDir, 'runs', '.goal-drive', `${assertRequirementId(id)}.lease`)
 
 export const goalProofIdentity = (proof: { path: string; version: number; sha256: string }): string =>
   JSON.stringify([proof.path, proof.version, proof.sha256])
@@ -175,7 +175,7 @@ export async function recordCheckedGoalProof(stores: ProjectStores, id: string, 
   })
 }
 
-/** .takt/goals 是系统控制的元数据；只豁免这一笔精确路径和原子临时文件。 */
+/** .meshonal/goals 是系统控制的元数据；只豁免这一笔精确路径和原子临时文件。 */
 function controlledWrite<T>(stores: ProjectStores, file: string, fn: () => Promise<T>): Promise<T> {
   const path = relative(stores.projectDir, file)
   return systemWrite(stores.projectDir, [path, `${path}.*.tmp`], fn)

@@ -54,12 +54,12 @@ describe('feishu-ws', () => {
 
   it('无公网 URL 时自动启用 ws 模式并解析区域与只读反馈群配置', () => {
     const app = feishuAppFromEnv({
-      TAKT_FEISHU_APP_ID: 'cli_ws',
-      TAKT_FEISHU_APP_SECRET: 'sec_ws',
-      TAKT_FEISHU_TENANT_KEY: 'tenant_1',
-      TAKT_FEISHU_BOT_OPEN_ID: 'ou_bot',
-      TAKT_FEISHU_REGION: 'intl',
-      TAKT_FEISHU_FEEDBACK_CHATS: 'oc_ro_1, oc_ro_2',
+      MESHONAL_FEISHU_APP_ID: 'cli_ws',
+      MESHONAL_FEISHU_APP_SECRET: 'sec_ws',
+      MESHONAL_FEISHU_TENANT_KEY: 'tenant_1',
+      MESHONAL_FEISHU_BOT_OPEN_ID: 'ou_bot',
+      MESHONAL_FEISHU_REGION: 'intl',
+      MESHONAL_FEISHU_FEEDBACK_CHATS: 'oc_ro_1, oc_ro_2',
     })
     expect(app?.mode).toBe('ws')
     expect(app?.region).toBe('intl')
@@ -68,10 +68,10 @@ describe('feishu-ws', () => {
   })
 
   it('通过 WS 分片接收群消息、即时回 ACK、拦截只读反馈群写指令并对出站消息脱敏凭据', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'takt-feishu-ws-'))
+    const dir = await mkdtemp(join(tmpdir(), 'meshonal-feishu-ws-'))
     dirs.push(dir)
     const stores = await initSpace(join(dir, 'alpha'), 'blank')
-    await writeFile(join(stores.projectDir, 'takt.config.json'), JSON.stringify({
+    await writeFile(join(stores.projectDir, 'meshonal.config.json'), JSON.stringify({
       ...stores.config,
       members: [{ id: 'alice', name: 'Alice', role: 'owner' }],
     }), 'utf8')

@@ -141,7 +141,7 @@ export function createMockSource(): DataSource {
   }
 
   const spaceApi: Pick<DataSource, 'me' | 'spaces' | 'space' | 'team' | 'postTeamMessage' | 'devices' | 'createDeviceLink' | 'createSshDevice' | 'reconnectDevice' | 'revokeDevice' | 'setMembers' | 'addRepo' | 'updateRepo' | 'syncRepo' | 'spaceFile' | 'saveSpaceFile'> & FeishuSource = {
-    // 与服务端 viewer() 一致：x-takt-user（这里是界面上选的身份），缺省为第一个 owner
+    // 与服务端 viewer() 一致：x-meshonal-user（这里是界面上选的身份），缺省为第一个 owner
     me: () =>
       withSpace((sp) => {
         const members = sp.detail.members

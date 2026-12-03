@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createSecretResolver, validateSecretFields } from './secrets.js'
 it('密钥文件 0600、并发设置不丢数据、只返回名字、环境引用', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'takt-secrets-'))
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-secrets-'))
   const file = join(root, 'secrets.json')
   try {
     const secrets = createSecretResolver(file)
@@ -12,8 +12,8 @@ it('密钥文件 0600、并发设置不丢数据、只返回名字、环境引�
     expect((await stat(file)).mode & 0o777).toBe(0o600)
     expect(await secrets.list()).toEqual(['a', 'b'])
     expect(await secrets.resolve('secret:a')).toBe('value-a')
-    process.env.TAKT_KB_TEST_SECRET = 'env-value'
-    expect(await secrets.resolve('${env:TAKT_KB_TEST_SECRET}')).toBe('env-value')
+    process.env.MESHONAL_KB_TEST_SECRET = 'env-value'
+    expect(await secrets.resolve('${env:MESHONAL_KB_TEST_SECRET}')).toBe('env-value')
     await expect(secrets.resolve('plain')).rejects.toThrow('引用')
     await expect(secrets.set('../x', 'x')).rejects.toThrow('名称')
     expect(() =>
@@ -23,7 +23,7 @@ it('密钥文件 0600、并发设置不丢数据、只返回名字、环境引�
       ),
     ).toThrow('明文')
   } finally {
-    delete process.env.TAKT_KB_TEST_SECRET
+    delete process.env.MESHONAL_KB_TEST_SECRET
     await rm(root, { recursive: true, force: true })
   }
 })

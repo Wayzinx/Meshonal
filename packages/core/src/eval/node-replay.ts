@@ -71,7 +71,7 @@ async function snapshotDirHashes(root: string, base = root, out = new Map<string
 async function provisionCandidateSkills(candidate: EvalCandidate, workdir: string, harnessId: string): Promise<void> {
   if (!candidate.variant.skillsDir || !(await fileExists(candidate.variant.skillsDir))) return
   const adapters = await executionAdapters()
-  const staging = await mkdtemp(join(tmpdir(), 'takt-node-replay-skills-'))
+  const staging = await mkdtemp(join(tmpdir(), 'meshonal-node-replay-skills-'))
   try {
     await cp(candidate.variant.skillsDir, staging, { recursive: true })
     await protectCandidate(staging, true)
@@ -138,7 +138,7 @@ export async function runNodeSandboxEval(deps: EngineDeps, options: NodeSandboxE
       async (rawCase) => {
         const testCase = rawCase as NodeSandboxCase
         await verifyCandidate(plan.candidate)
-        const workdir = await mkdtemp(join(tmpdir(), 'takt-node-replay-'))
+        const workdir = await mkdtemp(join(tmpdir(), 'meshonal-node-replay-'))
         let sandbox: import('../types.js').Sandbox | undefined
         let route: Awaited<ReturnType<NonNullable<EngineDeps['bridge']>['open']>> | undefined
         cleanups.push(async () => {
@@ -177,10 +177,10 @@ export async function runNodeSandboxEval(deps: EngineDeps, options: NodeSandboxE
           : String(testCase.input.prompt ?? testCase.input.text ?? testCase.title)
         const { harness, model, provider, modelConfig, pairing } = plan.resolved
         const env: Record<string, string> = {
-          TAKT_ROLE: plan.profile.role,
-          TAKT_NODE: options.targetId,
-          TAKT_WORKSPACE: workdir,
-          TAKT_EVAL_VARIANT: plan.candidate.variant.id,
+          MESHONAL_ROLE: plan.profile.role,
+          MESHONAL_NODE: options.targetId,
+          MESHONAL_WORKSPACE: workdir,
+          MESHONAL_EVAL_VARIANT: plan.candidate.variant.id,
         }
         const apiKey = pairing?.mode !== 'bridge' && provider?.apiKeyEnv ? resolveSecret(provider.apiKeyEnv) : undefined
         if (provider?.apiKeyEnv && apiKey) env[provider.apiKeyEnv] = apiKey

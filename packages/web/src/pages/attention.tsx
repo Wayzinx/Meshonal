@@ -64,10 +64,10 @@ export function AttentionPage() {
   if (q.error && !q.data) return <ErrorState error={q.error} onRetry={q.reload} />
 
   const setScope = (s: Scope) => (setScopeState(s), writePref(SCOPE_KEY, s))
-  // 选择的身份同时作为请求头 x-takt-user 发给服务端：筛选"派给我"与审批 / 处置的审计记录是同一个人
+  // 选择的身份同时作为请求头 x-meshonal-user 发给服务端：筛选"派给我"与审批 / 处置的审计记录是同一个人
   const setMe = (id: string) => (setMeState(id), setActingUser(id))
   const members = q.data?.members ?? []
-  // 默认身份取 GET /me（服务端在没有 x-takt-user 时用空间第一个 owner）；人可以改选"我是谁"
+  // 默认身份取 GET /me（服务端在没有 x-meshonal-user 时用空间第一个 owner）；人可以改选"我是谁"
   const me = members.find((m) => m.id === meId) ?? members.find((m) => m.id === q.data?.viewer?.id) ?? q.data?.viewer?.member ?? members[0]
   const all = q.data?.items ?? []
   const reqs = q.data?.reqs ?? []

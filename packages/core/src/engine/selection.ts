@@ -1,10 +1,10 @@
 import { explicitRoleHarness } from '../store/role-profile.js'
-import type { AgentProfile, HarnessAdapter, HarnessCapabilities, HarnessRequest, HarnessSelector, ModelConfig, Pairing, ProviderBridge, NodeDef, ProviderConfig, ProviderProtocol, RemoteTarget, TaktConfig, WorkflowDefinition } from '../types.js'
+import type { AgentProfile, HarnessAdapter, HarnessCapabilities, HarnessRequest, HarnessSelector, ModelConfig, Pairing, ProviderBridge, NodeDef, ProviderConfig, ProviderProtocol, RemoteTarget, MeshonalConfig, WorkflowDefinition } from '../types.js'
 
 
 export interface SelectionContext {
   bridge?: ProviderBridge
-  config: TaktConfig
+  config: MeshonalConfig
   profiles: Record<string, AgentProfile>
   harnesses: Record<string, HarnessAdapter>
   resolveRemoteHarness?: (selector: HarnessSelector) => HarnessAdapter | undefined
@@ -52,7 +52,7 @@ export function selectHarness(role: string, selector: HarnessSelector | undefine
 
 export function resolveHarnessSelector(
   selector: HarnessSelector,
-  config: TaktConfig,
+  config: MeshonalConfig,
   harnesses: Record<string, HarnessAdapter>,
   bridge?: ProviderBridge,
   resolveRemote?: (selector: HarnessSelector) => HarnessAdapter | undefined,
@@ -87,7 +87,7 @@ export function resolveHarnessSelector(
 
 export function validateHarnessSelector(
   selector: HarnessSelector,
-  config: TaktConfig,
+  config: MeshonalConfig,
   harnesses: Record<string, HarnessAdapter>,
   bridge?: ProviderBridge,
   resolveRemote?: (selector: HarnessSelector) => HarnessAdapter | undefined,

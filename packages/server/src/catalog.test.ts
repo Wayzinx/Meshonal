@@ -2,7 +2,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
-import { initProject, type HarnessInfo, type ModelInfo, type TaktConfig } from '@meshonal/core'
+import { initProject, type HarnessInfo, type ModelInfo, type MeshonalConfig } from '@meshonal/core'
 import { createServer, type ServerOptions } from './index.js'
 
 const cleanups: Array<() => Promise<unknown>> = []
@@ -12,12 +12,12 @@ afterEach(async () => {
 })
 
 async function fixture(callbacks: Pick<ServerOptions, 'getCatalog' | 'getHarnesses' | 'getModels'> = {}) {
-  const root = await mkdtemp(join(tmpdir(), 'takt-catalog-'))
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-catalog-'))
   cleanups.push(() => rm(root, { recursive: true, force: true }))
   const stores = await initProject(root)
   const server = await createServer({ projectDir: root, port: 0, ...callbacks })
   cleanups.push(() => server.close())
-  const configure = (config: Partial<TaktConfig>) => writeFile(join(root, 'takt.config.json'), JSON.stringify({ project: { name: '目录测试' }, workflows: [], ...config }))
+  const configure = (config: Partial<MeshonalConfig>) => writeFile(join(root, 'meshonal.config.json'), JSON.stringify({ project: { name: '目录测试' }, workflows: [], ...config }))
   const get = async <T>(path: string): Promise<T> => {
     const response = await fetch(server.url + path)
     expect(response.status).toBe(200)
@@ -27,7 +27,7 @@ async function fixture(callbacks: Pick<ServerOptions, 'getCatalog' | 'getHarness
 }
 
 it('注入 runtime catalog 返回实际能力、插件来源、默认角色，并按请求传入最新 stores', async () => {
-  vi.stubEnv('TAKT_CATALOG_TEST_KEY', 'synthetic-catalog-secret')
+  vi.stubEnv('MESHONAL_CATALOG_TEST_KEY', 'synthetic-catalog-secret')
   const runtimeHarnesses: HarnessInfo[] = [
     { id: 'plugin-agent', displayName: '插件代理', source: 'plugin', available: true, capabilities: { usage: true, resume: true, structuredOutput: true }, roles: ['reviewer'] },
     { id: 'native', displayName: 'Native', source: 'native', available: true, capabilities: { toolEvents: true }, roles: ['judge'] },
@@ -35,10 +35,10 @@ it('注入 runtime catalog 返回实际能力、插件来源、默认角色，�
   ]
   const getCatalog = vi.fn<NonNullable<ServerOptions['getCatalog']>>(async (stores) => ({
     harnesses: runtimeHarnesses,
-    models: Object.entries(stores.config.models ?? {}).map(([alias, model]) => ({ alias, provider: model.provider, protocol: 'openai-chat', id: model.id, keyPresent: !!process.env.TAKT_CATALOG_TEST_KEY })),
+    models: Object.entries(stores.config.models ?? {}).map(([alias, model]) => ({ alias, provider: model.provider, protocol: 'openai-chat', id: model.id, keyPresent: !!process.env.MESHONAL_CATALOG_TEST_KEY })),
   }))
   const { root, configure, get } = await fixture({ getCatalog })
-  await configure({ plugins: ['./plugin.ts'], models: { fast: { provider: 'demo', id: 'first' } }, providers: { demo: { protocol: 'openai-chat', apiKeyEnv: 'TAKT_CATALOG_TEST_KEY' } } })
+  await configure({ plugins: ['./plugin.ts'], models: { fast: { provider: 'demo', id: 'first' } }, providers: { demo: { protocol: 'openai-chat', apiKeyEnv: 'MESHONAL_CATALOG_TEST_KEY' } } })
   // native 已退役，但这里还有角色（judge）指着它，所以照列，免得配置看不见
   expect(await get<HarnessInfo[]>('/api/harnesses')).toEqual(runtimeHarnesses.map(row => expect.objectContaining(row)))
   const models = await get<ModelInfo[]>('/api/models')

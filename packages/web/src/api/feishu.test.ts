@@ -26,8 +26,8 @@ describe('飞书群绑定接口', () => {
 
     await expect(source.feishuBinding()).resolves.toEqual(bound)
     await expect(source.forSpace('feishu-alpha').feishuBinding()).resolves.toEqual(bound)
-    expect(fetch).toHaveBeenNthCalledWith(1, '/api/s/feishu-beta%20lab/space/feishu', expect.objectContaining({ method: 'GET', headers: { 'x-takt-user': 'bob' } }))
-    expect(fetch).toHaveBeenNthCalledWith(2, '/api/s/feishu-alpha/space/feishu', expect.objectContaining({ method: 'GET', headers: { 'x-takt-user': 'alice' } }))
+    expect(fetch).toHaveBeenNthCalledWith(1, '/api/s/feishu-beta%20lab/space/feishu', expect.objectContaining({ method: 'GET', headers: { 'x-meshonal-user': 'bob' } }))
+    expect(fetch).toHaveBeenNthCalledWith(2, '/api/s/feishu-alpha/space/feishu', expect.objectContaining({ method: 'GET', headers: { 'x-meshonal-user': 'alice' } }))
   })
 
   it('PUT 只发送绑定字段，不发送额外数据；解绑只发送群和基线', async () => {
@@ -41,7 +41,7 @@ describe('飞书群绑定接口', () => {
 
     await expect(source.setFeishuBinding(update)).resolves.toEqual(bound)
     await expect(source.setFeishuBinding({ chatId: null, baseRevision: 'first' })).resolves.toEqual(unbound)
-    const request = { method: 'PUT', headers: { 'x-takt-user': 'owner-id', 'content-type': 'application/json' } }
+    const request = { method: 'PUT', headers: { 'x-meshonal-user': 'owner-id', 'content-type': 'application/json' } }
     expect(fetch).toHaveBeenNthCalledWith(1, '/api/s/feishu-write/space/feishu', {
       ...request, body: JSON.stringify({ chatId: 'oc_release', members: [{ openId: 'ou_qa', memberId: 'qa' }], baseRevision: null }), signal: undefined,
     })

@@ -416,12 +416,12 @@ function narrationFor(id: string) {
 function buildPrompt(t: TplNode, reqId: string, inputs: ArtifactRef[], missing: string[]): string {
   const lines = [
     `# 角色：${t.role}`,
-    `（角色说明见 .takt/agents/${t.role}.md，已追加到系统提示）`,
+    `（角色说明见 .meshonal/agents/${t.role}.md，已追加到系统提示）`,
     '',
     '## 任务',
     t.prompt ?? '',
     '',
-    `## 公共存放区：.takt/workspaces/${reqId}/`,
+    `## 公共存放区：.meshonal/workspaces/${reqId}/`,
     '',
     '读取（引擎已解析的版本）：',
     ...inputs.map((r) => `- ${r.path}@v${r.version}`),
@@ -538,7 +538,7 @@ function buildRun(plan: RunPlan, records: ArtifactRecord[], contents: Map<string
     const harness = HARNESS[t.role] ?? 'claude-code'
     const items: ContextItem[] = [
       { id: 'sys', source: 'system', title: harness === 'codex' ? 'Codex 系统提示' : 'Claude Code 系统提示', tokens: harness === 'codex' ? 2480 : 3120, included: true },
-      { id: 'role', source: 'role', title: `角色说明 · ${t.role}`, ref: `.takt/agents/${t.role}.md`, tokens: ROLE_TOKENS[t.role] ?? 800, included: true },
+      { id: 'role', source: 'role', title: `角色说明 · ${t.role}`, ref: `.meshonal/agents/${t.role}.md`, tokens: ROLE_TOKENS[t.role] ?? 800, included: true },
     ]
     const skill = SKILLS[t.role]
     if (skill) items.push({ id: 'skill', source: 'skill', title: skill[0].replace('skills/', '').replace('.md', ''), ref: skill[0], tokens: skill[1], included: true })

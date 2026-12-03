@@ -67,7 +67,7 @@ export async function runEvalCommand(cli: EvalCli): Promise<number> {
       role: options.role,
       repeats,
       allowLocalTemp: true,
-      outDir: join(context.stores.taktDir, 'evals', 'suites'),
+      outDir: join(context.stores.meshonalDir, 'evals', 'suites'),
     })
     if (options.json) printer.data(report)
     else {
@@ -91,7 +91,7 @@ export async function runEvalCommand(cli: EvalCli): Promise<number> {
       candidate,
       repeats,
       allowLocalTemp: true,
-      outDir: join(context.stores.taktDir, 'evals', 'suites', `node-${args[0]!.replace(/[^a-zA-Z0-9_-]/g, '_')}`),
+      outDir: join(context.stores.meshonalDir, 'evals', 'suites', `node-${args[0]!.replace(/[^a-zA-Z0-9_-]/g, '_')}`),
     })
     if (options.json) printer.data(report)
     else printer.text(formatSuiteReport(report.candidateRun, report.comparison))

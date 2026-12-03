@@ -6,7 +6,7 @@ import { ToolPaths } from './paths.js'
 import { runBash, sandboxAvailable } from './bash.js'
 
 const dirs: string[] = []
-async function temp() { const dir = await mkdtemp(join(tmpdir(), 'takt-bash-')); dirs.push(dir); return dir }
+async function temp() { const dir = await mkdtemp(join(tmpdir(), 'meshonal-bash-')); dirs.push(dir); return dir }
 afterEach(async () => { vi.restoreAllMocks(); await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true }))) })
 
 const available = await sandboxAvailable()

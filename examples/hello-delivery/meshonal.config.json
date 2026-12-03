@@ -4,7 +4,7 @@
     "description": "Meshonal 最小示例：问候语支持空名字"
   },
   "space": { "id": "hello-delivery" },
-  "workflows": [".takt/workflows/sdlc.workflow.ts"],
+  "workflows": [".meshonal/workflows/sdlc.workflow.ts"],
   "knowledge": [
     { "id": "wiki", "kind": "wiki", "options": { "root": "docs/wiki" } }
   ]

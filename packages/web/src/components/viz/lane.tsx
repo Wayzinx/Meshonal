@@ -24,7 +24,7 @@ export function currentCell(cells: LaneCell[]): LaneCell | undefined {
 
 /**
  * 泳道：一格一个检查点（阶段），状态只来自运行事件。
- * 首次出现时格子从左到右依次点亮（每格 18ms）；运行中的格子跟 --takt 节拍；等人用斜纹，失败实心，未开始空心。
+ * 首次出现时格子从左到右依次点亮（每格 18ms）；运行中的格子跟 --beat 节拍；等人用斜纹，失败实心，未开始空心。
  */
 export function LaneTrack({ cells, size = 'md', animate = true, className }: { cells: LaneCell[]; size?: 'sm' | 'md'; animate?: boolean; className?: string }) {
   const done = cells.filter((c) => c.status === 'done').length

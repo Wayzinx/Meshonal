@@ -34,7 +34,7 @@
   background: var(--st-waiting);
 }
 .run-live.beating > i {
-  animation: takt-beat var(--takt) var(--ease-in-out) infinite;
+  animation: meshonal-beat var(--beat) var(--ease-in-out) infinite;
 }
 
 .run-count {

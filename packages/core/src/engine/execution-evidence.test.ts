@@ -18,7 +18,7 @@ it.each([
   { label: '缺 JUnit', evidence: { cases: 1, exitCode: 0 }, field: 'junitPath' },
   { label: '缺退出码', evidence: { cases: 1, junitPath: 'junit.xml' }, field: 'exitCode' },
 ])('resultSchema 覆盖自报通过：$label 不得成功', async ({ evidence, field }) => {
-  const root = await mkdtemp(join(tmpdir(), 'takt-evidence-'))
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-evidence-'))
   try {
     const stores = await initProject(root)
     const { id } = await stores.workspaces.createRequirement({ title: '执行证据' })
@@ -34,7 +34,7 @@ it.each([
 })
 
 it.each([0, 1])('脚本只认可实际子进程退出和本轮 JUnit：%i 个测试', async (count) => {
-  const root = await mkdtemp(join(tmpdir(), 'takt-runner-gate-'))
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-runner-gate-'))
   try {
     const stores = await initProject(root)
     const { id } = await stores.workspaces.createRequirement({ title: '执行证据' })

@@ -9,10 +9,10 @@ import { projectCommands } from './space.js'
 const roots: string[] = [], servers: RunningServer[] = []
 afterEach(async () => { for (const server of servers.splice(0)) await server.close(); for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true }) })
 async function setup() {
-  const root = await mkdtemp(join(tmpdir(), 'takt-crud-http-')); roots.push(root)
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-crud-http-')); roots.push(root)
   const server = await createServer({ spacesDir: root, port: 0 }); servers.push(server)
   const request = async (path: string, method = 'GET', data?: unknown) => {
-    const response = await fetch(server.url + '/api' + path, { method, headers: { 'content-type': 'application/json', 'x-takt-user': 'alice' }, body: data === undefined ? undefined : JSON.stringify(data) })
+    const response = await fetch(server.url + '/api' + path, { method, headers: { 'content-type': 'application/json', 'x-meshonal-user': 'alice' }, body: data === undefined ? undefined : JSON.stringify(data) })
     return { status: response.status, data: response.status === 204 ? undefined : await response.json() as any }
   }
   return { root, server, request }
@@ -21,19 +21,19 @@ it.each([undefined, ' \t\n', '  用户给定原因  '])('两个创建接口允�
   const { root, request } = await setup()
   const extra = reason === undefined ? {} : { reason }
   expect((await request('/spaces', 'POST', { id: 'fresh', name: '新空间', template: 'blank', ...extra })).status).toBe(200)
-  const adminAudit = (await readFile(join(root, '.takt/space-admin.jsonl'), 'utf8')).trim().split('\n').map((line) => JSON.parse(JSON.parse(line).data.message))
+  const adminAudit = (await readFile(join(root, '.meshonal/space-admin.jsonl'), 'utf8')).trim().split('\n').map((line) => JSON.parse(JSON.parse(line).data.message))
   expect(adminAudit.at(-1).reason).toBe(reason?.trim() ? reason : '新建空间 fresh')
   for (const prefix of ['', '/s/fresh']) {
     const title = `验收需求 ${prefix || '默认空间'}`
     const created = await request(`${prefix}/requirements`, 'POST', { title, description: '背景与验收标准', start: false, ...extra })
     expect(created.status, JSON.stringify(created.data)).toBe(200)
     expect(created.data.requirement.title).toBe(title)
-    const audit = (await readFile(join(root, 'fresh/.takt/space-events.jsonl'), 'utf8')).trim().split('\n').map((line) => JSON.parse(JSON.parse(line).data.message))
+    const audit = (await readFile(join(root, 'fresh/.meshonal/space-events.jsonl'), 'utf8')).trim().split('\n').map((line) => JSON.parse(JSON.parse(line).data.message))
     expect(audit.slice(-2).map((entry) => entry.reason)).toEqual(Array(2).fill(reason?.trim() ? reason : `新建需求 ${title}`))
   }
   const command = await request('/s/fresh/commands/requirement.create', 'POST', { input: { title: '命令入口', start: false }, ...extra })
   expect(command.data.ok).toBe(true)
-  const audit = (await readFile(join(root, 'fresh/.takt/space-events.jsonl'), 'utf8')).trim().split('\n').map((line) => JSON.parse(JSON.parse(line).data.message))
+  const audit = (await readFile(join(root, 'fresh/.meshonal/space-events.jsonl'), 'utf8')).trim().split('\n').map((line) => JSON.parse(JSON.parse(line).data.message))
   expect(audit.slice(-2).map((entry) => entry.reason)).toEqual(Array(2).fill(reason?.trim() ? reason : '新建需求 命令入口'))
 })
 
@@ -108,11 +108,11 @@ it('workflow 转换 dryRun 不写源码，保存后有修订和审计，命令�
   const saved = await post({ reason: '转换' })
   expect(saved.document.model.editable).toBe(true)
   expect(await readFile(file, 'utf8')).toContain('defineWorkflow')
-  expect(await readFile(join(stores.taktDir, 'space-events.jsonl'), 'utf8')).toContain('workflow.convert')
+  expect(await readFile(join(stores.meshonalDir, 'space-events.jsonl'), 'utf8')).toContain('workflow.convert')
   expect((await post({ dryRun: true })).reason).toBe('已是可编辑写法')
 }, 15000)
 
-it('没选「我是谁」（不带 x-takt-user）时，全局空间操作按目标空间的 owner 认人，不再被当成非成员拒掉', async () => {
+it('没选「我是谁」（不带 x-meshonal-user）时，全局空间操作按目标空间的 owner 认人，不再被当成非成员拒掉', async () => {
   const { root, server, request } = await setup()
   expect((await request('/spaces', 'POST', { id: 'mine', name: '我的空间', template: 'blank' })).status).toBe(200)
   const anonymous = async (path: string, method: string, data: unknown) => {
@@ -123,10 +123,10 @@ it('没选「我是谁」（不带 x-takt-user）时，全局空间操作按目�
   const archived = await anonymous('/spaces/mine/archive', 'POST', { reason: '归档' })
   expect(archived.status, JSON.stringify(archived.data)).toBe(200)
   expect((await anonymous(`/spaces/${archived.data.id}/restore`, 'POST', { reason: '恢复' })).status).toBe(200)
-  const audit = (await readFile(join(root, '.takt/space-admin.jsonl'), 'utf8')).trim().split('\n').map((line) => JSON.parse(line).actor.id)
+  const audit = (await readFile(join(root, '.meshonal/space-admin.jsonl'), 'utf8')).trim().split('\n').map((line) => JSON.parse(line).actor.id)
   expect(audit.slice(-3)).toEqual(['alice', 'alice', 'alice'])
   // 带了别的身份仍按那个人判权限
-  const response = await fetch(server.url + '/api/spaces/mine/archive', { method: 'POST', headers: { 'content-type': 'application/json', 'x-takt-user': 'mallory' }, body: JSON.stringify({ reason: '归档' }) })
+  const response = await fetch(server.url + '/api/spaces/mine/archive', { method: 'POST', headers: { 'content-type': 'application/json', 'x-meshonal-user': 'mallory' }, body: JSON.stringify({ reason: '归档' }) })
   expect(response.status).toBe(403)
 })
 
@@ -138,14 +138,14 @@ it('空根目录没有可推断的创建者时拒绝创建，不能生成匿名�
 })
 
 it('没选"我是"时全局空间接口按被操作的空间推断操作者：能复制自己是 owner 的空间，新空间不多出 web', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'takt-crud-actor-')); roots.push(root)
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-crud-actor-')); roots.push(root)
   for (const [id, members] of [['source', [{ id: 'demo-owner', name: '示例负责人', role: 'owner' }, { id: 'reader', name: 'reader', role: 'viewer' }]], ['team', [{ id: 'demo-owner', name: '示例负责人', role: 'owner' }, { id: 'wazinx', name: 'wazinx', role: 'maintainer' }]]] as const) {
     const stores = await initSpace(join(root, id), 'quick', { name: id === 'source' ? '来源' : '团队' })
-    await writeFile(join(stores.projectDir, 'takt.config.json'), JSON.stringify({ ...stores.config, space: { id }, members }))
+    await writeFile(join(stores.projectDir, 'meshonal.config.json'), JSON.stringify({ ...stores.config, space: { id }, members }))
   }
   const server = await createServer({ spacesDir: root, port: 0 }); servers.push(server)
   const request = async (path: string, method: string, data: unknown, user?: string) => {
-    const response = await fetch(`${server.url}/api${path}`, { method, headers: { 'content-type': 'application/json', ...(user ? { 'x-takt-user': user } : {}) }, body: JSON.stringify(data) })
+    const response = await fetch(`${server.url}/api${path}`, { method, headers: { 'content-type': 'application/json', ...(user ? { 'x-meshonal-user': user } : {}) }, body: JSON.stringify(data) })
     return { status: response.status, data: await response.json() as any }
   }
   const membersOf = async (id: string) => (await openProject(join(root, id))).config.members
@@ -163,7 +163,7 @@ it('没选"我是"时全局空间接口按被操作的空间推断操作者：�
   // 不给成员：缺省空间的第一个 owner 是创建者
   expect((await request('/spaces', 'POST', { id: 'blank-two', name: '空白二', template: 'blank' }, undefined)).status).toBe(200)
   expect(await membersOf('blank-two')).toEqual([{ id: 'demo-owner', name: 'demo-owner', role: 'owner' }])
-  const audit = (await readFile(join(root, '.takt/space-admin.jsonl'), 'utf8')).trim().split('\n').map((line) => JSON.parse(line).actor)
+  const audit = (await readFile(join(root, '.meshonal/space-admin.jsonl'), 'utf8')).trim().split('\n').map((line) => JSON.parse(line).actor)
   expect(audit.every((by: { id: string }) => by.id === 'demo-owner')).toBe(true)
   // 明确选了身份就按那个人校验，提示说清是哪个空间、需要什么角色，不露内部命令名
   const denied = await request('/spaces', 'POST', { id: 'copy-denied', name: '无权复制', template: { copyFrom: 'source', parts: ['agents'] } }, 'reader')

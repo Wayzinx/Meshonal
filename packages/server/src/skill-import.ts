@@ -16,7 +16,7 @@ export const SKILL_LIMITS = { files: 500, bytes: 20 * 1024 * 1024, file: 5 * 102
 /** 只有这么大以内、合法 UTF-8 且不含 NUL 的文件才当文本在线编辑。 */
 export const TEXT_LIMIT = 1024 * 1024
 /** 不导入、不列出的东西：版本库、系统垃圾、同步标记。 */
-export const SKIP_NAMES = new Set(['.git', '.DS_Store', '__MACOSX', 'Thumbs.db', '.takt-skill'])
+export const SKIP_NAMES = new Set(['.git', '.DS_Store', '__MACOSX', 'Thumbs.db', '.meshonal-skill'])
 const SKILL_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
 
 export const isText = (data: Buffer) => data.length <= TEXT_LIMIT && !data.includes(0) && isUtf8(data)
@@ -237,7 +237,7 @@ async function discover(root: string, base: string, fallback: string, skillsDir:
 
 export async function previewImport(source: SkillImportSource, space: string, skillsDir: string): Promise<SkillImportPreview> {
   sweep()
-  const root = await mkdtemp(join(tmpdir(), 'takt-skill-import-'))
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-skill-import-'))
   try {
     if (source?.kind !== 'git' && source?.kind !== 'upload') throw new HttpError(400, 'source.kind 必须是 git 或 upload')
     if (source.kind === 'git' && typeof source.url !== 'string') throw new HttpError(400, '请填仓库地址')

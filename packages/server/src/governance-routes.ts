@@ -35,7 +35,7 @@ export function governanceRoutes(add: (method: string, path: string, handler: Ha
   // 39：Off-Machine Egress 外发哈希链校验
   add('GET', '/api/space/security/egress/verify', async ({ stores, request }) => {
     requireRole(stores, actor(request, stores), 'viewer', 'security.egress.verify')
-    return verifyEgressLedger(stores.taktDir)
+    return verifyEgressLedger(stores.meshonalDir)
   })
 
   // 40：运行时底座状态（herdr 可选探测）与本机外部终端会话只读发现
@@ -48,7 +48,7 @@ export function governanceRoutes(add: (method: string, path: string, handler: Ha
     const { realpath } = await import('node:fs/promises')
     const { delimiter, relative, isAbsolute, sep } = await import('node:path')
     const root = await realpath(stores.projectDir)
-    const allowed = (process.env.TAKT_SESSION_DISCOVERY_ROOTS ?? '').split(delimiter).filter(isAbsolute)
+    const allowed = (process.env.MESHONAL_SESSION_DISCOVERY_ROOTS ?? '').split(delimiter).filter(isAbsolute)
     if (!allowed.includes(root)) return []
     const sessions = await discoverExternalSessions({ maxSessions: 150 })
     const scoped = await Promise.all(sessions.map(async session => {
@@ -92,14 +92,14 @@ export function governanceRoutes(add: (method: string, path: string, handler: Ha
 
   // 41：外部连接三级动作可撤销规则管理
   add('GET', '/api/space/governance/rules', async ({ stores, url }) => {
-    return listActionRules(stores.taktDir, { activeOnly: url.searchParams.get('active') === '1' })
+    return listActionRules(stores.meshonalDir, { activeOnly: url.searchParams.get('active') === '1' })
   })
   add('POST', '/api/space/governance/rules', async ({ stores, request }) => {
     const me = actor(request, stores)
     if (me.type !== 'human') throw new HttpError(403, '仅真人成员可保存可撤销授权规则')
     requireRole(stores, me, 'member', 'connection.grant_rule')
     const input = await body(request)
-    return saveActionRule(stores.taktDir, {
+    return saveActionRule(stores.meshonalDir, {
       spaceId: spaceId(stores),
       memberId: me.id,
       role: text(input.role, 'role'),
@@ -113,18 +113,18 @@ export function governanceRoutes(add: (method: string, path: string, handler: Ha
   add('DELETE', '/api/space/governance/rules/:ruleId', async ({ stores, params, request }) => {
     const me = actor(request, stores)
     if (me.type !== 'human') throw new HttpError(403, '仅真人成员可撤销规则')
-    const revoked = await revokeActionRule(stores.taktDir, params.ruleId!, { spaceId: spaceId(stores), memberId: me.id })
+    const revoked = await revokeActionRule(stores.meshonalDir, params.ruleId!, { spaceId: spaceId(stores), memberId: me.id })
     if (!revoked) throw new HttpError(404, '规则不存在')
     return revoked
   })
 
   // 41：跨运行多层预算状态与 Trigger Inbox 溢写全文查看
   add('GET', '/api/space/budgets/scoped', async ({ stores }) => {
-    return scopedBudgetStatus(stores.taktDir, stores.config.budgetPolicies ?? [])
+    return scopedBudgetStatus(stores.meshonalDir, stores.config.budgetPolicies ?? [])
   })
   add('GET', '/api/space/inbox/spills/:spillId', async ({ stores, params }) => {
     try {
-      const content = await readSpillPayload(stores.taktDir, params.spillId!)
+      const content = await readSpillPayload(stores.meshonalDir, params.spillId!)
       if (content === undefined) throw new HttpError(404, '溢写载荷不存在')
       return { spillId: params.spillId!, content }
     } catch (err) {

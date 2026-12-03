@@ -44,7 +44,7 @@ it('真实存储回读 node.checks 并验证审计链（M3 事件接入回归）
   const { join } = await import('node:path')
   const { initProject } = await import('../store/project.js')
   const { createEngine } = await import('./index.js')
-  const root = await mkdtemp(join(tmpdir(), 'takt-m3-completion-store-'))
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-m3-completion-store-'))
   try {
     const stores = await initProject(root)
     const requirementId = (await stores.workspaces.createRequirement({ title: '自检审计回读' })).id

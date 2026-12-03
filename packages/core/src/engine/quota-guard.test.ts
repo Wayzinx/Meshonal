@@ -11,7 +11,7 @@ afterEach(async () => {
 
 describe('quota-guard', () => {
   it('命中未过期低配额窗口时返回 low: true，窗口过期后自动失效', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'takt-quota-guard-'))
+    const dir = await mkdtemp(join(tmpdir(), 'meshonal-quota-guard-'))
     dirs.push(dir)
     const now = Date.parse('2026-11-28T12:00:00Z')
     await writeCachedQuotaSnapshot(dir, {

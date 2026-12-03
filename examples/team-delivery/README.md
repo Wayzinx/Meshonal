@@ -21,11 +21,11 @@ npm run meshonal -- init ./spaces/shop --layout space --name '商城研发'
 cp examples/team-delivery/team-delivery.workflow.ts ./spaces/shop/workflows/
 ```
 
-新初始化的空间可直接导入工作流里的 `@meshonal/server`。老空间如果在仓库外，需在其 workflow 目录的 `node_modules/@meshonal/` 里补上指向本构建 `packages/server` 的链接（与已有的 core 链接同级）。旧布局的 workflow 目录一般是 `.takt/workflows`。
+新初始化的空间可直接导入工作流里的 `@meshonal/server`。老空间如果在仓库外，需在其 workflow 目录的 `node_modules/@meshonal/` 里补上指向本构建 `packages/server` 的链接（与已有的 core 链接同级）。旧布局的 workflow 目录一般是 `.meshonal/workflows`。
 
 「聊天」使用空间配置中 `steward.harness.model` 指定的模型别名，该别名应关联已配置的 `openai-chat` provider。单独使用工作流或 Worker 可以跳过这项设置。
 
-空间管家的每段对话、工具结果和提案由空间成员共享，需求详情中的 Agent 群聊按需求保存。个人管家保留个人历史。多人部署应在 HTTPS 身份网关登录，网关覆盖客户端提供的 `X-Takt-User` 并写入已验证的成员 ID，限制 Hub 只接受网关流量。网关保留 `Forwarded` 或 `X-Forwarded-For`。只有直接通过本机回环地址访问时才支持省略成员身份并使用默认负责人。
+空间管家的每段对话、工具结果和提案由空间成员共享，需求详情中的 Agent 群聊按需求保存。个人管家保留个人历史。多人部署应在 HTTPS 身份网关登录，网关覆盖客户端提供的 `X-Meshonal-User` 并写入已验证的成员 ID，限制 Hub 只接受网关流量。网关保留 `Forwarded` 或 `X-Forwarded-For`。只有直接通过本机回环地址访问时才支持省略成员身份并使用默认负责人。
 
 ## 在界面连接 Mac 或 Linux 开发机
 
@@ -34,7 +34,7 @@ cp examples/team-delivery/team-delivery.workflow.ts ./spaces/shop/workflows/
 1. 点击「添加电脑」，选择 Mac 或 Linux，填写便于同事辨认的名称，选择「自动发现全部 Agent（推荐）」或指定单个 Agent（Claude Code / Codex / Pi / Antigravity / OpenCode / Gemini CLI），可选填设备标签（如 `macos, xcode` / `cloud, gpu`）。点击「下一步」，Hub 自动分配节点 ID，生成十分钟有效的一次性配对码。
 2. 在目标电脑上准备 Node.js 20.12 或更高版本、已登录的任意目标 Agent（如 Claude Code、Codex、Pi、Antigravity ACP 等）和项目代码。按向导下载单文件 Link，在该项目目录运行向导里的启动命令，收到终端提示后输入配对码。
    - 多并发与隔离工作树：可追加 `--concurrency 3 --worktree`，允许同一台机器并行执行多个 Agent 任务并在项目外自动创建/回收独立 `git worktree`。
-   - 接入 Antigravity 或自定义 Agent：默认自动探测 `antigravity-acp` / `agy`（走纯 Node ACP v1 通道），也可用 `TAKT_WORKER_ANTIGRAVITY_CMD` 或 `--agent mybot=acp:my-acp-bin` / `--agent mycli=my-bin` 声明自定义 Agent。
+   - 接入 Antigravity 或自定义 Agent：默认自动探测 `antigravity-acp` / `agy`（走纯 Node ACP v1 通道），也可用 `MESHONAL_WORKER_ANTIGRAVITY_CMD` 或 `--agent mybot=acp:my-acp-bin` / `--agent mycli=my-bin` 声明自定义 Agent。
 3. 保持 Link 运行。设备在线后，在「设备与 Agent」页可看到自动探测到的多个 Agent、并发槽位与标签；在「管家 → 空间讨论 → 直接开发」、空间管家（`list_devices` / `dispatch_device_task` / `fanout_device_tasks`）和 `.workflow.ts` 流水线（通过 `harness.target`）均可按机器或标签调度。
 4. Link 将凭据保存在本机用户私有目录，重新运行同一命令即可重连。Owner 可在设备页撤销节点授权。Windows 原生执行暂未支持。
 
@@ -54,7 +54,7 @@ cp examples/team-delivery/team-delivery.workflow.ts ./spaces/shop/workflows/
 ```
 
 ```bash
-TAKT_TEAM_NODES="$(cat /path/to/team-nodes.json)" npm run meshonal -- serve --spaces ./spaces
+MESHONAL_TEAM_NODES="$(cat /path/to/team-nodes.json)" npm run meshonal -- serve --spaces ./spaces
 ```
 
 Hub 默认监听本机 4870。访问 `/s/shop/solo` 即可进入空间管家。旧的 `/s/shop/team` 链接会打开「空间讨论」。环境变量登记表在启动时读取，改动后重启 Hub；通过设备页生成的 Link 配对即时生效。
@@ -75,11 +75,11 @@ node packages/cli/dist/index.js worker \
   --harness codex --project /path/to/dedicated/checkout < /path/to/mac-dev.token
 ```
 
-每个节点有一个执行槽。使用常规 Codex 登录时，Worker 默认只读取登录凭据。若团队通过私有 provider 使用 Codex，请在节点上设置 `TAKT_WORKER_CODEX_HOME`，指向运维方管理、已配置模型与 provider 的专用 Codex 目录。该选项启用此目录中的 Codex 配置。Worker 在指定代码目录调用 workspace-write 沙箱。Hub 接收文本回执，代码与测试文件保留在执行机，交付时由团队按仓库流程审查 diff 和合并。
+每个节点有一个执行槽。使用常规 Codex 登录时，Worker 默认只读取登录凭据。若团队通过私有 provider 使用 Codex，请在节点上设置 `MESHONAL_WORKER_CODEX_HOME`，指向运维方管理、已配置模型与 provider 的专用 Codex 目录。该选项启用此目录中的 Codex 配置。Worker 在指定代码目录调用 workspace-write 沙箱。Hub 接收文本回执，代码与测试文件保留在执行机，交付时由团队按仓库流程审查 diff 和合并。
 
 ## 接入已有的 Agent 进程
 
-内置 Link 启动本机的 Codex。已有自己的 Agent 服务时，可以实现下面的 HTTP Worker 协议，用 `TAKT_TEAM_NODES` 登记它的空间、节点 ID、harness 和独立 token。Hub 可以同时调度不同节点、不同 harness。每条请求都使用 `POST` 和 `application/json`，通过 `Authorization: Bearer <token>` 认证；前缀为 `/api/team-worker/v1/<spaceId>/<nodeId>/`。
+内置 Link 启动本机的 Codex。已有自己的 Agent 服务时，可以实现下面的 HTTP Worker 协议，用 `MESHONAL_TEAM_NODES` 登记它的空间、节点 ID、harness 和独立 token。Hub 可以同时调度不同节点、不同 harness。每条请求都使用 `POST` 和 `application/json`，通过 `Authorization: Bearer <token>` 认证；前缀为 `/api/team-worker/v1/<spaceId>/<nodeId>/`。
 
 | 路径 | 请求体字段 | 行为 |
 | --- | --- | --- |
@@ -95,9 +95,9 @@ node packages/cli/dist/index.js worker \
 
 ## 部署与数据边界
 
-Web 端沿用 Meshonal 的成员身份机制。本机「我是」选择器和请求头仅适用于受信环境。多人网络部署需要在入口验证用户身份、覆盖客户端的 `X-Takt-User`、限制成员可访问的空间与旧版 API，并阻止绕过网关直连后台。登录、邀请邮件和 SSO 由部署方接入。SSH 转发整个服务端口的账号也应是受信任的运维人员。
+Web 端沿用 Meshonal 的成员身份机制。本机「我是」选择器和请求头仅适用于受信环境。多人网络部署需要在入口验证用户身份、覆盖客户端的 `X-Meshonal-User`、限制成员可访问的空间与旧版 API，并阻止绕过网关直连后台。登录、邀请邮件和 SSO 由部署方接入。SSH 转发整个服务端口的账号也应是受信任的运维人员。
 
-管家会话保存在空间的 `.takt/space-steward/`，空间讨论记录保存在 `.takt/chat/.team-room.json`，Worker 和作业状态保存在 `.takt/runs/.team-hub/state.json`。请随空间一起备份。首版采用单 Hub 和文件存储，适用于受信任的小团队。
+管家会话保存在空间的 `.meshonal/space-steward/`，空间讨论记录保存在 `.meshonal/chat/.team-room.json`，Worker 和作业状态保存在 `.meshonal/runs/.team-hub/state.json`。请随空间一起备份。首版采用单 Hub 和文件存储，适用于受信任的小团队。
 
 设备页生成配对码、开发机主动连 Hub 的流程参考 Collie；在设备上独立运行 Link 的方式参考 Persona。项目空间决定成员、节点、任务与审批的归属。[Collie 设备配对](https://github.com/lihuanyu0w0/collie/blob/cf5d1287f5358c5631ef5982111b1f06184f6a2f/README.md) · [Persona Link](https://github.com/nwverse/persona/blob/009f5c061f6dffa1000aefdd87039413089456f2/docs/operations/link.md)
 

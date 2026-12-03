@@ -16,7 +16,7 @@ const agent: Actor = { type: 'agent', role: 'lead', harness: 'mock' }
 const snapshot: WorkflowSnapshot = { id: 'flow', title: '交付流程', version: '1', stages: [], nodes: [] }
 
 async function setup(title = '交付可验证结果', description = '目标：交付可验证结果\n\n- [ ] 完成验证\n- [ ] 完成复核'): Promise<{ stores: ProjectStores; requirementId: string }> {
-  const root = await mkdtemp(join(tmpdir(), 'takt-progress-'))
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-progress-'))
   roots.push(root)
   const stores = await initProject(root)
   const created = await stores.workspaces.createRequirement({ title })

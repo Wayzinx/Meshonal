@@ -103,7 +103,7 @@ describe('HTTP client contract', () => {
       // 各端点都真的经过客户端；新增接口漏写文档、漏写调用、混入个人或异空间路径均报错。
       for (const c of calls) {
         expect(c.path.startsWith(prefix + '/'), c.path).toBe(true)
-        expect(c.headers['x-takt-user'], c.path).toBe(user)
+        expect(c.headers['x-meshonal-user'], c.path).toBe(user)
         expect(documented.some(r => r.method === c.method && r.re.test(strip(c.path))), c.path).toBe(true)
         expect(() => validateWriteRequest(asRequest(c)), c.path).not.toThrow()
         if (c.method !== 'GET') expect(c.body, c.path).toBeTruthy()

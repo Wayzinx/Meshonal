@@ -425,8 +425,8 @@ export function createProviderBridge(options: {
       })
       if (opts.signal?.aborted) { dispose(); opts.signal.throwIfAborted() }
       return {
-        provider: { id: target.id, protocol: accept, baseURL: `http://127.0.0.1:${port}/r/${id}${accept === 'openai-responses' ? '/v1' : ''}`, apiKeyEnv: 'TAKT_BRIDGE_TOKEN' },
-        env: { ...(target.apiKeyEnv && target.apiKeyEnv !== 'TAKT_BRIDGE_TOKEN' ? { [target.apiKeyEnv]: '' } : {}), TAKT_BRIDGE_TOKEN: token, NO_PROXY: [process.env.NO_PROXY, '127.0.0.1,localhost'].filter(Boolean).join(','), no_proxy: [process.env.no_proxy, '127.0.0.1,localhost'].filter(Boolean).join(',') },
+        provider: { id: target.id, protocol: accept, baseURL: `http://127.0.0.1:${port}/r/${id}${accept === 'openai-responses' ? '/v1' : ''}`, apiKeyEnv: 'MESHONAL_BRIDGE_TOKEN' },
+        env: { ...(target.apiKeyEnv && target.apiKeyEnv !== 'MESHONAL_BRIDGE_TOKEN' ? { [target.apiKeyEnv]: '' } : {}), MESHONAL_BRIDGE_TOKEN: token, NO_PROXY: [process.env.NO_PROXY, '127.0.0.1,localhost'].filter(Boolean).join(','), no_proxy: [process.env.no_proxy, '127.0.0.1,localhost'].filter(Boolean).join(',') },
         close: async () => { dispose() },
       }
     },

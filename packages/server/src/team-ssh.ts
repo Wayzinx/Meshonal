@@ -71,7 +71,7 @@ export function buildRemoteSshScript(options: {
     '[ -n "$NVM_BIN" ] && [ -d "$NVM_BIN" ] && PATH="$NVM_BIN:$PATH"',
     'export PATH',
     'if ! command -v node >/dev/null 2>&1; then echo "远端机器未安装 Node.js (>=20.12)" >&2; exit 127; fi',
-    'DIR="$HOME/.takt-link"',
+    'DIR="$HOME/.meshonal-link"',
     'mkdir -p "$DIR" && chmod 700 "$DIR"',
     'LINK="$DIR/meshonal-link.mjs"',
     `URL=${shQuote(`${hubUrl}/downloads/meshonal-link.mjs`)}`,

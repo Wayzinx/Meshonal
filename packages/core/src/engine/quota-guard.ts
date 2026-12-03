@@ -5,13 +5,13 @@ import { readJsonFile, writeFileAtomic } from '../store/fs-utils.js'
 
 const QUOTA_FILE = 'quota-snapshot.json'
 
-function quotaFilePath(taktDir: string): string {
-  return join(resolve(taktDir), 'cache', QUOTA_FILE)
+function quotaFilePath(meshonalDir: string): string {
+  return join(resolve(meshonalDir), 'cache', QUOTA_FILE)
 }
 
-export async function readCachedQuotaSnapshot(taktDir: string): Promise<QuotaSnapshot | undefined> {
+export async function readCachedQuotaSnapshot(meshonalDir: string): Promise<QuotaSnapshot | undefined> {
   try {
-    const data = await readJsonFile<QuotaSnapshot>(quotaFilePath(taktDir))
+    const data = await readJsonFile<QuotaSnapshot>(quotaFilePath(meshonalDir))
     if (data && Array.isArray(data.agents)) return data
   } catch {
     // 缓存缺失或损坏时静默降级，绝不阻断主运行
@@ -19,8 +19,8 @@ export async function readCachedQuotaSnapshot(taktDir: string): Promise<QuotaSna
   return undefined
 }
 
-export async function writeCachedQuotaSnapshot(taktDir: string, snapshot: QuotaSnapshot): Promise<void> {
-  const root = resolve(taktDir)
+export async function writeCachedQuotaSnapshot(meshonalDir: string, snapshot: QuotaSnapshot): Promise<void> {
+  const root = resolve(meshonalDir)
   try {
     await mkdir(join(root, 'cache'), { recursive: true })
     await writeFileAtomic(quotaFilePath(root), JSON.stringify(snapshot, null, 2))
@@ -50,8 +50,8 @@ function lowestWindow(agent: AgentQuota, now: number): { id: string; remainingPc
   return lowest
 }
 
-async function cachedAgentQuota(taktDir: string, harnessId: string): Promise<AgentQuota | undefined> {
-  const snapshot = await readCachedQuotaSnapshot(taktDir)
+async function cachedAgentQuota(meshonalDir: string, harnessId: string): Promise<AgentQuota | undefined> {
+  const snapshot = await readCachedQuotaSnapshot(meshonalDir)
   const normalized = harnessId === 'claude' ? 'claude-code' : harnessId === 'agy' ? 'antigravity' : harnessId
   return snapshot?.agents.find(item => item.harness === normalized)
 }
@@ -63,8 +63,8 @@ const EXHAUSTED_PCT = 0.5
  * 自带订阅撞上额度时，从配额快照里找已用尽窗口的恢复时间。
  * 几个窗口同时用尽要等最晚的那个；没有用尽的窗口（可能只是并发限流）返回 undefined。
  */
-export async function quotaResetAt(taktDir: string, harnessId: string, now = Date.now()): Promise<number | undefined> {
-  const agent = await cachedAgentQuota(taktDir, harnessId)
+export async function quotaResetAt(meshonalDir: string, harnessId: string, now = Date.now()): Promise<number | undefined> {
+  const agent = await cachedAgentQuota(meshonalDir, harnessId)
   if (agent?.status !== 'ok') return undefined
   let latest: number | undefined
   for (const win of agent.pools?.flatMap(pool => pool.windows) ?? []) {
@@ -80,13 +80,13 @@ export async function quotaResetAt(taktDir: string, harnessId: string, now = Dat
  * 仅对未过期的有效滚动窗口生效；快照缺失、过期或无数据时返回 low: false，绝不误伤可用节点。
  */
 export async function checkHarnessQuota(
-  taktDir: string,
+  meshonalDir: string,
   harnessId: string,
   thresholdPct: number,
   now = Date.now(),
 ): Promise<QuotaGuardCheck> {
   if (!Number.isFinite(thresholdPct) || thresholdPct < 0) return { low: false }
-  const agent = await cachedAgentQuota(taktDir, harnessId)
+  const agent = await cachedAgentQuota(meshonalDir, harnessId)
   if (!agent) return { low: false }
   const win = lowestWindow(agent, now)
   if (!win) return { low: false }

@@ -1,4 +1,4 @@
-import type { HarnessInfo, TaktConfig } from '@meshonal/core'
+import type { HarnessInfo, MeshonalConfig } from '@meshonal/core'
 import { ACP_PRESETS } from './acp/presets.js'
 
 const brands: Record<string, [string, string?]> = {
@@ -19,7 +19,7 @@ const brands: Record<string, [string, string?]> = {
  */
 export const RETIRED_HARNESSES: ReadonlySet<string> = new Set(['native'])
 
-export function harnessCatalogInfo(info: HarnessInfo, config: TaktConfig): HarnessInfo {
+export function harnessCatalogInfo(info: HarnessInfo, config: MeshonalConfig): HarnessInfo {
   const custom = config.harnesses?.find(h => h.id === info.id)
   const preset = info.id === 'claude-code' && config.harnessOverrides?.['claude-code']?.transport === 'acp' ? 'claude' : custom?.kind === 'acp' ? custom.preset : undefined
   const account = /^claude-code\.(.+)$/.exec(info.id)?.[1]

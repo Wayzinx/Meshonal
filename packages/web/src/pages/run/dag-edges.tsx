@@ -20,8 +20,8 @@ export type FlowEdgeData = {
 }
 export type FlowEdge = Edge<FlowEdgeData, 'flow'>
 
-/** 一拍（与 tokens.css 的 --takt 一致）。光点走完一条边用两拍：一拍出发、一拍到站。 */
-const TAKT_MS = 1200
+/** 一拍（与 tokens.css 的 --beat 一致）。光点走完一条边用两拍：一拍出发、一拍到站。 */
+const MESHONAL_MS = 1200
 
 /**
  * 依赖与判决路由边（docs/design/27 §2.1）。边本身照常画，动效都是叠在上面的覆盖层，pathLength=1 让 CSS 按比例走：
@@ -36,7 +36,7 @@ export function FlowEdgeView(props: EdgeProps<FlowEdge>) {
   const [path, labelX, labelY] = getSmoothStepPath({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, offset: data?.offset, borderRadius: data?.borderRadius })
   const color = data?.color ?? 'var(--st-running)'
   const reduced = prefersReducedMotion()
-  const dur = `${(TAKT_MS * 2) / 1000}s`
+  const dur = `${(MESHONAL_MS * 2) / 1000}s`
   const motion = { dur, repeatCount: 'indefinite', path, calcMode: 'spline', keyTimes: '0;0.8;1', keyPoints: '0;1;1', keySplines: '0.65 0 0.35 1;0 0 1 1' }
   // 普通依赖边是灰的，信号用强调色才看得见；判决路由等有色的边沿用自己的颜色
   const signal = color === 'var(--edge)' ? 'var(--accent)' : color

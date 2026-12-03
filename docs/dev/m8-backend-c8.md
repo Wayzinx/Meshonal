@@ -16,7 +16,7 @@
 - `EventPayloads['output.invalid']`：`{ attempt, errors, excerpt? }`
 - `EventPayloads['output.repaired']`：`{ attempts }`
 - `InvocationStart.repair`：第几次修正追问
-- `TaktConfig.output.repairs`：缺省 2，0 为不追问
+- `MeshonalConfig.output.repairs`：缺省 2，0 为不追问
 
 **通用要求**：
 - 中文错误信息。

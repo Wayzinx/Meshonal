@@ -8,7 +8,7 @@ import type { AutomationRunRecord } from '../api.js'
 const dirs: string[] = []
 afterEach(async () => { for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true }) })
 it('开始与终态追加、按执行 ID 合并、每个自动化保留 200，重启恢复中断', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'takt-automation-records-')); dirs.push(dir)
+  const dir = await mkdtemp(join(tmpdir(), 'meshonal-automation-records-')); dirs.push(dir)
   const store = new AutomationRecords(await initProject(dir))
   const row = (i: number, automationId = 'daily'): AutomationRunRecord => ({ id: String(i), automationId, at: new Date(1700000000000 + i * 1000).toISOString(), status: 'running', summary: '开始', trigger: 'manual', deliveries: [] })
   await store.write(row(0, 'other'))

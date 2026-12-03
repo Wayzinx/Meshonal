@@ -32,10 +32,10 @@ interface SubmitOptions {
 }
 type Turn = { receipt: Receipt; history: TeamMessage[]; interrupted: boolean } | { receipt: Receipt; reply: TeamReply }
 
-export function teamRoomStore(taktDir: string) {
-  const file = join(taktDir, 'chat', '.team-room.json')
+export function teamRoomStore(meshonalDir: string) {
+  const file = join(meshonalDir, 'chat', '.team-room.json')
   const read = async (): Promise<Room> => {
-    await assertNoSymlinks(taktDir, file)
+    await assertNoSymlinks(meshonalDir, file)
     try { return JSON.parse(await readFile(file, 'utf8')) as Room }
     catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { messages: [], receipts: {} }
@@ -48,7 +48,7 @@ export function teamRoomStore(taktDir: string) {
       respond: (id: string, history: TeamMessage[], interrupted: boolean) => Promise<TeamReply>, options: SubmitOptions = {}) {
       const key = sha256(JSON.stringify(options.operationKey === undefined ? [author, requestId] : [options.operationKey]))
       const fingerprint = sha256(JSON.stringify(input))
-      await assertNoSymlinks(taktDir, file)
+      await assertNoSymlinks(meshonalDir, file)
       return spaceLock(`${file}.${key}`, async () => {
         await options.guard?.()
         if (options.beforeRecord && !(await read()).receipts[key]) await options.beforeRecord()

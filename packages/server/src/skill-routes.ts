@@ -42,7 +42,7 @@ async function skillFile(stores: ProjectStores, name: unknown, path: unknown) {
 /** 技能目录整体受控写入：同步副本、配方哈希都按整个文件夹算。 */
 function writeSkills<T>(stores: ProjectStores, names: string[], fn: () => Promise<T>): Promise<T> {
   const root = posix(stores.projectDir, stores.paths.skills)
-  return systemWrite(stores.projectDir, [...names.flatMap((name) => [`${root}/${name}`, `${root}/${name}/**`]), '.takt/skill-import/**', '.takt/space-events.jsonl*'], fn)
+  return systemWrite(stores.projectDir, [...names.flatMap((name) => [`${root}/${name}`, `${root}/${name}/**`]), '.meshonal/skill-import/**', '.meshonal/space-events.jsonl*'], fn)
 }
 
 const byPath = (a: { path: string }, b: { path: string }) =>
@@ -163,7 +163,7 @@ export function skillRoutes(add: (method: string, path: string, handler: Handler
     if (taken.length && input.overwrite !== true) throw new HttpError(409, `空间里已有同名技能：${taken.join('、')}；勾选「覆盖同名技能」或换个名字`)
     const result = await writeSkills(stores, names, async () => {
       await auditSpace(stores, actor(request, stores), reason, `导入技能 ${names.join('、')}（来源 ${item.source}）${taken.length ? `，覆盖 ${taken.join('、')}` : ''}`)
-      const work = join(stores.taktDir, 'skill-import', randomBytes(6).toString('hex'))
+      const work = join(stores.meshonalDir, 'skill-import', randomBytes(6).toString('hex'))
       await mkdir(work, { recursive: true })
       try {
         const imported: SkillImportResult['imported'] = []

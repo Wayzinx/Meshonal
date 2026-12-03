@@ -81,7 +81,7 @@ function traceIdsOf(content: Buffer): string[] {
 }
 
 export class FsWorkspaceStore implements WorkspaceStore {
-  constructor(private readonly taktDir: string, private readonly root = workspacesDir(taktDir), private readonly chat: ChatStore = new FsChatStore(taktDir)) {}
+  constructor(private readonly meshonalDir: string, private readonly root = workspacesDir(meshonalDir), private readonly chat: ChatStore = new FsChatStore(meshonalDir)) {}
 
   private metadata(id: string, name: string): string { return path.join(this.dir(id), name) }
 
@@ -162,10 +162,10 @@ export class FsWorkspaceStore implements WorkspaceStore {
   async deleteRequirement(id: string): Promise<void> {
     const dir = this.dir(id)
     await assertNoSymlinks(this.root, dir)
-    const chatDir = path.join(this.taktDir, 'chat', assertRequirementId(id))
-    await assertNoSymlinks(this.taktDir, chatDir)
-    const attention = path.join(this.taktDir, 'attention.jsonl')
-    await assertNoSymlinks(this.taktDir, attention)
+    const chatDir = path.join(this.meshonalDir, 'chat', assertRequirementId(id))
+    await assertNoSymlinks(this.meshonalDir, chatDir)
+    const attention = path.join(this.meshonalDir, 'attention.jsonl')
+    await assertNoSymlinks(this.meshonalDir, attention)
     await withFileLock(attention, async () => {
       const items = await readJsonLines<AttentionItem>(attention)
       await writeFileAtomic(attention, items.filter((item) => item.requirementId !== id).map((item) => JSON.stringify(item) + '\n').join(''))
@@ -194,8 +194,8 @@ export class FsWorkspaceStore implements WorkspaceStore {
       const version =
         ref.version === undefined ? record.versions.at(-1) : record.versions.find((v) => v.version === ref.version)
       if (!version || version.sha256 === '') return undefined
-      const objectFile = path.join(objectsDir(this.taktDir), version.sha256)
-      await assertNoSymlinks(this.taktDir, objectFile)
+      const objectFile = path.join(objectsDir(this.meshonalDir), version.sha256)
+      await assertNoSymlinks(this.meshonalDir, objectFile)
       const object = await readFileIfExists(objectFile)
       if (object === undefined) throw new Error(`产物对象缺失：${version.sha256}（${artifactPath} v${version.version}）`)
       return object
@@ -254,8 +254,8 @@ export class FsWorkspaceStore implements WorkspaceStore {
           versions: [version],
         })
       }
-      const objectFile = path.join(objectsDir(this.taktDir), sha)
-      await assertNoSymlinks(this.taktDir, objectFile)
+      const objectFile = path.join(objectsDir(this.meshonalDir), sha)
+      await assertNoSymlinks(this.meshonalDir, objectFile)
       if (!(await fileExists(objectFile))) await writeFileAtomic(objectFile, content)
       await writeFileAtomic(path.join(dir, artifactPath), content)
       // manifest 最后写：它是这次版本的提交点，崩在中途只会留下无害的孤儿对象
@@ -391,13 +391,13 @@ export class FsWorkspaceStore implements WorkspaceStore {
 }
 
 export function withdrawArtifact(stores: ProjectStores, input: WithdrawArtifactInput): Promise<ArtifactRef & { version: number } | undefined> {
-  return new FsWorkspaceStore(stores.taktDir, stores.paths.requirements, stores.chat).withdrawArtifact(input)
+  return new FsWorkspaceStore(stores.meshonalDir, stores.paths.requirements, stores.chat).withdrawArtifact(input)
 }
 
 export function listArtifactHistory(stores: ProjectStores, id: string): Promise<ArtifactRecord[]> {
-  return new FsWorkspaceStore(stores.taktDir, stores.paths.requirements, stores.chat).listArtifacts(id, true)
+  return new FsWorkspaceStore(stores.meshonalDir, stores.paths.requirements, stores.chat).listArtifacts(id, true)
 }
 
 export function setArtifactFinal(stores: ProjectStores, input: SetArtifactFinalInput): Promise<SetArtifactFinalResult> {
-  return new FsWorkspaceStore(stores.taktDir, stores.paths.requirements, stores.chat).setArtifactFinal(input)
+  return new FsWorkspaceStore(stores.meshonalDir, stores.paths.requirements, stores.chat).setArtifactFinal(input)
 }

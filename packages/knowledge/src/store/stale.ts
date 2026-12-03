@@ -8,7 +8,7 @@ import { rm } from 'node:fs/promises'
 import { safeKey, safePath } from './files.js'
 
 async function staleFile(stores: ProjectStores, id: string): Promise<string> {
-  return safePath(stores.taktDir, `knowledge/${safeKey(id)}/stale.json`)
+  return safePath(stores.meshonalDir, `knowledge/${safeKey(id)}/stale.json`)
 }
 export async function readStaleSince(stores: ProjectStores, base: KnowledgeBase): Promise<string> {
   const marker = await readJsonFile<{ since: string; version: number }>(
@@ -40,7 +40,7 @@ export async function trackStale(
  * 改配置、上传都会清掉这个标记，必须重新构建。
  */
 async function sourceStaleFile(stores: ProjectStores, id: string): Promise<string> {
-  return safePath(stores.taktDir, `knowledge/${safeKey(id)}/source-stale.json`)
+  return safePath(stores.meshonalDir, `knowledge/${safeKey(id)}/source-stale.json`)
 }
 export async function markSourceStale(stores: ProjectStores, id: string): Promise<void> {
   await writeFileAtomic(await sourceStaleFile(stores, id), JSON.stringify({ at: new Date().toISOString() }))

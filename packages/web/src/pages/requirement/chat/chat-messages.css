@@ -115,7 +115,7 @@
   margin-left: 1px;
   vertical-align: -0.15em;
   background: var(--accent);
-  animation: chat-caret var(--takt) steps(2, jump-none) infinite;
+  animation: chat-caret var(--beat) steps(2, jump-none) infinite;
 }
 @keyframes chat-caret {
   50% {

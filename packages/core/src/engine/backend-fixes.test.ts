@@ -19,7 +19,7 @@ afterEach(async () => { await Promise.all(roots.splice(0).map((root) => rm(root,
 const profile: AgentProfile = { role: 'dev', title: '开发', description: '', instructions: '只出现一次的角色说明', skills: [], writeScope: [], harness: { harness: 'mock' } }
 const workflow = (nodes: NodeDef[]): WorkflowDefinition => ({ id: 'fixes', title: '修复', version: '1', stages: [{ id: 'delivery', title: '交付' }], nodes })
 async function fixture(run: HarnessAdapter['run'] = async () => ({ ok: true, finalText: '' })) {
-  const root = await mkdtemp(join(tmpdir(), 'takt-backend-fixes-'))
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-backend-fixes-'))
   roots.push(root)
   const stores = await initProject(root)
   const requirementId = (await stores.workspaces.createRequirement({ title: '回归' })).id
@@ -28,10 +28,10 @@ async function fixture(run: HarnessAdapter['run'] = async () => ({ ok: true, fin
 }
 
 it.each([['tests/**'], ['**']])('无 repo 节点修改其他 worktree 必须记录项目相对路径：%j', async writeScope => {
-  const path = '.takt/worktrees/run-x/integration/tests/a.mjs'
+  const path = '.meshonal/worktrees/run-x/integration/tests/a.mjs'
   const f = await fixture(async () => { await writeFile(join(f.root, path), 'changed'); return { ok: true, finalText: '' } })
   f.deps.profiles.dev = { ...profile, writeScope: [writeScope] }
-  await mkdir(join(f.root, '.takt/worktrees/run-x/integration/tests'), { recursive: true })
+  await mkdir(join(f.root, '.meshonal/worktrees/run-x/integration/tests'), { recursive: true })
   await writeFile(join(f.root, path), 'before')
   const state = await createEngine(f.deps).start({ requirementId: f.requirementId, workflow: workflow([agent({ id: 'a', title: '', role: 'dev', prompt: '' })]) })
   expect((await f.stores.events.read(state.runId, { types: ['guard.violation'] }))[0]?.data).toMatchObject({ paths: [path] })
@@ -40,15 +40,15 @@ it.each([['tests/**'], ['**']])('无 repo 节点修改其他 worktree 必须记�
 it('受控创建 worktree 不误报，之后的越界写仍报告', async () => {
   const f = await fixture()
   const guard = new WriteGuard(f.root)
-  const path = '.takt/worktrees/run-x/integration/a.txt'
+  const path = '.meshonal/worktrees/run-x/integration/a.txt'
   const finish = await guard.begin({ profile: [] })
-  await systemWrite(f.root, ['.takt/worktrees/**'], async () => {
-    await mkdir(join(f.root, '.takt/worktrees/run-x/integration'), { recursive: true })
+  await systemWrite(f.root, ['.meshonal/worktrees/**'], async () => {
+    await mkdir(join(f.root, '.meshonal/worktrees/run-x/integration'), { recursive: true })
     await writeFile(join(f.root, path), 'system')
   })
   expect((await finish()).paths).toEqual([])
   const finishAgain = await guard.begin({ profile: [] })
-  await systemWrite(f.root, ['.takt/worktrees/**'], async () => { await writeFile(join(f.root, path), 'commit') })
+  await systemWrite(f.root, ['.meshonal/worktrees/**'], async () => { await writeFile(join(f.root, path), 'commit') })
   await writeFile(join(f.root, path), 'agent')
   expect((await finishAgain()).paths).toEqual([path])
 })
@@ -57,7 +57,7 @@ it('prompt 审计先于调用，角色只进入 system，原生 structured 优�
   const { stores, requirementId, deps } = await fixture(async (req, onEvent) => {
     expect(req.prompt).not.toContain(profile.instructions)
     expect(req.systemAppend).toBe(profile.instructions)
-    const events = await stores.events.read(req.env!.TAKT_RUN_ID!, { types: ['harness.message'] })
+    const events = await stores.events.read(req.env!.MESHONAL_RUN_ID!, { types: ['harness.message'] })
     expect(events.at(-1)?.data).toEqual({ role: 'user', text: req.prompt })
     onEvent({ type: 'started', sessionId: 'native-session' })
     for (let i = 0; i < 30; i++) {
@@ -177,7 +177,7 @@ it('动态 planner 记录子节点完整元信息及条目间依赖，loop 保�
     planner({ id: 'p', title: 'Planner', role: 'dev', stage: 'delivery', maxItems: 2, prompt: '', expand: () => [human({ id: 'h', title: 'Review', stage: 'delivery', ask: '', form: 'approve' })] }),
     loop({ id: 'l', title: 'Loop', body: [script({ id: 's', title: 'Script', run: async () => undefined })], maxIterations: 1, until: () => true }),
   ]) })
-  const metadata = JSON.parse(await readFile(join(root, '.takt/runs', state.runId, 'engine.json'), 'utf8')) as { nodes?: unknown[]; requests: Record<string, string> }
+  const metadata = JSON.parse(await readFile(join(root, '.meshonal/runs', state.runId, 'engine.json'), 'utf8')) as { nodes?: unknown[]; requests: Record<string, string> }
   expect(metadata.nodes).toBeUndefined()
   expect(metadata.requests['p/a/h']).toBeTruthy()
   expect((await stores.runs.get(state.runId))?.expansions[0]?.nodes).toEqual(expect.arrayContaining([
@@ -219,10 +219,10 @@ it('有范围的系统窗口只豁免其写路径；并发未声明写保留并�
     await writeFile(join(root, 'declared.txt'), '合法脚本输出')
     await writeFile(join(root, 'unknown.txt'), '未声明脚本输出')
   }, true)
-  await writeFile(join(root, '.takt/attention.jsonl.lock'), '锁')
+  await writeFile(join(root, '.meshonal/attention.jsonl.lock'), '锁')
   // 节点运行时 serve 追加空间审计（打开设置页、改配置等）不归因给模型
-  await writeFile(join(root, '.takt/space-events.jsonl'), '{"seq":1}\n')
-  await writeFile(join(root, '.takt/space-events.jsonl.0a1b.tmp'), '临时')
+  await writeFile(join(root, '.meshonal/space-events.jsonl'), '{"seq":1}\n')
+  await writeFile(join(root, '.meshonal/space-events.jsonl.0a1b.tmp'), '临时')
   const result = await finish()
   expect(result).toEqual({ paths: ['unknown.txt'], action: 'flagged', ambiguous: true })
   expect(await readFile(join(root, 'unknown.txt'), 'utf8')).toBe('未声明脚本输出')

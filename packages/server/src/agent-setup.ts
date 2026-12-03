@@ -149,7 +149,7 @@ async function runInstall(job: AgentInstallJob, recipe: InstallRecipe, spec: Age
       if (!response.ok) throw new Error(`下载安装脚本失败：HTTP ${response.status}`)
       const script = await response.text()
       if (script.length > SCRIPT_BYTES) throw new Error('安装脚本超过 2 MiB，已放弃执行')
-      scriptDir = await mkdtemp(join(tmpdir(), 'takt-agent-install-'))
+      scriptDir = await mkdtemp(join(tmpdir(), 'meshonal-agent-install-'))
       const file = join(scriptDir, 'install.sh')
       await writeFile(file, script, { mode: 0o700 })
       await chmod(file, 0o700)

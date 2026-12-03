@@ -6,7 +6,7 @@ harness: { harness: claude-code, fallback: [{ harness: codex }] }
 skills: []
 writeScope:
   - requirements/**/generated/**
-  - .takt/workspaces/**/generated/**
+  - .meshonal/workspaces/**/generated/**
 allowBash: false
 ---
 阅读给定范围的代码，按模块解释职责、业务流程与设计原因。每页 frontmatter 记录 sources、verifiedAt 和 aliases；无法从源码确认的结论注明待核实。

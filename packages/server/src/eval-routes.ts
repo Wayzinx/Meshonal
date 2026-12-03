@@ -259,8 +259,8 @@ export function registerEvalRoutes(register: (method: string, path: string, hand
     const status = url.searchParams.get('status')
     const suiteId = url.searchParams.get('suiteId')
     const [all, latestCalibration] = await Promise.all([
-      loadAnnotations(stores.taktDir),
-      loadLatestCalibration(stores.taktDir),
+      loadAnnotations(stores.meshonalDir),
+      loadLatestCalibration(stores.meshonalDir),
     ])
     const items = all.filter(
       (item) => (!status || status === 'all' || item.status === status) && (!suiteId || item.source.suiteId === suiteId),
@@ -273,7 +273,7 @@ export function registerEvalRoutes(register: (method: string, path: string, hand
       const title = text(input.title, 'title')
       const judgeOutcome = (typeof input.judgeOutcome === 'string' && ['pass', 'fail', 'insufficient'].includes(input.judgeOutcome) ? input.judgeOutcome : 'pass') as 'pass' | 'fail' | 'insufficient'
       const split = input.split === 'dev' ? 'dev' : 'holdout'
-      const item = await enqueueManualAnnotation(stores.taktDir, {
+      const item = await enqueueManualAnnotation(stores.meshonalDir, {
         source: { kind: 'manual', suiteId: typeof input.suiteId === 'string' ? safeId(input.suiteId) : undefined },
         title,
         inputSummary: typeof input.inputSummary === 'string' ? input.inputSummary : undefined,
@@ -283,7 +283,7 @@ export function registerEvalRoutes(register: (method: string, path: string, hand
         humanOutcome: input.humanOutcome === 'pass' || input.humanOutcome === 'fail' ? input.humanOutcome : undefined,
         humanNote: typeof input.humanNote === 'string' ? input.humanNote : undefined,
       })
-      return { added: [item], total: (await loadAnnotations(stores.taktDir)).length }
+      return { added: [item], total: (await loadAnnotations(stores.meshonalDir)).length }
     }
     const suiteId = safeId(text(input.suiteId, 'suiteId'))
     const runsDir = join(suitesRoot(stores), suiteId, 'runs')
@@ -294,7 +294,7 @@ export function registerEvalRoutes(register: (method: string, path: string, hand
     let run
     try { run = await loadSuiteRun(join(runsDir, `${runId}.json`)) }
     catch { throw new HttpError(404, `基准评测运行不存在：${runId}`) }
-    return enqueueAnnotationsFromSuiteRun(stores.taktDir, run, {
+    return enqueueAnnotationsFromSuiteRun(stores.meshonalDir, run, {
       limit: typeof input.limit === 'number' && input.limit >= 1 ? Math.min(50, Math.trunc(input.limit)) : 10,
       split: input.split === 'dev' || input.split === 'holdout' ? input.split : undefined,
       caseId: typeof input.caseId === 'string' ? input.caseId : undefined,
@@ -304,7 +304,7 @@ export function registerEvalRoutes(register: (method: string, path: string, hand
   add('PATCH', '/api/eval/annotations/:id', async ({ stores, params, request }) => {
     const input = await body(request)
     const by = actor(request, stores)
-    return labelAnnotation(stores.taktDir, safeId(params.id!), {
+    return labelAnnotation(stores.meshonalDir, safeId(params.id!), {
       humanOutcome: input.humanOutcome === 'pass' || input.humanOutcome === 'fail' ? input.humanOutcome : undefined,
       split: input.split === 'dev' || input.split === 'holdout' ? input.split : undefined,
       humanNote: typeof input.humanNote === 'string' ? input.humanNote : undefined,
@@ -313,13 +313,13 @@ export function registerEvalRoutes(register: (method: string, path: string, hand
     })
   })
   add('DELETE', '/api/eval/annotations/:id', async ({ stores, params }) => {
-    const removed = await deleteAnnotation(stores.taktDir, safeId(params.id!))
+    const removed = await deleteAnnotation(stores.meshonalDir, safeId(params.id!))
     if (!removed) throw new HttpError(404, `标注项不存在：${params.id}`)
     return { removed: true }
   })
   add('POST', '/api/eval/annotations/calibrate', async ({ stores, request }) => {
     const input = await body(request, true)
-    return calibrateFromAnnotations(stores.taktDir, {
+    return calibrateFromAnnotations(stores.meshonalDir, {
       suiteId: typeof input.suiteId === 'string' && input.suiteId.trim() ? safeId(input.suiteId.trim()) : undefined,
       judgeModel: typeof input.judgeModel === 'string' && input.judgeModel.trim() ? input.judgeModel.trim() : undefined,
       graderConfigHash: typeof input.graderConfigHash === 'string' ? input.graderConfigHash : undefined,
@@ -328,11 +328,11 @@ export function registerEvalRoutes(register: (method: string, path: string, hand
   })
 
   // ---- 变更回归联动事件流 ----
-  add('GET', '/api/eval/change-events', ({ stores }) => listChangeEvents(stores.taktDir))
+  add('GET', '/api/eval/change-events', ({ stores }) => listChangeEvents(stores.meshonalDir))
   add('POST', '/api/eval/change-events/:eventId/run', async ({ stores, params, request }) => {
     const eventId = safeId(params.eventId!)
     const input = await body(request, true)
-    const events = await listChangeEvents(stores.taktDir)
+    const events = await listChangeEvents(stores.meshonalDir)
     const event = events.find((e) => e.id === eventId)
     if (!event) throw new HttpError(404, `变更事件不存在：${eventId}`)
     const requestedSuite = typeof input.suiteId === 'string' && input.suiteId.trim() ? safeId(input.suiteId.trim()) : undefined
@@ -347,7 +347,7 @@ export function registerEvalRoutes(register: (method: string, path: string, hand
         changeEventId: event.id,
         policy: { minPassPowK: target.minPassPowK, maxRegressionCases: target.maxRegressionCases },
       })
-      await updateChangeEventSuite(stores.taktDir, event.id, target.suiteId, { jobId: job.id, status: 'running' })
+      await updateChangeEventSuite(stores.meshonalDir, event.id, target.suiteId, { jobId: job.id, status: 'running' })
       jobs.push(job)
     }
     return { eventId: event.id, jobs }

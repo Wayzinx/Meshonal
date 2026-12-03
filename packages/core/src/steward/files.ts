@@ -23,7 +23,7 @@ export async function stewardFile(root: string, file: string, write = false): Pr
         (p) =>
           p === '..' ||
           p === '.' ||
-          ['.takt', '.git', '.steward'].includes(p.toLowerCase()) ||
+          ['.meshonal', '.git', '.steward'].includes(p.toLowerCase()) ||
           p.toLowerCase().startsWith('.env'),
       ) ||
     /\.secret/i.test(file)

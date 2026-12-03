@@ -7,7 +7,7 @@ import { loadRuntime, engineDependencies, createRunEngine } from '../project.js'
 import { validateRuntime } from '../runtime-validation.js'
 
 it('M4-26/45：仓库外在线新建标准空间、加载命令、启动需求和独立归档恢复', async () => {
-  const spacesDir = await mkdtemp(join(tmpdir(), 'takt-m4-runtime-'))
+  const spacesDir = await mkdtemp(join(tmpdir(), 'meshonal-m4-runtime-'))
   const server = await createServer({ spacesDir, port: 0, getCommands: async stores => {
     const context = await loadRuntime(stores.projectDir)
     return projectCommands(context.stores, {
@@ -22,7 +22,7 @@ it('M4-26/45：仓库外在线新建标准空间、加载命令、启动需求�
   } })
   async function request(path: string, data?: unknown) {
     const response = await fetch(server.url + path, {
-      method: data ? 'POST' : 'GET', headers: { 'content-type': 'application/json', 'x-takt-user': 'alice' },
+      method: data ? 'POST' : 'GET', headers: { 'content-type': 'application/json', 'x-meshonal-user': 'alice' },
       ...(data ? { body: JSON.stringify(data) } : {}),
     })
     const body = await response.json()

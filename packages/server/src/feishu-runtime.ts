@@ -15,34 +15,34 @@ import { spaceId } from './space.js'
 export const feishuCallbackPath = '/api/feishu/events'
 
 export function feishuAppFromEnv(env: NodeJS.ProcessEnv): FeishuApp | undefined {
-  if (!env.TAKT_FEISHU_APP_ID) return
+  if (!env.MESHONAL_FEISHU_APP_ID) return
   const read = (name: string) => {
-    const value = env['TAKT_FEISHU_' + name]?.trim()
-    if (!value) throw new Error(`启用飞书机器人需要 TAKT_FEISHU_${name}`)
+    const value = env['MESHONAL_FEISHU_' + name]?.trim()
+    if (!value) throw new Error(`启用飞书机器人需要 MESHONAL_FEISHU_${name}`)
     return value
   }
-  const rawMode = env.TAKT_FEISHU_MODE?.trim().toLowerCase()
-  const mode: 'webhook' | 'ws' = rawMode === 'ws' ? 'ws' : rawMode === 'webhook' ? 'webhook' : env.TAKT_FEISHU_PUBLIC_URL?.trim() ? 'webhook' : 'ws'
-  const rawRegion = env.TAKT_FEISHU_REGION?.trim().toLowerCase()
+  const rawMode = env.MESHONAL_FEISHU_MODE?.trim().toLowerCase()
+  const mode: 'webhook' | 'ws' = rawMode === 'ws' ? 'ws' : rawMode === 'webhook' ? 'webhook' : env.MESHONAL_FEISHU_PUBLIC_URL?.trim() ? 'webhook' : 'ws'
+  const rawRegion = env.MESHONAL_FEISHU_REGION?.trim().toLowerCase()
   const region: 'cn' | 'intl' = rawRegion === 'intl' || rawRegion === 'lark' ? 'intl' : 'cn'
   let publicBaseUrl: string | undefined
-  if (env.TAKT_FEISHU_PUBLIC_URL?.trim()) {
-    const url = new URL(env.TAKT_FEISHU_PUBLIC_URL.trim())
+  if (env.MESHONAL_FEISHU_PUBLIC_URL?.trim()) {
+    const url = new URL(env.MESHONAL_FEISHU_PUBLIC_URL.trim())
     if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash || url.pathname !== '/') {
-      throw new Error('TAKT_FEISHU_PUBLIC_URL 应为团队 Web 入口的 HTTPS 源地址')
+      throw new Error('MESHONAL_FEISHU_PUBLIC_URL 应为团队 Web 入口的 HTTPS 源地址')
     }
     publicBaseUrl = url.origin
   } else if (mode === 'webhook') {
-    throw new Error('飞书 webhook 模式需要 TAKT_FEISHU_PUBLIC_URL（内网零公网部署请改用 TAKT_FEISHU_MODE=ws）')
+    throw new Error('飞书 webhook 模式需要 MESHONAL_FEISHU_PUBLIC_URL（内网零公网部署请改用 MESHONAL_FEISHU_MODE=ws）')
   }
-  const feedbackChatIds = env.TAKT_FEISHU_FEEDBACK_CHATS?.split(',').map(item => item.trim()).filter(Boolean)
+  const feedbackChatIds = env.MESHONAL_FEISHU_FEEDBACK_CHATS?.split(',').map(item => item.trim()).filter(Boolean)
   return {
     appId: read('APP_ID'),
     appSecret: read('APP_SECRET'),
     mode,
     region,
     ...(mode === 'webhook' ? { encryptKey: read('ENCRYPT_KEY'), verificationToken: read('VERIFICATION_TOKEN') }
-      : { encryptKey: env.TAKT_FEISHU_ENCRYPT_KEY?.trim() || undefined, verificationToken: env.TAKT_FEISHU_VERIFICATION_TOKEN?.trim() || undefined }),
+      : { encryptKey: env.MESHONAL_FEISHU_ENCRYPT_KEY?.trim() || undefined, verificationToken: env.MESHONAL_FEISHU_VERIFICATION_TOKEN?.trim() || undefined }),
     tenantKey: read('TENANT_KEY'),
     botOpenId: read('BOT_OPEN_ID'),
     ...(publicBaseUrl ? { publicBaseUrl } : {}),

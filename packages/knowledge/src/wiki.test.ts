@@ -12,7 +12,7 @@ async function page(path: string, content: string) {
 }
 
 beforeEach(async () => {
-  root = await mkdtemp(join(tmpdir(), 'takt-wiki-'))
+  root = await mkdtemp(join(tmpdir(), 'meshonal-wiki-'))
 })
 afterEach(async () => {
   vi.useRealTimers()

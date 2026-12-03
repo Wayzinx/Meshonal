@@ -547,7 +547,7 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .tv-run.is-live {
-    animation: tv-belt var(--takt) linear infinite;
+    animation: tv-belt var(--beat) linear infinite;
   }
   .tv-main.is-enter .tv-seg,
   .tv-main.is-enter .tv-stage-span,

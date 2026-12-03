@@ -12,7 +12,7 @@ const roots: string[] = []
 afterEach(async () => { await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true }))) })
 const workflow = (nodes: NodeDef[]): WorkflowDefinition => ({ id: 'journal', title: '失效恢复', version: '1', stages: [], nodes })
 async function fixture() {
-  const root = await mkdtemp(join(tmpdir(), 'takt-journal-'))
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-journal-'))
   roots.push(root)
   const stores = await initProject(root)
   const requirementId = (await stores.workspaces.createRequirement({ title: '失效恢复' })).id
@@ -98,7 +98,7 @@ it('外层新一轮重建内层后 attempts 单调，旧 inner iteration=2 不�
   state = await resume(state.runId)
   expect(state.status).toBe('waiting_human')
   expect(state.nodes.outer?.iteration).toBe(2)
-  const record = JSON.parse(await readFile(join(root, '.takt/runs', state.runId, 'engine.json'), 'utf8')) as { attempts: Record<string, number> }
+  const record = JSON.parse(await readFile(join(root, '.meshonal/runs', state.runId, 'engine.json'), 'utf8')) as { attempts: Record<string, number> }
   expect(record.attempts['outer/inner/read']).toBe(3)
   await answer('outer/begin')
   state = await resume(state.runId)

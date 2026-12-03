@@ -22,7 +22,7 @@ export async function selectModel(options: NativeHarnessOptions, req: HarnessReq
   if (!providerId) throw new Error(`Cannot resolve provider for model ${req.model}; use a model alias or explicit provider`)
   const configured = Object.hasOwn(options.providers, providerId) ? options.providers[providerId] : undefined
   // 注入的 ModelProvider 是调用者明确选择的实现；连接配置覆盖只适用于配置工厂。
-  const bridged = req.provider?.apiKeyEnv === 'TAKT_BRIDGE_TOKEN' && req.env?.TAKT_BRIDGE_TOKEN
+  const bridged = req.provider?.apiKeyEnv === 'MESHONAL_BRIDGE_TOKEN' && req.env?.MESHONAL_BRIDGE_TOKEN
   const config = !bridged && configured && isProvider(configured) ? configured : req.provider ?? configured
   if (!config) throw new Error(`Provider ${providerId} is not configured`)
   const modelId = req.provider ? req.model : alias!.id

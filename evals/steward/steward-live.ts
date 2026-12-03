@@ -19,18 +19,18 @@ import { evalSoloOffline } from './solo-offline.js'
 
 /**
  * 管家真实模型基准集（npm run eval:steward）：
- *   TAKT_STEWARD_EVAL_BASE_URL=https://…/v1 TAKT_STEWARD_EVAL_MODEL=<模型 ID> [TAKT_STEWARD_EVAL_API_KEY_ENV=<环境变量名>]
- *   可选：TAKT_EVAL_REPEATS=3（计算 Pass^k）、TAKT_EVAL_OUT_DIR=.takt-evals（双快照报告落盘）、TAKT_EVAL_BASELINE=<旧报告.json>（A/B 对比）
- * 两个变量没配或端点不可用时只跑离线套件并跳过在线部分（不算失败）。TAKT_STEWARD_EVAL_KEEP=1 保留临时空间。
+ *   MESHONAL_STEWARD_EVAL_BASE_URL=https://…/v1 MESHONAL_STEWARD_EVAL_MODEL=<模型 ID> [MESHONAL_STEWARD_EVAL_API_KEY_ENV=<环境变量名>]
+ *   可选：MESHONAL_EVAL_REPEATS=3（计算 Pass^k）、MESHONAL_EVAL_OUT_DIR=.meshonal-evals（双快照报告落盘）、MESHONAL_EVAL_BASELINE=<旧报告.json>（A/B 对比）
+ * 两个变量没配或端点不可用时只跑离线套件并跳过在线部分（不算失败）。MESHONAL_STEWARD_EVAL_KEEP=1 保留临时空间。
  */
-const baseURL = process.env.TAKT_STEWARD_EVAL_BASE_URL ?? ''
-const model = process.env.TAKT_STEWARD_EVAL_MODEL ?? ''
+const baseURL = process.env.MESHONAL_STEWARD_EVAL_BASE_URL ?? ''
+const model = process.env.MESHONAL_STEWARD_EVAL_MODEL ?? ''
 // 只传环境变量名，key 本身不写进空间配置或日志
-const apiKeyEnv = process.env.TAKT_STEWARD_EVAL_API_KEY_ENV || undefined
-const keep = process.env.TAKT_STEWARD_EVAL_KEEP === '1'
-const repeats = process.env.TAKT_EVAL_REPEATS ? Number(process.env.TAKT_EVAL_REPEATS) : 1
-const outDir = process.env.TAKT_EVAL_OUT_DIR
-const baselinePath = process.env.TAKT_EVAL_BASELINE
+const apiKeyEnv = process.env.MESHONAL_STEWARD_EVAL_API_KEY_ENV || undefined
+const keep = process.env.MESHONAL_STEWARD_EVAL_KEEP === '1'
+const repeats = process.env.MESHONAL_EVAL_REPEATS ? Number(process.env.MESHONAL_EVAL_REPEATS) : 1
+const outDir = process.env.MESHONAL_EVAL_OUT_DIR
+const baselinePath = process.env.MESHONAL_EVAL_BASELINE
 const here = dirname(fileURLToPath(import.meta.url))
 const liveCasesFile = join(here, 'live-cases.jsonl')
 
@@ -62,7 +62,7 @@ async function modelAvailable(): Promise<boolean> {
 async function json<T>(url: string, method = 'GET', body?: unknown, user = 'demo-owner'): Promise<T> {
   const response = await fetch(url, {
     method,
-    headers: { 'content-type': 'application/json', 'x-takt-user': user },
+    headers: { 'content-type': 'application/json', 'x-meshonal-user': user },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   })
   const text = await response.text()
@@ -88,7 +88,7 @@ async function ask(base: string, text: string, user = 'demo-owner'): Promise<{ d
 }
 
 async function configureSpace(dir: string, patch: Record<string, unknown>): Promise<void> {
-  const file = join(dir, 'takt.config.json')
+  const file = join(dir, 'meshonal.config.json')
   const config = JSON.parse(await readFile(file, 'utf8'))
   await writeFile(file, JSON.stringify({ ...config, ...patch }, null, 2) + '\n')
 }
@@ -107,11 +107,11 @@ async function linkWorkflowModules(spaceDir: string): Promise<void> {
 }
 
 async function prepare(): Promise<{ root: string; standard: string }> {
-  const root = process.env.TAKT_STEWARD_EVAL_DIR ?? await mkdtemp(join(tmpdir(), 'takt-steward-live-'))
+  const root = process.env.MESHONAL_STEWARD_EVAL_DIR ?? await mkdtemp(join(tmpdir(), 'meshonal-steward-live-'))
   await mkdir(root, { recursive: true })
   const standard = join(root, 'standard-delivery')
-  if (!process.env.TAKT_STEWARD_EVAL_DIR) {
-    execFileSync('npm', ['run', 'demo:standard'], { cwd: process.cwd(), stdio: 'inherit', env: { ...process.env, TAKT_DEMO_DIR: standard } })
+  if (!process.env.MESHONAL_STEWARD_EVAL_DIR) {
+    execFileSync('npm', ['run', 'demo:standard'], { cwd: process.cwd(), stdio: 'inherit', env: { ...process.env, MESHONAL_DEMO_DIR: standard } })
   }
   await linkWorkflowModules(standard)
   const providerConfig = {
@@ -169,7 +169,7 @@ async function runPostAction(base: string, action: string | undefined, proposal:
 async function main(): Promise<void> {
   await evalSoloOffline()
   if (!(await modelAvailable())) {
-    console.log(baseURL && model ? `SKIP eval:steward：连不上 ${baseURL} / ${model}` : 'SKIP eval:steward：未配置 TAKT_STEWARD_EVAL_BASE_URL / TAKT_STEWARD_EVAL_MODEL')
+    console.log(baseURL && model ? `SKIP eval:steward：连不上 ${baseURL} / ${model}` : 'SKIP eval:steward：未配置 MESHONAL_STEWARD_EVAL_BASE_URL / MESHONAL_STEWARD_EVAL_MODEL')
     return
   }
   const cases = await loadSuiteCasesJsonl(liveCasesFile)
@@ -242,7 +242,7 @@ async function main(): Promise<void> {
     }
   } finally {
     await server.close()
-    if (!keep && !process.env.TAKT_STEWARD_EVAL_DIR) await rm(root, { recursive: true, force: true })
+    if (!keep && !process.env.MESHONAL_STEWARD_EVAL_DIR) await rm(root, { recursive: true, force: true })
   }
 }
 

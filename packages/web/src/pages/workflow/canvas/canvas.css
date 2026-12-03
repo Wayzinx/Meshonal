@@ -101,7 +101,7 @@
 .wf-node.is-changed .wf-node-card,
 .wf-loop.is-changed {
   border-color: var(--accent);
-  animation: wf-changed var(--takt) var(--ease-in-out) 3;
+  animation: wf-changed var(--beat) var(--ease-in-out) 3;
 }
 @keyframes wf-changed {
   0% { box-shadow: 0 0 0 0 var(--accent-ring), var(--shadow-sm); }
@@ -297,7 +297,7 @@
   }
   .react-flow__edge.is-hot .wf-flow,
   .react-flow__edge.selected .wf-flow {
-    animation: edge-march var(--takt) linear infinite;
+    animation: edge-march var(--beat) linear infinite;
   }
   .react-flow__edge.is-hot .wf-flow.e-rework {
     animation-direction: reverse;

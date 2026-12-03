@@ -9,7 +9,7 @@ export class AcpFiles {
   private constructor(private readonly roots: ToolPaths[], private readonly readOnly: boolean) {}
 
   static async create(req: HarnessRequest): Promise<AcpFiles> {
-    const roots = [req.cwd, ...(req.env?.TAKT_WORKSPACE ? [req.env.TAKT_WORKSPACE] : [])]
+    const roots = [req.cwd, ...(req.env?.MESHONAL_WORKSPACE ? [req.env.MESHONAL_WORKSPACE] : [])]
     return new AcpFiles(await Promise.all([...new Set(roots)].map(root => ToolPaths.create(root, ['**'], req.signal ?? new AbortController().signal))), !!req.readOnly)
   }
 

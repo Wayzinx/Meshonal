@@ -20,10 +20,10 @@ afterEach(async () => {
   for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true })
 })
 async function setup(opts: Parameters<typeof createKnowledgeStore>[1] = {}) {
-  const root = await mkdtemp(join(tmpdir(), 'takt-kb-'))
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-kb-'))
   roots.push(root)
   await writeFile(
-    join(root, 'takt.config.json'),
+    join(root, 'meshonal.config.json'),
     JSON.stringify({ project: { name: 'test' }, workflows: [], paths: { knowledge: 'knowledge' } }),
   )
   const stores = await openProject(root)
@@ -76,16 +76,16 @@ it('中英文 BM25、候选与发布隔离、向量增量复用、源哈希和�
   }
   const { readdir } = await import('node:fs/promises')
   expect(
-    (await readdir(join(root, '.takt/knowledge/docs'))).filter((count) => /^v\d+$/.test(count)),
+    (await readdir(join(root, '.meshonal/knowledge/docs'))).filter((count) => /^v\d+$/.test(count)),
   ).toHaveLength(3)
 })
 it('索引 manifest 使用相对路径，空间移动后不误判过期且能精确发现单文档变化', async () => {
-  const parent = await mkdtemp(join(tmpdir(), 'takt-kb-move-'))
+  const parent = await mkdtemp(join(tmpdir(), 'meshonal-kb-move-'))
   roots.push(parent)
   const root = join(parent, 'a', 'standard-delivery')
   await mkdir(root, { recursive: true })
   await writeFile(
-    join(root, 'takt.config.json'),
+    join(root, 'meshonal.config.json'),
     JSON.stringify({ project: { name: 'test' }, space: { id: 'standard-delivery' }, workflows: [], paths: { knowledge: 'knowledge' } }),
   )
   let stores = await openProject(root)
@@ -95,7 +95,7 @@ it('索引 manifest 使用相对路径，空间移动后不误判过期且能精
   await kb.upload('docs', Array.from({ length: 5 }, (_, i) => ({ path: `doc-${i}.md`, content: `# 文档 ${i}\n内容 ${i}` })), by)
   expect((await built(kb, 'docs')).status).toBe('succeeded')
   await kb.publish('docs', { by, reason: '发布' })
-  const manifest = JSON.parse(await readFile(join(root, '.takt/knowledge/docs/v1/index/index.json'), 'utf8')).manifest as Array<{ path: string }>
+  const manifest = JSON.parse(await readFile(join(root, '.meshonal/knowledge/docs/v1/index/index.json'), 'utf8')).manifest as Array<{ path: string }>
   expect(manifest).toHaveLength(5)
   expect(manifest.every((source) => !source.path.startsWith('/'))).toBe(true)
   const moved = join(parent, 'b', 'standard-delivery')
@@ -231,9 +231,9 @@ it('1000 文件目录 stale 检查保持轻量', async () => {
     by,
     '新建',
   )
-  await mkdir(join(root, '.takt/knowledge/docs/v1/index'), { recursive: true })
+  await mkdir(join(root, '.meshonal/knowledge/docs/v1/index'), { recursive: true })
   await writeFile(
-    join(root, '.takt/knowledge/docs/v1/index/index.json'),
+    join(root, '.meshonal/knowledge/docs/v1/index/index.json'),
     JSON.stringify({ chunks: [], terms: {}, lengths: [], manifest }),
   )
   await writeFile(
@@ -254,18 +254,18 @@ it('1000 文件目录 stale 检查保持轻量', async () => {
   expect(elapsed).toBeLessThan(3000)
 })
 it('旧索引中的绝对路径失效后按当前空间根重定位', async () => {
-  const parent = await mkdtemp(join(tmpdir(), 'takt-kb-legacy-'))
+  const parent = await mkdtemp(join(tmpdir(), 'meshonal-kb-legacy-'))
   roots.push(parent)
   const root = join(parent, 'a', 'standard-delivery')
   await mkdir(root, { recursive: true })
-  await writeFile(join(root, 'takt.config.json'), JSON.stringify({ project: { name: 'test' }, space: { id: 'standard-delivery' }, workflows: [], paths: { knowledge: 'knowledge' } }))
+  await writeFile(join(root, 'meshonal.config.json'), JSON.stringify({ project: { name: 'test' }, space: { id: 'standard-delivery' }, workflows: [], paths: { knowledge: 'knowledge' } }))
   let stores = await openProject(root)
   let kb = createKnowledgeStore(stores)
   await kb.create({ id: 'docs', name: '规则', kind: 'rag', config: {} }, by, '新建')
   await kb.upload('docs', [{ path: 'doc.md', content: '# 文档\n内容' }], by)
   expect((await built(kb, 'docs')).status).toBe('succeeded')
   await kb.publish('docs', { by, reason: '发布' })
-  const indexFile = join(root, '.takt/knowledge/docs/v1/index/index.json')
+  const indexFile = join(root, '.meshonal/knowledge/docs/v1/index/index.json')
   const index = JSON.parse(await readFile(indexFile, 'utf8'))
   index.manifest = index.manifest.map((source: { path: string; hash: string }) => ({ ...source, path: join(root, source.path) }))
   await writeFile(indexFile, JSON.stringify(index))
@@ -398,7 +398,7 @@ it('Wiki 导航别名优先于段落命中', async () => {
 it('迁移预览不写入，应用后绑定并移除旧配置', async () => {
   const { kb, stores, root } = await setup()
   stores.config.knowledge = [{ id: 'old', kind: 'wiki', options: { root: 'docs' } }]
-  await writeFile(join(root, 'takt.config.json'), JSON.stringify(stores.config))
+  await writeFile(join(root, 'meshonal.config.json'), JSON.stringify(stores.config))
   expect(await migrateKnowledge(stores, { dryRun: true }, by)).toMatchObject({
     applied: false,
     items: [{ to: 'llm-wiki' }],
@@ -433,7 +433,7 @@ it('取消构建不会产生候选版本，重启遗留构建失败且有说明'
   expect(await kb.get('slow')).toMatchObject({ status: 'draft', version: 0 })
   expect((await kb.get('slow'))?.candidateVersion).toBeUndefined()
   await writeFile(
-    join(root, `.takt/knowledge/slow/builds/${build.id}.json`),
+    join(root, `.meshonal/knowledge/slow/builds/${build.id}.json`),
     JSON.stringify({ ...build, status: 'running' }),
   )
   expect(await kb.getBuild('slow', build.id)).toMatchObject({

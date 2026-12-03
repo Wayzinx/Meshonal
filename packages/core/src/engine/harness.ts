@@ -85,9 +85,9 @@ export async function callHarness(host: HarnessHost, node: AgentNodeDef, ctx: No
     for (const query of prefetch) {
       if (stores.kb && (hasBindings || spec?.bases !== undefined || query.bases !== undefined)) {
         const queryId = randomUUID()
-        const result = await host.guard.system(['.takt/knowledge/queries.jsonl', '.takt/space-events.jsonl*'], () => stores.kb!.route(query, { bases: spec?.bases, caller: { queryId, runId: ctx.runId, nodeId: node.id, requirementId: ctx.requirementId, role: node.role, via: 'prefetch' } }))
-        const file = join(runDir(stores.taktDir, ctx.runId), 'context/knowledge', `${queryId}.md`)
-        await assertNoSymlinks(stores.taktDir, file)
+        const result = await host.guard.system(['.meshonal/knowledge/queries.jsonl', '.meshonal/space-events.jsonl*'], () => stores.kb!.route(query, { bases: spec?.bases, caller: { queryId, runId: ctx.runId, nodeId: node.id, requirementId: ctx.requirementId, role: node.role, via: 'prefetch' } }))
+        const file = join(runDir(stores.meshonalDir, ctx.runId), 'context/knowledge', `${queryId}.md`)
+        await assertNoSymlinks(stores.meshonalDir, file)
         await writeFileAtomic(file, result.hits.map(hit => `## ${hit.title}\n${hit.ref}\n${hit.snippet}`).join('\n\n'))
         await host.emit('knowledge.query', { query, sources: result.bases.map(b => b.id), hits: result.hits.length, queryId, bases: result.bases, top: result.hits.map((h, i) => ({ baseId: h.baseId, ref: h.ref, score: h.score ?? 0, rank: i + 1 })), latencyMs: result.latencyMs, tokens: result.tokens, via: 'prefetch' }, node.id)
         add('knowledge', query.text, result.hits.map(h => h.snippet).join('\n'), file)
@@ -163,7 +163,7 @@ export async function callHarness(host: HarnessHost, node: AgentNodeDef, ctx: No
     await stores.runs.saveContext(host.state.runId, context)
     await host.emit('context.assembled', context, node.id)
     const prompt = [skills, ...summaries, lessonText, ...artifacts, decisionsText,
-      identity.snapshot ? snapshotPrompt(stores.taktDir, identity.snapshot) : `公共存放区：${ctx.workspaceDir}，需要读的文件：${(ns.inputs ?? []).map((i) => i.path).join(', ')}，需要产出的文件：${(node.outputs ?? []).map((o) => o.path).join(', ')}，写权限：角色 ${JSON.stringify(profile.writeScope)} 与节点 ${JSON.stringify(node.writeScope ?? profile.writeScope)} 的交集；运行脚本、测试生成的文件也算你的写入，写到范围外会判越界。`,
+      identity.snapshot ? snapshotPrompt(stores.meshonalDir, identity.snapshot) : `公共存放区：${ctx.workspaceDir}，需要读的文件：${(ns.inputs ?? []).map((i) => i.path).join(', ')}，需要产出的文件：${(node.outputs ?? []).map((o) => o.path).join(', ')}，写权限：角色 ${JSON.stringify(profile.writeScope)} 与节点 ${JSON.stringify(node.writeScope ?? profile.writeScope)} 的交集；运行脚本、测试生成的文件也算你的写入，写到范围外会判越界。`,
       task, knowledgeTools, completion,
     ].filter(Boolean).join('\n\n')
     const priorOutputs = ns.outputs.length || node.session !== 'resume' ? ns.outputs
@@ -174,7 +174,7 @@ export async function callHarness(host: HarnessHost, node: AgentNodeDef, ctx: No
     const skipped: string[] = []
     delete ns.usage
     const checkCircuits = () => Promise.all(chain.map((selector) =>
-      checkHarnessCircuit(stores.taktDir, { harness: selector.harness, provider: selector.provider, model: selector.model })))
+      checkHarnessCircuit(stores.meshonalDir, { harness: selector.harness, provider: selector.provider, model: selector.model })))
     let circuitChecks = await checkCircuits()
     let hasHealthyCandidate = circuitChecks.some((check) => !check.open)
     // 限流、服务暂不可用、连接中断过一会儿自己会好：整条链都没接住时按配置的间隔等一等再从头试，
@@ -193,7 +193,7 @@ export async function callHarness(host: HarnessHost, node: AgentNodeDef, ctx: No
       const parsed = parseRetryAt(message)
       if (parsed || kind !== '额度用完或被限流' || !builtin) return parsed
       // 自带订阅的报错常常不写几点恢复：配额快照里已用尽窗口的重置时间就是答案。
-      const at = await quotaResetAt(stores.taktDir, harnessId)
+      const at = await quotaResetAt(stores.meshonalDir, harnessId)
       return at !== undefined && at - Date.now() <= MAX_RESET_WAIT_MS ? { at, source: 'quota' } : undefined
     }
     const noteTransient = (kind: string, reopenAt?: number) => {
@@ -262,7 +262,7 @@ export async function callHarness(host: HarnessHost, node: AgentNodeDef, ctx: No
         const kind = harnessEnvFailure(message)
         if (!kind) throw error
         const reset = await resetHint(kind, message, selector.harness, false)
-        noteTransient(kind, reopenAt(await recordHarnessFailure(stores.taktDir, circuitTarget, kind, message, undefined, reset)))
+        noteTransient(kind, reopenAt(await recordHarnessFailure(stores.meshonalDir, circuitTarget, kind, message, undefined, reset)))
         previous = `${selector.harness} ${kind}${resetNote(reset)}：${message}`
         skipped.push(previous)
         if (index < chain.length - 1) continue
@@ -272,11 +272,11 @@ export async function callHarness(host: HarnessHost, node: AgentNodeDef, ctx: No
       const { harness, model, provider, modelConfig, pairing } = resolved
       const quotaThreshold = stores.config.route?.quotaGuard?.fallbackBelowPct
       if (pairing?.mode === 'builtin' && quotaThreshold !== undefined && index < chain.length - 1) {
-        const quota = await checkHarnessQuota(stores.taktDir, harness.id, quotaThreshold)
+        const quota = await checkHarnessQuota(stores.meshonalDir, harness.id, quotaThreshold)
         if (quota.low && quota.windowId !== undefined && quota.remainingPct !== undefined) {
           // 仅当后续存在非低配额候选时才跳过，防止全部耗尽时死锁。
           const restChecks = await Promise.all(chain.slice(index + 1).map(next =>
-            next.provider ? Promise.resolve({ low: false }) : checkHarnessQuota(stores.taktDir, next.harness, quotaThreshold)))
+            next.provider ? Promise.resolve({ low: false }) : checkHarnessQuota(stores.meshonalDir, next.harness, quotaThreshold)))
           if (restChecks.some(check => !check.low)) {
             const nextHarness = chain[index + 1]!.harness
             previous = `${harness.id} 订阅窗口 ${quota.windowId} 剩余 ${quota.remainingPct}%（≤ ${quotaThreshold}%），按配额守卫切换`
@@ -331,16 +331,16 @@ export async function callHarness(host: HarnessHost, node: AgentNodeDef, ctx: No
         repairStarted ||= repair > 0
         const requestPrompt = request.prompt
         let callUsage: Usage | undefined
-        const transcript = join(runDir(stores.taktDir, host.state.runId), 'transcripts', `${node.id}.jsonl`)
-        await assertNoSymlinks(stores.taktDir, transcript)
+        const transcript = join(runDir(stores.meshonalDir, host.state.runId), 'transcripts', `${node.id}.jsonl`)
+        await assertNoSymlinks(stores.meshonalDir, transcript)
         await mkdir(dirname(transcript), { recursive: true })
         const env: Record<string, string> = {
-          TAKT_ROLE: node.role, TAKT_NODE: node.id, TAKT_NODE_ID: node.id,
-          TAKT_KB_BASES: JSON.stringify(spec?.bases ?? []), TAKT_WORKSPACE: ctx.workspaceDir,
-          TAKT_RUN_ID: host.state.runId, TAKT_REQ: ctx.requirementId, TAKT_TRANSCRIPT: transcript,
-          ...(ns.inputs?.length ? { TAKT_INPUTS: JSON.stringify(ns.inputs.map((item) => item.path)) } : {}),
-          ...(node.outputs?.length ? { TAKT_EXPECTED_OUTPUTS: JSON.stringify(node.outputs.map((output) => output.path)) } : {}),
-          ...(node.repo && !identity.snapshot ? { TAKT_REMOTE_REPO: '1' } : {}),
+          MESHONAL_ROLE: node.role, MESHONAL_NODE: node.id, MESHONAL_NODE_ID: node.id,
+          MESHONAL_KB_BASES: JSON.stringify(spec?.bases ?? []), MESHONAL_WORKSPACE: ctx.workspaceDir,
+          MESHONAL_RUN_ID: host.state.runId, MESHONAL_REQ: ctx.requirementId, MESHONAL_TRANSCRIPT: transcript,
+          ...(ns.inputs?.length ? { MESHONAL_INPUTS: JSON.stringify(ns.inputs.map((item) => item.path)) } : {}),
+          ...(node.outputs?.length ? { MESHONAL_EXPECTED_OUTPUTS: JSON.stringify(node.outputs.map((output) => output.path)) } : {}),
+          ...(node.repo && !identity.snapshot ? { MESHONAL_REMOTE_REPO: '1' } : {}),
         }
         const apiKey = pairing?.mode !== 'bridge' && provider?.apiKeyEnv ? resolveSecret(provider.apiKeyEnv) : undefined
         if (provider?.apiKeyEnv && apiKey) env[provider.apiKeyEnv] = apiKey
@@ -364,8 +364,8 @@ export async function callHarness(host: HarnessHost, node: AgentNodeDef, ctx: No
         catch (error) { await sandbox.dispose(); throw error }
         let finishOutputs: () => Promise<Array<{ path: string; sha256: string }>>
         try {
-          const quarantine = node.strictOutputs ? join(stores.taktDir, 'quarantine', ctx.runId, node.id) : undefined
-          if (quarantine) await assertNoSymlinks(stores.taktDir, quarantine)
+          const quarantine = node.strictOutputs ? join(stores.meshonalDir, 'quarantine', ctx.runId, node.id) : undefined
+          if (quarantine) await assertNoSymlinks(stores.meshonalDir, quarantine)
           finishOutputs = await host.guard.watchOutputs(ctx.workspaceDir, node.outputs?.map((output) => output.path) ?? [], quarantine)
         } catch (error) {
           try { await finishGuard() } finally { await sandbox.dispose() }
@@ -432,7 +432,7 @@ export async function callHarness(host: HarnessHost, node: AgentNodeDef, ctx: No
         try {
           if (policies.length) {
             const unpriced = policies.find(policy => policy.hardStop !== false && policy.maxCostUsd !== undefined && !price && harness.id !== 'mock')
-            const budget = unpriced ? undefined : await reserveScopedBudget(stores.taktDir, policies, { ...scope, estimatedTokens: inputEstimate + outputEstimate, estimatedCostUsd: costEstimate })
+            const budget = unpriced ? undefined : await reserveScopedBudget(stores.meshonalDir, policies, { ...scope, estimatedTokens: inputEstimate + outputEstimate, estimatedCostUsd: costEstimate })
             if (!budget?.allowed) {
               const exhausted = unpriced ?? policies.find(policy => policy.id === budget?.exhaustedPolicyId)
               if (exhausted) await host.emit('budget.policy_exhausted', { policyId: exhausted.id, scopeKind: exhausted.scope.kind, period: exhausted.period }, node.id)
@@ -452,7 +452,7 @@ export async function callHarness(host: HarnessHost, node: AgentNodeDef, ctx: No
             Object.assign(env, route.env)
           }
           callStarted = true
-          result = stores.kb ? await host.guard.system(['.takt/knowledge/queries.jsonl'], () => harness.run(request, onEvent)) : await harness.run(request, onEvent)
+          result = stores.kb ? await host.guard.system(['.meshonal/knowledge/queries.jsonl'], () => harness.run(request, onEvent)) : await harness.run(request, onEvent)
         } catch (error) { failure = error }
         finally { try { await route?.close() } catch (error) { failure ??= error }; try { await sandbox.dispose() } catch (error) { failure ??= error } }
         if (result) result = redactBridge(result)
@@ -503,7 +503,7 @@ export async function callHarness(host: HarnessHost, node: AgentNodeDef, ctx: No
         } catch (error) { invocationFailure = error; throw error }
         finally {
           callUsage ??= result?.usage ? priced(result.usage, modelConfig?.price) : undefined
-          await settleScopedBudget(stores.taktDir, reservations, {
+          await settleScopedBudget(stores.meshonalDir, reservations, {
             tokens: !callStarted ? 0 : callUsage ? callUsage.inputTokens + callUsage.outputTokens : inputEstimate + outputEstimate,
             costUsd: callStarted ? callUsage?.costUsd ?? costEstimate : 0,
           })
@@ -545,9 +545,9 @@ export async function callHarness(host: HarnessHost, node: AgentNodeDef, ctx: No
           onInvalid: event => host.emit('output.invalid', event, node.id, actor),
           onRepaired: event => host.emit('output.repaired', event, node.id, actor),
         }) : await invokeOnce(request)
-        await recordHarnessSuccess(stores.taktDir, circuitTarget, Date.now() - invokeStartedAt)
+        await recordHarnessSuccess(stores.meshonalDir, circuitTarget, Date.now() - invokeStartedAt)
         if (resolvedTarget.provider !== circuitTarget.provider || resolvedTarget.model !== circuitTarget.model) {
-          await recordHarnessSuccess(stores.taktDir, resolvedTarget, Date.now() - invokeStartedAt)
+          await recordHarnessSuccess(stores.meshonalDir, resolvedTarget, Date.now() - invokeStartedAt)
         }
         if (producesOutputs) await requireOutputs(result)
         const data = schema ? result.structured : result.structured ?? result.finalText
@@ -565,9 +565,9 @@ export async function callHarness(host: HarnessHost, node: AgentNodeDef, ctx: No
         const kind = error === callFailure && !host.signal.aborted && !repairStarted && !(error instanceof FailureError) && !(error instanceof BlockedError) ? harnessEnvFailure(message) : undefined
         if (!kind) throw error
         const reset = await resetHint(kind, message, harness.id, pairing?.mode === 'builtin')
-        const health = await recordHarnessFailure(stores.taktDir, circuitTarget, kind, message, undefined, reset)
+        const health = await recordHarnessFailure(stores.meshonalDir, circuitTarget, kind, message, undefined, reset)
         if (resolvedTarget.provider !== circuitTarget.provider || resolvedTarget.model !== circuitTarget.model) {
-          await recordHarnessFailure(stores.taktDir, resolvedTarget, kind, message, undefined, reset)
+          await recordHarnessFailure(stores.meshonalDir, resolvedTarget, kind, message, undefined, reset)
         }
         noteTransient(kind, reopenAt(health))
         previous = `${harness.id} ${kind}${resetNote(reset)}：${message}`

@@ -19,7 +19,7 @@ afterEach(async () => {
 })
 
 async function request(overrides: Partial<HarnessRequest> = {}): Promise<HarnessRequest> {
-  return { prompt: 'ask', cwd: await tempDir('takt-cli-cwd-'), ...overrides }
+  return { prompt: 'ask', cwd: await tempDir('meshonal-cli-cwd-'), ...overrides }
 }
 
 function collectEvents(): { events: HarnessEvent[]; onEvent: (event: HarnessEvent) => void } {
@@ -99,7 +99,7 @@ describe('命令与运行参数', () => {
       env: { A: 'config', B: 'config' },
       output: { format: 'text' },
     }
-    const cwd = await tempDir('takt-cli-flags-')
+    const cwd = await tempDir('meshonal-cli-flags-')
     const harness = createCliHarness(config)
     const first = await harness.run(await request({ cwd, model: 'm-1', sessionId: 's-1', env: { B: 'request' } }), () => {})
     expect(first.ok).toBe(true)
@@ -109,7 +109,7 @@ describe('命令与运行参数', () => {
     expect(payload.B).toBe('request')
     expect(payload.CLI_MODEL).toBe('m-1')
 
-    const secondCwd = await tempDir('takt-cli-flags2-')
+    const secondCwd = await tempDir('meshonal-cli-flags2-')
     const second = await harness.run(await request({ cwd: secondCwd }), () => {})
     const secondPayload = JSON.parse(second.finalText) as { argv: string[] }
     expect(secondPayload.argv).toEqual([`cwd=${secondCwd}`, 'model=', 'session='])
@@ -396,7 +396,7 @@ describe('结构化结果与失败', () => {
 
   it.each(['exit', 'spawn', 'cancel', 'pre-cancel', 'timeout', 'callback'] as const)('file 模式在 %s 失败后清理文件与目录并保留底层错误', async failure => {
     const req = await request()
-    const promptRoot = await tempDir('takt-cli-files-')
+    const promptRoot = await tempDir('meshonal-cli-files-')
     const controller = new AbortController()
     if (failure === 'pre-cancel') controller.abort()
     const tmpVar = process.platform === 'win32' ? 'TEMP' : 'TMPDIR'
@@ -433,7 +433,7 @@ describe('结构化结果与失败', () => {
 
 describe('available 探测', () => {
   it.each(['relative-command', 'relative-probe', 'cwd-command', 'cwd-probe'] as const)('%s 从 projectDir 定位，探测的 cwd 仍为独立临时目录', async mode => {
-    const projectDir = await tempDir('takt-cli-project-')
+    const projectDir = await tempDir('meshonal-cli-project-')
     await symlink(node, join(projectDir, 'local-node'))
     const executable = mode.startsWith('cwd') ? '{{cwd}}/local-node' : './local-node'
     const script = 'if(process.cwd()===process.argv[1])process.exit(2);require("fs").writeFileSync("probe-only.txt","x")'
@@ -447,7 +447,7 @@ describe('available 探测', () => {
   })
 
   it('run 的相对可执行路径从 projectDir 定位，{{cwd}} 仍代表 req.cwd', async () => {
-    const projectDir = await tempDir('takt-cli-project-')
+    const projectDir = await tempDir('meshonal-cli-project-')
     await symlink(node, join(projectDir, 'local-node'))
     const config: CliHarnessConfig = {
       id: 'relative-run', kind: 'cli', command: ['./local-node', '-e', 'process.stdout.write(process.argv[1])', '{{cwd}}'], output: { format: 'text' },
@@ -458,7 +458,7 @@ describe('available 探测', () => {
   })
 
   it('自定义 available 命令在临时目录运行并清理，不写仓库', async () => {
-    const probeRoot = await tempDir('takt-cli-probe-root-')
+    const probeRoot = await tempDir('meshonal-cli-probe-root-')
     const tmpVar = process.platform === 'win32' ? 'TEMP' : 'TMPDIR'
     const previous = process.env[tmpVar]
     process.env[tmpVar] = probeRoot
@@ -488,7 +488,7 @@ describe('available 探测', () => {
   })
 
   it('可执行文件不存在时返回原因', async () => {
-    const config: CliHarnessConfig = { id: 'missing-cli', kind: 'cli', command: ['takt-definitely-missing-binary'], output: { format: 'text' } }
+    const config: CliHarnessConfig = { id: 'missing-cli', kind: 'cli', command: ['meshonal-definitely-missing-binary'], output: { format: 'text' } }
     const status = await createCliHarness(config).available()
     expect(status.ok).toBe(false)
     expect(status.reason).toMatch(/ENOENT|不可用/)

@@ -15,8 +15,8 @@ import type { Handler } from './routes.js'
 let root: string
 
 beforeEach(async () => {
-  vi.stubEnv('TAKT_TEAM_NODES', undefined)
-  root = await mkdtemp(join(tmpdir(), 'takt-remote-harness-'))
+  vi.stubEnv('MESHONAL_TEAM_NODES', undefined)
+  root = await mkdtemp(join(tmpdir(), 'meshonal-remote-harness-'))
 })
 
 afterEach(async () => {
@@ -27,7 +27,7 @@ afterEach(async () => {
 async function createSpace(id: string) {
   const dir = join(root, id)
   const stores = await initProject(dir)
-  await writeFile(join(dir, 'takt.config.json'), JSON.stringify({
+  await writeFile(join(dir, 'meshonal.config.json'), JSON.stringify({
     ...stores.config,
     space: { id },
     members: [
@@ -101,7 +101,7 @@ async function invokeDeviceRoute(
 ) {
   const matched = router.match(method, path)
   if (!matched) throw new Error(`route not found: ${method} ${path}`)
-  const req = fakeReq(method, path, payload, { 'x-takt-user': user })
+  const req = fakeReq(method, path, payload, { 'x-meshonal-user': user })
   const res = fakeRes()
   try {
     const data = await matched.handler({ stores, request: req, response: res.response, url: new URL(path, 'http://127.0.0.1'), params: matched.params })
@@ -115,7 +115,7 @@ async function invokeDeviceRoute(
 describe('多 Agent 设备池、RemoteHarnessAdapter 与管家混合协作', () => {
   it.each(['succeeded', 'failed', 'unexpected-artifact'] as const)('远端多 Agent DAG 作业只写回成功且符合声明的产物：%s', async scenario => {
     const stores = await createSpace('shop')
-    const admissions = new TeamAdmissions(join(root, '.takt-team-link'), undefined)
+    const admissions = new TeamAdmissions(join(root, '.meshonal-team-link'), undefined)
     const workerApi = teamWorkerApi(admissions, async (id) => id === 'shop' ? stores : undefined)
     const router = createRouter<Handler>()
     teamDeviceRoutes(router.add, admissions)
@@ -249,7 +249,7 @@ describe('多 Agent 设备池、RemoteHarnessAdapter 与管家混合协作', () 
     const stores = await createSpace('shop')
     const token = 'm'.repeat(43)
     const admissions = new TeamAdmissions(
-      join(root, '.takt-team-link'),
+      join(root, '.meshonal-team-link'),
       JSON.stringify([{ spaceId: 'shop', nodeId: 'cloud-box', harness: 'auto', platform: 'linux', tags: ['cloud', 'gpu'], token }]),
     )
     const workerApi = teamWorkerApi(admissions, async (id) => id === 'shop' ? stores : undefined)

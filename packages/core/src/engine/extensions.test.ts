@@ -14,7 +14,7 @@ const roots: string[] = []
 afterEach(async () => { await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true }))) })
 const workflow = (nodes: NodeDef[]): WorkflowDefinition => ({ id: 'extensions', title: '扩展回归', version: '1', stages: [], nodes })
 async function fixture(adapter?: HarnessAdapter) {
-  const root = await mkdtemp(join(tmpdir(), 'takt-engine-ext-'))
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-engine-ext-'))
   roots.push(root)
   const stores = await initProject(root)
   const requirementId = (await stores.workspaces.createRequirement({ title: '扩展' })).id
@@ -143,7 +143,7 @@ it('新引擎恢复不支持 resume 的适配器：忽略旧 session 并注入�
   const { stores, requirementId, deps, harness } = await fixture()
   harness.capabilities = { resume: false }
   harness.run = async (req) => {
-    await writeFile(join(req.env!.TAKT_WORKSPACE!, 'result.txt'), 'first')
+    await writeFile(join(req.env!.MESHONAL_WORKSPACE!, 'result.txt'), 'first')
     return { ok: true, finalText: 'done', sessionId: 'old-session' }
   }
   const definition = workflow([agent({ id: 'a', title: '', role: 'dev', prompt: '', session: 'resume', outputs: [{ path: 'result.txt', kind: 'report' }] })])
@@ -169,10 +169,10 @@ it('无 resume 的循环新会话在调用前带上一轮产物，schema 不透�
     expect(req.resultSchema).toBeUndefined()
     if (calls.length === 2) {
       expect(req.prompt).toContain(`${requirementId}/result.txt (version 1)`)
-      const audit = await stores.events.read(req.env!.TAKT_RUN_ID!, { nodeId: 'l/a', types: ['harness.message'] })
+      const audit = await stores.events.read(req.env!.MESHONAL_RUN_ID!, { nodeId: 'l/a', types: ['harness.message'] })
       expect(audit.at(-1)?.data).toMatchObject({ text: req.prompt })
     }
-    await writeFile(join(req.env!.TAKT_WORKSPACE!, 'result.txt'), `round ${calls.length}`)
+    await writeFile(join(req.env!.MESHONAL_WORKSPACE!, 'result.txt'), `round ${calls.length}`)
     emit({ type: 'usage', usage: { inputTokens: 999, outputTokens: 999 } })
     return { ok: true, finalText: '```json\n{"ok":true}\n```', sessionId: `session-${calls.length}` }
   }
@@ -260,7 +260,7 @@ it('planner 快照顶层全限定、body 相对 ID；换实例恢复与旧记录
   const expansion = structuredClone(first.expansions[0]!)
   expect(expansion.nodes).toMatchObject([{ id: 'p/x/l', kind: 'loop', body: [{ id: 'before' }, { id: 'review', needs: ['before'] }] }])
   expect((await stores.events.read(first.runId, { types: ['dag.expanded'] }))[0]?.data).toEqual(expansion)
-  const file = join(root, '.takt/runs', first.runId, 'engine.json')
+  const file = join(root, '.meshonal/runs', first.runId, 'engine.json')
   const metadata = JSON.parse(await readFile(file, 'utf8'))
   expect(metadata.nodes).toBeUndefined()
   expect(metadata.requests['p/x/l/review']).toBeTruthy()

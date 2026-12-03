@@ -4,7 +4,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { checkCommand, guardContext } from './command-guard.js'
 
-const ctx = guardContext('/work/repo', ['/work/.takt/workspaces/req-1'], '/Users/me')
+const ctx = guardContext('/work/repo', ['/work/.meshonal/workspaces/req-1'], '/Users/me')
 const rule = (command: string) => { const decision = checkCommand(command, ctx); return decision.allow ? 'allow' : decision.rule }
 
 describe('放行：工作目录、公共存放区、临时目录里的正常操作', () => {
@@ -13,9 +13,9 @@ describe('放行：工作目录、公共存放区、临时目录里的正常操�
     'rm -rf dist node_modules/.cache',
     'rm -rf ./build/* && npm run build',
     'rm -rf *',
-    'rm -rf /tmp/takt-x',
+    'rm -rf /tmp/meshonal-x',
     'rm -f "$TMPDIR/x.log"',
-    'rm -rf /work/.takt/workspaces/req-1/tmp',
+    'rm -rf /work/.meshonal/workspaces/req-1/tmp',
     "git commit -m \"$(cat <<'EOF'\nIt's done: fix `foo` (and bar)\nEOF\n)\"",
     "cat > src/a.ts <<'EOF'\nconst x = 'it''s'\nrm -rf ~\nEOF",
     'git push origin feature/x',
@@ -86,7 +86,7 @@ describe('作为 Claude Code 的 PreToolUse hook 运行', () => {
   const script = fileURLToPath(new URL('./command-guard.ts', import.meta.url))
   const args = ['--no-warnings', '--import', pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href, script]
   const run = (input: unknown) => spawnSync(process.execPath, args, {
-    input: JSON.stringify(input), encoding: 'utf8', env: { ...process.env, TAKT_GUARD_ROOTS: JSON.stringify(['/work/.takt/workspaces/req-1']) },
+    input: JSON.stringify(input), encoding: 'utf8', env: { ...process.env, MESHONAL_GUARD_ROOTS: JSON.stringify(['/work/.meshonal/workspaces/req-1']) },
   })
 
   it('拒绝时 exit 2，把原因写给模型', () => {
@@ -97,7 +97,7 @@ describe('作为 Claude Code 的 PreToolUse hook 运行', () => {
   })
 
   it('放行、非 Bash 工具、看不懂的输入都 exit 0', () => {
-    expect(run({ tool_name: 'Bash', cwd: '/work/repo', tool_input: { command: 'rm -rf /work/.takt/workspaces/req-1/tmp' } }).status).toBe(0)
+    expect(run({ tool_name: 'Bash', cwd: '/work/repo', tool_input: { command: 'rm -rf /work/.meshonal/workspaces/req-1/tmp' } }).status).toBe(0)
     expect(run({ tool_name: 'Write', cwd: '/work/repo', tool_input: { file_path: '/etc/hosts' } }).status).toBe(0)
     expect(spawnSync(process.execPath, args, { input: 'not json', encoding: 'utf8' }).status).toBe(0)
   })

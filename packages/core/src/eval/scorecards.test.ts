@@ -14,12 +14,12 @@ const approve = { verdict: 'approve', summary: '通过', issues: [] }
 const changes = { verdict: 'request_changes', summary: '补充', issues: [{ id: 'I1', severity: 'major', description: '缺少空名字规则' }] }
 
 async function reviewRun(verdicts: Array<typeof approve | typeof changes>, patch: Partial<ReviewNodeDef> = {}) {
-  const root = await mkdtemp(join(tmpdir(), 'takt-score-review-')); roots.push(root)
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-score-review-')); roots.push(root)
   const stores = await initProject(root), requirementId = (await stores.workspaces.createRequirement({ title: '评审口径' })).id
   let calls = 0
   const mock: HarnessAdapter = { id: 'mock', displayName: 'mock', capabilities: { structuredOutput: true }, available: async () => ({ ok: true }), run: async (req) => {
     const round = Number(/按第 (\d+) 轮/.exec(req.prompt)?.[1] ?? 1)
-    const value = req.env!.TAKT_ROLE === 'author' ? { responses: ['r1', 'r2'].map((reviewer) => ({ round, reviewer, issueId: 'I1', action: 'fixed', note: '已补充' })) }
+    const value = req.env!.MESHONAL_ROLE === 'author' ? { responses: ['r1', 'r2'].map((reviewer) => ({ round, reviewer, issueId: 'I1', action: 'fixed', note: '已补充' })) }
       : verdicts[Math.min(Math.floor(calls++ / 2), verdicts.length - 1)]
     return { ok: true, finalText: '', structured: value }
   } }
@@ -49,7 +49,7 @@ it('评审第 1 轮打回、或用完轮次打回上游后才通过，都不算�
 })
 
 it('退化判定要求前后两组都有至少 3 次执行；样本不足只标探索性，不判退化', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'takt-score-regress-')); roots.push(root)
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-score-regress-')); roots.push(root)
   const stores = await initProject(root), req = await stores.workspaces.createRequirement({ title: '退化样本量' })
   const snapshot: WorkflowSnapshot = { id: 'wf', title: 'wf', version: '1', stages: [], nodes: [{ id: 'prd', kind: 'agent', title: 'prd', role: 'pm', needs: [] }] }
   const actor = { type: 'system' as const, id: 'test' }

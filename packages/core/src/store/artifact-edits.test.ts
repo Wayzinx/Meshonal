@@ -12,7 +12,7 @@ const roots: string[] = []
 afterEach(async () => { await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true }))) })
 const actor = { type: 'human', id: 'reviewer' } as const
 async function setup() {
-  const root = await mkdtemp(path.join(tmpdir(), 'takt-edits-')); roots.push(root)
+  const root = await mkdtemp(path.join(tmpdir(), 'meshonal-edits-')); roots.push(root)
   const stores = await initProject(root)
   await stores.workspaces.createRequirement({ id: 'REQ-1', title: 'test' })
   return stores
@@ -28,7 +28,7 @@ function state(runId: string): RunState { return { runId, workflowId: 'w', workf
 it('共享图恢复新旧元数据；传播子到父、依赖下游，不扩展兄弟；独立读者可独立恢复', async () => {
   const stores = await setup()
   await stores.runs.create(state('r'), snapshot)
-  await writeFile(path.join(stores.taktDir, 'runs/r/engine.json'), JSON.stringify({ nodes: [
+  await writeFile(path.join(stores.meshonalDir, 'runs/r/engine.json'), JSON.stringify({ nodes: [
     { id: 'plan', needs: [], kind: 'planner', title: 'Plan' },
     { id: 'plan/a/read', needs: [], parent: 'plan', kind: 'agent', role: 'dev', harness: 'codex', title: 'Read' },
     { id: 'plan/a/sibling', needs: [], parent: 'plan' },
@@ -40,7 +40,7 @@ it('共享图恢复新旧元数据；传播子到父、依赖下游，不扩展�
   const ids = await markArtifactEdited(stores, { ...input, version: 2 }, actor, 'new')
   expect(new Set(ids.map((node) => node.nodeId))).toEqual(new Set(['plan/a/read', 'plan', 'after', 'other']))
   expect((await stores.events.read('r')).filter((event) => event.type === 'artifact.edited')).toHaveLength(1)
-  const fresh = new FsRunStore(stores.taktDir)
+  const fresh = new FsRunStore(stores.meshonalDir)
   const resumed = (await fresh.get('r'))!
   resumed.nodes.other!.attempts++
   resumed.nodes.other!.inputs = [{ ...input, version: 2 }]

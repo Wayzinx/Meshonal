@@ -17,13 +17,13 @@ afterEach(async () => { await Promise.all(roots.splice(0).map((root) => rm(root,
 const git = (cwd: string, args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
 
 it('有 repo 节点只能改自己的工作树，其他工作树的写入按项目相对路径报告', async () => {
-  const other = '.takt/worktrees/run-other/integration/src/a.ts'
+  const other = '.meshonal/worktrees/run-other/integration/src/a.ts'
   const f = await fixture(async req => {
     await writeFile(join(req.cwd, 'src/a.ts'), 'own change')
     await writeFile(join(f.root, other), 'other change')
     return 'done'
   })
-  await mkdir(join(f.root, '.takt/worktrees/run-other/integration/src'), { recursive: true })
+  await mkdir(join(f.root, '.meshonal/worktrees/run-other/integration/src'), { recursive: true })
   await writeFile(join(f.root, other), 'before')
   f.deps.profiles.dev!.writeScope = ['**']
   const state = await createEngine(f.deps).start({ requirementId: f.req.id, workflow: f.workflow([
@@ -33,13 +33,13 @@ it('有 repo 节点只能改自己的工作树，其他工作树的写入按项�
   expect((await f.stores.events.read(state.runId, { types: ['guard.violation'] }))[0]?.data).toMatchObject({ paths: [other] })
 })
 async function fixture(handler: (request: HarnessRequest) => Promise<unknown>) {
-  const root = await mkdtemp(join(tmpdir(), 'takt-engine-integration-')); roots.push(root)
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-engine-integration-')); roots.push(root)
   const stores = await initProject(root)
   const app = join(root, 'app'); await mkdir(join(app, 'src'), { recursive: true }); await mkdir(join(app, 'tests'))
   await writeFile(join(app, 'src/a.ts'), 'base\n'); await writeFile(join(app, 'tests/test.ts'), 'test\n')
   git(app, ['init', '-b', 'main']); git(app, ['add', '.']); git(app, ['-c', 'user.name=Test', '-c', 'user.email=test@localhost', 'commit', '-m', 'base'])
   stores.config.repos = [{ id: 'app', path: 'app', defaultBranch: 'main' }]
-  await writeFile(join(root, 'takt.config.json'), JSON.stringify(stores.config))
+  await writeFile(join(root, 'meshonal.config.json'), JSON.stringify(stores.config))
   await mkdir(join(stores.paths.skills, 'demo')); await writeFile(join(stores.paths.skills, 'demo/SKILL.md'), '# skill')
   const req = await stores.workspaces.createRequirement({ title: '执行面接入' })
   const profiles = Object.fromEntries(['dev', 'reviewer'].map((role): [string, AgentProfile] => [role, { role, title: role, description: '', instructions: '', skills: [], writeScope: ['src/**', 'requirements/**/tasks/**'], harness: { harness: 'mock' } }]))
@@ -50,7 +50,7 @@ async function fixture(handler: (request: HarnessRequest) => Promise<unknown>) {
     return { ...instance, dispose: async () => { disposed++; await instance.dispose() } }
   } }
   const calls: HarnessRequest[] = []
-  const deps = { stores, profiles, knowledge: [], skillsDir: stores.paths.skills, sandbox, repos: createRepoManager({ projectDir: root, taktDir: stores.taktDir, repos: stores.config.repos }),
+  const deps = { stores, profiles, knowledge: [], skillsDir: stores.paths.skills, sandbox, repos: createRepoManager({ projectDir: root, meshonalDir: stores.meshonalDir, repos: stores.config.repos }),
     harnesses: { mock: { id: 'mock', displayName: 'mock', capabilities: { structuredOutput: true }, available: async () => ({ ok: true }), run: async (request: HarnessRequest) => { calls.push(request); return { ok: true, finalText: '', structured: await handler(request) } } } } }
   const workflow = (nodes: WorkflowDefinition['nodes']): WorkflowDefinition => ({ id: 'integration-test', title: '接入', version: '1', stages: [], nodes })
   return { root, app, stores, req, deps, calls, specs, disposed: () => disposed, workflow }
@@ -66,7 +66,7 @@ it('写代码节点的 diff 过一遍作弊式改动扫描：观察模式只记�
   const logs = (await f.stores.events.read(state.runId, { types: ['log'] })).map((event) => event.data as { level: string; message: string })
   expect(logs).toContainEqual({ level: 'warn', message: '改动扫描（观察，不拦截）：T4 抑制注释 ×1（src/a.ts:1）' })
   expect(await f.stores.events.read(state.runId, { types: ['guard.violation'] })).toEqual([])
-  const detail = JSON.parse(await readFile(join(runDir(f.stores.taktDir, state.runId), 'gate-edit', 'code.json'), 'utf8'))
+  const detail = JSON.parse(await readFile(join(runDir(f.stores.meshonalDir, state.runId), 'gate-edit', 'code.json'), 'utf8'))
   expect(detail).toMatchObject({ nodeId: 'code', mode: 'observe', findings: [{ rule: 'T4', path: 'src/a.ts', line: 1, excerpt: '// @ts-ignore' }] })
 })
 
@@ -114,9 +114,9 @@ it.each(['harness-error', 'guard'])('调用失败 %s 仍释放沙箱，工作树
 it('评审者和作者每次独立沙箱，作者修改实际工作树后下一轮读取真实新 diff', async () => {
   let reviews = 0
   const f = await fixture(async (req) => {
-    if (req.env!.TAKT_NODE === 'code') { await writeFile(join(req.cwd, 'src/a.ts'), 'first\n'); return 'done' }
+    if (req.env!.MESHONAL_NODE === 'code') { await writeFile(join(req.cwd, 'src/a.ts'), 'first\n'); return 'done' }
     expect(req.cwd).toBe(f.calls[0]!.cwd)
-    if (req.env!.TAKT_ROLE === 'reviewer') {
+    if (req.env!.MESHONAL_ROLE === 'reviewer') {
       reviews++
       expect(req.tools?.writeScope).toEqual([])
       expect(await readFile(join(req.cwd, 'src/a.ts'), 'utf8')).toBe(reviews === 1 ? 'first\n' : 'revised\n')
@@ -149,7 +149,7 @@ it('无 RepoManager 时明确失败；未知 sandbox 配置不能降级绕过隔
 
 it('集成节点合并真实任务分支，冲突时保存冲突文件并使节点失败', async () => {
   const f = await fixture(async (req) => {
-    await writeFile(join(req.cwd, 'src/a.ts'), req.env!.TAKT_NODE + '\n')
+    await writeFile(join(req.cwd, 'src/a.ts'), req.env!.MESHONAL_NODE + '\n')
     return 'done'
   })
   const state = await createEngine(f.deps, { concurrency: 1 }).start({ requirementId: f.req.id, workflow: f.workflow([
@@ -158,7 +158,7 @@ it('集成节点合并真实任务分支，冲突时保存冲突文件并使节�
     { id: 'integration', kind: 'script', title: '集成', needs: ['one', 'two'], run: integrate, outputs: [{ path: 'tasks/integration.json', kind: 'code-change' }] },
   ]) })
   expect(state.nodes.integration!.status).toBe('failed')
-  expect(state.nodes.integration!.result).toMatchObject({ conflicts: ['src/a.ts'], branch: `takt/${state.runId}/integration` })
+  expect(state.nodes.integration!.result).toMatchObject({ conflicts: ['src/a.ts'], branch: `meshonal/${state.runId}/integration` })
   const artifact = await f.stores.workspaces.readArtifact({ workspace: f.req.id, path: 'tasks/integration.json' })
   expect(JSON.parse(artifact!.toString()).conflicts).toEqual(['src/a.ts'])
   expect(await readFile(join(f.app, 'src/a.ts'), 'utf8')).toBe('base\n')
@@ -199,7 +199,7 @@ it('准出后合入默认分支：检出着就在仓库目录里合、没检出�
 it('有依赖的任务叠在上游的改动上：后一个任务看得到前一个的代码，diff 只含自己的改动，集成不冲突；修复节点可指定从集成分支开', async () => {
   const f = await fixture(async (req) => {
     const file = join(req.cwd, 'src/a.ts')
-    await writeFile(file, (await readFile(file, 'utf8')) + req.env!.TAKT_NODE + '\n')
+    await writeFile(file, (await readFile(file, 'utf8')) + req.env!.MESHONAL_NODE + '\n')
     return 'done'
   })
   const state = await createEngine(f.deps, { concurrency: 1 }).start({ requirementId: f.req.id, workflow: f.workflow([
@@ -224,12 +224,12 @@ it('有依赖的任务叠在上游的改动上：后一个任务看得到前一�
 })
 
 it('执行用例：先清掉各用例上一轮的证据（基线等根目录文件保留），整个测试目录带进集成 worktree；人工与阻塞用例不算失败', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'takt-run-cases-')); roots.push(root)
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-run-cases-')); roots.push(root)
   const project = join(root, 'project'), workspace = join(root, 'ws'), integration = join(root, 'integration')
   const runner = `import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { answer } from './lib/answer.mjs'
-const evidence = join(process.env.TAKT_WORKSPACE, 'evidence')
+const evidence = join(process.env.MESHONAL_WORKSPACE, 'evidence')
 mkdirSync(join(evidence, 'TC-1'), { recursive: true })
 writeFileSync(join(evidence, 'TC-1', 'log.txt'), String(answer))
 writeFileSync(join(evidence, 'summary.json'), JSON.stringify({ cases: [{ id: 'TC-1', status: 'passed', evidence: 'evidence/TC-1/log.txt' }, { id: 'TC-2', status: 'manual' }, { id: 'TC-3', status: 'blocked' }, { id: 'TC-4', status: 'failed' }] }))
@@ -281,7 +281,7 @@ it('harness fallback 为两次实际调用分别创建和释放沙箱', async ()
 it('代码评审打回后保留工作树，换引擎实例恢复不会重建同名分支', async () => {
   let writes = 0
   const f = await fixture(async (request) => {
-    if (request.env!.TAKT_NODE === 'code') { await writeFile(join(request.cwd, 'src/a.ts'), `version ${++writes}\n`); return 'done' }
+    if (request.env!.MESHONAL_NODE === 'code') { await writeFile(join(request.cwd, 'src/a.ts'), `version ${++writes}\n`); return 'done' }
     return writes === 1 ? { verdict: 'reject', summary: '重写', issues: [{ id: 'I1', severity: 'major', description: '重写实现' }] } : { verdict: 'approve', summary: '通过', issues: [] }
   })
   const workflow = f.workflow([
@@ -301,13 +301,13 @@ it('代码评审打回后保留工作树，换引擎实例恢复不会重建同�
 })
 
 it('集成多个绑定仓库，在每个仓库创建同名集成分支，保留主仓库测试目录', async () => {
-  const f = await fixture(async (req) => { await writeFile(join(req.cwd, 'src/a.ts'), req.env!.TAKT_NODE + '\n'); return 'done' })
+  const f = await fixture(async (req) => { await writeFile(join(req.cwd, 'src/a.ts'), req.env!.MESHONAL_NODE + '\n'); return 'done' })
   const library = join(f.root, 'library'); await mkdir(join(library, 'src'), { recursive: true }); await writeFile(join(library, 'src/a.ts'), 'library\n')
   git(library, ['init', '-b', 'main']); git(library, ['add', '.']); git(library, ['-c', 'user.name=Test', '-c', 'user.email=test@localhost', 'commit', '-m', 'library base'])
   const repos = [...f.stores.config.repos!, { id: 'library', path: 'library', defaultBranch: 'main' }]
   f.stores.config.repos = repos
-  await writeFile(join(f.root, 'takt.config.json'), JSON.stringify(f.stores.config))
-  const deps = { ...f.deps, repos: createRepoManager({ projectDir: f.root, taktDir: f.stores.taktDir, repos }) }
+  await writeFile(join(f.root, 'meshonal.config.json'), JSON.stringify(f.stores.config))
+  const deps = { ...f.deps, repos: createRepoManager({ projectDir: f.root, meshonalDir: f.stores.meshonalDir, repos }) }
   const state = await createEngine(deps).start({ requirementId: f.req.id, workflow: f.workflow([
     { id: 'app-code', kind: 'agent', title: '应用', role: 'dev', repo: 'app', prompt: '实现' },
     { id: 'lib-code', kind: 'agent', title: '类库', role: 'dev', repo: 'library', prompt: '实现' },
@@ -317,7 +317,7 @@ it('集成多个绑定仓库，在每个仓库创建同名集成分支，保留�
   const result = state.nodes.integration!.result as { path: string; repositories: Record<string, { path: string; branch: string }> }
   for (const [repo, nodeId] of [['app', 'app-code'], ['library', 'lib-code']]) {
     const tree = result.repositories[repo!]!
-    expect(tree.branch).toBe(`takt/${state.runId}/integration`)
+    expect(tree.branch).toBe(`meshonal/${state.runId}/integration`)
     expect(git(tree.path, ['branch', '--show-current'])).toBe(tree.branch)
     expect(await readFile(join(tree.path, 'src/a.ts'), 'utf8')).toBe(`${nodeId}\n`)
   }

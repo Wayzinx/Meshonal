@@ -13,7 +13,7 @@ const workflow: WorkflowDefinition = { id: 'delivery', title: '交付', version:
   nodes: [{ id: 'build', kind: 'script', title: '构建', stage: 'dev', run: async () => undefined }] }
 
 it('空间卡片的进行中 / 阻塞与总览同口径：按最近一次流水线运行推导，不看存下来的旧状态', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'takt-space-summary-'))
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-space-summary-'))
   roots.push(root)
   const stores = await initProject(root, { name: '口径' })
   const run = async (requirementId: string, runId: string, status: RunState['status'], startedAt: string, workflowId = workflow.id) => stores.runs.create({

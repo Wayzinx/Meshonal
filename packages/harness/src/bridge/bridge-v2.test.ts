@@ -74,7 +74,7 @@ describe('docs/design/38 协议桥隐私脱敏、多上游路由组、中间件�
     )
     const res = await fetch(`${route.provider.baseURL}/v1/messages`, {
       method: 'POST',
-      headers: { authorization: `Bearer ${route.env.TAKT_BRIDGE_TOKEN}`, 'content-type': 'application/json' },
+      headers: { authorization: `Bearer ${route.env.MESHONAL_BRIDGE_TOKEN}`, 'content-type': 'application/json' },
       body: JSON.stringify({ model: 'ds-chat', stream: false, messages: [{ role: 'user', content: `use ${secret}` }] }),
     })
     expect(res.status).toBe(200)
@@ -91,7 +91,7 @@ describe('docs/design/38 协议桥隐私脱敏、多上游路由组、中间件�
     )
     const badRes = await fetch(`${badRoute.provider.baseURL}/v1/messages`, {
       method: 'POST',
-      headers: { authorization: `Bearer ${badRoute.env.TAKT_BRIDGE_TOKEN}`, 'content-type': 'application/json' },
+      headers: { authorization: `Bearer ${badRoute.env.MESHONAL_BRIDGE_TOKEN}`, 'content-type': 'application/json' },
       body: JSON.stringify({ model: 'ds-chat', stream: false, messages: [{ role: 'user', content: 'hi' }] }),
     })
     expect(badRes.status).toBe(503)
@@ -147,7 +147,7 @@ describe('docs/design/38 协议桥隐私脱敏、多上游路由组、中间件�
     )
     const res = await fetch(`${route.provider.baseURL}/v1/messages`, {
       method: 'POST',
-      headers: { authorization: `Bearer ${route.env.TAKT_BRIDGE_TOKEN}`, 'content-type': 'application/json' },
+      headers: { authorization: `Bearer ${route.env.MESHONAL_BRIDGE_TOKEN}`, 'content-type': 'application/json' },
       body: JSON.stringify({ model: 'm1', stream: false, messages: [{ role: 'user', content: 'hello' }] }),
     })
     expect(res.status).toBe(200)
@@ -193,7 +193,7 @@ describe('docs/design/38 协议桥隐私脱敏、多上游路由组、中间件�
     )
     const res = await fetch(`${route.provider.baseURL}/v1/messages`, {
       method: 'POST',
-      headers: { authorization: `Bearer ${route.env.TAKT_BRIDGE_TOKEN}`, 'content-type': 'application/json' },
+      headers: { authorization: `Bearer ${route.env.MESHONAL_BRIDGE_TOKEN}`, 'content-type': 'application/json' },
       body: JSON.stringify({ model: 'gemini-2.5-pro', stream: false, messages: [{ role: 'user', content: 'hi' }] }),
     })
     expect(res.status).toBe(200)

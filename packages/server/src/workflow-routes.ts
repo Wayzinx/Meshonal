@@ -178,7 +178,7 @@ export async function createWorkflow(stores: ProjectStores, input: { id: unknown
   text(reason, 'reason')
   const draft = await draftWorkflow(stores, input, store)
   const file = join(stores.projectDir, draft.file)
-  const paths = [...workflowWritePaths(stores), 'takt.config.json*', `${relative(stores.projectDir, stores.paths.agents)}/**`]
+  const paths = [...workflowWritePaths(stores), 'meshonal.config.json*', `${relative(stores.projectDir, stores.paths.agents)}/**`]
   return systemWrite(stores.projectDir, paths, async () => {
     if (draft.template === 'blank') await workflowModuleScope(stores.paths.workflows)
     else await workflowTemplateSource(stores, draft.template as keyof typeof workflowTemplates)
@@ -208,7 +208,7 @@ export async function discardWorkflow(stores: ProjectStores, id: string, author:
   text(reason, 'reason')
   const current = await store.get(safeId(id))
   if ((await stores.runs.list()).some((run) => run.workflowId === current.id)) throw new HttpError(409, `流水线 ${current.id} 已经跑过，不能撤销新建；不再用的话从设置里停用`)
-  return systemWrite(stores.projectDir, [...workflowWritePaths(stores), 'takt.config.json*'], async () => {
+  return systemWrite(stores.projectDir, [...workflowWritePaths(stores), 'meshonal.config.json*'], async () => {
     await changeConfig(stores, author, reason, `workflow.discard ${current.id}`, (config) => {
       config.workflows = config.workflows.filter((entry) => entry !== current.file)
     })

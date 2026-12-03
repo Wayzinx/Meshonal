@@ -4,7 +4,7 @@ import { readdir, readFile, rm, stat } from 'node:fs/promises'
 import { isAbsolute, join, relative, resolve } from 'node:path'
 import type { SpaceImportConflict, SpaceImportReport } from '../api.js'
 import type { ProjectStores } from '../interfaces.js'
-import type { SpaceExportManifest, TaktConfig } from '../types.js'
+import type { SpaceExportManifest, MeshonalConfig } from '../types.js'
 import { assertNoSymlinks, isEnoent, writeFileAtomic } from '../store/fs-utils.js'
 import { withFileLock } from '../store/file-lock.js'
 import { assertArtifactPath } from '../store/paths.js'
@@ -42,7 +42,7 @@ async function collectFiles(rootDir: string, logicalRoot: string, filter?: (rel:
   return out
 }
 
-function sanitizeConfigForExport(config: TaktConfig): { sanitized: Record<string, unknown>; redactedSecrets: string[]; pausedOnImport: string[] } {
+function sanitizeConfigForExport(config: MeshonalConfig): { sanitized: Record<string, unknown>; redactedSecrets: string[]; pausedOnImport: string[] } {
   const safe = structuredClone(config)
   // 这些字典允许任意格式的内联凭据；不能靠 token 前缀猜测哪个值安全。
   for (const provider of Object.values(safe.providers ?? {})) delete provider.headers
@@ -78,7 +78,7 @@ function sanitizeConfigForExport(config: TaktConfig): { sanitized: Record<string
 
 /**
  * 导出项目空间运营配置整包（docs/design/41 §3.6）：
- * - 包含 workflows / agents / skills / knowledge kb.json 骨架 / 脱敏 takt.config.json；
+ * - 包含 workflows / agents / skills / knowledge kb.json 骨架 / 脱敏 meshonal.config.json；
  * - 强制扫描疑似明文密钥，命中即阻断导出防泄密；
  * - 自动化与外部渠道默认标记为导入后暂停。
  */
@@ -116,7 +116,7 @@ export async function exportSpacePack(stores: ProjectStores): Promise<SpacePackB
   for (const f of agentFiles) push(f.rel, f.content, 'agent')
   for (const f of skillFiles) push(f.rel, f.content, 'skill')
   for (const f of kbFiles) push(f.rel, f.content, 'knowledge')
-  push('takt.config.template.json', configText, 'config')
+  push('meshonal.config.template.json', configText, 'config')
 
   return {
     manifest: {
@@ -133,7 +133,7 @@ export async function exportSpacePack(stores: ProjectStores): Promise<SpacePackB
 }
 
 function importablePath(path: string, kind: string): boolean {
-  const parts = path.replace(/^\.takt\//, '').split('/')
+  const parts = path.replace(/^\.meshonal\//, '').split('/')
   if (parts.length < 2 || parts.some(part => part.startsWith('.') || part === 'node_modules')) return false
   if (kind === 'workflow') return parts[0] === 'workflows' && /(?:\.ts|\.layout\.json)$/.test(path)
   if (kind === 'agent') return parts[0] === 'agents' && path.endsWith('.md')
@@ -162,7 +162,7 @@ export async function importSpacePack(
   const destinations = new Set<string>()
   const dryRun = opts.dryRun ?? true
   const strategy = opts.strategy ?? 'skip'
-  return withFileLock(join(root, '.takt', 'space-import'), async () => {
+  return withFileLock(join(root, '.meshonal', 'space-import'), async () => {
     const conflicts: SpaceImportConflict[] = []
     const pausedAutomations: string[] = []
     const paths = new Set<string>()
@@ -172,14 +172,14 @@ export async function importSpacePack(
       const path = assertArtifactPath(entry.path)
       if (isAbsolute(path) || paths.has(path)) throw new Error(`非法或重复导入路径：${path}`)
       paths.add(path)
-      if (entry.kind === 'config' ? path !== 'takt.config.template.json' : !importablePath(path, entry.kind)) {
+      if (entry.kind === 'config' ? path !== 'meshonal.config.template.json' : !importablePath(path, entry.kind)) {
         throw new Error(`移植包文件类型或路径不合法：${path}`)
       }
       const content = Object.hasOwn(bundle.contents, path) ? bundle.contents[path] : undefined
       if (typeof content !== 'string') throw new Error(`移植包缺少文件内容：${path}`)
       const bytes = binary.has(path) ? Buffer.from(content, 'base64') : Buffer.from(content)
       if (binary.has(path) && (entry.kind !== 'skill' || bytes.toString('base64') !== content)) throw new Error(`非法二进制条目：${path}`)
-      const [dir, ...parts] = path.replace(/^\.takt\//, '').split('/')
+      const [dir, ...parts] = path.replace(/^\.meshonal\//, '').split('/')
       const base = entry.kind === 'config' ? root : target.paths[dir as 'skills' | 'workflows' | 'agents' | 'knowledge']
       if (entry.kind !== 'config' && base === root) throw new Error('目标目录不能是空间根目录')
       const dest = entry.kind === 'config' ? join(root, path) : resolve(base, ...parts)

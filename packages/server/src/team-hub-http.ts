@@ -183,8 +183,8 @@ export function teamWorkerApi(
         response.writeHead(200, {
           'content-type': 'text/javascript; charset=utf-8',
           'content-length': String(asset.bytes),
-          'x-takt-link-build': asset.buildId,
-          'x-takt-link-sha256': asset.sha256,
+          'x-meshonal-link-build': asset.buildId,
+          'x-meshonal-link-sha256': asset.sha256,
         })
         response.end(asset.content)
         return

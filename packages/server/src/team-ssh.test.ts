@@ -14,13 +14,13 @@ import { listSpaceDevices, teamDeviceRoutes } from './team-device-routes.js'
 import { buildRemoteSshScript, buildSshArgs, SshDeviceManager } from './team-ssh.js'
 
 let root: string
-beforeEach(async () => { root = await mkdtemp(join(tmpdir(), 'takt-team-ssh-')) })
+beforeEach(async () => { root = await mkdtemp(join(tmpdir(), 'meshonal-team-ssh-')) })
 afterEach(async () => { await rm(root, { recursive: true, force: true }) })
 
 async function createSpace(id: string) {
   const dir = join(root, id)
   const stores = await initProject(dir)
-  await writeFile(join(dir, 'takt.config.json'), JSON.stringify({
+  await writeFile(join(dir, 'meshonal.config.json'), JSON.stringify({
     ...stores.config,
     space: { id },
     members: [
@@ -60,7 +60,7 @@ async function callRoute(router: ReturnType<typeof createRouter<Handler>>, store
   const req = Readable.from(text ? [Buffer.from(text)] : []) as IncomingMessage
   req.method = method
   req.url = path
-  req.headers = { 'content-type': 'application/json', 'x-takt-user': user }
+  req.headers = { 'content-type': 'application/json', 'x-meshonal-user': user }
   let code = 200
   const res = {
     setHeader() {},
@@ -110,7 +110,7 @@ describe('Persona 风格 SSH 托管直连设备', () => {
 
   it('Owner 一键添加 SSH 设备：经 stdin 喂入随机 token（不落命令行），支持重连轮换与撤销自动断链', async () => {
     const stores = await createSpace('ddt')
-    const admissions = new TeamAdmissions(join(root, '.takt-team-link'), undefined)
+    const admissions = new TeamAdmissions(join(root, '.meshonal-team-link'), undefined)
     const spawned: Array<{ cmd: string; args: string[]; proc: ReturnType<typeof fakeSshProcess> }> = []
     const manager = new SshDeviceManager(admissions, {
       probeMs: 30,
@@ -177,7 +177,7 @@ describe('Persona 风格 SSH 托管直连设备', () => {
 
   it('SSH 认证失败（Permission denied）直接给出中文诊断且不死循环重试', async () => {
     const stores = await createSpace('ddt')
-    const admissions = new TeamAdmissions(join(root, '.takt-team-link'), undefined)
+    const admissions = new TeamAdmissions(join(root, '.meshonal-team-link'), undefined)
     const manager = new SshDeviceManager(admissions, {
       probeMs: 200,
       spawnFn: (() => {

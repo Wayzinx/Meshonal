@@ -16,9 +16,9 @@ export async function rewindGit(path: string, args: string[]): Promise<string> {
   catch (cause) { throw new Error('无法读取或恢复工作树，请检查仓库路径与 Git 状态后重试', { cause }) }
 }
 export interface ChangeCapture { attempt: number; point: RewindPoint; dirtyAtStart?: boolean; end?: { files: NodeChanges['files']; repos: Array<{ path: string; head: string; hash: string }>; patches?: Array<{ repo: string; path: string; patch: string }> } }
-export const changesFile = (stores: ProjectStores, runId: string, nodeId: string) => join(runDir(stores.taktDir, runId), 'changes', `${safeNodeName(assertNodeId(nodeId))}.json`)
+export const changesFile = (stores: ProjectStores, runId: string, nodeId: string) => join(runDir(stores.meshonalDir, runId), 'changes', `${safeNodeName(assertNodeId(nodeId))}.json`)
 export async function repoManager(stores: ProjectStores): Promise<RepoManager> {
-  return (await executionAdapters()).createRepoManager({ projectDir: stores.projectDir, taktDir: stores.taktDir, repos: stores.config.repos ?? [] })
+  return (await executionAdapters()).createRepoManager({ projectDir: stores.projectDir, meshonalDir: stores.meshonalDir, repos: stores.config.repos ?? [] })
 }
 export async function captureRewindPoint(stores: ProjectStores, state: RunState, node: NodeDef, ns: NodeState): Promise<RewindPoint> {
   const artifacts = await stores.workspaces.listArtifacts(state.requirementId)

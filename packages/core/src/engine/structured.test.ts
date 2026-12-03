@@ -13,7 +13,7 @@ const roots: string[] = []
 afterEach(async () => { await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true }))) })
 const schema = { type: 'object', required: ['ok'], properties: { ok: { type: 'boolean' } } }
 async function fixture(results: HarnessResult[], options: { repairs?: number; resume?: boolean; bridge?: boolean; node?: Partial<AgentNodeDef> } = {}) {
-  const root = await mkdtemp(join(tmpdir(), 'takt-c8-')); roots.push(root)
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-c8-')); roots.push(root)
   const stores = await initProject(root)
   stores.config.output = { repairs: options.repairs }
   const requirementId = (await stores.workspaces.createRequirement({ title: '结构化输出' })).id
@@ -27,7 +27,7 @@ async function fixture(results: HarnessResult[], options: { repairs?: number; re
     } }
   const profile: AgentProfile = { role: 'dev', title: '开发', description: '', instructions: '执行开发', skills: [], writeScope: [], harness: { harness: 'mock' } }
   const closed: string[] = []
-  const bridge: ProviderBridge = { supports: () => true, open: async target => ({ provider: { ...target, protocol: 'openai-responses', baseURL: 'http://bridge.invalid' }, env: { TAKT_BRIDGE_TOKEN: 'test-bridge-secret' }, close: async () => { closed.push('closed') } }), close: async () => {} }
+  const bridge: ProviderBridge = { supports: () => true, open: async target => ({ provider: { ...target, protocol: 'openai-responses', baseURL: 'http://bridge.invalid' }, env: { MESHONAL_BRIDGE_TOKEN: 'test-bridge-secret' }, close: async () => { closed.push('closed') } }), close: async () => {} }
   if (options.bridge) {
     stores.config.providers = { p: { protocol: 'openai-chat' } }
     stores.config.models = { m: { provider: 'p', id: 'test-model' } }

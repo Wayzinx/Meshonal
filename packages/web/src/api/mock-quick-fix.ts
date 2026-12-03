@@ -55,7 +55,7 @@ export function addQuickFix(db: MockDb): void {
     spec: { id: 'spec', status: 'succeeded', attempts: 1, startedAt: at(0.3), endedAt: at(3), outputs: [{ workspace: REQ, path: 'spec/spec.md', version: 1 }], usage: usage(8_200, 1_100, 0.031), summary: '两条 AC：按用户时区生成日期；缺时区回退上海' },
     implement: {
       id: 'implement', status: 'succeeded', attempts: 1, startedAt: at(3.2), endedAt: at(17.5), inputs: [{ workspace: REQ, path: 'spec/spec.md', version: 1 }], outputs: [], usage: usage(41_600, 5_200, 0.118),
-      worktree: { repo: 'shop-api', path: `.takt/worktrees/${QUICK_RUN}/implement`, branch: 'quick/export-filename-tz', base: 'main' },
+      worktree: { repo: 'shop-api', path: `.meshonal/worktrees/${QUICK_RUN}/implement`, branch: 'quick/export-filename-tz', base: 'main' },
       summary: 'filename.ts 改用 Intl 按时区格式化，新增 4 条单测全部通过',
       checks: [
         { id: 'c1', criterion: QUICK_COMPLETION[0]!, pass: true, evidence: 'src/export/filename.ts:12 formatInTimeZone(now, tz, "yyyyMMdd-HHmm")' },

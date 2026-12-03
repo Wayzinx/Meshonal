@@ -65,7 +65,7 @@ export function guardSql(input: string, limit = 200): string {
   if (new RegExp(`\\b(?:${unsafeFunction})\\b`, 'i').test(keywords))
     blocked('SQL 包含可能产生副作用的操作')
   return /^(select|with)\b/i.test(sql)
-    ? `SELECT * FROM (${sql}) AS takt_result LIMIT ${limit}`
+    ? `SELECT * FROM (${sql}) AS meshonal_result LIMIT ${limit}`
     : sql
 }
 export function maskRow(

@@ -14,7 +14,7 @@ export function runGit(args: string[], cwd?: string): Promise<{ code: number; st
 }
 
 export async function mergeSources(base: string, ours: string, theirs: string): Promise<{ source: string; conflict: boolean }> {
-  const dir = await mkdtemp(join(tmpdir(), 'takt-workflow-merge-'))
+  const dir = await mkdtemp(join(tmpdir(), 'meshonal-workflow-merge-'))
   try {
     const paths = ['ours.ts', 'base.ts', 'theirs.ts'].map((name) => join(dir, name))
     await Promise.all(paths.map((file, index) => writeFile(file, [ours, base, theirs][index]!)))
@@ -25,7 +25,7 @@ export async function mergeSources(base: string, ours: string, theirs: string): 
 }
 
 export async function sourceDiff(base: string, source: string): Promise<string> {
-  const dir = await mkdtemp(join(tmpdir(), 'takt-workflow-diff-'))
+  const dir = await mkdtemp(join(tmpdir(), 'meshonal-workflow-diff-'))
   try {
     await Promise.all([writeFile(join(dir, 'before.ts'), base), writeFile(join(dir, 'after.ts'), source)])
     const result = await runGit(['diff', '--no-index', '--no-ext-diff', '--', 'before.ts', 'after.ts'], dir)

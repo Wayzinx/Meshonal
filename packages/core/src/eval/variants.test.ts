@@ -9,7 +9,7 @@ import { runEval, waitEvalRun } from './runner.js'
 const roots: string[] = []
 afterEach(async () => { await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true }))) })
 it('M5：技能自带的旧写节点用例仍可读，但不执行整节点回放', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'takt-eval-variants-')); roots.push(root)
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-eval-variants-')); roots.push(root)
   const stores = await initProject(root)
   const builtin = join(stores.paths.skills, 'work', 'evals'), replacement = join(root, 'replacement')
   await mkdir(builtin, { recursive: true }); await mkdir(join(replacement, 'work'), { recursive: true })
@@ -28,13 +28,13 @@ it('M5：技能自带的旧写节点用例仍可读，但不执行整节点回�
   const models: string[] = []
   const harness: HarnessAdapter = { id: 'mock', displayName: 'mock', available: async () => ({ ok: true }), async run(request) {
     const changed = request.model === 'changed'; models.push(request.model!)
-    expect(await readFile(join(request.env!.TAKT_WORKSPACE!, 'input.txt'), 'utf8')).toBe('frozen input')
+    expect(await readFile(join(request.env!.MESHONAL_WORKSPACE!, 'input.txt'), 'utf8')).toBe('frozen input')
     if (changed) {
       expect(request.prompt).toContain('frozen prompt')
       expect(request.systemAppend).toBe('frozen profile')
       expect(await readFile(join(request.cwd, '.agents/skills/work/SKILL.md'), 'utf8')).toBe('frozen skill')
     }
-    const output = join(request.env!.TAKT_WORKSPACE!, 'result.json')
+    const output = join(request.env!.MESHONAL_WORKSPACE!, 'result.json')
     await mkdir(dirname(output), { recursive: true }); await writeFile(output, changed ? '{"valid":true}' : '{"wrong":true}')
     return { ok: true, finalText: 'done' }
   } }

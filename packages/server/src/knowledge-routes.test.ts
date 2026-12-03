@@ -13,7 +13,7 @@ import { STREAMING, type Handler } from './routes.js'
 const cleanups: Array<() => Promise<unknown>> = []
 afterEach(async () => { for (const cleanup of cleanups.splice(0).reverse()) await cleanup() })
 it('HTTP 创建→上传→构建 SSE→检索→发布→详情回读，以及权限与路径防护', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'takt-kb-http-')); cleanups.push(() => rm(root, { recursive: true, force: true }))
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-kb-http-')); cleanups.push(() => rm(root, { recursive: true, force: true }))
   const stores = await initProject(root), secrets = createSecretResolver(join(root, '.secrets.json'))
   stores.config.members = [{ id: 'owner', name: 'owner', role: 'owner' }, { id: 'viewer', name: 'viewer', role: 'viewer' }]
   stores.kb = createKnowledgeStore(stores, { secrets })
@@ -27,7 +27,7 @@ it('HTTP 创建→上传→构建 SSE→检索→发布→详情回读，以及�
   await new Promise<void>(r => server.listen(0, '127.0.0.1', r))
   cleanups.push(() => new Promise<void>(r => { for (const close of connections) close(); server.closeAllConnections(); server.close(() => r()) }))
   const base = `http://127.0.0.1:${(server.address() as { port: number }).port}/api/knowledge`
-  const request = (path: string, method = 'GET', input?: unknown, user = 'owner') => fetch(`${base}${path}`, { method, headers: { 'content-type': 'application/json', 'x-takt-user': user }, ...(input === undefined ? {} : { body: JSON.stringify(input) }) })
+  const request = (path: string, method = 'GET', input?: unknown, user = 'owner') => fetch(`${base}${path}`, { method, headers: { 'content-type': 'application/json', 'x-meshonal-user': user }, ...(input === undefined ? {} : { body: JSON.stringify(input) }) })
   expect((await request('/kinds').then(r => r.json())).map((k: { kind: string }) => k.kind)).toEqual(['rag', 'llm-wiki', 'database', 'api', 'code', 'history'])
   expect((await request('/bases', 'POST', { name: '文档', kind: 'rag', config: {} })).status).toBe(400)
   expect(await request('/bases', 'POST', { id: 'docs', name: '文档', kind: 'rag', config: {}, reason: '建立规则库' }).then(r => r.json())).toMatchObject({ id: 'docs', bound: true })
@@ -40,7 +40,7 @@ it('HTTP 创建→上传→构建 SSE→检索→发布→详情回读，以及�
   const events = await request(`/bases/docs/builds/${build.id}/stream`).then(r => r.text())
   expect(events).toContain('"status":"succeeded"')
   expect(await request('/bases/docs/query', 'POST', { text: '退款' }).then(r => r.json())).toMatchObject({ hits: [{ ref: 'a.md#0', content: expect.stringContaining('七天') }] })
-  expect(await readJsonLines(join(stores.taktDir, 'knowledge/queries.jsonl'))).toMatchObject([{ via: 'playground' }])
+  expect(await readJsonLines(join(stores.meshonalDir, 'knowledge/queries.jsonl'))).toMatchObject([{ via: 'playground' }])
   expect(await request('/bases/docs/publish', 'POST', { reason: '批准' }).then(r => r.json())).toMatchObject({ base: { version: 1, status: 'ready' }, gate: { pass: true } })
   expect(await request('/bases/docs').then(r => r.json())).toMatchObject({ id: 'docs', usage: { trend: expect.any(Array) }, builds: [{ status: 'succeeded' }] })
   await request('/bases/docs/evals/manual/cases', 'PUT', { cases: [{ query: '退款', relevant: [{ ref: 'a.md#0', grade: 3 }], source: 'manual', status: 'active', createdBy: { type: 'human', id: 'owner' } }] })
@@ -51,7 +51,7 @@ it('HTTP 创建→上传→构建 SSE→检索→发布→详情回读，以及�
     await new Promise(resolve => setTimeout(resolve, 10))
   }
   expect(await request('/bases/docs').then(r => r.json())).toMatchObject({ usage7d: { queries: 1 } })
-  expect((await readJsonLines<{ via: string }>(join(stores.taktDir, 'knowledge/queries.jsonl'))).map(q => q.via)).toEqual(['playground', 'eval'])
+  expect((await readJsonLines<{ via: string }>(join(stores.meshonalDir, 'knowledge/queries.jsonl'))).map(q => q.via)).toEqual(['playground', 'eval'])
   expect(await request('/secrets/auth', 'PUT', { value: 'do-not-display', reason: '配置认证' }).then(r => r.json())).toEqual({ name: 'auth' })
   expect(await request('/secrets/auth', 'PUT', { value: 'do-not-display' }).then(r => r.json())).toEqual({ name: 'auth' })
   expect(await request('/secrets').then(r => r.json())).toEqual(['auth'])

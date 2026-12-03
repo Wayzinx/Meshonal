@@ -12,7 +12,7 @@
 - `EngineDeps.sandbox` / `repos` / `skillsDir` 生效：agent、review（评审者与作者）节点为每次 harness 调用创建沙箱（provider 按 `config.sandbox` 选择，默认 local），挂载：工作目录（见下）rw、需求存放区 rw、技能与知识只读；运行前 `syncSkills` 到工作目录；调用结束 dispose。
 - 节点带 `repo` 时：`RepoManager.createWorktree` 为该节点开 worktree 作为 cwd，记 `worktree.created` 事件、写 `NodeState.worktree`；节点结束后把 `diff` 写成存放区产物 `tasks/<节点安全名>.diff`（kind code-change）。review 节点 `target.code` 读取该运行中对应仓库各节点的 diff（替换 m2-space-review 里的临时实现）。
 - 写权限守卫在 worktree 内照常生效。
-- 标准流水线模板：研发阶段的 code 节点加 `repo: '<args.repo 默认 app>'`；增加一个集成节点（script，调用 RepoManager 把各任务分支合并到 `takt/<runId>/integration`，冲突时失败并把冲突文件列进结果交给 judge / 人）。
+- 标准流水线模板：研发阶段的 code 节点加 `repo: '<args.repo 默认 app>'`；增加一个集成节点（script，调用 RepoManager 把各任务分支合并到 `meshonal/<runId>/integration`，冲突时失败并把冲突文件列进结果交给 judge / 人）。
 
 ### 2. CLI
 - `meshonal init [--layout space|legacy]`（默认 space）：按 `stores.paths` 复制模板（agents、workflows 含 meshonal-standard 与 sdlc）；`loadProfiles` / workflow 加载全部改用 `stores.paths`。
@@ -20,8 +20,8 @@
 - `serve --spaces <dir>`：多空间；`--project` 行为不变。修正 `runtime.test.ts` 里写死 harness 数量的断言，改成与 `createHarnesses()` 的结果对比。
 
 ### 3. server
-- 路由前缀 `/api/s/:spaceId` 与无前缀（默认空间）都可用；`/api/spaces`、`/api/space*`（成员、仓库及同步、技能 / 角色文件读写，写入要 reason，记审计——空间级审计写 `.takt/space-events.jsonl`，复用 EventStore 的哈希链实现）。
-- workflow 编辑：用 `@meshonal/workflow-source` 的 store 实现 api.ts 里 workflows 的全部路由与 SSE；作者从请求头 `x-takt-user` 取（缺省 web）。
+- 路由前缀 `/api/s/:spaceId` 与无前缀（默认空间）都可用；`/api/spaces`、`/api/space*`（成员、仓库及同步、技能 / 角色文件读写，写入要 reason，记审计——空间级审计写 `.meshonal/space-events.jsonl`，复用 EventStore 的哈希链实现）。
+- workflow 编辑：用 `@meshonal/workflow-source` 的 store 实现 api.ts 里 workflows 的全部路由与 SSE；作者从请求头 `x-meshonal-user` 取（缺省 web）。
 - 评审：`/api/requirements/:id/reviews`（listReviews）；`NodeDetail.review`（reviewDetail）。
 - 群聊：room、members、chat 列表、发消息、SSE；发消息时如果 @lead，调用一个注入的 `onLeadMention(requirementId, message)` 回调（CLI serve 传入，m2b-lead 实现）。
 - `/api/runs` 的 `RunSummary.kind / origin` 对临时任务运行生效（m2b-lead 产生）。

@@ -9,7 +9,7 @@ const roots: string[] = []
 afterEach(async () => { await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true }))) })
 const owner = { actor: { type: 'human', id: 'alice' } as const, reason: '验收' }
 async function setup() {
-  const root = await mkdtemp(join(tmpdir(), 'takt-commands-')); roots.push(root)
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-commands-')); roots.push(root)
   const stores = await initProject(root)
   stores.config.members = [{ id: 'alice', role: 'owner', name: 'Alice' }, { id: 'bob', role: 'viewer', name: 'Bob' }, { id: 'member', role: 'member', name: 'Member' }]
   const handler = vi.fn(async (input: unknown) => input)

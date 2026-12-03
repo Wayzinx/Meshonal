@@ -98,7 +98,7 @@ export async function listenWeChat(projectDir: string, member: string, accountFi
           if (!state.sent.includes(key)) {
             const { reply } = await room.submit({ type: 'human', id: member }, { mode: 'chat', requestId: 'wechat:' + key, text: turn.text })
             await current()
-            await client.reply(turn, 'takt-' + key, reply.text)
+            await client.reply(turn, 'meshonal-' + key, reply.text)
             state.sent.push(key)
             state.sent = state.sent.slice(-512)
           }

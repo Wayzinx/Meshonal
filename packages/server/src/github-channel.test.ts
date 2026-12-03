@@ -19,7 +19,7 @@ let commentCount: number
 let privateRepo: boolean
 let ambiguous: boolean
 let originals: Map<number, ReturnType<typeof payload>>
-function payload(id: number, body = '@takt-bot 设计一下首页') {
+function payload(id: number, body = '@meshonal-bot 设计一下首页') {
   return { action: 'created', repository: { id: 10, full_name: 'Team/Shop' }, sender: { ...who }, issue: { id: 1002, number: 2, state: 'open' },
     comment: { id, user: { ...who }, body, created_at: new Date().toISOString(), issue_url: 'https://api.github.com/repos/Team/Shop/issues/2' } }
 }
@@ -47,14 +47,14 @@ async function deliver(event: ReturnType<typeof payload>, overrides: Record<stri
 }
 
 beforeEach(async () => {
-  vi.stubEnv('TAKT_GITHUB_BINDINGS', JSON.stringify([binding]))
-  vi.stubEnv('TAKT_GITHUB_WEBHOOK_SECRET', 'fixture')
-  vi.stubEnv('TAKT_GITHUB_TOKEN', 'fixture')
-  vi.stubEnv('TAKT_GITHUB_BOT_ID', '90')
-  vi.stubEnv('TAKT_GITHUB_BOT_LOGIN', 'takt-bot')
-  root = await mkdtemp(join(tmpdir(), 'takt-github-'))
+  vi.stubEnv('MESHONAL_GITHUB_BINDINGS', JSON.stringify([binding]))
+  vi.stubEnv('MESHONAL_GITHUB_WEBHOOK_SECRET', 'fixture')
+  vi.stubEnv('MESHONAL_GITHUB_TOKEN', 'fixture')
+  vi.stubEnv('MESHONAL_GITHUB_BOT_ID', '90')
+  vi.stubEnv('MESHONAL_GITHUB_BOT_LOGIN', 'meshonal-bot')
+  root = await mkdtemp(join(tmpdir(), 'meshonal-github-'))
   stores = await initProject(root)
-  await writeFile(join(root, 'takt.config.json'), JSON.stringify({ ...stores.config, project: { ...stores.config.project, name: '内部项目甲' },
+  await writeFile(join(root, 'meshonal.config.json'), JSON.stringify({ ...stores.config, project: { ...stores.config.project, name: '内部项目甲' },
     space: { id: 'shop' }, members: [{ id: 'alice', name: 'Alice', role: 'member' }, { id: 'reader', name: 'Reader', role: 'viewer' }] }))
   outgoing = []; originals = new Map(); privateRepo = true; ambiguous = false; commentCount = 0
   server = await start()
@@ -73,7 +73,7 @@ it('验签后写入空间共享管家并回到同一个私有 issue；投递重�
   await new Promise(resolve => setTimeout(resolve, 1200))
   expect(outgoing).toHaveLength(1)
   expect(outgoing[0]).toContain('内部项目甲')
-  const messages = await teamRoomStore(stores.taktDir).messages()
+  const messages = await teamRoomStore(stores.meshonalDir).messages()
   expect(messages).toMatchObject([{ source: 'github', author: 'alice', role: 'human', text: '设计一下首页' }, { source: 'github', role: 'steward' }])
 })
 
@@ -86,10 +86,10 @@ it('公开 issue 获取收件回执；无签名、PR、机器人、自回声、�
     await deliver({ ...event, sender: user, comment: { ...event.comment, user } })
   }
   await deliver({ ...event, issue: { ...event.issue, pull_request: {} } } as typeof event)
-  await deliver(payload(52, '其他评论 @takt-bot hello'))
-  await deliver(payload(53, '@takt-bot /vibe ../evil 内容'))
+  await deliver(payload(52, '其他评论 @meshonal-bot hello'))
+  await deliver(payload(53, '@meshonal-bot /vibe ../evil 内容'))
   await deliver({ ...event, comment: { ...event.comment, created_at: '2000-01-01T00:00:00Z' } })
-  expect(await teamRoomStore(stores.taktDir).messages()).toEqual([])
+  expect(await teamRoomStore(stores.meshonalDir).messages()).toEqual([])
   expect(outgoing).toHaveLength(0)
   await deliver(event)
   await vi.waitFor(() => expect(outgoing).toHaveLength(1))
@@ -99,20 +99,20 @@ it('公开 issue 获取收件回执；无签名、PR、机器人、自回声、�
 })
 
 it('GitHub 映射不能保留已移除的空间成员权限', async () => {
-  const path = join(root, 'takt.config.json')
+  const path = join(root, 'meshonal.config.json')
   await writeFile(path, JSON.stringify({ ...JSON.parse(await readFile(path, 'utf8')), members: [] }))
   await deliver(payload(52))
-  expect(await teamRoomStore(stores.taktDir).messages()).toEqual([])
+  expect(await teamRoomStore(stores.meshonalDir).messages()).toEqual([])
   expect(outgoing).toHaveLength(0)
 })
 
 it('显式开发命令进入共享执行流程，重复投递只会创建一个作业或需求', async () => {
   await pollTeamJob(stores, { id: 'mac-dev', session: 'test', harness: 'codex' }, 1)
-  const vibe = payload(60, '@takt-bot /vibe mac-dev 为导出按钮添加进度')
+  const vibe = payload(60, '@meshonal-bot /vibe mac-dev 为导出按钮添加进度')
   await Promise.all([deliver(vibe), deliver(vibe)])
   await vi.waitFor(() => expect(outgoing).toHaveLength(1))
   expect(await teamJobs(stores)).toMatchObject([{ nodeId: 'mac-dev', status: 'queued' }])
-  const workflow = payload(61, '@takt-bot /workflow delivery 为订单添加导出')
+  const workflow = payload(61, '@meshonal-bot /workflow delivery 为订单添加导出')
   await deliver(workflow)
   await deliver(workflow)
   await vi.waitFor(() => expect(outgoing).toHaveLength(2))

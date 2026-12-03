@@ -32,7 +32,7 @@ const cases = [
 
 let dir: string
 const pids = new Set<number>()
-beforeEach(async () => { dir = await mkdtemp(join(tmpdir(), 'takt-new-cli-')) })
+beforeEach(async () => { dir = await mkdtemp(join(tmpdir(), 'meshonal-new-cli-')) })
 afterEach(async () => {
   for (const pid of pids) {
     try { process.kill(process.platform === 'win32' ? pid : -pid, 'SIGKILL') } catch { /* 已回收。 */ }
@@ -85,7 +85,7 @@ describe.each(cases)('$name 离线解析与真实本地子进程', adapter => {
       process.stdin.setEncoding('utf8');
       process.stdin.on('data', chunk => stdin += chunk);
       process.stdin.on('end', () => {
-        fs.writeFileSync(${JSON.stringify(marker)}, JSON.stringify({args:process.argv.slice(2),stdin,cwd:process.cwd(),value:process.env.TAKT_ADAPTER_TEST}));
+        fs.writeFileSync(${JSON.stringify(marker)}, JSON.stringify({args:process.argv.slice(2),stdin,cwd:process.cwd(),value:process.env.MESHONAL_ADAPTER_TEST}));
         ${output(adapter.lines)};
       });
       process.stdin.resume();`)
@@ -94,7 +94,7 @@ describe.each(cases)('$name 离线解析与真实本地子进程', adapter => {
     const transcript = join(dir, 'transcript.jsonl')
     const events: HarnessEvent[] = []
     const result = await adapter.create({ bin }).run({ cwd: dir, prompt, model, systemAppend: 'system', resultSchema: {},
-      env: { TAKT_ADAPTER_TEST: 'injected', TAKT_TRANSCRIPT: transcript }, timeoutMs: 10_000 }, e => events.push(e))
+      env: { MESHONAL_ADAPTER_TEST: 'injected', MESHONAL_TRANSCRIPT: transcript }, timeoutMs: 10_000 }, e => events.push(e))
     expect(JSON.parse(await readFile(marker, 'utf8'))).toEqual({ args: [...adapter.args(combined), ...(model ? ['--model', model] : [])],
       stdin: adapter.name === 'cursor-agent' ? combined : '', cwd: await realpath(dir), value: 'injected' })
     expect(result).toMatchObject({ ok: true, exitCode: 0, finalText: answer, sessionId: 's', structured: { done: true }, transcriptPath: transcript })

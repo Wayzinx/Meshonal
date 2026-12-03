@@ -63,13 +63,13 @@ export function createKnowledgeStore(
   const listeners = new Set<(build: KnowledgeBuild) => void>()
   const embed = opts.embed ?? configuredEmbedding(stores)
   const root = join(stores.projectDir, 'knowledge')
-  const cache = join(stores.taktDir, 'knowledge')
+  const cache = join(stores.meshonalDir, 'knowledge')
   function roots(scope: KnowledgeBase['scope']) {
     if (scope === 'shared') {
       if (!opts.sharedRoot) throw new Error('共享知识库未配置 sharedRoot，请先配置共享目录')
       return {
         root: join(opts.sharedRoot, '.shared/knowledge'),
-        cache: join(opts.sharedRoot, '.shared/.takt/knowledge'),
+        cache: join(opts.sharedRoot, '.shared/.meshonal/knowledge'),
       }
     }
     return { root, cache }
@@ -956,7 +956,7 @@ export function createKnowledgeStore(
     },
     async bindings() {
       return (
-        (await readJsonFile<ProjectStores['config']>(join(stores.projectDir, 'takt.config.json')))
+        (await readJsonFile<ProjectStores['config']>(join(stores.projectDir, 'meshonal.config.json')))
           ?.knowledgeBindings ??
         stores.config.knowledgeBindings ??
         []

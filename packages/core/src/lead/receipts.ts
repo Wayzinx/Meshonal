@@ -5,7 +5,7 @@ import { withFileLock } from '../store/file-lock.js'
 
 export const DEFAULT_RECEIPT_TIMEOUT_MINUTES = 30
 const executing = new Map<string, number>()
-const executionKey = (stores: ProjectStores, runId: string) => join(stores.taktDir, 'runs', runId)
+const executionKey = (stores: ProjectStores, runId: string) => join(stores.meshonalDir, 'runs', runId)
 
 // 多个 openProject 实例共用进程内身份；磁盘上的 running 不能证明本进程还在执行。
 export function trackTaskExecution(stores: ProjectStores, runId: string): () => void {
@@ -19,7 +19,7 @@ export function trackTaskExecution(stores: ProjectStores, runId: string): () => 
 }
 
 export function withTaskReceiptLock<T>(stores: ProjectStores, requirementId: string, work: () => Promise<T>): Promise<T> {
-  return withFileLock(join(stores.taktDir, 'chat', requirementId, 'task-receipts'), work)
+  return withFileLock(join(stores.meshonalDir, 'chat', requirementId, 'task-receipts'), work)
 }
 
 async function reconcileReceipts(stores: ProjectStores, noteFor: (message: RoomMessage) => Promise<string | undefined>, status: 'expired' | 'uncertain'): Promise<RoomMessage[]> {

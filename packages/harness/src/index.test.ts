@@ -1,5 +1,5 @@
 import { resolve } from 'node:path'
-import type { CliHarnessConfig, ModelProvider, TaktConfig } from '@meshonal/core'
+import type { CliHarnessConfig, ModelProvider, MeshonalConfig } from '@meshonal/core'
 import { tmpdir } from 'node:os'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createHarnesses, createClaudeCodeHarness, createClaudeCodeParser, createCodexHarness, createCodexParser,
@@ -20,7 +20,7 @@ afterEach(() => vi.unstubAllEnvs())
 
 const builtinIds = ['native', 'mock', 'claude-code', 'codex', 'trae', 'dsh', 'gemini-cli', 'cursor-agent', 'qwen-code', 'kimi-cli', 'opencode', 'pi']
 const custom = (id: string): CliHarnessConfig => ({ id, kind: 'cli', command: ['./tools/local-cli'], output: { format: 'text' } })
-const config = (...harnesses: CliHarnessConfig[]): TaktConfig => ({ project: { name: 'test' }, workflows: [], harnesses })
+const config = (...harnesses: CliHarnessConfig[]): MeshonalConfig => ({ project: { name: 'test' }, workflows: [], harnesses })
 
 describe('harness exports', () => {
   it('默认包含 native 和十一个 CLI/mock 适配器，空 mock 脚本可直接使用；创建时不探测 CLI', async () => {
@@ -114,7 +114,7 @@ it('native 优先消费注入实例表，未注入时回退 config.providers', a
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
   try {
     const address = server.address() as import('node:net').AddressInfo
-    const settings: TaktConfig = { ...config(), providers: { local: { protocol: 'openai-chat', baseURL: `http://127.0.0.1:${address.port}/v1` } }, models: { small: { provider: 'local', id: 'raw-model' } } }
+    const settings: MeshonalConfig = { ...config(), providers: { local: { protocol: 'openai-chat', baseURL: `http://127.0.0.1:${address.port}/v1` } }, models: { small: { provider: 'local', id: 'raw-model' } } }
     const result = await createHarnesses({ config: settings }).native!.run({ prompt: 'task', cwd: tmpdir(), model: 'small' }, () => {})
     expect(result).toMatchObject({ ok: true, finalText: 'configured native', usage: { inputTokens: 5, outputTokens: 2 } })
     expect(requests).toEqual([expect.objectContaining({ model: 'raw-model' })])

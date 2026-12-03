@@ -77,7 +77,7 @@ export function createTaskRun(db: MockDb, opts: { runId: string; requirementId: 
       set(id, 'running')
       run.live = [id]
       if (id === opts.nodes[0]!.id) {
-        const wt = { ...opts.worktree, path: `.takt/worktrees/${opts.runId}` }
+        const wt = { ...opts.worktree, path: `.meshonal/worktrees/${opts.runId}` }
         st.worktree = wt
         pushEvent(run, 'worktree.created', ENGINE, wt, id)
       }

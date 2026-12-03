@@ -86,9 +86,9 @@ function tails(file: string) {
 /**
  * 解析好的事件常驻内存：运行页一次打开会并发十来个请求（节点详情、事件、运行详情……），每个都从头解析几百 MB 的
  * 日志会让 serve 排队十几秒。按文件缓存，读时只解析追加部分；总量超过上限按最近使用淘汰（淘汰后退回检查点读取）。
- * 上限默认 256MB、单个文件最多占一半，可用 TAKT_EVENT_CACHE_BYTES 调。
+ * 上限默认 256MB、单个文件最多占一半，可用 MESHONAL_EVENT_CACHE_BYTES 调。
  */
-const cacheLimit = () => Number(process.env.TAKT_EVENT_CACHE_BYTES) || 256 * 1024 * 1024
+const cacheLimit = () => Number(process.env.MESHONAL_EVENT_CACHE_BYTES) || 256 * 1024 * 1024
 const cachedEventBytes = new Map<string, number>()
 function rememberEvents(file: string, bytes: number): boolean {
   cachedEventBytes.delete(file)
@@ -446,13 +446,13 @@ async function appendTail(file: string, runId: string): Promise<AppendTail> {
 }
 
 export class FsEventStore implements EventStore {
-  constructor(private readonly taktDir: string) {}
+  constructor(private readonly meshonalDir: string) {}
 
   async append<T extends EventType>(
     runId: string,
     e: { type: T; actor: EventEnvelope['actor']; nodeId?: string; data: EventPayloads[T] },
   ): Promise<EventEnvelope<T>> {
-    const file = path.resolve(eventsFile(this.taktDir, runId))
+    const file = path.resolve(eventsFile(this.meshonalDir, runId))
     return withFileLock(file, async () => {
       const last = await appendTail(file, runId)
       const envelope: EventEnvelope<T> = {
@@ -492,7 +492,7 @@ export class FsEventStore implements EventStore {
   }
 
   subscribe(runId: string, onEvent: (e: EventEnvelope) => void): () => void {
-    const file = eventsFile(this.taktDir, runId)
+    const file = eventsFile(this.meshonalDir, runId)
     // 文件被整份换掉（压缩）时 tail 会从头重读：订阅时已在文件里的、已经推过的事件不再推第二遍
     let last = tailSeqSync(file)
     return subscribeJsonLines<EventEnvelope>(file, (e) => {
@@ -504,12 +504,12 @@ export class FsEventStore implements EventStore {
 
   /** 校验哈希链；返回第一处断链的 seq（损坏行按它应有的 seq 报）。压缩过的日志连同归档一起校验。 */
   async verify(runId: string): Promise<EventVerifyResult> {
-    return verifyFile(path.resolve(eventsFile(this.taktDir, runId)), runId)
+    return verifyFile(path.resolve(eventsFile(this.meshonalDir, runId)), runId)
   }
 
   private readEvents(runId: string, afterSeq?: number, nodeId?: string): Promise<EventEnvelope[]> {
     // 同一文件的读取排队：常驻缓存是共享数组，并发读会把同一段追加解析两遍
-    const file = path.resolve(eventsFile(this.taktDir, runId))
+    const file = path.resolve(eventsFile(this.meshonalDir, runId))
     return withLock(`${file}#read`, () => this.readEventsLocked(file, runId, afterSeq, nodeId))
   }
 
@@ -550,7 +550,7 @@ export class FsEventStore implements EventStore {
             if (building) { events.push(envelope); eventBytes += line.length }
             else if (afterSeq === undefined || envelope.seq > afterSeq) events.push(envelope)
           } catch (err) {
-            throw new Error(`事件日志第 ${lines} 行不是合法事件：${eventsFile(this.taktDir, runId)}`, { cause: err })
+            throw new Error(`事件日志第 ${lines} 行不是合法事件：${eventsFile(this.meshonalDir, runId)}`, { cause: err })
           }
         }
         if (lines % 1000 === 0 && offset > (checkpoints.at(-1)?.offset ?? 0)) checkpoints.push({ offset, lines, seq })

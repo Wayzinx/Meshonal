@@ -5,7 +5,7 @@ import { join } from 'node:path'
 
 export async function proposalDiff(file: string, before: string, after: string): Promise<string> {
   if (before === after) return ''
-  const dir = await mkdtemp(join(tmpdir(), 'takt-proposal-diff-'))
+  const dir = await mkdtemp(join(tmpdir(), 'meshonal-proposal-diff-'))
   try {
     await Promise.all([
       writeFile(join(dir, 'before'), before),

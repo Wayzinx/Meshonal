@@ -395,8 +395,8 @@ a.chip:hover {
   }
 }
 
-/* 节拍：运行中的东西都按同一拍子跳，一拍 = --takt */
-@keyframes takt-beat {
+/* 节拍：运行中的东西都按同一拍子跳，一拍 = --beat */
+@keyframes meshonal-beat {
   0%,
   100% {
     transform: scale(1);

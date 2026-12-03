@@ -19,8 +19,8 @@ export interface EgressReceipt {
   hash: string
 }
 
-export function egressLedgerFile(taktDir: string): string {
-  return join(taktDir, 'security', 'egress.jsonl')
+export function egressLedgerFile(meshonalDir: string): string {
+  return join(meshonalDir, 'security', 'egress.jsonl')
 }
 
 function hashFields(entry: Omit<EgressReceipt, 'hash'>): Record<string, unknown> {
@@ -36,9 +36,9 @@ function hashFields(entry: Omit<EgressReceipt, 'hash'>): Record<string, unknown>
   }
 }
 
-export async function readEgressLedger(taktDir: string): Promise<EgressReceipt[]> {
+export async function readEgressLedger(meshonalDir: string): Promise<EgressReceipt[]> {
   try {
-    const raw = await readFile(egressLedgerFile(taktDir), 'utf8')
+    const raw = await readFile(egressLedgerFile(meshonalDir), 'utf8')
     return raw
       .split('\n')
       .map((line) => line.trim())
@@ -55,18 +55,18 @@ export async function readEgressLedger(taktDir: string): Promise<EgressReceipt[]
  * failClosed=true 时若写入失败抛出错误阻断发送；否则返回 undefined 供调用方告警后继续。
  */
 export async function recordEgressReceipt(
-  taktDir: string,
+  meshonalDir: string,
   input: { sink: string; urlOrHost: string; method: string; payload?: string | Buffer | null; runId?: string; nodeId?: string; failClosed?: boolean },
 ): Promise<EgressReceipt | undefined> {
-  const file = egressLedgerFile(taktDir)
+  const file = egressLedgerFile(meshonalDir)
   let host = input.urlOrHost
   try { host = new URL(input.urlOrHost).host || input.urlOrHost } catch {}
   const payloadSha256 = input.payload === undefined || input.payload === null ? null : sha256(input.payload)
 
   try {
-    await mkdir(join(taktDir, 'security'), { recursive: true })
+    await mkdir(join(meshonalDir, 'security'), { recursive: true })
     return await withFileLock(file, async () => {
-      const existing = await readEgressLedger(taktDir)
+      const existing = await readEgressLedger(meshonalDir)
       const prev = existing.at(-1)
       const seq = (prev?.seq ?? 0) + 1
       const prevHash = prev?.hash ?? ZERO_HASH
@@ -91,10 +91,10 @@ export async function recordEgressReceipt(
   }
 }
 
-export async function verifyEgressLedger(taktDir: string): Promise<{ ok: boolean; count: number; brokenAt?: number; reason?: string }> {
+export async function verifyEgressLedger(meshonalDir: string): Promise<{ ok: boolean; count: number; brokenAt?: number; reason?: string }> {
   let rows: EgressReceipt[]
   try {
-    rows = await readEgressLedger(taktDir)
+    rows = await readEgressLedger(meshonalDir)
   } catch (err) {
     return { ok: false, count: 0, brokenAt: 1, reason: `无法解析账本：${err instanceof Error ? err.message : String(err)}` }
   }

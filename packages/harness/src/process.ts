@@ -57,7 +57,7 @@ export async function runProcess(
   if (req.signal?.aborted) return { ...result, error: 'Process cancelled before spawn' }
 
   let transcript: Awaited<ReturnType<typeof open>> | undefined
-  const transcriptPath = req.env?.TAKT_TRANSCRIPT
+  const transcriptPath = req.env?.MESHONAL_TRANSCRIPT
   if (transcriptPath) {
     try {
       await mkdir(dirname(transcriptPath), { recursive: true })

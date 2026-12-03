@@ -24,7 +24,7 @@ export class StewardMcp {
     const token = /^Bearer ([a-f0-9]{64})$/.exec(request.headers.authorization ?? '')?.[1]
     const turn = token ? this.turns.get(token) : undefined
     if (!turn) throw new HttpError(401, '本轮 MCP 令牌无效或已过期，请重新发送消息')
-    if (request.headers['x-takt-user'] && request.headers['x-takt-user'] !== turn.userId)
+    if (request.headers['x-meshonal-user'] && request.headers['x-meshonal-user'] !== turn.userId)
       throw new HttpError(403, 'MCP 令牌不属于此用户，请重新发送消息')
     const input = await body(request)
     if (!token || this.turns.get(token) !== turn) throw new HttpError(401, '本轮 MCP 令牌已过期，请重新发送消息')

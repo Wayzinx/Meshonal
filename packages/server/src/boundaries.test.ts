@@ -12,7 +12,7 @@ const cleanups: Array<() => Promise<unknown>> = []
 afterEach(async () => { for (const cleanup of cleanups.splice(0).reverse()) await cleanup() })
 
 async function fixture() {
-  const root = await mkdtemp(join(tmpdir(), 'takt-server-boundary-'))
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-server-boundary-'))
   cleanups.push(() => rm(root, { recursive: true, force: true }))
   const stores = await initProject(root)
   const requirement = await stores.workspaces.createRequirement({ id: 'REQ-1', title: '边界' })
@@ -39,7 +39,7 @@ async function fixture() {
     { id: 'planner/b/task', needs: ['planner/a/task'], parent: 'planner' },
     { id: 'planner/c/task', needs: [], parent: 'planner' }, { id: 'unrelated', needs: [] },
   ], requests: {} }
-  await writeFile(join(stores.taktDir, 'runs/run-1/engine.json'), JSON.stringify(graph))
+  await writeFile(join(stores.meshonalDir, 'runs/run-1/engine.json'), JSON.stringify(graph))
   const server = await createServer({ projectDir: root, port: 0 })
   cleanups.push(() => server.close())
   return { root, stores, server, state, snapshot, graph }
@@ -48,7 +48,7 @@ async function fixture() {
 it('编辑传播到所有运行、loop 父容器及后继、动态依赖但不波及兄弟；同内容不重复写事件', async () => {
   const { stores, server, state, snapshot, graph } = await fixture()
   await stores.runs.create({ ...state, runId: 'run-2', startedAt: '2026-02-01T00:00:00Z' }, snapshot)
-  await writeFile(join(stores.taktDir, 'runs/run-2/engine.json'), JSON.stringify(graph))
+  await writeFile(join(stores.meshonalDir, 'runs/run-2/engine.json'), JSON.stringify(graph))
   const edit = async (content: string) => {
     const response = await fetch(`${server.url}/api/requirements/REQ-1/artifact?path=spec.md`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ content, reason: '修改规格' }) })
     expect(response.status).toBe(200)
@@ -79,7 +79,7 @@ it('每请求读最新配置与运行；无运行需求阶段为空；prompt 使
   const { root, stores, server, state, snapshot } = await fixture()
   await stores.workspaces.createRequirement({ id: 'REQ-2', title: '尚未运行' })
   await stores.runs.create({ ...state, runId: 'run-latest', startedAt: '2026-03-01T00:00:00Z', nodes: {} }, { ...snapshot, stages: [{ id: 'new', title: '新阶段' }] })
-  await writeFile(join(root, 'takt.config.json'), JSON.stringify({ project: { name: '新名字' }, workflows: [] }))
+  await writeFile(join(root, 'meshonal.config.json'), JSON.stringify({ project: { name: '新名字' }, workflows: [] }))
   const overview = await (await fetch(`${server.url}/api/project`)).json()
   expect(overview.name).toBe('新名字')
   expect(overview.requirements[0]).toMatchObject({ latestRunId: 'run-latest', stages: [{ id: 'new', status: 'todo', done: 0, total: 0 }] })
@@ -103,11 +103,11 @@ it('非法参数返回 400、缺失实体返回 404、存储损坏返回 500，�
   expect((await fetch(`${server.url}/api/runs/absent/audit`)).status).toBe(404)
   const malformed = await fetch(`${server.url}/api/attention/id`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{' })
   expect(malformed.status).toBe(400)
-  const preflight = await fetch(`${server.url}/api/requirements/REQ-1/artifact`, { method: 'OPTIONS', headers: { origin: 'http://localhost:5173', 'access-control-request-method': 'PUT', 'access-control-request-headers': 'content-type,x-takt-user' } })
+  const preflight = await fetch(`${server.url}/api/requirements/REQ-1/artifact`, { method: 'OPTIONS', headers: { origin: 'http://localhost:5173', 'access-control-request-method': 'PUT', 'access-control-request-headers': 'content-type,x-meshonal-user' } })
   expect(preflight.status).toBe(204)
-  expect(preflight.headers.get('access-control-allow-headers')).toContain('X-Takt-User')
+  expect(preflight.headers.get('access-control-allow-headers')).toContain('X-Meshonal-User')
   expect((await fetch(`${server.url}/api/project`, { headers: { origin: 'https://example.org' } })).headers.has('access-control-allow-origin')).toBe(false)
-  await writeFile(join(root, '.takt/runs/run-1/state.json'), '{')
+  await writeFile(join(root, '.meshonal/runs/run-1/state.json'), '{')
   const broken = await fetch(`${server.url}/api/runs/run-1`)
   expect(broken.status).toBe(500)
   expect(await broken.json()).toEqual({ error: expect.any(String) })
@@ -193,7 +193,7 @@ it.each(['deleted', 'conflicting'] as const)('Expansion.nodes 驱动图与 stale
     { id: 'planner/c/task', kind: 'human', title: '独立审批', needs: [], ask: '请选择', form: 'choice', choices: ['是', '否'] },
   ]
   await stores.runs.save(state)
-  const engineFile = join(stores.taktDir, 'runs/run-1/engine.json')
+  const engineFile = join(stores.meshonalDir, 'runs/run-1/engine.json')
   if (legacy === 'deleted') await rm(engineFile)
   else await writeFile(engineFile, JSON.stringify({ nodes: [
     { id: 'planner/a/task', kind: 'script', title: '旧 A', role: 'old', needs: [], parent: 'unrelated', stage: 'wrong' },

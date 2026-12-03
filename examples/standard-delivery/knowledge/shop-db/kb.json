@@ -18,7 +18,7 @@
   ],
   "config": {
     "driver": "sqlite",
-    "connection": "${env:TAKT_KB_DEMO_SHOP_DB}",
+    "connection": "${env:MESHONAL_KB_DEMO_SHOP_DB}",
     "tables": [
       "orders"
     ]

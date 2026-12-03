@@ -27,14 +27,14 @@ describe('matchGlob', () => {
 
 describe('listFiles', () => {
   async function fixture(): Promise<string> {
-    const dir = await mkdtemp(join(tmpdir(), 'takt-glob-'))
+    const dir = await mkdtemp(join(tmpdir(), 'meshonal-glob-'))
     dirs.push(dir)
     for (const path of [
       'a.ts', 'src/a.ts', 'src/nested/b.ts', 'src/notes.md', '.hidden/a.ts',
-      '.git/config', 'node_modules/pkg/a.ts', 'dist/a.ts', '.takt/objects/hash',
-      '.takt/runs/id/state.json', '.takt/workspaces/REQ-001/spec.md',
+      '.git/config', 'node_modules/pkg/a.ts', 'dist/a.ts', '.meshonal/objects/hash',
+      '.meshonal/runs/id/state.json', '.meshonal/workspaces/REQ-001/spec.md',
       'nested/node_modules/pkg/a.ts', 'nested/.git/config', 'nested/dist/a.ts',
-      'nested/.takt/objects/hash', 'nested/.takt/runs/state.json',
+      'nested/.meshonal/objects/hash', 'nested/.meshonal/runs/state.json',
     ]) {
       await mkdir(dirname(join(dir, path)), { recursive: true })
       await writeFile(join(dir, path), path)
@@ -45,7 +45,7 @@ describe('listFiles', () => {
   it('returns sorted relative slash paths and prunes default directories at every depth', async () => {
     const dir = await fixture()
     expect(await listFiles(dir, ['**'])).toEqual([
-      '.hidden/a.ts', '.takt/workspaces/REQ-001/spec.md', 'a.ts',
+      '.hidden/a.ts', '.meshonal/workspaces/REQ-001/spec.md', 'a.ts',
       'src/a.ts', 'src/nested/b.ts', 'src/notes.md',
     ])
     expect(await listFiles(dir, ['**/*.ts', 'src/**'])).toEqual([

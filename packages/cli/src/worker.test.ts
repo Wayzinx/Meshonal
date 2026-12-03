@@ -45,7 +45,7 @@ it('拒绝非本机明文 HTTP、URL 凭据和跳过证书验证', async () => {
 })
 
 it('CLI 通过 HTTP 续租，轮询与完成响应丢失不重复执行，prompt 只走 stdin', async () => {
-  root = await mkdtemp(join(tmpdir(), 'takt-live-worker-'))
+  root = await mkdtemp(join(tmpdir(), 'meshonal-live-worker-'))
   const checkout = join(root, 'checkout')
   await mkdir(checkout)
   const workspace = await realpath(checkout)
@@ -59,7 +59,7 @@ if (prompt === 'Fail locally') process.exit(7);
 setTimeout(() => process.stdout.write('Codex output\\n' + '界'.repeat(9000)), 5300);
 `, { mode: 0o700 })
   const stores = await initProject(join(root, 'alpha'))
-  vi.stubEnv('TAKT_TEAM_NODES', JSON.stringify([{ spaceId: 'alpha', nodeId: 'desktop', harness: 'codex', token: TOKEN }]))
+  vi.stubEnv('MESHONAL_TEAM_NODES', JSON.stringify([{ spaceId: 'alpha', nodeId: 'desktop', harness: 'codex', token: TOKEN }]))
   hub = await createServer({ projectDir: stores.projectDir, port: 0 })
   const network = { pollLost: false, finishLost: false, finishes: 0, heartbeats: 0 }
   proxy = httpServer((request, response) => {
@@ -91,7 +91,7 @@ setTimeout(() => process.stdout.write('Codex output\\n' + '界'.repeat(9000)), 5
   child = spawn(process.execPath, [resolve('packages/cli/dist/index.js'), 'worker', '--hub', endpoint, '--space', 'alpha',
     '--node', 'desktop', '--harness', 'codex', '--project', workspace], {
     env: { ...process.env, HOME: home, CODEX_HOME: join(home, '.codex'), PATH: [bin, dirname(process.execPath), process.env.PATH].join(delimiter),
-      TAKT_TEAM_TOKEN: TOKEN, OPENAI_API_KEY: 'not-for-harness', SENSITIVE_VAR: 'not-for-harness' },
+      MESHONAL_TEAM_TOKEN: TOKEN, OPENAI_API_KEY: 'not-for-harness', SENSITIVE_VAR: 'not-for-harness' },
     stdio: ['pipe', 'ignore', 'pipe'],
   })
   child.stdin!.end(`${TOKEN}\n`)
@@ -114,7 +114,7 @@ setTimeout(() => process.stdout.write('Codex output\\n' + '界'.repeat(9000)), 5
   expect(entries[0].argv.at(-1)).toBe('-')
   expect(entries[0].argv).not.toContain(prompt)
   expect(entries[0].env).toEqual(expect.arrayContaining(['HOME', 'PATH', 'CODEX_HOME']))
-  for (const key of ['TAKT_TEAM_TOKEN', 'OPENAI_API_KEY', 'TAKT_TEAM_NODES', 'SENSITIVE_VAR']) expect(entries[0].env).not.toContain(key)
+  for (const key of ['MESHONAL_TEAM_TOKEN', 'OPENAI_API_KEY', 'MESHONAL_TEAM_NODES', 'SENSITIVE_VAR']) expect(entries[0].env).not.toContain(key)
   const [success, failure] = await teamJobs(stores)
   expect(success).toMatchObject({ status: 'succeeded', result: expect.stringMatching(/^Codex output.*输出已截断\)$/s) })
   expect(Buffer.byteLength(success!.result!)).toBeLessThanOrEqual(16 * 1024)

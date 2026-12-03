@@ -8,18 +8,18 @@ import { withFileLock } from './file-lock.js'
 import { subscribeJsonLines } from './jsonl-tail.js'
 
 export class FsChatStore implements ChatStore {
-  constructor(private readonly taktDir: string) {}
+  constructor(private readonly meshonalDir: string) {}
   private file(id: string, name: string): string {
-    return join(this.taktDir, 'chat', assertRequirementId(id), name)
+    return join(this.meshonalDir, 'chat', assertRequirementId(id), name)
   }
   async getRoom(id: string): Promise<Room | undefined> {
     const file = this.file(id, 'room.json')
-    await assertNoSymlinks(this.taktDir, file)
+    await assertNoSymlinks(this.meshonalDir, file)
     return readJsonFile<Room>(file)
   }
   async ensureRoom(id: string, input: { title?: string; members?: RoomMember[] } = {}): Promise<Room> {
     const file = this.file(id, 'room.json')
-    await assertNoSymlinks(this.taktDir, file)
+    await assertNoSymlinks(this.meshonalDir, file)
     return withFileLock(file, async () => {
       const existing = await this.getRoom(id)
       if (existing) return existing
@@ -40,14 +40,14 @@ export class FsChatStore implements ChatStore {
   }
   async list(id: string, opts: { afterSeq?: number; limit?: number } = {}): Promise<RoomMessage[]> {
     const file = this.file(id, 'messages.jsonl')
-    await assertNoSymlinks(this.taktDir, file)
+    await assertNoSymlinks(this.meshonalDir, file)
     const messages = (await readJsonLines<RoomMessage>(file)).filter((message) => message.seq > (opts.afterSeq ?? 0))
     return opts.limit === undefined ? messages : messages.slice(0, Math.max(0, opts.limit))
   }
   async post(id: string, input: Omit<RoomMessage, 'id' | 'roomId' | 'seq' | 'at'>): Promise<RoomMessage> {
     await this.ensureRoom(id)
     const file = this.file(id, 'messages.jsonl')
-    await assertNoSymlinks(this.taktDir, file)
+    await assertNoSymlinks(this.meshonalDir, file)
     return withFileLock(file, async () => {
       const messages = await this.list(id)
       const message: RoomMessage = { ...input, id: randomUUID(), roomId: id, seq: (messages.at(-1)?.seq ?? 0) + 1, at: new Date().toISOString() }

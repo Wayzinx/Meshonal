@@ -202,17 +202,17 @@ export function createRemoteHarnessResolver(
         return { ok: true, detail: `node=${node.id}${node.platform ? ` (${node.platform})` : ''}` }
       },
       async run(req: HarnessRequest, onEvent: (e: HarnessEvent) => void): Promise<HarnessResult> {
-        const repo = req.env?.TAKT_REMOTE_REPO === '1' && !req.readOnly
+        const repo = req.env?.MESHONAL_REMOTE_REPO === '1' && !req.readOnly
         const workspace = repo ? 'worktree' : target?.workspace
         const node = await findCandidate(workspace)
         if (!node) {
           return { ok: false, finalText: '', error: `没有在线且支持 ${label} 的远端设备` }
         }
         const jobId = `dag-${randomUUID().slice(0, 12)}`
-        const inputs = await collectInputs(req.env?.TAKT_WORKSPACE, req.env?.TAKT_INPUTS)
-        const expectedOutputs = parseExpectedOutputs(req.env?.TAKT_EXPECTED_OUTPUTS)
+        const inputs = await collectInputs(req.env?.MESHONAL_WORKSPACE, req.env?.MESHONAL_INPUTS)
+        const expectedOutputs = parseExpectedOutputs(req.env?.MESHONAL_EXPECTED_OUTPUTS)
         const timeoutMs = req.timeoutMs ?? DEFAULT_TIMEOUT_MS
-        const actorId = req.env?.TAKT_ROLE ? `workflow:${req.env.TAKT_ROLE}` : 'workflow:remote'
+        const actorId = req.env?.MESHONAL_ROLE ? `workflow:${req.env.MESHONAL_ROLE}` : 'workflow:remote'
         const offEvents = subscribeTeamJobEvents(stores, jobId, onEvent)
         try {
           req.signal?.throwIfAborted()
@@ -251,9 +251,9 @@ export function createRemoteHarnessResolver(
           }
           if (req.readOnly && (job.artifacts?.length || job.gitDiff)) throw new Error('只读远端作业返回了改动')
           if (baseCommit && job.gitDiff === undefined) throw new Error('远端作业没有交回完整代码补丁')
-          if (baseCommit || job.artifacts?.length) await withFileLock(join(stores.taktDir, 'remote-results', req.env?.TAKT_REQ ?? 'default'), async () => {
+          if (baseCommit || job.artifacts?.length) await withFileLock(join(stores.meshonalDir, 'remote-results', req.env?.MESHONAL_REQ ?? 'default'), async () => {
             req.signal?.throwIfAborted()
-            const writeArtifacts = await prepareArtifacts(stores.projectDir, req.env?.TAKT_WORKSPACE, expectedOutputs, req.tools?.writeScope ?? [], job.artifacts ?? [])
+            const writeArtifacts = await prepareArtifacts(stores.projectDir, req.env?.MESHONAL_WORKSPACE, expectedOutputs, req.tools?.writeScope ?? [], job.artifacts ?? [])
             const patch = baseCommit ? await prepareRemotePatch(req.cwd, baseCommit, job.gitDiff!, req.tools?.writeScope ?? [], req.signal) : undefined
             await patch?.apply()
             try { await writeArtifacts() } catch (error) {

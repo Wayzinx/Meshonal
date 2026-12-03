@@ -9,7 +9,7 @@ import { withAttentionStaleness } from '../insights/attention.js'
 const roots: string[] = []
 afterEach(async () => { await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true }))) })
 it('旧待办回答时回退到节点输入版本，已有绑定不能被替换，重复回答只审计一次', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'takt-bound-answer-')); roots.push(root)
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-bound-answer-')); roots.push(root)
   const stores = await initProject(root)
   const requirementId = (await stores.workspaces.createRequirement({ title: '审批' })).id
   const ref = await stores.workspaces.writeArtifact({ ref: { workspace: requirementId, path: 'spec.md' }, content: '1', kind: 'spec', author: { type: 'system', id: 'test' } })

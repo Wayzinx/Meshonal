@@ -25,7 +25,7 @@ function fakeRequest(method: string, path: string, payload?: unknown): IncomingM
 }
 
 it('验证统一基准套件、基线对比、Trace 一键回流与评委校准路由（进程内直调）', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'takt-eval-suites-route-'))
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-eval-suites-route-'))
   roots.push(root)
   const stores = await initProject(root)
   await stores.workspaces.createRequirement({ id: 'REQ-001', title: '订单导出' })
@@ -35,7 +35,7 @@ it('验证统一基准套件、基线对比、Trace 一键回流与评委校准�
   )
 
   // 预写入两次套件运行，测试列表、详情与 A/B 对比
-  const suiteOut = join(stores.taktDir, 'evals', 'suites', 'mini-delivery')
+  const suiteOut = join(stores.meshonalDir, 'evals', 'suites', 'mini-delivery')
   const suiteDef = {
     id: 'mini-delivery', title: '迷你交付套件', kind: 'workflow' as const,
     cases: [1, 2, 3].map((i) => ({ id: `c${i}`, title: `用例 ${i}`, input: {}, grader: { deterministic: [{ kind: 'includes' as const, value: 'OK' }] } })),
@@ -101,7 +101,7 @@ it('验证统一基准套件、基线对比、Trace 一键回流与评委校准�
 })
 
 it('P3 服务端全闭环：新建套件、Dataset CRUD、Web 一键执行 Skill/Steward、标注队列校准与变更回归联动', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'takt-eval-p3-route-'))
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-eval-p3-route-'))
   roots.push(root)
   const stores = await initProject(root)
 

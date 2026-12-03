@@ -45,8 +45,8 @@ export function createMockHarness(script: MockScript): HarnessAdapter {
         const index = script.steps.findIndex((step, i) => {
           const match = step.match
           return consumed[i]! < (step.times ?? Infinity)
-            && (match?.role === undefined || match.role === req.env?.TAKT_ROLE)
-            && (match?.nodeId === undefined || match.nodeId === req.env?.TAKT_NODE)
+            && (match?.role === undefined || match.role === req.env?.MESHONAL_ROLE)
+            && (match?.nodeId === undefined || match.nodeId === req.env?.MESHONAL_NODE)
             && (match?.promptIncludes === undefined || req.prompt.includes(match.promptIncludes))
         })
         // 在首次 await（包括写文件）之前占用次数，保证同实例并发调用的顺序。
@@ -64,10 +64,10 @@ export function createMockHarness(script: MockScript): HarnessAdapter {
         emit({ type: 'started', sessionId: req.sessionId, model: req.model })
         for (const [path, content] of Object.entries(step?.writes ?? {})) {
           checkCancelled()
-          if (path.includes('{{workspace}}') && !req.env?.TAKT_WORKSPACE) {
-            throw new Error('Mock write requires TAKT_WORKSPACE')
+          if (path.includes('{{workspace}}') && !req.env?.MESHONAL_WORKSPACE) {
+            throw new Error('Mock write requires MESHONAL_WORKSPACE')
           }
-          const target = resolve(req.cwd, path.replaceAll('{{workspace}}', req.env?.TAKT_WORKSPACE ?? ''))
+          const target = resolve(req.cwd, path.replaceAll('{{workspace}}', req.env?.MESHONAL_WORKSPACE ?? ''))
           await mkdir(dirname(target), { recursive: true })
           checkCancelled()
           await writeFile(target, content, 'utf8')

@@ -18,7 +18,7 @@ export async function readOnlyModel(deps: EngineDeps, role: string, prompt: stri
     const isolation = await preflightIsolation(deps, resolveHarnessSelector(choice, deps.stores.config, deps.harnesses, deps.bridge).harness)
     if (!isolation.ok) throw new Error(`拒绝只读调用：${isolation.reasons?.join('；')}`)
   }
-  const cwd = await mkdtemp(join(tmpdir(), `takt-${role}-`))
+  const cwd = await mkdtemp(join(tmpdir(), `meshonal-${role}-`))
   try {
     const response = await callReadOnly(deps, { cwd, profile, prompt, schema, selector, role, recipeKey: sha256(canonicalJson({ profile, selector, schema })) })
     const data = response.result.structured

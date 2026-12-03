@@ -2,7 +2,7 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
-import { openProject, type TaktConfig, type EventPayloads } from '@meshonal/core'
+import { openProject, type MeshonalConfig, type EventPayloads } from '@meshonal/core'
 import { createHarnesses } from '@meshonal/harness'
 import { main } from './index.js'
 import { createRunEngine, loadRuntime, resolveWorkflow, withMock } from './project.js'
@@ -10,16 +10,16 @@ import { createRuntimeCatalog, getRuntimeCatalog } from './catalog.js'
 
 const dirs: string[] = []
 afterEach(async () => { vi.restoreAllMocks(); vi.unstubAllEnvs(); await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true }))) })
-const empty: TaktConfig = { project: { name: 'runtime' }, workflows: [], knowledge: [] }
-async function fixture(config: Partial<TaktConfig> = {}) {
-  const dir = await mkdtemp(join(tmpdir(), 'takt-runtime-'))
+const empty: MeshonalConfig = { project: { name: 'runtime' }, workflows: [], knowledge: [] }
+async function fixture(config: Partial<MeshonalConfig> = {}) {
+  const dir = await mkdtemp(join(tmpdir(), 'meshonal-runtime-'))
   dirs.push(dir)
-  await mkdir(join(dir, '.takt/agents'), { recursive: true })
+  await mkdir(join(dir, '.meshonal/agents'), { recursive: true })
   await writeFile(join(dir, 'package.json'), '{"type":"module"}')
   await configure(dir, config)
   return dir
 }
-async function configure(dir: string, config: Partial<TaktConfig>) { await writeFile(join(dir, 'takt.config.json'), JSON.stringify({ ...empty, ...config })) }
+async function configure(dir: string, config: Partial<MeshonalConfig>) { await writeFile(join(dir, 'meshonal.config.json'), JSON.stringify({ ...empty, ...config })) }
 async function cli(dir: string, args: string[]) {
   const output: string[] = []
   const errors: string[] = []
@@ -159,9 +159,9 @@ it.each([
 })
 
 it.each(['module', 'factory'])('doctor %s 异常按 apiKeyEnv 脱敏', async (boundary) => {
-  vi.stubEnv('TAKT_FIXTURE_SECRET', 'synthetic-provider-secret-for-redaction')
-  const dir = await fixture({ providers: { test: { protocol: 'custom', apiKeyEnv: 'TAKT_FIXTURE_SECRET' } }, plugins: ['./secret.ts'] })
-  await writeFile(join(dir, 'secret.ts'), boundary === 'module' ? `throw new Error('load failed ' + process.env.TAKT_FIXTURE_SECRET); export default {}` : `export default { name: 'secret', apiVersion: 1, providers: { test: () => { throw new Error('factory failed ' + process.env.TAKT_FIXTURE_SECRET) } } }`)
+  vi.stubEnv('MESHONAL_FIXTURE_SECRET', 'synthetic-provider-secret-for-redaction')
+  const dir = await fixture({ providers: { test: { protocol: 'custom', apiKeyEnv: 'MESHONAL_FIXTURE_SECRET' } }, plugins: ['./secret.ts'] })
+  await writeFile(join(dir, 'secret.ts'), boundary === 'module' ? `throw new Error('load failed ' + process.env.MESHONAL_FIXTURE_SECRET); export default {}` : `export default { name: 'secret', apiVersion: 1, providers: { test: () => { throw new Error('factory failed ' + process.env.MESHONAL_FIXTURE_SECRET) } } }`)
   const result = await cli(dir, ['doctor'])
   expect(result.code).toBe(1)
   expect(result.stdout + result.stderr).not.toContain('synthetic-provider-secret-for-redaction')
@@ -170,19 +170,19 @@ it.each(['module', 'factory'])('doctor %s 异常按 apiKeyEnv 脱敏', async (bo
 
 it('角色 allowBash 保留 boolean，错误类型拒绝；本地覆盖同名插件角色', async () => {
   const dir = await fixture()
-  await writeFile(join(dir, '.takt/agents/dev.md'), '---\nharness: mock\nallowBash: true\n---\nDev')
+  await writeFile(join(dir, '.meshonal/agents/dev.md'), '---\nharness: mock\nallowBash: true\n---\nDev')
   expect((await loadRuntime(dir)).profiles.dev?.allowBash).toBe(true)
-  await writeFile(join(dir, '.takt/agents/dev.md'), '---\nharness: mock\nallowBash: "false"\n---\nDev')
+  await writeFile(join(dir, '.meshonal/agents/dev.md'), '---\nharness: mock\nallowBash: "false"\n---\nDev')
   await expect(loadRuntime(dir)).rejects.toThrow('allowBash')
   const other = await pluginProject()
-  await writeFile(join(other, '.takt/agents/plug-role.md'), '---\nharness: mock\n---\nDuplicate')
+  await writeFile(join(other, '.meshonal/agents/plug-role.md'), '---\nharness: mock\n---\nDuplicate')
   expect((await loadRuntime(other)).profiles['plug-role']?.instructions).toBe('Duplicate')
 })
 
 it('直接文件 workflow 的能力错误在创建 run 前失败；mock override 使用生效的选择', async () => {
   const dir = await fixture({ providers: { remote: { protocol: 'openai-responses' } } })
   // dsh 已能接别家 API（f7bd730）；这里换成仍不支持 customProvider 的 gemini-cli
-  await writeFile(join(dir, '.takt/agents/dev.md'), '---\nharness: gemini-cli\n---\nDev')
+  await writeFile(join(dir, '.meshonal/agents/dev.md'), '---\nharness: gemini-cli\n---\nDev')
   const definition = { ...workflow, nodes: [{ ...workflow.nodes[0], role: 'dev', harness: { harness: 'gemini-cli', provider: 'remote', model: 'raw' } }] }
   await writeFile(join(dir, 'direct.ts'), `export default ${JSON.stringify(definition)}`)
   const stores = await openProject(dir)
@@ -214,7 +214,7 @@ it('getCatalog 读取最新配置，输出插件来源、角色、模型和 keyP
 it('命令用法错误仍返回 2，坏 JSON 配置 doctor 返回 1', async () => {
   const dir = await fixture()
   for (const args of [['doctor', 'extra'], ['harness', 'bad'], ['models', 'ls', 'extra']]) expect((await cli(dir, args)).code).toBe(2)
-  await writeFile(join(dir, 'takt.config.json'), '{bad')
+  await writeFile(join(dir, 'meshonal.config.json'), '{bad')
   expect((await cli(dir, ['doctor'])).code).toBe(1)
 })
 
@@ -253,9 +253,9 @@ it('允许空 workflow title；server getCatalog 回调使用运行时插件且�
 
 it('角色空 description/title/role 保持 core loadProfiles 的兼容回退', async () => {
   const dir = await fixture()
-  await writeFile(join(dir, '.takt/agents/dev.md'), '---\nrole: ""\ntitle: ""\ndescription: ""\nharness: mock\n---\nDev')
+  await writeFile(join(dir, '.meshonal/agents/dev.md'), '---\nrole: ""\ntitle: ""\ndescription: ""\nharness: mock\n---\nDev')
   expect((await loadRuntime(dir)).profiles.dev).toMatchObject({ role: 'dev', title: 'dev', description: '', allowBash: false })
-  await writeFile(join(dir, '.takt/agents/dev.md'), '---\nrole: renamed\ntitle: ""\ndescription: ""\nharness: mock\n---\nDev')
+  await writeFile(join(dir, '.meshonal/agents/dev.md'), '---\nrole: renamed\ntitle: ""\ndescription: ""\nharness: mock\n---\nDev')
   expect((await loadRuntime(dir)).profiles.renamed).toMatchObject({ role: 'renamed', title: 'renamed', description: '' })
 })
 
@@ -327,7 +327,7 @@ it('meshonal retry 支持多个 --node，继承 mock 配置并前台等待到结
     { id: 'a', kind: 'agent', title: '执行 A', role: 'worker', prompt: '执行' },
     { id: 'b', kind: 'agent', title: '执行 B', role: 'worker', prompt: '执行', needs: ['a'] }
   ] }`)
-  await writeFile(join(dir, '.takt/agents/worker.md'), '---\nharness: mock\nwriteScope: []\n---\n执行')
+  await writeFile(join(dir, '.meshonal/agents/worker.md'), '---\nharness: mock\nwriteScope: []\n---\n执行')
   const mock = join(dir, 'mock.json')
   await writeFile(mock, JSON.stringify({ steps: [{ match: { nodeId: 'a' }, fail: '初次失败' }, { match: { nodeId: 'b' }, fail: '初次失败' }] }))
   const context = await loadRuntime(dir)

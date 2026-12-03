@@ -69,7 +69,7 @@ export async function run(host: NodeHost, entry: Entry, ctx: NodeContext): Promi
       } else {
         const snapshot = await createSnapshot(host, point, await artifactMaterials(host, ns.inputs ?? [], 'target'))
         const value = await withCapture(host, node.id, { role: 'rubric', checkpointId: point.id, snapshot }, () => host.model(entry, ctx, check.role,
-          `按以下 rubric 检查并输出 score、pass、message：\n${check.rubric}\n${snapshotPrompt(host.deps.stores.taktDir, snapshot)}`, RUBRIC_SCHEMA)) as GateCheckResult
+          `按以下 rubric 检查并输出 score、pass、message：\n${check.rubric}\n${snapshotPrompt(host.deps.stores.meshonalDir, snapshot)}`, RUBRIC_SCHEMA)) as GateCheckResult
         result = { ...value, pass: value.pass === true && value.score! >= check.threshold }
       }
       result = { ...result, id: check.id, pass: result.status !== 'error' && result.pass === true, status: result.status === 'error' ? 'error' : result.pass === true ? 'pass' : 'fail', checkpointId: point.id }

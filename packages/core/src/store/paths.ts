@@ -38,27 +38,27 @@ export function assertArtifactPath(artifactPath: string): string {
   return artifactPath
 }
 
-export const workspacesDir = (taktDir: string): string => path.join(taktDir, 'workspaces')
+export const workspacesDir = (meshonalDir: string): string => path.join(meshonalDir, 'workspaces')
 
-export const workspaceDir = (taktDir: string, id: string): string =>
-  path.resolve(workspacesDir(taktDir), assertRequirementId(id))
+export const workspaceDir = (meshonalDir: string, id: string): string =>
+  path.resolve(workspacesDir(meshonalDir), assertRequirementId(id))
 
-export const objectsDir = (taktDir: string): string => path.join(taktDir, 'objects')
+export const objectsDir = (meshonalDir: string): string => path.join(meshonalDir, 'objects')
 
-export const runsDir = (taktDir: string): string => path.join(taktDir, 'runs')
+export const runsDir = (meshonalDir: string): string => path.join(meshonalDir, 'runs')
 
-export const runDir = (taktDir: string, runId: string): string => path.join(runsDir(taktDir), assertRunId(runId))
+export const runDir = (meshonalDir: string, runId: string): string => path.join(runsDir(meshonalDir), assertRunId(runId))
 
-export const eventsFile = (taktDir: string, runId: string): string => path.join(runDir(taktDir, runId), 'events.jsonl')
+export const eventsFile = (meshonalDir: string, runId: string): string => path.join(runDir(meshonalDir, runId), 'events.jsonl')
 
-export const contextFile = (taktDir: string, runId: string, nodeId: string): string =>
-  path.join(runDir(taktDir, runId), 'context', `${assertNodeId(nodeId).replaceAll('/', '__')}.json`)
+export const contextFile = (meshonalDir: string, runId: string, nodeId: string): string =>
+  path.join(runDir(meshonalDir, runId), 'context', `${assertNodeId(nodeId).replaceAll('/', '__')}.json`)
 
-export const attentionFile = (taktDir: string): string => path.join(taktDir, 'attention.jsonl')
+export const attentionFile = (meshonalDir: string): string => path.join(meshonalDir, 'attention.jsonl')
 
-export const requirementFile = (taktDir: string, id: string): string =>
-  path.join(workspaceDir(taktDir, id), 'requirement.json')
+export const requirementFile = (meshonalDir: string, id: string): string =>
+  path.join(workspaceDir(meshonalDir, id), 'requirement.json')
 
-export const manifestFile = (taktDir: string, id: string): string => path.join(workspaceDir(taktDir, id), 'manifest.json')
+export const manifestFile = (meshonalDir: string, id: string): string => path.join(workspaceDir(meshonalDir, id), 'manifest.json')
 
-export const commentsFile = (taktDir: string, id: string): string => path.join(workspaceDir(taktDir, id), 'comments.jsonl')
+export const commentsFile = (meshonalDir: string, id: string): string => path.join(workspaceDir(meshonalDir, id), 'comments.jsonl')

@@ -10,7 +10,7 @@ import { createEngine } from './index.js'
 const roots: string[] = []
 afterEach(async () => { await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true }))) })
 async function fixture() {
-  const root = await mkdtemp(join(tmpdir(), 'takt-regressions-'))
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-regressions-'))
   roots.push(root)
   const stores = await initProject(root)
   const requirement = await stores.workspaces.createRequirement({ title: '审查回归' })

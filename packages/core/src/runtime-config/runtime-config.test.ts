@@ -3,11 +3,11 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { afterEach, expect, it } from 'vitest'
 import { initProject } from '../store/project.js'
-import type { TaktConfig } from '../types.js'
+import type { MeshonalConfig } from '../types.js'
 import { applyRuntimePatch, patchRuntimeConfig, readRuntimeConfig, runtimeRevision } from './index.js'
 
 const options = { builtinHarnesses: ['mock', 'codex', 'native'], acpPresets: ['gemini'], providerPresets: ['openai'] }
-const config: TaktConfig = { project: { name: '原样保留' }, workflows: [], lead: { progressUpdates: true, maxHops: 8 },
+const config: MeshonalConfig = { project: { name: '原样保留' }, workflows: [], lead: { progressUpdates: true, maxHops: 8 },
   lessons: { enabled: true, dailyCalls: 3 }, route: { defaultWorkflow: 'standard' } }
 const patch = (extra: object, source = config) => ({ baseRevision: runtimeRevision(source), reason: '  原样原因  ', ...extra })
 const dirs: string[] = []
@@ -69,29 +69,29 @@ it('遮盖值回填沿用旧配置且不将明文写入调用者请求', () => {
   expect(JSON.stringify(input)).not.toContain('old-value')
 })
 it('持锁检查 revision，保留其他段及键顺序；审计仅键名和原样 reason', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'takt-runtime-patch-')); dirs.push(dir)
+  const dir = await mkdtemp(join(tmpdir(), 'meshonal-runtime-patch-')); dirs.push(dir)
   const stores = await initProject(dir)
-  await writeFile(join(dir, 'takt.config.json'), JSON.stringify(config))
+  await writeFile(join(dir, 'meshonal.config.json'), JSON.stringify(config))
   const input = patch({ providers: { local: { protocol: 'openai-chat', baseURL: 'http://example.invalid' } } })
   const outcomes = await Promise.allSettled([patchRuntimeConfig(stores, input, { type: 'human', id: 'owner' }, options), patchRuntimeConfig(stores, input, { type: 'human', id: 'owner' }, options)])
   expect(outcomes.filter(r => r.status === 'fulfilled')).toHaveLength(1)
   expect(outcomes.find(r => r.status === 'rejected')).toMatchObject({ reason: { status: 409 } })
-  const persisted = JSON.parse(await readFile(join(dir, 'takt.config.json'), 'utf8'))
+  const persisted = JSON.parse(await readFile(join(dir, 'meshonal.config.json'), 'utf8'))
   expect(Object.keys(persisted).slice(0, 5)).toEqual(Object.keys(config))
   expect(persisted.project).toEqual(config.project)
-  const audit = await readFile(join(dir, '.takt/space-events.jsonl'), 'utf8')
+  const audit = await readFile(join(dir, '.meshonal/space-events.jsonl'), 'utf8')
   expect(audit).toContain('providers.local')
   expect(audit).toContain('  原样原因  ')
   expect(audit).not.toContain('http://example.invalid')
 })
 it('运行时预构建失败不落盘也不写审计', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'takt-runtime-prepare-')); dirs.push(dir)
+  const dir = await mkdtemp(join(tmpdir(), 'meshonal-runtime-prepare-')); dirs.push(dir)
   const stores = await initProject(dir)
-  const before = await readFile(join(dir, 'takt.config.json'), 'utf8')
+  const before = await readFile(join(dir, 'meshonal.config.json'), 'utf8')
   await expect(patchRuntimeConfig(stores, patch({ roles: { dev: { harness: 'mock' } } }, stores.config), { type: 'human', id: 'owner' },
     { ...options, prepare: async () => { throw new Error('prepare failed') } })).rejects.toThrow('prepare failed')
-  expect(await readFile(join(dir, 'takt.config.json'), 'utf8')).toBe(before)
-  await expect(readFile(join(dir, '.takt/space-events.jsonl'))).rejects.toMatchObject({ code: 'ENOENT' })
+  expect(await readFile(join(dir, 'meshonal.config.json'), 'utf8')).toBe(before)
+  await expect(readFile(join(dir, '.meshonal/space-events.jsonl'))).rejects.toMatchObject({ code: 'ENOENT' })
 })
 
 it('Claude 接法支持 cli/acp，拒绝未知值及其他内置 harness 的 transport', () => {

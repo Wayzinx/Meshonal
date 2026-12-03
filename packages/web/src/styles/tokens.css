@@ -61,7 +61,7 @@
   --dur-pop-exit: 120ms;
   --dur-enter: 200ms; /* 对话框、⌘K 进入 */
   --dur-exit: 150ms; /* 对话框、⌘K 退出 */
-  --takt: 1200ms; /* 一拍：所有"运行中"的节律都按它走 */
+  --beat: 1200ms; /* 一拍：所有"运行中"的节律都按它走 */
   /* M4 体验基线（docs/design/22 §3.2） */
   --dur-route-out: 120ms; /* 路由切换：旧页淡出 */
   --dur-route-in: 200ms; /* 新页淡入 + 上移 6px */

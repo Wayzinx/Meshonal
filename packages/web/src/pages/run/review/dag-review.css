@@ -15,7 +15,7 @@
   height: 5px;
   border-radius: var(--radius-pill);
   background: var(--accent);
-  animation: rv-dag-tick var(--takt) steps(1, end) infinite;
+  animation: rv-dag-tick var(--beat) steps(1, end) infinite;
 }
 @keyframes rv-dag-tick {
   0% {
@@ -51,7 +51,7 @@
   stroke-linecap: round;
 }
 .react-flow__edge-path.rv-edge-path.live {
-  animation: rv-edge-march var(--takt) linear infinite;
+  animation: rv-edge-march var(--beat) linear infinite;
 }
 @keyframes rv-edge-march {
   to {

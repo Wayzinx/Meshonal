@@ -5,7 +5,7 @@
 ```ts
 const store = createWorkflowStore({
   dir: '/space/workflows',
-  historyDir: '/space/.takt/workflow-history',
+  historyDir: '/space/.meshonal/workflow-history',
 })
 const current = await store.get('sdlc')
 const result = await store.edit('sdlc', {
