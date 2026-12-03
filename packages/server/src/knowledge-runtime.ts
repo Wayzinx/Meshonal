@@ -8,6 +8,7 @@ export function configuredChat(stores: ProjectStores, alias?: string): { info: S
   if (!alias) return { info: { configured: false, reason: '未配置管家模型，使用规则降级；可在管家设置中选择模型' } }
   const unavailable = (reason: string) => ({ info: { configured: false, harness: 'native', model: alias, reason } })
   if (!model) return unavailable('模型不存在，请在空间模型设置中登记后重新选择')
+  if (stores.config.bridge?.privacy?.enabled) return unavailable('空间已开启脱敏，请显式选择支持协议桥的管家运行时')
   const raw = stores.config.providers?.[model.provider]
   if (!raw) return unavailable('模型的 provider 不存在，请检查空间模型设置')
   const config = providerConfig(model.provider, raw)

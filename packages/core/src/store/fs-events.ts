@@ -18,13 +18,17 @@ const EVENT_TYPE_TABLE: Record<EventType, true> = {
   'run.started': true, 'run.finished': true, 'node.ready': true, 'node.started': true, 'node.finished': true, 'node.failed': true, 'node.stale': true,
   'artifact.written': true, 'artifact.edited': true, 'artifact.untracked': true, 'gate.result': true, 'judge.verdict': true,
   'human.requested': true, 'human.answered': true, 'harness.started': true, 'harness.message': true, 'harness.tool_call': true,
-  'harness.usage': true, 'context.assembled': true, 'context.compacted': true, 'knowledge.query': true, 'dag.expanded': true,
+  'harness.usage': true, 'harness.quota_routed': true, 'lead.handover': true, 'context.assembled': true, 'context.compacted': true, 'knowledge.query': true, 'dag.expanded': true,
   'guard.violation': true, log: true, 'review.round': true, 'review.response': true, 'review.exhausted': true,
   'review.arbitrated': true, 'review.disposition': true, 'rework.started': true, 'worktree.created': true, 'worktree.bootstrapped': true,
   'task.dispatched': true, 'node.checks': true, 'retry.suppressed': true, 'budget.warning': true, 'budget.exhausted': true,
   'route.decided': true, 'node.recipe': true, 'lesson.recalled': true, 'lesson.learned': true, 'lesson.updated': true, 'output.invalid': true, 'output.repaired': true, 'knowledge.used': true,
   'human.reminded': true, 'human.handed_back': true, 'checkpoint.scheduled': true, 'checkpoint.finished': true, 'snapshot.created': true,
   'invocation.started': true, 'invocation.finished': true, 'review.result': true, 'review.issue': true, 'node.rewound': true,
+  'artifact.commented': true, 'annotation.submitted': true, 'bridge.masked': true, 'bridge.failover': true, 'bridge.loop_aborted': true,
+  'receipt.published': true, 'receipt.voided': true, 'egress.blocked': true, 'terminal.attached': true, 'terminal.prompt_answered': true,
+  'session.taken_over': true, 'handoff.completed': true, 'claim.unverified': true, 'connection.called': true, 'connection.rule_saved': true,
+  'budget.reserved': true, 'budget.policy_exhausted': true, 'stall.verified': true, 'space.imported': true,
 }
 const EVENT_TYPES = new Set(Object.keys(EVENT_TYPE_TABLE))
 
@@ -71,14 +75,8 @@ interface ReadTail extends FileStamp, Checkpoint {
   /** 大到进不了常驻缓存：之后按节点读取只解析含该 nodeId 的行 */
   oversize?: boolean
 }
-interface VerifyTail extends FileStamp {
-  offset: number; seq: number; hash: string
-  /** 压缩过的日志：校验时各归档的签名；归档被换、被删或多了一次压缩就整链重验 */
-  archives?: string
-}
-// 三种状态独立取文件签名：append 只在签名完全相同时复用；read（含检查点）和 verify
-// 仅在同 inode 变长或签名未变时复用。任何一方都不能把另一方尚未处理的前缀标为已处理。
-const fileTails = new Map<string, { append?: AppendTail; read?: ReadTail; verify?: VerifyTail }>()
+// append 只在签名完全相同时复用；普通 read 在同 inode 变长时可以使用增量缓存。
+const fileTails = new Map<string, { append?: AppendTail; read?: ReadTail }>()
 function tails(file: string) {
   let value = fileTails.get(file)
   if (!value) { value = {}; fileTails.set(file, value) }
@@ -160,33 +158,27 @@ async function verifyFile(file: string, runId: string): Promise<EventVerifyResul
     return { ok: true }
   }
   try {
-    const info = await handle.stat(), state = currentTails(file, info)
-    // 压缩过的日志 seq 有空洞：把归档按 seq 并回来整链校验一次，之后归档没变就只校验新追加的部分
+    const info = await handle.stat()
+    // 显式审计不能用文件大小推断前缀未改；压缩日志同样按 seq 重验整个链。
     const records = await readCompactions(file)
-    const archives = records.length ? await archiveStamp(file, records) : undefined
-    if (state.verify?.archives !== archives) delete state.verify
-    if (archives && !state.verify) {
+    if (records.length) {
       const merged = await verifyCompacted(file, info.size, records, runId)
-      if (!merged.ok) return { ok: false, brokenAt: merged.brokenAt, ...(merged.reason ? { reason: merged.reason } : {}) }
-      state.verify = { ...fileStamp(info), offset: merged.offset, seq: merged.seq, hash: merged.hash, archives }
+      return merged.ok ? { ok: true } : { ok: false, brokenAt: merged.brokenAt, ...(merged.reason ? { reason: merged.reason } : {}) }
     }
-    const prefix: VerifyTail = { ...fileStamp(info), offset: state.verify?.offset ?? 0,
-      seq: state.verify?.seq ?? 0, hash: state.verify?.hash ?? ZERO_HASH, ...(archives ? { archives } : {}) }
+    const prefix = { seq: 0, hash: ZERO_HASH }
     let brokenAt: number | undefined
-    await scanLines(handle, info.size, prefix.offset, runId, (line, end, complete) => {
+    await scanLines(handle, info.size, 0, runId, (line) => {
       if (line.trim()) {
         let value: unknown
         try { value = JSON.parse(line) } catch { brokenAt = prefix.seq + 1; return false }
         // 与 verifyChain 的旧事件选项等价：空行不计 seq，额外字段不参与哈希，半行也校验。
         if (!isEnvelope(value, runId) || value.seq !== prefix.seq + 1 || value.prevHash !== prefix.hash
           || value.hash !== chainHash(value, hashPayload(value))) { brokenAt = prefix.seq + 1; return false }
-        if (complete) { prefix.seq = value.seq; prefix.hash = value.hash }
+        prefix.seq = value.seq
+        prefix.hash = value.hash
       }
-      // 无末尾换行的有效信封也不能进入缓存，下次必须从这里重新校验。
-      if (complete) prefix.offset = end
       return true
     })
-    state.verify = prefix
     return brokenAt === undefined ? { ok: true } : { ok: false, brokenAt }
   } finally { await handle.close() }
 }
@@ -247,19 +239,6 @@ export async function* streamLines(chunks: AsyncIterable<Buffer> | Iterable<Buff
   if (partial.length) yield { line: partial, end: offset + partial.length, complete: false }
 }
 
-async function archiveStamp(file: string, records: EventCompactionRecord[]): Promise<string> {
-  const parts: string[] = []
-  for (const record of records) {
-    try {
-      const info = await stat(path.join(path.dirname(file), record.archive))
-      parts.push(`${record.archive}:${record.archiveSha256}:${info.ino}:${info.size}:${info.mtimeMs}:${info.ctimeMs}`)
-    } catch (error) {
-      if (!isEnoent(error)) throw error
-      parts.push(`${record.archive}:missing`)
-    }
-  }
-  return parts.join('|')
-}
 
 export async function fileSha256(file: string): Promise<string> {
   const digest = createHash('sha256')
@@ -273,7 +252,7 @@ type Source = { next(): Promise<Head | undefined>; name?: string }
 /**
  * 主日志和各次压缩的归档按 seq 归并后整链校验，结果与压缩前的原文件逐行校验一致。归档缺失、哈希不对、
  * 行数不对都算失败并写明原因。同一 seq 两边都有且原样相同（压缩写完归档、没来得及换主文件就中断）只计一次。
- * 返回主日志里校验过的完整行结束处，verifyFile 从这里接着做增量校验。
+ * 同时返回链头与主日志已校验偏移，供压缩过程核对。
  */
 export async function verifyCompacted(file: string, size: number, records: EventCompactionRecord[], runId: string,
   archivesDir = path.dirname(file)): Promise<EventVerifyResult & { offset: number; seq: number; hash: string }> {
@@ -453,7 +432,6 @@ async function appendTail(file: string, runId: string): Promise<AppendTail> {
         if (index === 0 && continuing && (next.seq !== cached.seq || next.hash !== cached.hash)) throw new Error('缓存边界已改变')
       } catch (error) {
         if (index !== 0 || !continuing) throw error
-        delete tails(file).verify
         if (!(await verifyFile(file, runId)).ok) throw new Error(`事件日志替换后断链：${runId}`, { cause: error })
         fileTails.delete(file)
         return appendTail(file, runId)

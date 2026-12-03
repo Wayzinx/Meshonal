@@ -68,6 +68,18 @@ it('运行组合展示可用、缺密钥、协议不匹配和未安装原因，�
   const selected = await f.runtime.runtimeChoices!({ ...prefs, defaultSpace: 'preferred' })
   expect(selected.filter(c => c.harness === 'native')).toMatchObject([{ model: 'good', modelLabel: 'preferred-model', spaceId: 'preferred' }])
 })
+it('离线和直连对话不探测未选中的 CLI', async () => {
+  const f = await fixture()
+  const probe = vi.fn(async () => ({ ok: true }))
+  const adapters = { ...f.adapters, unrelated: { ...adapter('unrelated', []), available: probe } }
+  const runtime = stewardRuntime(f.deps, 'alice', f.mcp, () => f.url, () => adapters)
+  await expect(runtime.resolveRuntime!(prefs)).resolves.toEqual({})
+  await expect(runtime.resolveRuntime!(prefs, { harness: 'native', model: 'good' }))
+    .resolves.toMatchObject({ chat: expect.any(Function), model: 'good' })
+  expect(probe).not.toHaveBeenCalled()
+  await runtime.runtimeChoices!(prefs)
+  expect(probe).toHaveBeenCalledOnce()
+})
 it('没设默认空间时取第一个配了模型的空间；设了就只认它', async () => {
   const f = await fixture()
   const visible = await f.deps.spaces(), open = f.deps.open

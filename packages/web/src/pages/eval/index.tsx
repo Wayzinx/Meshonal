@@ -1,4 +1,4 @@
-import { BarChart3, Crosshair, FlaskConical, Gauge, Plus, Sparkles, TrendingDown } from 'lucide-react'
+import { BarChart3, Crosshair, FlaskConical, Gauge, Plus, TrendingUp, TrendingDown } from 'lucide-react'
 import type { NodeScorecard } from '@meshonal/core'
 import { useAsync, type ScorecardBy } from '../../api'
 import { useCrumbs } from '../../components/layout'
@@ -112,7 +112,7 @@ export function EvalPage() {
         tabs={[
           { id: 'scorecards', label: '成绩单', icon: BarChart3 },
           { id: 'suites', label: '基准套件', icon: Gauge },
-          { id: 'rsi', label: '自我进化 (RSI)', icon: Sparkles },
+          { id: 'rsi', label: '自我进化 (RSI)', icon: TrendingUp },
           { id: 'runs', label: '评测运行', icon: FlaskConical },
           { id: 'cases', label: '样本', icon: Crosshair },
         ]}

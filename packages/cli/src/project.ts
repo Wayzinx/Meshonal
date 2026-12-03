@@ -21,7 +21,7 @@ import {
 } from '@meshonal/core'
 import { createHarnesses, createMockHarness, loadMockScript, type MockScript } from '@meshonal/harness'
 import { createRepoManager } from '@meshonal/sandbox'
-import { attachKnowledge, attachLessons } from '@meshonal/server'
+import { attachKnowledge, attachLessons, createRemoteHarnessResolver } from '@meshonal/server'
 import { knowledgeFromConfig } from './knowledge.js'
 import { tsImport } from 'tsx/esm/api'
 import { UsageError } from './args.js'
@@ -213,6 +213,7 @@ export function engineDependencies(context: ProjectContext): EngineDeps {
     stores: context.stores,
     bridge: processBridge,
     harnesses: context.harnesses,
+    resolveRemoteHarness: createRemoteHarnessResolver(context.stores),
     profiles: context.profiles,
     knowledge: context.knowledge,
     lessons: context.stores.lessons && createLessonRecall({ store: context.stores.lessons, config: context.stores.config.lessons }),

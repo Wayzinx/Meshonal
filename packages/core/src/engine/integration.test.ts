@@ -7,6 +7,7 @@ import { initProject } from '../store/project.js'
 import { createRepoManager, createLocalSandboxProvider } from '@meshonal/sandbox'
 import { createEngine } from './index.js'
 import { diffPath } from './execution.js'
+import { runDir } from '../store/paths.js'
 import type { AgentProfile, HarnessRequest, SandboxProvider, SandboxSpec, WorkflowDefinition } from '../types.js'
 import { integrate, mergeToDefault } from '../../../../templates/workflows/meshonal-standard.integration.js'
 import { runCases } from '../../../../templates/workflows/meshonal-standard.hooks.js'
@@ -54,6 +55,20 @@ async function fixture(handler: (request: HarnessRequest) => Promise<unknown>) {
   const workflow = (nodes: WorkflowDefinition['nodes']): WorkflowDefinition => ({ id: 'integration-test', title: '接入', version: '1', stages: [], nodes })
   return { root, app, stores, req, deps, calls, specs, disposed: () => disposed, workflow }
 }
+
+it('写代码节点的 diff 过一遍作弊式改动扫描：观察模式只记日志和明细，不拦截、不算守卫违规', async () => {
+  const f = await fixture(async (req) => {
+    await writeFile(join(req.cwd, 'src/a.ts'), '// @ts-ignore\nchanged\n')
+    return { done: true }
+  })
+  const state = await createEngine(f.deps).start({ requirementId: f.req.id, workflow: f.workflow([{ id: 'code', kind: 'agent', title: '代码', role: 'dev', repo: 'app', prompt: '' }]) })
+  expect(state.status).toBe('succeeded')
+  const logs = (await f.stores.events.read(state.runId, { types: ['log'] })).map((event) => event.data as { level: string; message: string })
+  expect(logs).toContainEqual({ level: 'warn', message: '改动扫描（观察，不拦截）：T4 抑制注释 ×1（src/a.ts:1）' })
+  expect(await f.stores.events.read(state.runId, { types: ['guard.violation'] })).toEqual([])
+  const detail = JSON.parse(await readFile(join(runDir(f.stores.taktDir, state.runId), 'gate-edit', 'code.json'), 'utf8'))
+  expect(detail).toMatchObject({ nodeId: 'code', mode: 'observe', findings: [{ rule: 'T4', path: 'src/a.ts', line: 1, excerpt: '// @ts-ignore' }] })
+})
 
 it('agent 在工作树调用沙箱，挂载工作区与只读资产，技能预同步且真实 diff 被登记', async () => {
   const f = await fixture(async (req) => {

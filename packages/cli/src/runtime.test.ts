@@ -101,14 +101,16 @@ it('withMock 只替换 mock，保留插件/native 实例和注册表', async () 
 it('无 CLI、无 provider 时 doctor 成功且完整展示不可用原因和能力', async () => {
   const dir = await fixture()
   vi.stubEnv('PATH', '')
+  // agent 还会在 HOME 下的用户级目录里找（~/.local/bin 等），一起隔离掉
+  vi.stubEnv('HOME', dir)
   vi.stubEnv('DSH_BIN', '/missing-dsh')
   const result = await cli(dir, ['doctor'])
   expect(result.code).toBe(0)
-  expect(result.data.harnesses).toHaveLength(Object.keys(createHarnesses()).length - 1)
-  expect(result.data.harnesses.some((row: { id: string }) => row.id === 'mock')).toBe(false)
-  expect(result.data.harnesses.find((row: { id: string }) => row.id === 'native')).toMatchObject({ source: 'native', available: false, reason: expect.any(String), capabilities: { customProvider: true, requiresProvider: true }, roles: [] })
+  // 不列 mock（测试替身）和已退役的 native
+  expect(result.data.harnesses).toHaveLength(Object.keys(createHarnesses()).length - 2)
+  expect(result.data.harnesses.some((row: { id: string }) => row.id === 'mock' || row.id === 'native')).toBe(false)
   expect(result.data.harnesses.find((row: { id: string }) => row.id === 'codex')).toMatchObject({ available: false, reason: expect.any(String) })
-  expect((await cli(dir, ["harness", "ls"])).data).toHaveLength(Object.keys(createHarnesses()).length - 1)
+  expect((await cli(dir, ["harness", "ls"])).data).toHaveLength(Object.keys(createHarnesses()).length - 2)
   expect((await cli(dir, ['models', 'ls'])).data).toEqual([])
 })
 
@@ -127,8 +129,16 @@ it('preset 在 runtime 配置展开；默认环境变量缺失时 doctor=1；Cod
   expect((await cli(dir, ['doctor'])).code).toBe(0)
 })
 
-it.each(['openai-responses', 'gemini'])('native 选择无工厂的 %s 早失败，而非仅不可用', async (protocol) => {
-  const dir = await fixture({ providers: { remote: { protocol, baseURL: 'http://127.0.0.1:1' } }, roles: { dev: { harness: 'native', provider: 'remote', model: 'raw' } } })
+it('native 的 Gemini provider 可经协议桥通过 doctor 检查', async () => {
+  const dir = await fixture({ providers: { remote: { protocol: 'gemini', baseURL: 'http://127.0.0.1:1' } }, roles: { dev: { harness: 'native', provider: 'remote', model: 'raw' } } })
+  vi.stubEnv('PATH', '')
+  const result = await cli(dir, ['doctor'])
+  expect(result.code).toBe(0)
+  expect(result.data.checks).toContainEqual(expect.objectContaining({ id: 'config', ok: true }))
+})
+
+it('native 选择无工厂且不可桥接的 openai-responses 早失败', async () => {
+  const dir = await fixture({ providers: { remote: { protocol: 'openai-responses', baseURL: 'http://127.0.0.1:1' } }, roles: { dev: { harness: 'native', provider: 'remote', model: 'raw' } } })
   vi.stubEnv('PATH', '')
   const result = await cli(dir, ['doctor'])
   expect(result.code).toBe(1)

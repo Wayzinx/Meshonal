@@ -114,6 +114,9 @@ export function evaluateJudgeCalibration(
   if (holdout.n < thresholds.minHoldoutSamples) {
     warnings.push(`留出集样本数 ${holdout.n} 低于建议下限 ${thresholds.minHoldoutSamples}，尚不足以证明评分器未过拟合`)
   }
+  if (holdout.tp + holdout.fn === 0 || holdout.tn + holdout.fp === 0) {
+    warnings.push('留出集必须同时包含可判定的人工通过和失败样本，才能检验误杀与误放行')
+  }
   const checkTarget = holdout.n > 0 ? holdout : overall
   if (checkTarget.falseAcceptRate > thresholds.maxFalseAcceptRate + 1e-12) {
     warnings.push(`误放行率 ${(checkTarget.falseAcceptRate * 100).toFixed(1)}% 高于门槛 ${(thresholds.maxFalseAcceptRate * 100).toFixed(1)}%（把错判成对风险过高）`)

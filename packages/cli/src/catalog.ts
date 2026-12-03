@@ -1,5 +1,5 @@
 import { providerProtocols, resolveSecret, selectHarness } from '@meshonal/core'
-import { createHarnesses, harnessCommand, harnessCatalogInfo, collectSecrets, createRedactor } from '@meshonal/harness'
+import { createHarnesses, harnessCommand, harnessCatalogInfo, collectSecrets, createRedactor, RETIRED_HARNESSES } from '@meshonal/harness'
 import { stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { HarnessAdapter, HarnessInfo, ModelInfo, ProjectStores } from '@meshonal/core'
@@ -51,7 +51,8 @@ export async function runtimeHarnesses(context: ProjectContext, onProbeError?: (
       roles: Object.entries(roles).filter(([, selector]) => selector.harness === id).map(([role]) => role).sort(),
     }, config)
   }))
-  return harnesses.filter(harness => includeTest || !harness.testOnly)
+  // 退役的 native 和服务端目录一样不再列出（docs/design/42）；还有角色指着它时照列，免得配置看不见
+  return harnesses.filter(harness => (includeTest || !harness.testOnly) && (!RETIRED_HARNESSES.has(harness.id) || harness.roles.length > 0))
 }
 
 export function runtimeModels(context: ProjectContext): ModelInfo[] {

@@ -42,7 +42,7 @@ export function AutomationEditor({ open, onClose, initial, isNew, channels, take
   const next = checked && 'next' in checked ? checked.next : undefined
   const kind = d.action.kind
   const picked = d.notify?.channels ?? []
-  const needsChannel = kind !== 'start_workflow' && picked.length === 0
+  const needsChannel = kind !== 'start_workflow' && kind !== 'dream' && picked.length === 0
   const needsReq = scheduled && d.action.kind === 'start_workflow' && !d.action.requirementId
   const needsWf = d.action.kind === 'start_workflow' && !d.action.workflowId
   const idBad = isNew && (!AUTOMATION_ID.test(d.id) || takenIds.includes(d.id))
@@ -50,7 +50,13 @@ export function AutomationEditor({ open, onClose, initial, isNew, channels, take
 
   const setAction = (k: Kind) => {
     if (k === kind) return
-    const action: AutomationAction = k === 'digest' ? { kind: 'digest' } : k === 'notify' ? { kind: 'notify', text: '' } : { kind: 'start_workflow', workflowId: wq.data?.[0]?.id ?? '' }
+    const action: AutomationAction = k === 'digest'
+      ? { kind: 'digest' }
+      : k === 'notify'
+        ? { kind: 'notify', text: '' }
+        : k === 'dream'
+          ? { kind: 'dream', hygiene: true }
+          : { kind: 'start_workflow', workflowId: wq.data?.[0]?.id ?? '' }
     set({ action })
   }
   const setEvent = (event: AutomationEvent) => setD((x) => ({ ...x, trigger: { event, ...('event' in x.trigger && x.trigger.filter ? { filter: x.trigger.filter } : {}) } }))
@@ -73,7 +79,7 @@ export function AutomationEditor({ open, onClose, initial, isNew, channels, take
   }
 
   const save = async (reason: string) => {
-    const automation: AutomationConfig = { ...d, title: d.title.trim(), ...(kind === 'start_workflow' && !picked.length ? { notify: undefined } : {}) }
+    const automation: AutomationConfig = { ...d, title: d.title.trim(), ...((kind === 'start_workflow' || kind === 'dream') && !picked.length ? { notify: undefined } : {}) }
     await ds.saveAutomation(JSON.parse(JSON.stringify(automation)), reason)
     toast(isNew ? `已新建自动化「${automation.title}」` : `已保存「${automation.title}」`, { body: automation.enabled ? '马上生效，不用重启 serve。' : '已保存，但还是停用状态。' })
     onSaved()
@@ -208,11 +214,19 @@ export function AutomationEditor({ open, onClose, initial, isNew, channels, take
             </Field>
           </div>
         )}
+        {d.action.kind === 'dream' && (
+          <Field label="只读环境巡检">
+            <select className="select" value={d.action.hygiene === false ? 'off' : 'on'} onChange={(e) => set({ action: { kind: 'dream', hygiene: e.target.value !== 'off' } })}>
+              <option value="on">开启（只盘点 worktree / 失败运行，绝不自动删除）</option>
+              <option value="off">关闭（仅整理前置记忆）</option>
+            </select>
+          </Field>
+        )}
       </fieldset>
 
       <fieldset className="au-ed-sec">
         <legend>
-          发到哪{kind === 'start_workflow' ? <span className="faint">（可选：启动结果也发一条）</span> : <span className="ov-req">必填</span>}
+          发到哪{kind === 'start_workflow' || kind === 'dream' ? <span className="faint">（可选：执行结果也发一条）</span> : <span className="ov-req">必填</span>}
         </legend>
         {channels.length ? (
           <ToggleChips ariaLabel="通知渠道" options={channels.map((c) => ({ id: c.id, label: `${CHANNEL_KINDS[c.kind].label} · ${c.title ?? c.id}`, title: c.url === 'missing' ? `还没有地址（${c.urlEnv}）` : undefined }))} value={picked} onChange={(ids) => set({ notify: { channels: ids } })} />

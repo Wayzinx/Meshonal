@@ -53,6 +53,10 @@ const TOOL_LABELS: Record<string, string> = {
   propose: '生成提案',
   ask_lead: '转达 Lead',
   knowledge_search: '检索知识库',
+  list_devices: '设备与 Agent 池',
+  list_device_jobs: '远端作业',
+  dispatch_device_task: '派发远端 Agent',
+  fanout_device_tasks: '并行扇出多 Agent',
   show: '可视化',
 }
 const RISK_LEVEL: Record<string, string> = { high: '高', medium: '中' }
@@ -366,16 +370,73 @@ export class StewardTools {
         [],
       ],
     ]
-    for (const space of await this.deps.spaces())
-      if ((await this.deps.open(space.id)).stores.kb) {
-        definitions.push([
-          'knowledge_search',
-          '在已接入的知识库中检索',
-          { spaceId: str, text: str, bases: { type: 'array', items: str } },
-          ['spaceId', 'text'],
-        ])
-        break
-      }
+    let hasKnowledge = false
+    let hasDevices = false
+    for (const space of await this.deps.spaces()) {
+      const opened = await this.deps.open(space.id)
+      if (opened.stores.kb) hasKnowledge = true
+      if (opened.devices) hasDevices = true
+      if (hasKnowledge && hasDevices) break
+    }
+    if (hasKnowledge) {
+      definitions.push([
+        'knowledge_search',
+        '在已接入的知识库中检索',
+        { spaceId: str, text: str, bases: { type: 'array', items: str } },
+        ['spaceId', 'text'],
+      ])
+    }
+    if (hasDevices) {
+      const platformEnum = { type: 'string', enum: ['mac', 'linux'] }
+      const workspaceEnum = { type: 'string', enum: ['shared', 'worktree'] }
+      definitions.push(
+        [
+          'list_devices',
+          '列出空间已注册的 Mac / Linux 云机器、在线状态、探测到的已安装 Agent（claude-code/codex/pi/antigravity 等）、标签与负载',
+          { spaceId: str },
+          ['spaceId'],
+        ],
+        [
+          'list_device_jobs',
+          '查询空间远端设备作业的进度、回执和改动文件，可按状态、设备或 jobIds 筛选',
+          { spaceId: str, status: { type: 'string', enum: ['queued', 'running', 'succeeded', 'failed'] }, nodeId: str, jobIds: { type: 'array', items: str } },
+          ['spaceId'],
+        ],
+        [
+          'dispatch_device_task',
+          'Super Agent 直派模式：把单个开发/排查任务派发到在线远端机器上的指定 Agent（可自动按 harness/platform/tags 选空闲机，或固定 nodeId；可选 worktree 隔离）',
+          { spaceId: str, harness: str, prompt: str, nodeId: str, platform: platformEnum, tags: { type: 'array', items: str }, model: str, workspace: workspaceEnum },
+          ['spaceId', 'harness', 'prompt'],
+        ],
+        [
+          'fanout_device_tasks',
+          'Super Agent + Multi-Agent 并行扇出模式：将 1–8 个互不干扰的子任务并行派发到多台机器/不同 Agent，默认使用 git worktree 隔离防冲突',
+          {
+            spaceId: str,
+            tasks: {
+              type: 'array',
+              minItems: 1,
+              maxItems: 8,
+              items: {
+                type: 'object',
+                required: ['harness', 'prompt'],
+                properties: {
+                  title: str,
+                  harness: str,
+                  prompt: str,
+                  nodeId: str,
+                  platform: platformEnum,
+                  tags: { type: 'array', items: str },
+                  model: str,
+                  workspace: workspaceEnum,
+                },
+              },
+            },
+          },
+          ['spaceId', 'tasks'],
+        ],
+      )
+    }
     const specs = definitions.map(([name, description, properties, required]) => ({
       name,
       description,
@@ -693,6 +754,70 @@ export class StewardTools {
         data = await this.askLead(spaceId!, reqId!, String(input.message), context)
         cite('需求群聊', links.requirement(spaceId!, reqId!, 'chat'), 'requirement')
         break
+      case 'list_devices': {
+        if (!space!.devices) throw new StewardError(503, '该空间未接入设备池')
+        data = await space!.devices.list()
+        cite('设备与 Agent', links.devices(spaceId!), 'space')
+        break
+      }
+      case 'list_device_jobs': {
+        if (!space!.devices) throw new StewardError(503, '该空间未接入设备池')
+        const allJobs = await space!.devices.jobs()
+        const ids = Array.isArray(input.jobIds) ? new Set(input.jobIds.map(String)) : undefined
+        data = allJobs.filter((job) =>
+          (!input.status || job.status === input.status)
+          && (!input.nodeId || job.nodeId === input.nodeId)
+          && (!ids || ids.has(job.id)),
+        )
+        cite('设备与 Agent', links.devices(spaceId!), 'space')
+        break
+      }
+      case 'dispatch_device_task': {
+        if (!space!.devices) throw new StewardError(503, '该空间未接入设备池')
+        data = await space!.devices.dispatch({
+          harness: String(input.harness),
+          prompt: String(input.prompt),
+          ...(typeof input.nodeId === 'string' ? { nodeId: input.nodeId } : {}),
+          ...(input.platform === 'mac' || input.platform === 'linux' ? { platform: input.platform } : {}),
+          ...(Array.isArray(input.tags) ? { tags: input.tags.map(String) } : {}),
+          ...(typeof input.model === 'string' ? { model: input.model } : {}),
+          ...(input.workspace === 'shared' || input.workspace === 'worktree' ? { workspace: input.workspace } : {}),
+        })
+        cite('设备与 Agent', links.devices(spaceId!), 'space')
+        break
+      }
+      case 'fanout_device_tasks': {
+        if (!space!.devices) throw new StewardError(503, '该空间未接入设备池')
+        const tasks = input.tasks as Array<{
+          title?: string; harness: string; prompt: string; nodeId?: string
+          platform?: 'mac' | 'linux'; tags?: string[]; model?: string; workspace?: 'shared' | 'worktree'
+        }>
+        const batchId = `fanout-${randomUUID().slice(0, 8)}`
+        const settled = await Promise.allSettled(
+          tasks.map((task) => space!.devices!.dispatch({
+            harness: task.harness,
+            prompt: task.prompt,
+            ...(task.nodeId ? { nodeId: task.nodeId } : {}),
+            ...(task.platform ? { platform: task.platform } : {}),
+            ...(task.tags ? { tags: task.tags } : {}),
+            ...(task.model ? { model: task.model } : {}),
+            // 并行扇出默认走独立 worktree，避免同机多槽位互踩代码文件。
+            workspace: task.workspace ?? 'worktree',
+          })),
+        )
+        const results = settled.map((item, idx) => item.status === 'fulfilled'
+          ? { index: idx, title: tasks[idx]!.title, ok: true, ...item.value }
+          : { index: idx, title: tasks[idx]!.title, ok: false, error: item.reason instanceof Error ? item.reason.message : String(item.reason) })
+        data = {
+          batchId,
+          total: tasks.length,
+          dispatched: results.filter((item) => item.ok).length,
+          failed: results.filter((item) => !item.ok).length,
+          results,
+        }
+        cite('设备与 Agent', links.devices(spaceId!), 'space')
+        break
+      }
       default:
         throw new StewardError(400, '未知工具，请选择已注册工具')
     }

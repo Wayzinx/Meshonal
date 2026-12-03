@@ -28,7 +28,12 @@ import {
   openProject,
   stewardUndoCommands,
   exportOtelSpans,
+  fromStewardMessage,
+  traceToSuiteCase,
+  appendSuiteCaseJsonl,
+  readStewardMemory,
   type CommandRegistry,
+  type EvalCaseDifficulty,
   type ProjectStores,
   type ProviderBridge,
   type StewardDeps,
@@ -40,6 +45,7 @@ import {
   type StewardFeedItem,
   type StewardStreamEvent,
 } from '@meshonal/core'
+import { actorLabel, ensureSuiteManifest, notifyEvalChange, suitesRoot } from './eval-suite-runner.js'
 import {
   discoverSpaces,
   spaceId,
@@ -49,15 +55,21 @@ import {
   auditSpace,
 } from './space.js'
 import { createServerCommandRegistry } from './space-admin.js'
-import { actor, authorize, body, HttpError, text, validateWriteRequest } from './http.js'
+import { actor, authorize, body, HttpError, safeId, text, validateWriteRequest } from './http.js'
 import { liveStream } from './live-stream.js'
 import { STREAMING, type Handler, type RequestContext } from './routes.js'
 import type { LeadMention } from './space-routes.js'
+import type { TeamAdmissions } from './team-admissions.js'
+import type { SshDeviceManager } from './team-ssh.js'
+import { listSpaceDevices } from './team-device-routes.js'
+import * as teamHub from './team-hub.js'
 
 export interface StewardRouteDeps {
   spacesDir?: string
   projectDir?: string
   registry?: Map<string, ProjectStores>
+  teamAdmissions?: TeamAdmissions
+  sshDevices?: SshDeviceManager
   serverCommands?: CommandRegistry
   onLeadMention?: (
     dir: string,
@@ -65,7 +77,8 @@ export interface StewardRouteDeps {
     message: Parameters<LeadMention>[1],
   ) => void | Promise<void>
   commands?: (stores: ProjectStores) => CommandRegistry | Promise<CommandRegistry>
-  resolveChat?: (prefs: StewardPrefs) => Promise<StewardDeps['chat']>
+  resolveChat?: (prefs: StewardPrefs, userId: string) => Promise<StewardDeps['chat']>
+  explicitMembership?: boolean
   prepareStores?: (stores: ProjectStores) => Promise<ProjectStores>
   connections?: Set<() => void>
   mcpUrl?: () => string
@@ -77,6 +90,11 @@ export interface StewardRouteDeps {
 }
 export function createStewardDeps(options: StewardRouteDeps, userId: string, shared?: { stores: ProjectStores; actingUser(): string }): StewardDeps {
   const by = () => ({ type: 'human' as const, id: shared?.actingUser() ?? stewardUserId(userId) })
+  const requireViewer = (stores: ProjectStores) => {
+    const actor = by()
+    if (options.explicitMembership && !stores.config.members?.some(member => member.id === actor.id)) throw new StewardError(403, '没有该空间的访问权限')
+    requireRole(stores, actor, 'viewer', '管家查询空间')
+  }
   const all = async () => {
     const fresh = shared ? [await openProject(shared.stores.projectDir)] : options.registry
       ? await Promise.all([...options.registry.values()].map((s) => openProject(s.projectDir)))
@@ -100,7 +118,7 @@ export function createStewardDeps(options: StewardRouteDeps, userId: string, sha
     spaces: async () => {
       const visible = (await all()).filter((stores) => {
         try {
-          requireRole(stores, by(), 'viewer', '查询空间')
+          requireViewer(stores)
           return true
         } catch {
           return false
@@ -113,7 +131,7 @@ export function createStewardDeps(options: StewardRouteDeps, userId: string, sha
       const stores = (await all()).find((s) => spaceId(s) === id)
       if (!stores) throw new StewardError(404, '空间不存在，请刷新空间列表')
       try {
-        requireRole(stores, by(), 'viewer', '管家查询空间')
+        requireViewer(stores)
       } catch {
         throw new StewardError(403, '没有该空间的访问权限，请联系空间管理员')
       }
@@ -153,6 +171,59 @@ export function createStewardDeps(options: StewardRouteDeps, userId: string, sha
           auditSpace(stores, by, reason, message),
         ),
         workflows,
+        ...(options.teamAdmissions ? {
+          devices: {
+            list: async () => (await listSpaceDevices(stores, options.teamAdmissions!, options.sshDevices)).devices,
+            jobs: async () => (await teamHub.teamJobs(stores)).map((job) => ({
+              id: job.id,
+              nodeId: job.nodeId,
+              harness: job.harness,
+              status: job.status,
+              ...(job.result !== undefined ? { result: job.result } : {}),
+              ...(job.changedFiles?.length ? { changedFiles: job.changedFiles } : {}),
+            })),
+            dispatch: async (input) => {
+              try {
+                requireRole(stores, by(), 'member', '派发远端设备任务')
+              } catch {
+                throw new StewardError(403, '派发远端设备任务需要成员权限，请联系管理员')
+              }
+              const inventory = await listSpaceDevices(stores, options.teamAdmissions!)
+              const meta = new Map(inventory.devices.map(item => [item.nodeId, { platform: item.platform, tags: item.tags }]))
+              const node = await teamHub.selectBestTeamNode(stores, {
+                harness: input.harness,
+                nodeId: input.nodeId,
+                platform: input.platform,
+                tags: input.tags,
+                workspace: input.workspace,
+              }, meta)
+              if (!node) {
+                throw new StewardError(409, input.nodeId
+                  ? `远端设备 ${input.nodeId} 离线或不支持 ${input.harness}`
+                  : `没有在线且满足条件的 ${input.harness} 远端设备`)
+              }
+              const jobId = `steward-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+              await teamHub.enqueueTeamJob(stores, {
+                id: jobId,
+                nodeId: node.id,
+                harness: input.harness,
+                prompt: input.prompt,
+                actorId: by().id,
+                ...(input.model ? { model: input.model } : {}),
+                ...(input.workspace ? { workspace: input.workspace } : {}),
+              })
+              return { jobId, nodeId: node.id, harness: input.harness, status: 'queued' as const }
+            },
+            cancel: async (jobId, reason) => {
+              try {
+                requireRole(stores, by(), 'member', '取消远端设备任务')
+              } catch {
+                throw new StewardError(403, '取消远端设备任务需要成员权限，请联系管理员')
+              }
+              await teamHub.cancelTeamJob(stores, jobId, reason)
+            },
+          },
+        } : {}),
         onChat: (req, listener) => stores.chat.subscribe(stewardId(req), listener),
         postToLead: async (req, message) => {
           try {
@@ -271,8 +342,8 @@ export function registerStewardRoutes(
     if (by.type !== 'human') throw new HttpError(403, '管家需要用户身份')
     const agent = ensureAgent(shared ? 'space-steward' : stewardUserId(by.id), shared ? ctx.stores : undefined)
     if (!shared && 'resolveChat' in deps && deps.resolveChat)
-      agent.deps.chat = await deps.resolveChat(await agent.store.prefs())
-    return { agent, by, store: agent.store }
+      agent.deps.chat = await deps.resolveChat(await agent.store.prefs(), by.id)
+    return { agent, by, shared, store: agent.store }
   }
   const ready = (async () => {
     const root = dirname(
@@ -408,12 +479,39 @@ export function registerStewardRoutes(
       (p) => !url.searchParams.get('status') || p.status === url.searchParams.get('status'),
     ),
   )
-  route('POST', '/proposals/:id/approve', async ({ request, params }, { agent, by }) => {
+  route('POST', '/proposals/:id/approve', async ({ stores, request, params }, { agent, by }) => {
     const proposal = await agent.proposals.approve(
       params.id!,
       (await body(request)) as unknown as ProposalDecisionRequest,
       by,
     )
+    // 提案改动了流水线、技能或角色档案时，联动变更回归钩子（失败不影响提案批准）
+    for (const step of proposal.steps) {
+      const targetSpace = (step.spaceId && 'registry' in deps && deps.registry?.get(step.spaceId)) || stores
+      if (!targetSpace) continue
+      let targetKind: 'workflow' | 'skill' | 'role' | undefined
+      let targetId = ''
+      if (step.kind === 'workflow') {
+        targetKind = 'workflow'
+        targetId = step.workflowId
+      } else if (step.kind === 'file') {
+        const skillMatch = /^skills\/([^/]+)\//.exec(step.path)
+        const roleMatch = /^agents\/([^/]+)\.md$/.exec(step.path)
+        if (skillMatch) { targetKind = 'skill'; targetId = skillMatch[1]! }
+        else if (roleMatch) { targetKind = 'role'; targetId = roleMatch[1]! }
+      } else if (step.kind === 'command' && /^workflow\./.test(step.commandId)) {
+        targetKind = 'workflow'
+        targetId = String(step.input.workflowId ?? step.input.id ?? '*')
+      }
+      if (!targetKind || !targetId) continue
+      await notifyEvalChange(targetSpace, undefined, {
+        targetKind,
+        targetId,
+        actor: actorLabel(by),
+        reason: `采纳管家提案：${proposal.title}`,
+        summary: `管家提案 ${proposal.id} 修改了 ${targetKind}:${targetId}`,
+      }).catch(() => {})
+    }
     // 批准是这一轮对话的继续：执行结果回到会话，管家接着做下一步（响应前会话已标成回复中）
     await agent.resume(proposal)
     return proposal
@@ -497,10 +595,65 @@ export function registerStewardRoutes(
       url.searchParams.get('id') ?? undefined,
     ),
   )
-  route('GET', '/messages/:id/trace', async ({ params, url }, { agent }) => {
-    const trace = await agent.getTrace(stewardId(params.id!))
+  async function loadOrRebuildTrace(agent: StewardAgent, store: StewardAgent['store'], messageId: string) {
+    const existing = await agent.getTrace(messageId)
+    if (existing) return existing
+    for (const thread of await store.threads('', null)) {
+      const msgs = await store.messages(thread.id)
+      const idx = msgs.findIndex((item) => item.id === messageId)
+      if (idx === -1) continue
+      const msg = msgs[idx]!
+      const prevUser = msgs.slice(0, idx).reverse().find((item) => item.role === 'user')
+      return fromStewardMessage(msg, { userText: prevUser?.text })
+    }
+    return undefined
+  }
+  route('GET', '/messages/:id/trace', async ({ params, url }, { agent, store }) => {
+    const trace = await loadOrRebuildTrace(agent, store, stewardId(params.id!))
     if (!trace) throw new HttpError(404, `消息轨迹不存在：${params.id}`)
     return url.searchParams.get('format') === 'otel' ? { traceId: trace.traceId, spans: exportOtelSpans(trace) } : trace
+  })
+  route('POST', '/messages/:id/export-case', async ({ stores, params, request }, { agent, store, by, shared }) => {
+    const input = await body(request, true)
+    const msgId = stewardId(params.id!)
+    const trace = await loadOrRebuildTrace(agent, store, msgId)
+    if (!trace) throw new HttpError(404, `消息轨迹不存在：${params.id}`)
+    const targetId = input.spaceId === undefined && shared ? spaceId(stores) : safeId(text(input.spaceId, '目标空间 ID'))
+    if (shared && targetId !== spaceId(stores)) throw new HttpError(403, '仅能导出到当前空间')
+    const candidate = ('registry' in deps && deps.registry?.get(targetId)) || (stores && spaceId(stores) === targetId ? stores : undefined)
+    if (!candidate) throw new HttpError(404, '目标空间不存在')
+    const targetSpace = await openProject(candidate.projectDir)
+    if (targetSpace.projectDir !== candidate.projectDir || spaceId(targetSpace) !== targetId) throw new HttpError(404, '目标空间已变化')
+    // 使用读取私人轨迹的同一身份；不能重新从目的空间推断本机 owner。
+    if (by.type !== 'human' || by.id === 'web' || !targetSpace.config.members?.some(member => member.id === by.id && member.role !== 'viewer')) throw new HttpError(403, '需要目标空间的成员写权限')
+    requireRole(targetSpace, by, 'member', '写入目标空间回归用例')
+    const suiteId = safeId(typeof input.suiteId === 'string' && input.suiteId.trim() ? input.suiteId.trim() : 'steward-regressions')
+    const caseId = typeof input.caseId === 'string' && input.caseId.trim() ? safeId(input.caseId.trim()) : `stw-${msgId.slice(-10)}`
+    const userText = typeof trace.input === 'object' && trace.input && 'text' in (trace.input as Record<string, unknown>)
+      ? String((trace.input as Record<string, unknown>).text ?? '')
+      : ''
+    const title = typeof input.title === 'string' && input.title.trim()
+      ? input.title.trim()
+      : userText ? `管家回归：${userText.slice(0, 36)}` : `管家回归：${msgId}`
+    const difficulty = (typeof input.difficulty === 'string' && ['P0', 'P1', 'edge', 'adversarial'].includes(input.difficulty) ? input.difficulty : 'P0') as EvalCaseDifficulty
+    const tags = Array.isArray(input.tags) ? input.tags.filter((t): t is string => typeof t === 'string') : ['steward', 'feedback']
+    const evalCase = traceToSuiteCase(trace, {
+      id: caseId,
+      title,
+      difficulty,
+      tags,
+      note: typeof input.note === 'string' ? input.note : undefined,
+      input: { text: userText || title, messageId: msgId },
+    })
+    await ensureSuiteManifest(targetSpace, suiteId, {
+      title: suiteId === 'steward-regressions' ? '管家点踩回归集' : suiteId,
+      kind: 'steward',
+      description: '由线上管家对话与点踩反馈一键沉淀的回归评测集',
+      config: { offline: false },
+      bindings: [{ kind: 'steward', targetId: '*', mode: 'advise' }],
+    })
+    await appendSuiteCaseJsonl(join(suitesRoot(targetSpace), suiteId, 'cases.jsonl'), evalCase)
+    return { suiteId, evalCase }
   })
   route('GET', '/metrics', async (_, { agent, store }) => productMetrics(agent.deps, store))
   route('POST', '/events', async ({ request, response }, { agent, store }) => {
@@ -508,6 +661,17 @@ export function registerStewardRoutes(
     response.writeHead(204)
     response.end()
     return STREAMING
+  })
+  route('GET', '/memory', async (_, { store }) => readStewardMemory(store))
+  route('POST', '/threads/:id/handover', async ({ params }, { agent }) => agent.handover(stewardId(params.id!)))
+  route('POST', '/dream', async ({ stores, request }, { agent }) => {
+    const input = await body(request, true)
+    return agent.dream({
+      stores,
+      hygiene: typeof input.hygiene === 'boolean' ? input.hygiene : true,
+      force: input.force !== false,
+      reason: 'manual',
+    })
   })
   route('GET', '/stream', async ({ response }, { store }) => {
     liveStream<StewardFeedItem>(response, connections, (send, fail) => {

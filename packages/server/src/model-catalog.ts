@@ -118,12 +118,16 @@ export class ModelCatalog {
     const redact = createRedactor(collectSecrets({ prompt: '', cwd: '', env: { ...custom?.env, ...override?.env } }, config.providers))
     let cache = this.harnesses.get(harness.id)
     if (!cache) {
-      cache = new ModelCache(join(this.taktDir, 'cache/harness-models', `${encodeURIComponent(harness.id)}.json`), validModels, this.now)
+      cache = new ModelCache(join(this.taktDir, 'cache/harness-models', `${encodeURIComponent(harness.id)}.json`), (value): value is CatalogModel[] => validModels(value) && value.length > 0, this.now)
       this.harnesses.set(harness.id, cache)
     }
     const result = await cache.get(sha256(JSON.stringify([harness.id, override?.command, override?.env, custom])), async () => {
-      try { return JSON.parse(redact(JSON.stringify(await modelDeadline(() => harness.listModels!(), 20_000)))) as CatalogModel[] }
+      let models: CatalogModel[]
+      try { models = JSON.parse(redact(JSON.stringify(await modelDeadline(() => harness.listModels!(), 20_000)))) as CatalogModel[] }
       catch (error) { throw new Error(redact(error instanceof Error ? error.message : '获取自带模型失败').replace(/\s+/g, ' ')) }
+      // 空列表几乎都是没登录：当失败处理（30 秒后重试），不写进 6 小时的缓存，免得登录后还一直只剩"默认"
+      if (!models.length) throw new Error(`${harness.displayName} 没有列出任何自带模型：多半还没登录，登录后再刷新`)
+      return models
     }, refresh)
     const { value, ...status } = result
     for (const model of value ?? []) if (model.efforts?.length) this.learn(model)

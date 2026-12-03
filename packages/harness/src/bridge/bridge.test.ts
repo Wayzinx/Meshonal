@@ -101,6 +101,15 @@ for (const [accept, upstream] of [['anthropic-messages', 'openai-chat'], ['opena
       else expect(JSON.parse(raw).error.message).toContain(String(status))
     }
   })
+  it('上游 Retry-After 写进报错并原样转给下游 harness', async () => {
+    const f = await setup(accept!, upstream!, (_, res) => { res.writeHead(429, { 'retry-after': '30', 'content-type': 'application/json' }); res.end(JSON.stringify({ error: { message: 'slow down' } })) })
+    for (const stream of [false, true]) {
+      const response = await f.send({ ...base, stream })
+      expect(response.status).toBe(429)
+      expect(response.headers.get('retry-after')).toBe('30')
+      expect(await response.text()).toContain('上游返回 HTTP 429（retry-after 30s）：slow down')
+    }
+  })
   it('厂商错误原因带给 harness（流式与非流式）', async () => {
     const f = await setup(accept!, upstream!, (_, res) => { res.writeHead(400, { 'content-type': 'application/json' }); res.end(JSON.stringify({ error: { message: 'Model Not Exist', type: 'invalid_request_error' } })) })
     for (const stream of [false, true]) {
@@ -166,11 +175,12 @@ it('令牌、路由关闭、models/count_tokens、本地密钥缺失与端口释
   expect(await (await call('/v1/messages/count_tokens?beta=true')).json()).toMatchObject({ input_tokens: expect.any(Number) })
   const denied = await call('/v1/messages'); expect(denied.status).toBe(401); expect(await denied.json()).toMatchObject({ error: { message: '缺少密钥 NO_KEY' } })
 })
-it('未返回 usage 时缺省零；仅支持规定的三对转换', async () => {
+it('未返回 usage 时缺省零，并区分支持和不支持的协议组合', async () => {
   const f = await setup('openai-responses', 'openai-chat', (_, res) => reply(res, false, false, false, false))
   const result = events(await (await f.send(codexRequest)).text()).at(-1)!.response
   expect(result.usage.total_tokens).toBe(0)
-  for (const [a, u] of [['openai-chat', 'anthropic-messages'], ['openai-responses', 'gemini'], ['anthropic-messages', 'anthropic-messages']]) expect(f.bridge.supports(a!, u!)).toBe(false)
+  for (const [a, u] of [['openai-chat', 'anthropic-messages'], ['openai-chat', 'gemini']]) expect(f.bridge.supports(a!, u!)).toBe(false)
+  expect(f.bridge.supports('anthropic-messages', 'anthropic-messages')).toBe(true)
 })
 
 it.each(['signal', 'disconnect', 'route', 'bridge'])('取消 %s 会中止上游流', async kind => {

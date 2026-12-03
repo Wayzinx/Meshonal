@@ -8,10 +8,11 @@ import { runtimeRoutes, type RuntimeCallbacks } from './runtime-routes.js'
 import { qualityRoutes } from './quality-routes.js'
 import { rsiRoutes } from './rsi-routes.js'
 import { runInsightRoutes } from './run-insight-routes.js'
+import { governanceRoutes } from './governance-routes.js'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { isUtf8 } from 'node:buffer'
 import path from 'node:path'
-import { runLiveness, nodeActivity, budgetStatus, qualityMetrics, summarizeUsage, runDelivery, enrichAttentionItems, loadRunGraph, markArtifactEdited, listArtifactHistory, setArtifactFinal, buildRunGraph, stageProgress, createInsights, type ArtifactContent, type AttentionItem, type EventType, type ProjectStores } from '@meshonal/core'
+import { artifactDiff, submitAnnotationBatch, verifyArtifactAnchor, runLiveness, nodeActivity, budgetStatus, qualityMetrics, summarizeUsage, runDelivery, enrichAttentionItems, loadRunGraph, markArtifactEdited, listArtifactHistory, setArtifactFinal, buildRunGraph, stageProgress, createInsights, type AnnotationBatchSubmitRequest, type ArtifactComment, type ArtifactContent, type AttentionItem, type EventType, type ProjectStores, type ReviewIssue, type TextAnchor } from '@meshonal/core'
 import { actor, artifactPath, body, HttpError, integer, relativePath, safeId, text } from './http.js'
 import { registerEvalRoutes } from './eval-routes.js'
 import { commandExecutor, m3Routes, type M3Callbacks } from './m3-routes.js'
@@ -27,11 +28,12 @@ import { workflowRoutes } from './workflow-routes.js'
 import { registerKnowledgeRoutes } from './knowledge-routes.js'
 import { createSecretResolver } from '@meshonal/knowledge'
 import { crudRoutes } from './crud-routes.js'
-import { workflowSource } from './space.js'
+import { spaceId, workflowSource } from './space.js'
 import type { WorkflowStore } from '@meshonal/workflow-source'
 import { enqueueTeamJob, teamJobs, teamNodes } from './team-hub.js'
 import { teamRoomRoutes } from './team-room.js'
 import type { TeamAdmissions } from './team-admissions.js'
+import type { SshDeviceManager } from './team-ssh.js'
 import { teamDeviceRoutes } from './team-device-routes.js'
 import { goalRoutes, type GoalCallbacks } from './goal-routes.js'
 
@@ -46,7 +48,7 @@ export interface RequestContext {
 export type Handler = (context: RequestContext) => Promise<unknown> | unknown
 export const STREAMING = Symbol('streaming')
 
-export function routes(connections: Set<() => void>, onAnswer?: (item: AttentionItem) => void | Promise<void>, catalog: CatalogCallbacks & M3Callbacks & RuntimeCallbacks & AutomationCallbacks & GoalCallbacks & { preview?: PreviewServer; feishu?: { bindings: FeishuBindings; configured: boolean }; teamAdmissions?: TeamAdmissions } = {}, onLeadMention?: LeadMention) {
+export function routes(connections: Set<() => void>, onAnswer?: (item: AttentionItem) => void | Promise<void>, catalog: CatalogCallbacks & M3Callbacks & RuntimeCallbacks & AutomationCallbacks & GoalCallbacks & { preview?: PreviewServer; feishu?: { bindings: FeishuBindings; configured: boolean }; teamAdmissions?: TeamAdmissions; sshDevices?: SshDeviceManager; linkBundle?: import('./link-bundle.js').LinkBundleProvider } = {}, onLeadMention?: LeadMention) {
   const router = createRouter<Handler>()
   const add = router.add
   const { execute } = commandExecutor(catalog)
@@ -62,16 +64,25 @@ export function routes(connections: Set<() => void>, onAnswer?: (item: Attention
   crudRoutes(add, catalog)
   spaceRoutes(add, connections, onLeadMention, catalog)
   if (catalog.feishu) feishuBindingRoutes(add, catalog.feishu.bindings, catalog.feishu.configured)
-  if (catalog.teamAdmissions) teamDeviceRoutes(add, catalog.teamAdmissions)
-  teamRoomRoutes(add, catalog, { enqueueTeamJob, teamJobs, teamNodes })
-  skillRoutes(add)
+  if (catalog.teamAdmissions) teamDeviceRoutes(add, catalog.teamAdmissions, catalog.sshDevices, catalog.linkBundle)
+  teamRoomRoutes(add, catalog, { enqueueTeamJob, teamJobs, teamNodes }, catalog.teamAdmissions
+    ? async (stores) => {
+      const space = spaceId(stores)
+      const [links, env] = [await catalog.teamAdmissions!.read(space), catalog.teamAdmissions!.env.get(space)]
+      const meta = new Map<string, { displayName?: string; platform?: 'mac' | 'linux'; tags?: string[] }>()
+      for (const entry of env?.values() ?? []) meta.set(entry.nodeId, { displayName: entry.displayName, platform: entry.platform, tags: entry.tags })
+      for (const entry of links?.values() ?? []) if (!meta.has(entry.nodeId)) meta.set(entry.nodeId, { displayName: entry.displayName, platform: entry.platform, tags: entry.tags })
+      return meta
+    }
+    : undefined)
+  skillRoutes(add, catalog.resolveRuntime)
   m3Routes(add, catalog)
   registerEvalRoutes(add, catalog.resolveRuntime ?? (() => { throw new HttpError(501, '未接入评测运行时') }), catalog)
   workflowRoutes(add, connections, (stores) => {
     let store = workflows.get(stores.paths.workflows)
     if (!store) { store = workflowSource(stores); workflows.set(stores.paths.workflows, store) }
     return store
-  })
+  }, catalog.resolveRuntime)
   add('GET', '/api/project', ({ stores }) => overview(stores))
   add('GET', '/api/requirements', ({ stores, url }) => summaries(stores, url.searchParams.get('archived') === '1'))
   add('GET', '/api/requirements/:id', async ({ stores, params }) => {
@@ -151,6 +162,17 @@ export function routes(connections: Set<() => void>, onAnswer?: (item: Attention
       return { ...result, staleNodes }
     })
   })
+  add('GET', '/api/requirements/:id/artifacts/diff', async ({ stores, params, url }) => {
+    await requirement(stores, params.id!)
+    const path = artifactPath(url.searchParams.get('path'))
+    const from = url.searchParams.has('from') ? integer(url.searchParams.get('from'), 'from') : undefined
+    const to = url.searchParams.has('to') ? integer(url.searchParams.get('to'), 'to') : undefined
+    try {
+      return await artifactDiff(stores, params.id!, path, from, to)
+    } catch (error) {
+      throw new HttpError(404, error instanceof Error ? error.message : String(error))
+    }
+  })
   add('GET', '/api/requirements/:id/comments', async ({ stores, params, url }) => {
     await requirement(stores, params.id!)
     const path = url.searchParams.has('path') ? artifactPath(url.searchParams.get('path')) : undefined
@@ -165,7 +187,61 @@ export function routes(connections: Set<() => void>, onAnswer?: (item: Attention
     const content = text(input.body, 'body')
     const record = (await listArtifactHistory(stores, params.id!)).find((item) => item.path === path)
     if (!record?.versions.some((item) => item.version === version)) throw new HttpError(404, '产物或版本不存在')
-    return stores.workspaces.addComment(params.id!, { path, version, body: content, author: actor(request, stores) })
+    const kind = typeof input.kind === 'string' && ['comment', 'redline', 'replace', 'question'].includes(input.kind) ? (input.kind as ArtifactComment['kind']) : undefined
+    const anchor = input.anchor && typeof input.anchor === 'object' ? (input.anchor as TextAnchor) : undefined
+    const replacement = typeof input.replacement === 'string' ? input.replacement : undefined
+    const severity = typeof input.severity === 'string' && ['blocker', 'major', 'minor', 'nit'].includes(input.severity) ? (input.severity as ReviewIssue['severity']) : undefined
+    const batchId = typeof input.batchId === 'string' && input.batchId.trim() ? input.batchId.trim() : undefined
+    let anchorStatus: ArtifactComment['anchorStatus']
+    if (anchor?.scope === 'artifact') {
+      const buf = await stores.workspaces.readArtifact({ workspace: params.id!, path, version })
+      anchorStatus = verifyArtifactAnchor(anchor, buf ? buf.toString('utf8') : '').status
+    }
+    return stores.workspaces.addComment(params.id!, {
+      path,
+      version,
+      body: content,
+      author: actor(request, stores),
+      ...(kind ? { kind } : {}),
+      ...(anchor ? { anchor } : {}),
+      ...(replacement !== undefined ? { replacement } : {}),
+      ...(severity ? { severity } : {}),
+      ...(batchId ? { batchId } : {}),
+      ...(anchorStatus ? { anchorStatus } : {}),
+    })
+  })
+  add('POST', '/api/requirements/:id/annotations/batch', async ({ stores, params, request }) => {
+    await requirement(stores, params.id!)
+    const input = await body(request)
+    if (!Array.isArray(input.items) || input.items.length === 0) throw new HttpError(400, 'items 不能为空')
+    const batchReq: AnnotationBatchSubmitRequest = {
+      requirementId: params.id!,
+      items: input.items as AnnotationBatchSubmitRequest['items'],
+      target: input.target && typeof input.target === 'object' ? (input.target as AnnotationBatchSubmitRequest['target']) : undefined,
+      summary: typeof input.summary === 'string' ? input.summary : undefined,
+      reason: typeof input.reason === 'string' ? input.reason : undefined,
+    }
+    const target = batchReq.target
+    if (target?.runId && (await run(stores, target.runId)).requirementId !== params.id) throw new HttpError(400, '批注的目标运行不属于此需求')
+    if (target?.kind === 'human') {
+      const pending = await stores.attention.list({ requirementId: params.id!, pending: true })
+      if (!target.requestId || !pending.some(item => item.requestId === target.requestId && item.form === 'approve' && (!target.runId || item.runId === target.runId))) {
+        throw new HttpError(400, '批注驳回需要此需求尚未完成的审批待办')
+      }
+    }
+    return submitAnnotationBatch(stores, batchReq, actor(request, stores), {
+      answerHuman: async (requestId, feedback) => {
+        const item = await execute(stores, request, 'attention.answer', { requestId, decision: 'reject', answer: feedback }, batchReq.reason ?? '人工批注驳回') as AttentionItem
+        if (!catalog.getCommands && item.kind !== 'assumption') await onAnswer?.(item)
+      },
+      ...(onLeadMention ? { notifyLead: async (requirementId, feedback, by, batchId) => {
+        await stores.chat.ensureRoom(requirementId)
+        const message = await stores.chat.post(requirementId, { author: by, kind: 'text', mentions: ['lead'], text: `[行内评审批注 ${batchId}]\n${feedback}` })
+        void Promise.resolve().then(() => onLeadMention(requirementId, message)).catch(async () => {
+          await stores.chat.post(requirementId, { author: { type: 'system', id: 'server' }, kind: 'system', text: `批次 ${batchId} 的 Lead 回合未成功，请在需求群重试。` })
+        }).catch(() => {})
+      } } : {}),
+    })
   })
   add('GET', '/api/requirements/:id/trace', async ({ stores, params }) => {
     await requirement(stores, params.id!)
@@ -255,5 +331,6 @@ export function routes(connections: Set<() => void>, onAnswer?: (item: Attention
     if (catalog.getCatalog) return legacyCatalog(stores, catalog).then((value) => value.models)
     throw new HttpError(501, '未接入运行时 models 目录')
   })
+  governanceRoutes(add)
   return router
 }

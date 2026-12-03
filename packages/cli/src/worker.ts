@@ -1,15 +1,52 @@
 import { randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
-import { UsageError, type ParsedCli } from './args.js'
-import { localCodex, type WorkerOutcome } from './worker-harness.js'
-import { postTeamJson, record, RemoteError, REQUEST_MS, teamEndpoint, teamId, validToken, type TeamDestination } from './team-transport.js'
+import { parsePositiveInt, UsageError, type ParsedCli } from './args.js'
+import { localCodex, workerDirectories, type WorkerOutcome } from './worker-harness.js'
+import { detectLocalAgents, parseCustomAgents, type AgentRunOutcome, type CustomAgentSpec } from './worker-agents.js'
+import type { WorkerHarnessEvent } from './worker-acp.js'
+import { isGitRepo, prepareJobWorkspace, type JobFile } from './worker-workspace.js'
+import { postTeamBytes, postTeamJson, record, RemoteError, REQUEST_MS, teamEndpoint, teamId, validToken, type TeamDestination } from './team-transport.js'
+import { applyLinkSelfUpdate, canSelfUpdateScript, currentLinkBuildId, isManagedLinkService, parseLinkUpdateDirective, restartLinkProcess, type LinkUpdateDirective } from './link-update.js'
 
-interface WorkerOptions extends TeamDestination { harness: string; project: string; token: string }
-interface Job { id: string; claimId: string; prompt: string }
-type Call = (action: 'poll' | 'heartbeat' | 'finish', payload: object, signal?: AbortSignal, timeout?: number) => Promise<unknown>
+export interface WorkerOptions extends TeamDestination {
+  harness: string
+  project: string
+  token: string
+  tags?: string[]
+  agents?: string[]
+  concurrency?: number
+  worktree?: boolean
+  /** 测试或自定义脚本路径覆盖；默认取打包后的 LINK_BUILD_ID 与 process.argv[1]。 */
+  linkVersion?: string
+  scriptPath?: string
+  onSelfUpdated?: (buildId: string) => void
+}
+
+interface Job {
+  id: string
+  claimId: string
+  prompt: string
+  harness?: string
+  model?: string
+  effort?: string
+  sessionId?: string
+  systemAppend?: string
+  readOnly?: boolean
+  workspace?: 'shared' | 'worktree'
+  inputs?: JobFile[]
+  expectedOutputs?: string[]
+  baseCommit?: string
+  timeoutMs?: number
+}
+
+type Call = (action: 'poll' | 'heartbeat' | 'events' | 'finish' | 'update-ack', payload: object, signal?: AbortSignal, timeout?: number) => Promise<unknown>
 type Report = (message: string) => void
 const POLL_MS = 2000
 const HEARTBEAT_MS = 5000
+const UPDATE_BACKOFF_MS = 10 * 60 * 1000
+const EVENT_FLUSH_MS = 250
+const EVENT_BATCH_SIZE = 10
+const REFRESH_AGENTS_MS = 60_000
 const retryable = (error: unknown) => error instanceof RemoteError && error.retryable
 
 function connection(url: URL, { token, harness }: WorkerOptions): Call {
@@ -22,7 +59,22 @@ function assignment(value: unknown): Job | null {
   if (job === null) return null
   if (!record(job) || typeof job.id !== 'string' || !teamId(job.id) || typeof job.claimId !== 'string' || !teamId(job.claimId)
     || typeof job.prompt !== 'string' || Buffer.byteLength(job.prompt) > 64 * 1024) throw new Error('Team Worker 任务响应不合法')
-  return { id: job.id, claimId: job.claimId, prompt: job.prompt }
+  return {
+    id: job.id,
+    claimId: job.claimId,
+    prompt: job.prompt,
+    ...(typeof job.harness === 'string' && teamId(job.harness) ? { harness: job.harness } : {}),
+    ...(typeof job.model === 'string' ? { model: job.model } : {}),
+    ...(typeof job.effort === 'string' ? { effort: job.effort } : {}),
+    ...(typeof job.sessionId === 'string' ? { sessionId: job.sessionId } : {}),
+    ...(typeof job.systemAppend === 'string' ? { systemAppend: job.systemAppend } : {}),
+    ...(typeof job.readOnly === 'boolean' ? { readOnly: job.readOnly } : {}),
+    ...(job.workspace === 'shared' || job.workspace === 'worktree' ? { workspace: job.workspace } : {}),
+    ...(Array.isArray(job.inputs) ? { inputs: job.inputs as JobFile[] } : {}),
+    ...(Array.isArray(job.expectedOutputs) ? { expectedOutputs: job.expectedOutputs as string[] } : {}),
+    ...(typeof job.baseCommit === 'string' && /^[a-f0-9]{40}(?:[a-f0-9]{24})?$/.test(job.baseCommit) ? { baseCommit: job.baseCommit } : {}),
+    ...(typeof job.timeoutMs === 'number' && job.timeoutMs > 0 ? { timeoutMs: job.timeoutMs } : {}),
+  }
 }
 
 async function renew(call: Call, job: object, signal: AbortSignal, deadline: number): Promise<number> {
@@ -65,7 +117,7 @@ async function finish(call: Call, payload: object, stop: AbortSignal, report: Re
   }
 }
 
-async function runJob(call: Call, job: Job, run: Awaited<ReturnType<typeof localCodex>>, stop: AbortSignal, report: Report): Promise<void> {
+async function runLegacyCodexJob(call: Call, job: Job, run: Awaited<ReturnType<typeof localCodex>>, stop: AbortSignal, report: Report): Promise<void> {
   const claim = { id: job.id, claimId: job.claimId }
   let expires: number
   try { expires = await renew(call, claim, stop, performance.now() + 15_000) } catch (error) {
@@ -90,29 +142,292 @@ async function runJob(call: Call, job: Job, run: Awaited<ReturnType<typeof local
   await finish(call, { ...claim, ...outcome }, stop, report)
 }
 
+async function runMultiAgentJob(options: {
+  call: Call
+  job: Job
+  nodeId: string
+  projectDir: string
+  home: string
+  defaultHarness: string
+  defaultWorktree?: boolean
+  customSpecs: CustomAgentSpec[]
+  stop: AbortSignal
+  report: Report
+}): Promise<void> {
+  const { call, job, nodeId, projectDir, home, defaultHarness, defaultWorktree, customSpecs, stop, report } = options
+  const claim = { id: job.id, claimId: job.claimId }
+  const targetHarness = job.harness ?? defaultHarness
+  let expires: number
+  try { expires = await renew(call, claim, stop, performance.now() + 15_000) } catch (error) {
+    await finish(call, { ...claim, status: 'failed', result: `无法确认任务租约，未启动 ${targetHarness}。` }, stop, report)
+    if (!stop.aborted) report(error instanceof Error ? error.message : '无法确认任务租约')
+    return
+  }
+
+  const watch = new AbortController()
+  const signal = AbortSignal.any([watch.signal, stop])
+  const leaseLost = new AbortController()
+  const runSignal = AbortSignal.any([signal, leaseLost.signal])
+  const eventQueue: WorkerHarnessEvent[] = []
+  let flushing: Promise<void> = Promise.resolve()
+
+  const flushEvents = () => {
+    if (!eventQueue.length || leaseLost.signal.aborted) return
+    const batch = eventQueue.splice(0, 50)
+    flushing = flushing.then(async () => {
+      try {
+        const reply = await call('events', { ...claim, events: batch }, stop, REQUEST_MS)
+        if (record(reply) && reply.cancelled === true) leaseLost.abort()
+      } catch (error) {
+        if (error instanceof RemoteError && error.status === 409) leaseLost.abort()
+      }
+    })
+  }
+  const eventTimer = setInterval(flushEvents, EVENT_FLUSH_MS)
+
+  const keepalive = (async () => {
+    try {
+      for (;;) {
+        await delay(Math.min(HEARTBEAT_MS, Math.max(0, expires - performance.now())), undefined, { signal })
+        expires = await renew(call, claim, signal, expires)
+      }
+    } catch { if (!signal.aborted) leaseLost.abort() }
+  })()
+
+  let outcome: AgentRunOutcome = { status: 'failed', result: '任务未执行。' }
+  let collected: { artifacts?: JobFile[]; gitDiff?: string; changedFiles?: string[] } = {}
+  const workspace = await prepareJobWorkspace({
+    projectDir, home, nodeId, jobId: job.id,
+    requestedMode: job.workspace, defaultWorktree,
+    inputs: job.inputs, expectedOutputs: job.expectedOutputs, baseCommit: job.baseCommit,
+  }).catch((error: unknown) => {
+    outcome = { status: 'failed', result: `准备工作区失败：${error instanceof Error ? error.message : String(error)}` }
+    return undefined
+  })
+
+  try {
+    if (workspace) {
+      const detected = await detectLocalAgents(workspace.cwd, customSpecs, targetHarness)
+      const runner = detected.runners.get(targetHarness)
+      if (!runner) {
+        outcome = { status: 'failed', result: `本机未找到可用的 ${targetHarness} Agent。` }
+      } else if (job.readOnly && !['codex', 'claude-code'].includes(targetHarness)) {
+        outcome = { status: 'failed', result: `远端 ${targetHarness} 不支持强制只读，作业未执行。` }
+      } else {
+        outcome = await runner({
+          prompt: `${job.prompt}${workspace.promptSuffix}`,
+          cwd: workspace.cwd,
+          model: job.model,
+          effort: job.effort,
+          sessionId: job.sessionId,
+          systemAppend: job.systemAppend,
+          readOnly: job.readOnly,
+          timeoutMs: job.timeoutMs,
+          signal: runSignal,
+          onEvent: (event) => {
+            eventQueue.push(event)
+            if (eventQueue.length >= EVENT_BATCH_SIZE) flushEvents()
+          },
+        })
+        if (outcome.status === 'succeeded') {
+          try { collected = await workspace.collect(job.expectedOutputs) }
+          catch { outcome = { status: 'failed', result: '无法完整采集远端改动，未发布结果。' } }
+        }
+      }
+    }
+  } finally {
+    clearInterval(eventTimer)
+    flushEvents()
+    await flushing.catch(() => {})
+    watch.abort()
+    await keepalive
+    await workspace?.cleanup().catch(() => {})
+  }
+
+  const payload = {
+    ...claim,
+    status: outcome.status,
+    result: outcome.result,
+    ...(outcome.finalText !== undefined ? { finalText: outcome.finalText } : {}),
+    ...(outcome.sessionId ? { sessionId: outcome.sessionId } : {}),
+    ...(outcome.usage ? { usage: outcome.usage } : {}),
+    ...(collected.artifacts?.length ? { artifacts: collected.artifacts } : {}),
+    ...(collected.gitDiff !== undefined ? { gitDiff: collected.gitDiff } : {}),
+    ...(collected.changedFiles?.length ? { changedFiles: collected.changedFiles } : {}),
+  }
+  await finish(call, payload, stop, report)
+}
+
 export async function runTeamWorker(options: WorkerOptions, stop: AbortSignal, report: Report = () => {}): Promise<void> {
-  if (options.harness !== 'codex') throw new UsageError('Team Worker 目前只支持 --harness codex')
   const endpoint = teamEndpoint(options)
   if (!validToken(options.token)) throw new UsageError('Worker token 不合法')
+  if (!teamId(options.harness)) throw new UsageError('Worker --harness 不合法')
+  const customSpecs = parseCustomAgents(options.agents)
+  const { cwd, home } = await workerDirectories(options.project)
+  const isLegacyCodex = options.harness === 'codex'
+    && !options.tags?.length
+    && !customSpecs.length
+    && !options.worktree
+    && (options.concurrency === undefined || options.concurrency === 1)
+
   const call = connection(endpoint, options)
-  const run = await localCodex(options.project)
+
+  const linkVersion = options.linkVersion ?? currentLinkBuildId()
+  const scriptPath = options.scriptPath ?? process.argv[1]
+  const canSelfUpdate = linkVersion !== undefined ? await canSelfUpdateScript(scriptPath, options.linkVersion !== undefined) : false
+  const managedService = isManagedLinkService()
+  const failedUpdates = new Map<string, number>()
+
+  const handleUpdateDirective = async (directive: LinkUpdateDirective, waitActive: () => Promise<void>): Promise<boolean> => {
+    const failedAt = failedUpdates.get(directive.buildId)
+    if (failedAt !== undefined && Date.now() - failedAt < UPDATE_BACKOFF_MS) return false
+    report(`收到 Hub 升级指令（${directive.buildId}），等待当前作业排空后升级…`)
+    await waitActive()
+    if (stop.aborted) return false
+    if (linkVersion && directive.buildId === linkVersion) {
+      await call('update-ack', { buildId: directive.buildId, ok: true }, stop).catch(() => {})
+      return false
+    }
+    if (!canSelfUpdate || !scriptPath) {
+      const reason = '当前运行方式不支持原地自升级（需通过单文件 meshonal-link.mjs 运行）'
+      failedUpdates.set(directive.buildId, Date.now())
+      await call('update-ack', { buildId: directive.buildId, ok: false, error: reason }, stop).catch(() => {})
+      report(reason)
+      return false
+    }
+    try {
+      const { data } = await postTeamBytes(endpoint, 'link-bundle', {
+        harness: options.harness,
+        session: options.node,
+        buildId: directive.buildId,
+      }, { token: options.token, signal: stop, timeout: 30_000 })
+      await applyLinkSelfUpdate({ scriptPath, data, expectedSha256: directive.sha256, verifyHelp: options.linkVersion === undefined })
+      await call('update-ack', { buildId: directive.buildId, ok: true }, stop).catch(() => {})
+      report(`Link 已升级至 ${directive.buildId}，正在重启…`)
+      if (options.onSelfUpdated) options.onSelfUpdated(directive.buildId)
+      else restartLinkProcess(scriptPath, process.argv.slice(2))
+      return true
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      failedUpdates.set(directive.buildId, Date.now())
+      await call('update-ack', { buildId: directive.buildId, ok: false, error: message.slice(0, 400) }, stop).catch(() => {})
+      report(`Link 自升级失败，恢复正常接活：${message}`)
+      return false
+    }
+  }
+
+  // 单槽位 Codex 保留经典任务格式；带约束的作业走支持完整请求的执行器。
+  if (isLegacyCodex) {
+    const run = await localCodex(cwd)
+    let poll = 1
+    let disconnected = false
+    while (!stop.aborted) {
+      let reply: unknown
+      let job: Job | null
+      try {
+        const meta = linkVersion ? { poll, linkVersion, canSelfUpdate, managedService } : { poll }
+        reply = await call('poll', meta, stop)
+        job = assignment(reply)
+      } catch (error) {
+        if (stop.aborted) return
+        if (!retryable(error)) throw error
+        if (!disconnected) report('暂时无法连到 Team Hub；将重试同一次轮询。')
+        disconnected = true
+        await delay(POLL_MS, undefined, { signal: stop }).catch(() => {})
+        continue
+      }
+      disconnected = false
+      poll++
+      const update = record(reply) ? parseLinkUpdateDirective(reply.update) : undefined
+      if (update && await handleUpdateDirective(update, async () => {})) return
+      if (job) {
+        if (job.readOnly || job.workspace || job.inputs?.length || job.expectedOutputs?.length || job.model || job.effort || job.sessionId || job.systemAppend || job.timeoutMs || job.baseCommit) {
+          await runMultiAgentJob({ call, job, nodeId: options.node, projectDir: cwd, home, defaultHarness: 'codex', customSpecs, stop, report })
+        } else await runLegacyCodexJob(call, job, run, stop, report)
+      } else await delay(POLL_MS, undefined, { signal: stop }).catch(() => {})
+    }
+    return
+  }
+
+  // 多 Agent / 多槽位 / 扩展模式
+  const platform: 'mac' | 'linux' = process.platform === 'darwin' ? 'mac' : 'linux'
+  const maxConcurrency = Math.max(1, Math.min(16, options.concurrency ?? (options.harness === 'auto' ? 2 : 1)))
+  const gitCapable = await isGitRepo(cwd)
+  const workspaceModes: Array<'shared' | 'worktree'> = gitCapable ? ['shared', 'worktree'] : ['shared']
+  let detected = await detectLocalAgents(cwd, customSpecs, options.harness)
+  if (options.harness !== 'auto' && !detected.runners.has(options.harness)) {
+    const reason = detected.capabilities.find(c => c.harness === options.harness)?.reason
+    throw new UsageError(reason ?? `找不到可执行的 ${options.harness}；请先安装并加入安全 PATH`)
+  }
+  let refreshedAt = Date.now()
+  const active = new Set<Promise<void>>()
   let poll = 1
   let disconnected = false
-  while (!stop.aborted) {
-    let job: Job | null
-    try { job = assignment(await call('poll', { poll }, stop)) } catch (error) {
-      if (stop.aborted) return
-      if (!retryable(error)) throw error
-      if (!disconnected) report('暂时无法连到 Team Hub；将重试同一次轮询。')
-      disconnected = true
-      await delay(POLL_MS, undefined, { signal: stop }).catch(() => {})
-      continue
+  let fatalError: unknown
+
+  try {
+    while (!stop.aborted && !fatalError) {
+      if (Date.now() - refreshedAt >= REFRESH_AGENTS_MS) {
+        detected = await detectLocalAgents(cwd, customSpecs, options.harness)
+        refreshedAt = Date.now()
+      }
+      const pollPayload = {
+        poll,
+        platform,
+        maxConcurrency,
+        workspaceModes,
+        agents: detected.capabilities,
+        ...(options.tags?.length ? { tags: options.tags } : {}),
+        ...(linkVersion ? { linkVersion, canSelfUpdate, managedService } : {}),
+      }
+      let reply: unknown
+      let job: Job | null
+      try {
+        reply = await call('poll', pollPayload, stop)
+        job = assignment(reply)
+      } catch (error) {
+        if (stop.aborted) break
+        if (!retryable(error)) throw error
+        if (!disconnected) report('暂时无法连到 Team Hub；将重试同一次轮询。')
+        disconnected = true
+        await delay(POLL_MS, undefined, { signal: stop }).catch(() => {})
+        continue
+      }
+      disconnected = false
+      poll++
+      const update = record(reply) ? parseLinkUpdateDirective(reply.update) : undefined
+      if (update && await handleUpdateDirective(update, async () => { await Promise.allSettled([...active]) })) {
+        return
+      }
+      if (job) {
+        const running = runMultiAgentJob({
+          call,
+          job,
+          nodeId: options.node,
+          projectDir: cwd,
+          home,
+          defaultHarness: options.harness,
+          defaultWorktree: options.worktree || maxConcurrency > 1,
+          customSpecs,
+          stop,
+          report,
+        }).catch((error: unknown) => {
+          fatalError ??= error
+        }).finally(() => {
+          active.delete(running)
+        })
+        active.add(running)
+        // 多槽位还有余量时不等整段 POLL_MS，立即尝试领取下一条并发任务；槽位满则等待释放或心跳间隔。
+        if (active.size < maxConcurrency) await delay(50, undefined, { signal: stop }).catch(() => {})
+        else await Promise.race([delay(POLL_MS, undefined, { signal: stop }).catch(() => {}), ...active])
+      } else {
+        await delay(POLL_MS, undefined, { signal: stop }).catch(() => {})
+      }
     }
-    disconnected = false
-    poll++
-    if (job) await runJob(call, job, run, stop, report)
-    else await delay(POLL_MS, undefined, { signal: stop }).catch(() => {})
+  } finally {
+    await Promise.allSettled([...active])
   }
+  if (fatalError && !stop.aborted) throw fatalError
 }
 
 async function readToken(): Promise<string> {
@@ -126,13 +441,17 @@ async function readToken(): Promise<string> {
 }
 
 export async function runWorkerCommand({ options, positionals }: ParsedCli): Promise<number> {
-  const { hub, space, node, harness, project } = options
+  const { hub, space, node, harness, project, tag, agent, concurrency, worktree } = options
   if (positionals.length || !hub || !space || node?.length !== 1 || !harness || !project) {
-    throw new UsageError('用法：meshonal worker --hub URL --space ID --node ID --harness codex --project DIR（token 从 stdin 读入）')
+    throw new UsageError('用法：meshonal worker --hub URL --space ID --node ID --harness auto|codex|claude-code|pi|antigravity --project DIR [--tag T] [--agent id=cmd] [--concurrency N] [--worktree]（token 从 stdin 读入）')
   }
+  const parsedConcurrency = concurrency !== undefined ? parsePositiveInt(concurrency, '--concurrency') : undefined
   const token = await readToken()
   return withWorkerSignals(async ({ signal }) => {
-    await runTeamWorker({ hub, space, node: node[0]!, harness, project, token }, signal, reportWorker)
+    await runTeamWorker({
+      hub, space, node: node[0]!, harness, project, token,
+      tags: tag, agents: agent, concurrency: parsedConcurrency, worktree,
+    }, signal, reportWorker)
   })
 }
 

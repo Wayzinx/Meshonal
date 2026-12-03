@@ -6,11 +6,19 @@ export { createFeishuSender } from './feishu-wire-sender.js'
 export interface FeishuApp {
   appId: string
   appSecret: string
-  verificationToken: string
-  encryptKey: string
+  mode?: 'webhook' | 'ws'
+  region?: 'cn' | 'intl'
+  verificationToken?: string
+  encryptKey?: string
   botOpenId: string
   tenantKey: string
-  publicBaseUrl: string
+  publicBaseUrl?: string
+  /** 只读反馈群列表：仅允许调研与建议，严禁执行写提案或启动改代码流水线。 */
+  feedbackChatIds?: string[]
+}
+
+export function feishuOrigin(region?: 'cn' | 'intl'): string {
+  return region === 'intl' ? 'https://open.larksuite.com' : 'https://open.feishu.cn'
 }
 
 export type FeishuEvent = { id: string; chatId: string; openId: string } & (
@@ -140,8 +148,24 @@ function actionEvent(event: Record<string, unknown>, app: FeishuApp, id: string)
   return value === undefined ? undefined : { id, chatId, openId, kind: 'action', value }
 }
 
+/** 供 Webhook（需验 token）与 WebSocket 长连接（TLS + AppSecret 鉴权）共用的事件解析器。 */
+export function parseFeishuEventPayload(
+  payload: Record<string, unknown>,
+  app: FeishuApp,
+  requireVerificationToken = true,
+): FeishuEvent | undefined {
+  if (payload.schema !== '2.0' || !app.appId || !app.tenantKey || !app.botOpenId) return undefined
+  const header = object(payload.header)
+  const event = object(payload.event)
+  if (!event || !header || header.app_id !== app.appId || header.tenant_key !== app.tenantKey || !idString(header.event_id)) return undefined
+  if (requireVerificationToken && (!app.verificationToken || !equalToken(header.token, app.verificationToken))) return undefined
+  return header.event_type === 'im.message.receive_v1' ? messageEvent(event, app, header.event_id)
+    : header.event_type === 'card.action.trigger' ? actionEvent(event, app, header.event_id) : undefined
+}
+
 export async function readFeishuCallback(req: IncomingMessage, app: FeishuApp): Promise<Callback> {
   const ignored = { ignored: true } as const
+  if (!app.encryptKey || !app.verificationToken) return ignored
   const body = await readRaw(req)
   if (!body) return ignored
   const signature = checkSignature(req.headers, body, app.encryptKey)
@@ -158,13 +182,7 @@ export async function readFeishuCallback(req: IncomingMessage, app: FeishuApp): 
     return typeof challenge === 'string' && challenge.length > 0 && Buffer.byteLength(challenge) <= 1024 &&
       equalToken(payload.token, app.verificationToken) ? { challenge } : ignored
   }
-  if (!encrypted || signature !== 'valid' || payload.schema !== '2.0' || !app.appId || !app.tenantKey || !app.botOpenId) return ignored
-
-  const header = object(payload.header)
-  const event = object(payload.event)
-  if (!event || !header || header.app_id !== app.appId || header.tenant_key !== app.tenantKey ||
-    !equalToken(header.token, app.verificationToken) || !idString(header.event_id)) return ignored
-  const parsed = header.event_type === 'im.message.receive_v1' ? messageEvent(event, app, header.event_id)
-    : header.event_type === 'card.action.trigger' ? actionEvent(event, app, header.event_id) : undefined
+  if (!encrypted || signature !== 'valid') return ignored
+  const parsed = parseFeishuEventPayload(payload, app, true)
   return parsed ? { event: parsed } : ignored
 }

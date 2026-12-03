@@ -17,6 +17,7 @@ import { loadRunGraph } from '../store/run-graph.js'
 import { createLessonStore, learnFromRun } from '../lessons/index.js'
 import { scorecards } from '../eval/scorecards.js'
 import { listGoalDriveStates, setGoalDriveEnabled } from '../goals/index.js'
+import { listSkillEvidence } from '../eval/skill-ablation.js'
 import { writeFileAtomic } from '../store/fs-utils.js'
 import { systemWrite } from '../engine/guard.js'
 
@@ -314,6 +315,27 @@ export async function analyzeSpaceRsi(stores: ProjectStores, now = Date.now()): 
   if (knowledgeDocCount === 0) score -= 5
   const healthScore = Math.max(15, Math.min(100, score))
 
+  // Skill 纯模型基线消融检查（docs/design/39 §3.3）：跑输纯模型或增耗无增益时提出精简/退役建议
+  const skillEvidences = await listSkillEvidence(stores.paths.skills)
+  const bloatSkills = skillEvidences.filter(
+    (s) => s.status === 'hurts' || (s.status === 'no_diff' && (s.costDeltaRatio ?? 0) >= 0.25),
+  )
+  for (const s of bloatSkills) {
+    findings.push({
+      id: `bloat-skill-${s.skill}`,
+      category: 'skill',
+      severity: s.status === 'hurts' ? 'critical' : 'warn',
+      title: `Skill「${s.skill}」消融跑输纯模型基线`,
+      evidence: s.note ?? `状态 ${s.status}，ΔPass=${s.passDelta ?? 0}`,
+      metric: s.passDelta !== undefined ? `Δ ${(s.passDelta * 100).toFixed(1)}pp` : s.status,
+      affectedRuns: s.evalRunId ? [s.evalRunId] : [],
+      affectedNodes: [],
+      recommendation: `建议精简或停用 skills/${s.skill}，避免无效提示词拖低效果或浪费预算。`,
+      stewardPrompt: `查看 skills/${s.skill} 的消融结果并生成精简或退役提案。`,
+      action: { kind: 'retire_bloat_skill', label: `标记 ${s.skill} 待退役`, params: { skill: s.skill } },
+    })
+  }
+
   const sevRank = { critical: 3, warn: 2, info: 1 }
   findings.sort((a, b) => sevRank[b.severity] - sevRank[a.severity])
 
@@ -444,6 +466,15 @@ export async function runRsiAction(
       ? `已为 ${enabledIds.length} 个活跃需求开启持续推进：${enabledIds.join('、')}。`
       : '当前没有处于 active 状态的需求。'
     details = { enabledIds }
+  } else if (kind === 'retire_bloat_skill') {
+    category = 'skill'
+    title = '核对并标记消融跑输纯模型的 Skill 待退役'
+    const evidences = await listSkillEvidence(stores.paths.skills)
+    const bloat = evidences.filter((s) => s.status === 'hurts' || (s.status === 'no_diff' && (s.costDeltaRatio ?? 0) >= 0.25))
+    summary = bloat.length
+      ? `已登记 ${bloat.length} 个低效/负增益 Skill（${bloat.map((s) => s.skill).join('、')}），请通过管家提案审批精简或移除，原文件保留未自动删除。`
+      : '当前没有消融跑输纯模型的 Skill。'
+    details = { bloatSkills: bloat.map((s) => s.skill) }
   }
 
   const record: RsiEvolutionRecord = {

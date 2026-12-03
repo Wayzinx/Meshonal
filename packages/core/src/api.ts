@@ -702,6 +702,7 @@ export type RsiQuickActionKind =
   | 'seed_kb_from_decisions'
   | 'reset_harness_circuits'
   | 'enable_goal_drive'
+  | 'retire_bloat_skill'
 
 export interface RsiQuickAction {
   kind: RsiQuickActionKind
@@ -1753,6 +1754,14 @@ export type StewardContextRef = {
   label?: string
 }
 
+export interface StewardHandoverCursor {
+  messageId: string
+  at: string
+  summary: string
+  tokenPct: number
+  memoryHash?: string
+}
+
 export interface StewardThread {
   id: string
   title: string
@@ -1777,6 +1786,8 @@ export interface StewardThread {
   spaceId?: string
   requirementId?: RequirementId
   requirementTitle?: string
+  /** 无损换班锚点：后续回复仅装载该消息之后的对话 + memory/，旧消息仍完整保留可展开回看。 */
+  handoverCursor?: StewardHandoverCursor
 }
 
 /** 管家用哪个 harness 跑、用哪个模型。harness 缺省为 native（直连模型 API）。 */
@@ -1848,6 +1859,8 @@ export interface StewardMessage {
   id: string
   threadId: string
   role: 'user' | 'steward' | 'system'
+  /** handover：无损换班锚点分割线消息。 */
+  kind?: 'handover'
   at: string
   author?: Actor
   /** markdown；引用写成 [1] [2]。 */
@@ -2090,6 +2103,44 @@ export interface StewardPrefs {
   defaultSpace?: string
   harness?: HarnessSelector
   browserNotifications?: boolean
+  /** 无损换班触发阈值（上下文窗口百分比，默认 60；0 表示关闭）。 */
+  rotatePct?: number
+}
+
+// ============================================================ 零 Token 订阅配额快照
+
+export interface QuotaWindow {
+  id: string
+  label: string
+  remainingPct: number
+  resetsAt?: string
+}
+
+export interface QuotaPool {
+  group?: string
+  models?: string[]
+  windows: QuotaWindow[]
+}
+
+export interface AgentQuota {
+  harness: string
+  name: string
+  plan?: string
+  status: 'ok' | 'degraded' | 'optin' | 'external' | 'error'
+  source?: 'rollout' | 'app-server' | 'statusline' | 'auth-status' | 'cli'
+  updatedAt?: string
+  stale?: boolean
+  note?: string
+  linkUrl?: string
+  pools?: QuotaPool[]
+}
+
+export interface QuotaSnapshot {
+  updatedAt?: string
+  stale: boolean
+  refreshing: boolean
+  refreshCooldownSec: number
+  agents: AgentQuota[]
 }
 
 /** 页面上报的交互事件，只记录在本机 .steward/<user>/metrics.jsonl，用于 ProductMetric 统计。 */
@@ -2243,3 +2294,115 @@ export interface KnowledgeMigration {
 }
 
 export type { KnowledgeBase, KnowledgeBinding, KnowledgeBuild, KnowledgeEvalCase, KnowledgeEvalRun }
+
+// ============================================================ 37–41 新增 API 契约
+
+export interface ArtifactDiffLine {
+  kind: 'context' | 'add' | 'del'
+  oldLine?: number
+  newLine?: number
+  text: string
+}
+
+export interface ArtifactDiffResponse {
+  path: string
+  fromVersion: number
+  toVersion: number
+  lines: ArtifactDiffLine[]
+  added: number
+  removed: number
+  annotations: Array<{
+    comment: import('./types.js').ArtifactComment
+    status: import('./types.js').AnchorStatus
+    relocatedLine?: number
+  }>
+}
+
+export interface AnnotationBatchSubmitRequest {
+  requirementId: string
+  items: Array<{
+    path: string
+    version: number
+    body: string
+    kind?: import('./types.js').ArtifactComment['kind']
+    anchor?: import('./types.js').TextAnchor
+    replacement?: string
+    severity?: import('./types.js').ReviewIssue['severity']
+  }>
+  target?: { kind: 'record' | 'human' | 'review' | 'lead'; requestId?: string; runId?: string; nodeId?: string }
+  summary?: string
+  reason?: string
+}
+
+export interface AnnotationBatchSubmitResponse {
+  batchId: string
+  comments: import('./types.js').ArtifactComment[]
+  dispatchedTo: 'record' | 'human' | 'review' | 'lead'
+  feedbackPrompt: string
+}
+
+export interface PrivacyAuditEntry {
+  ts: string
+  providerId: string
+  kind: string
+  action: import('./types.js').PrivacyAction
+  length: number
+  prefix3: string
+  placeholder?: string
+  runId?: string
+  nodeId?: string
+}
+
+export interface PrivacyTestResponse {
+  maskedText: string
+  restoredText: string
+  matches: Array<{ kind: string; action: import('./types.js').PrivacyAction; length: number; prefix3: string; placeholder?: string }>
+  blocked: boolean
+}
+
+export interface ExternalSessionView {
+  harness: string
+  sessionId: string
+  cwd: string
+  projectName: string
+  updatedAt: string
+  transcriptPath: string
+  lastPreview?: string
+  deviceId?: string
+  active?: boolean
+}
+
+export interface TerminalMenuPrompt {
+  kind: 'folder_trust' | 'numbered_menu' | 'yes_no'
+  title: string
+  options: Array<{ label: string; key: string }>
+}
+
+export interface DeviceTaskClaimCheck {
+  ok: boolean
+  claims: Array<{ kind: 'tests_passed' | 'committed' | 'pr_opened'; snippet: string; verified: boolean; reason?: string }>
+}
+
+export interface MemberCredentialView {
+  connectionId: string
+  kind: 'pat' | 'oauth'
+  accountLabel?: string
+  scopes?: string[]
+  updatedAt: string
+  expiresAt?: string
+  status: 'valid' | 'expired' | 'missing'
+}
+
+export interface SpaceImportConflict {
+  path: string
+  action: 'add' | 'overwrite' | 'skip'
+  reason?: string
+}
+
+export interface SpaceImportReport {
+  dryRun: boolean
+  manifest: import('./types.js').SpaceExportManifest
+  conflicts: SpaceImportConflict[]
+  applied: number
+  pausedAutomations: string[]
+}

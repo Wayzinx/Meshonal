@@ -1,5 +1,5 @@
-import type { EvalCase, EvalSuiteRun, JudgeCalibrationReport } from '@meshonal/core'
-import type { DataSource, EvalSuiteOverview } from './source'
+import type { EvalAnnotationItem, EvalCalibrationSnapshot, EvalCase, EvalChangeEvent, EvalSuiteBinding, EvalSuiteCase, EvalSuiteRun, JudgeCalibrationReport } from '@meshonal/core'
+import type { DataSource, EvalSuiteJob, EvalSuiteOverview } from './source'
 import { RevisionConflictError } from './source-m5'
 import { createMockDefects } from './mock-defects'
 import { seedRegressionCases } from './mock-defects'
@@ -13,7 +13,10 @@ type EvalApi = Pick<
   DataSource,
   | 'scorecards' | 'evalCases' | 'collectEvalCases' | 'evalRuns' | 'evalRun' | 'startEvalRun' | 'evalOutput' | 'defects' | 'reportDefect' | 'attributeDefect' | 'confirmDefect'
   | 'observations' | 'updateDefect' | 'mergeSuggestions' | 'decideMerge' | 'decideMiss' | 'createEvalSample' | 'retireEvalSample'
-  | 'evalSuites' | 'compareEvalSuites' | 'exportTraceToSuiteCase' | 'calibrateEvalJudge'
+  | 'evalSuites' | 'createEvalSuite' | 'evalSuiteCases' | 'saveEvalSuiteCases' | 'updateEvalSuiteBindings' | 'evalSuiteRun'
+  | 'startEvalSuiteJob' | 'evalSuiteJobs' | 'evalSuiteJob' | 'compareEvalSuites' | 'exportTraceToSuiteCase' | 'calibrateEvalJudge'
+  | 'evalAnnotations' | 'sampleEvalAnnotations' | 'labelEvalAnnotation' | 'deleteEvalAnnotation' | 'calibrateEvalAnnotations'
+  | 'evalChangeEvents' | 'triggerEvalChangeEvent'
 >
 
 function mockSuiteRun(input: {
@@ -48,7 +51,51 @@ function mockSuiteRun(input: {
         graderConfigHash: 'd84b019c7a62e410',
       }
     }),
-    trials: [],
+    trials: Array.from({ length: input.totalCases }, (_, idx) => {
+      const ok = idx < input.casesPassed
+      return {
+        caseId: `${input.suiteId}-c${idx + 1}`,
+        repeat: 0,
+        outcome: ok ? 'pass' as const : 'fail' as const,
+        score: ok ? 96 : 58,
+        durationMs: input.avgMs,
+        usage: { inputTokens: Math.round(input.avgTokens * 0.75), outputTokens: Math.round(input.avgTokens * 0.25) },
+        trace: {
+          traceId: `${input.id}-c${idx + 1}-0`,
+          source: input.kind === 'steward' ? 'steward' as const : 'workflow' as const,
+          name: `基准用例 #${idx + 1}`,
+          status: ok ? 'ok' as const : 'error' as const,
+          startedAt: input.startedAt,
+          endedAt: input.startedAt,
+          durationMs: input.avgMs,
+          recipeKey: input.recipeKey,
+          usage: { inputTokens: Math.round(input.avgTokens * 0.75), outputTokens: Math.round(input.avgTokens * 0.25) },
+          spans: [
+            { id: 'sp-1', kind: 'llm' as const, name: 'planner', status: 'ok' as const, startedAt: input.startedAt, endedAt: input.startedAt, durationMs: Math.round(input.avgMs * 0.4) },
+            { id: 'sp-2', kind: 'tool' as const, name: 'verify_tests', status: ok ? 'ok' as const : 'error' as const, startedAt: input.startedAt, endedAt: input.startedAt, durationMs: Math.round(input.avgMs * 0.6), error: ok ? undefined : '断言未通过：缺少边界校验' },
+          ],
+          bottlenecks: ok ? [] : [{ kind: 'assertion_failed', severity: 'warn' as const, summary: 'L1 命令测试未通过' }],
+          input: { title: `基准用例 #${idx + 1}` },
+          output: ok ? '所有测试与验收条件均已通过' : '边界用例校验失败',
+        },
+        grade: {
+          outcome: ok ? 'pass' as const : 'fail' as const,
+          score: ok ? 96 : 58,
+          graderConfigHash: 'd84b019c7a62e410',
+          layers: {
+            deterministic: { total: 1, passed: ok ? 1 : 0, failed: ok ? 0 : 1, insufficient: 0 },
+            trajectory: { total: 1, passed: 1, failed: 0, insufficient: 0 },
+            rubric: { total: 0, passed: 0, failed: 0, insufficient: 0 },
+          },
+          checks: [
+            { id: 'det-1', layer: 'deterministic' as const, kind: 'command', outcome: ok ? 'pass' as const : 'fail' as const, hard: true, score: ok ? 100 : 0, reason: ok ? '命令返回 0' : 'npm test 失败：1 个断言不通过' },
+            { id: 'traj-1', layer: 'trajectory' as const, kind: 'no_bottlenecks', outcome: 'pass' as const, hard: true, score: 100, reason: '无空转或越权' },
+          ],
+          usage: { inputTokens: 0, outputTokens: 0 },
+          durationMs: 120,
+        },
+      }
+    }),
   }
 }
 
@@ -79,9 +126,51 @@ export function createMockEval(seeded: boolean, latestRunOf: (reqId: string) => 
         mockSuiteRun({ id: 'suite-steward-v2', suiteId: 'steward-live', suiteTitle: '管家真实模型基准集', kind: 'steward', targetLabel: 'native/gpt-4.1', recipeKey: 's2e89d11a0c3b712', startedAt: '2026-11-25T14:00:00.000Z', passAt1: 0.96, passPowK: 0.88, score: 94, avgTokens: 4100, avgMs: 6200, casesPassed: 7, totalCases: 8 }),
         mockSuiteRun({ id: 'suite-steward-v1', suiteId: 'steward-live', suiteTitle: '管家真实模型基准集', kind: 'steward', targetLabel: 'native/gpt-4o-mini', recipeKey: 's1a04c92b7e51d20', startedAt: '2026-11-22T11:00:00.000Z', passAt1: 0.83, passPowK: 0.63, score: 81, avgTokens: 3200, avgMs: 4100, casesPassed: 5, totalCases: 8 }),
       ]
-      return { suiteId: 'steward-live', suiteTitle: '管家真实模型基准集', kind: 'steward' as const, caseCount: 8, runCount: stRuns.length, latestRun: stRuns[0], runs: stRuns }
+      return { suiteId: 'steward-live', suiteTitle: '管家真实模型基准集', kind: 'steward' as const, caseCount: 8, runCount: stRuns.length, bindings: [{ kind: 'steward' as const, targetId: '*', mode: 'advise' as const, minPassPowK: 0.85 }], latestRun: stRuns[0], runs: stRuns }
     })(),
   ] : []
+  const suiteCasesMap = new Map<string, EvalSuiteCase[]>(
+    suites.map((s) => [
+      s.suiteId,
+      (s.latestRun?.cases ?? []).map((c) => ({
+        id: c.caseId,
+        title: c.title,
+        difficulty: c.difficulty,
+        tags: c.tags,
+        input: { title: c.title },
+        grader: { deterministic: [{ kind: 'min_length' as const, min: 1 }] },
+      })),
+    ]),
+  )
+  const suiteJobs: EvalSuiteJob[] = []
+  const annotations: EvalAnnotationItem[] = seeded
+    ? [
+        {
+          id: 'ann-demo-1', createdAt: '2026-11-25T10:25:00.000Z', updatedAt: '2026-11-25T10:25:00.000Z', status: 'pending',
+          source: { kind: 'suite_trial', suiteId: 'mini-delivery', runId: 'suite-mini-v4', caseId: 'mini-delivery-c8', trial: 0 },
+          title: '基准用例 #8 (#1)', inputSummary: '{"title":"基准用例 #8"}', outputSummary: '边界用例校验失败',
+          judgeModel: 'evaluator-default', judgeOutcome: 'fail', judgeScore: 58,
+          judgeReasons: ['[deterministic:det-1] fail - npm test 失败：1 个断言不通过'], split: 'holdout',
+        },
+        {
+          id: 'ann-demo-2', createdAt: '2026-11-25T10:26:00.000Z', updatedAt: '2026-11-25T10:30:00.000Z', status: 'labeled',
+          source: { kind: 'suite_trial', suiteId: 'mini-delivery', runId: 'suite-mini-v4', caseId: 'mini-delivery-c1', trial: 0 },
+          title: '基准用例 #1 (#1)', inputSummary: '{"title":"基准用例 #1"}', outputSummary: '所有测试与验收条件均已通过',
+          judgeModel: 'evaluator-default', judgeOutcome: 'pass', judgeScore: 96,
+          judgeReasons: ['[deterministic:det-1] pass - 命令返回 0'], split: 'holdout', humanOutcome: 'pass', labeledBy: 'alice', labeledAt: '2026-11-25T10:30:00.000Z',
+        },
+      ]
+    : []
+  let latestCalibration: EvalCalibrationSnapshot | undefined
+  const changeEvents: EvalChangeEvent[] = seeded
+    ? [
+        {
+          id: 'chg-demo-1', at: '2026-11-26T09:00:00.000Z', actor: 'alice', reason: '补充边界校验说明',
+          targetKind: 'workflow', targetId: 'sdlc', summary: '编辑流水线 sdlc（2 项改动）',
+          matchedSuites: [{ suiteId: 'mini-delivery', suiteTitle: '端到端迷你交付基准集', kind: 'workflow', mode: 'advise', status: 'advised', minPassPowK: 0.85 }],
+        },
+      ]
+    : []
   const defects = createMockDefects(seeded)
   const adj: ScorecardAdjust = { escapes: new Map(), missed: new Map() }
   const bump = (m: Map<string, number>, node?: string) => {
@@ -187,7 +276,79 @@ export function createMockEval(seeded: boolean, latestRunOf: (reqId: string) => 
       c.sample.retiredAt = new Date().toISOString()
       return delay(c, 160)
     },
-    evalSuites: () => delay(suites, 90),
+    evalSuites: () => delay(suites.map((s) => ({ ...s, runs: s.runs.map((r) => ({ ...r, trials: [] })), latestRun: s.latestRun ? { ...s.latestRun, trials: [] } : undefined })), 90),
+    createEvalSuite(body) {
+      const manifest = { id: body.id, title: body.title, kind: body.kind, description: body.description, config: body.config, bindings: body.bindings, updatedAt: new Date().toISOString() }
+      const existing = suites.find((s) => s.suiteId === body.id)
+      if (existing) { existing.suiteTitle = body.title; existing.kind = body.kind; existing.description = body.description; existing.manifest = manifest; existing.bindings = body.bindings ?? existing.bindings }
+      else suites.push({ suiteId: body.id, suiteTitle: body.title, kind: body.kind, description: body.description, caseCount: body.cases?.length ?? 0, runCount: 0, manifest, bindings: body.bindings ?? [], runs: [] })
+      if (body.cases) suiteCasesMap.set(body.id, clone(body.cases))
+      return delay(manifest, 100)
+    },
+    evalSuiteCases(suiteId) {
+      const suite = suites.find((s) => s.suiteId === suiteId)
+      return delay({ suiteId, manifest: suite?.manifest, cases: suiteCasesMap.get(suiteId) ?? [], triggerCases: [] }, 80)
+    },
+    saveEvalSuiteCases(suiteId, nextCases) {
+      suiteCasesMap.set(suiteId, clone(nextCases))
+      const suite = suites.find((s) => s.suiteId === suiteId)
+      if (suite) suite.caseCount = nextCases.length
+      return delay({ suiteId, count: nextCases.length, cases: nextCases }, 100)
+    },
+    updateEvalSuiteBindings(suiteId, bindings: EvalSuiteBinding[]) {
+      const suite = suites.find((s) => s.suiteId === suiteId)
+      if (!suite) return fail(`套件 ${suiteId} 不存在`)
+      suite.bindings = clone(bindings)
+      suite.manifest = { ...(suite.manifest ?? { id: suiteId, title: suite.suiteTitle, kind: suite.kind }), bindings: clone(bindings), updatedAt: new Date().toISOString() }
+      return delay(suite.manifest, 100)
+    },
+    evalSuiteRun(suiteId, runId) {
+      const run = suites.find((s) => s.suiteId === suiteId)?.runs.find((r) => r.id === runId)
+      return run ? delay(run, 80) : fail(`基准评测运行 ${runId} 不存在`)
+    },
+    startEvalSuiteJob(suiteId, body = {}) {
+      const suite = suites.find((s) => s.suiteId === suiteId)
+      if (!suite) return fail(`套件 ${suiteId} 不存在`)
+      const now = new Date().toISOString()
+      const nextRun = mockSuiteRun({
+        id: `suite-${suiteId}-${Date.now().toString(36)}`,
+        suiteId,
+        suiteTitle: suite.suiteTitle,
+        kind: suite.kind,
+        targetLabel: body.targetLabel || 'web-run',
+        recipeKey: 'mockweb01a2b3c4d',
+        startedAt: now,
+        passAt1: 0.95,
+        passPowK: 0.88,
+        score: 94,
+        avgTokens: 14200,
+        avgMs: 28000,
+        casesPassed: Math.max(1, (suiteCasesMap.get(suiteId)?.length || suite.caseCount || 4) - 1),
+        totalCases: Math.max(1, suiteCasesMap.get(suiteId)?.length || suite.caseCount || 4),
+      })
+      suite.runs.unshift(nextRun)
+      suite.latestRun = nextRun
+      suite.runCount = suite.runs.length
+      const job: EvalSuiteJob = {
+        id: `job-${Date.now().toString(36)}`,
+        suiteId,
+        suiteTitle: suite.suiteTitle,
+        kind: suite.kind,
+        status: 'succeeded',
+        startedAt: now,
+        endedAt: now,
+        progress: { completed: nextRun.summary.totalTrials, total: nextRun.summary.totalTrials, message: '评测完成' },
+        runId: nextRun.id,
+        gate: { passed: true, warnings: [] },
+      }
+      suiteJobs.unshift(job)
+      return delay(job, 180)
+    },
+    evalSuiteJobs: (suiteId) => delay(suiteJobs.filter((j) => !suiteId || j.suiteId === suiteId), 80),
+    evalSuiteJob(jobId) {
+      const j = suiteJobs.find((x) => x.id === jobId)
+      return j ? delay(j, 60) : fail(`评测任务 ${jobId} 不存在`)
+    },
     compareEvalSuites({ suiteId, baselineRunId, candidateRunId }) {
       const suite = suites.find((s) => s.suiteId === suiteId)
       const base = suite?.runs.find((r) => r.id === baselineRunId)
@@ -231,6 +392,7 @@ export function createMockEval(seeded: boolean, latestRunOf: (reqId: string) => 
       const existing = suites.find((s) => s.suiteId === suiteId)
       if (existing) existing.caseCount++
       else suites.push({ suiteId, suiteTitle: suiteId, kind: 'workflow', caseCount: 1, runCount: 0, runs: [] })
+      suiteCasesMap.set(suiteId, [...(suiteCasesMap.get(suiteId) ?? []), evalCase])
       return delay({ suiteId, evalCase }, 150)
     },
     calibrateEvalJudge({ samples, judgeModel }): Promise<JudgeCalibrationReport> {
@@ -257,6 +419,55 @@ export function createMockEval(seeded: boolean, latestRunOf: (reqId: string) => 
       if (holdout.falseAcceptRate > 0.1) warnings.push(`误放行率 ${(holdout.falseAcceptRate * 100).toFixed(1)}% 高于门槛 10.0%`)
       if (holdout.cohensKappa < 0.7) warnings.push(`一致性 Kappa=${holdout.cohensKappa.toFixed(2)} 低于门槛 0.70`)
       return delay({ judgeModel, overall, dev, holdout, ready: warnings.length === 0, warnings }, 100)
+    },
+    evalAnnotations(opts = {}) {
+      const items = annotations.filter((x) => (!opts.status || opts.status === 'all' || x.status === opts.status) && (!opts.suiteId || x.source.suiteId === opts.suiteId))
+      return delay({ items, latestCalibration }, 80)
+    },
+    sampleEvalAnnotations(body) {
+      const now = new Date().toISOString()
+      const added: EvalAnnotationItem[] = [{
+        id: `ann-${Date.now().toString(36)}`, createdAt: now, updatedAt: now, status: 'pending',
+        source: { kind: body.manual ? 'manual' : 'suite_trial', suiteId: body.suiteId, runId: body.runId, caseId: body.caseId ?? 'sampled-1', trial: body.repeat ?? 0 },
+        title: body.title ?? `抽样样本 (${body.suiteId ?? 'manual'})`,
+        inputSummary: body.inputSummary, outputSummary: body.outputSummary,
+        judgeOutcome: body.judgeOutcome ?? 'pass', split: body.split ?? 'holdout',
+      }]
+      annotations.unshift(...added)
+      return delay({ added, total: annotations.length }, 100)
+    },
+    labelEvalAnnotation(id, body) {
+      const item = annotations.find((x) => x.id === id)
+      if (!item) return fail(`标注项 ${id} 不存在`)
+      if (body.split) item.split = body.split
+      if (body.humanNote !== undefined) item.humanNote = body.humanNote
+      if (body.humanOutcome) item.humanOutcome = body.humanOutcome
+      item.status = body.status ?? (item.humanOutcome ? 'labeled' : item.status)
+      item.updatedAt = new Date().toISOString()
+      return delay(item, 80)
+    },
+    deleteEvalAnnotation(id) {
+      const idx = annotations.findIndex((x) => x.id === id)
+      if (idx === -1) return fail(`标注项 ${id} 不存在`)
+      annotations.splice(idx, 1)
+      return delay({ removed: true }, 80)
+    },
+    async calibrateEvalAnnotations(body = {}) {
+      const samples = annotations
+        .filter((x) => x.status === 'labeled' && x.humanOutcome && (!body.suiteId || x.source.suiteId === body.suiteId))
+        .map((x) => ({ id: x.id, split: x.split, humanOutcome: x.humanOutcome!, judgeOutcome: x.judgeOutcome, note: x.humanNote }))
+      const report = await this.calibrateEvalJudge({ samples, judgeModel: body.judgeModel })
+      const calibratedAt = new Date().toISOString()
+      latestCalibration = { calibratedAt, sampleCount: samples.length, suiteId: body.suiteId, report }
+      return { report, sampleCount: samples.length, calibratedAt }
+    },
+    evalChangeEvents: () => delay(changeEvents, 80),
+    triggerEvalChangeEvent(eventId, suiteId) {
+      const ev = changeEvents.find((e) => e.id === eventId)
+      if (!ev) return fail(`变更事件 ${eventId} 不存在`)
+      const target = ev.matchedSuites.find((s) => !suiteId || s.suiteId === suiteId)
+      if (target) { target.status = 'passed'; target.gatePassed = true }
+      return delay({ eventId, jobs: [] }, 150)
     },
   }
 }

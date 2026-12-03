@@ -140,7 +140,7 @@ export function createMockSource(): DataSource {
     deleteRequirement: (id, reason) => project().deleteRequirement(id, reason),
   }
 
-  const spaceApi: Pick<DataSource, 'me' | 'spaces' | 'space' | 'team' | 'postTeamMessage' | 'devices' | 'createDeviceLink' | 'revokeDevice' | 'setMembers' | 'addRepo' | 'updateRepo' | 'syncRepo' | 'spaceFile' | 'saveSpaceFile'> & FeishuSource = {
+  const spaceApi: Pick<DataSource, 'me' | 'spaces' | 'space' | 'team' | 'postTeamMessage' | 'devices' | 'createDeviceLink' | 'createSshDevice' | 'reconnectDevice' | 'revokeDevice' | 'setMembers' | 'addRepo' | 'updateRepo' | 'syncRepo' | 'spaceFile' | 'saveSpaceFile'> & FeishuSource = {
     // 与服务端 viewer() 一致：x-takt-user（这里是界面上选的身份），缺省为第一个 owner
     me: () =>
       withSpace((sp) => {
@@ -169,11 +169,29 @@ export function createMockSource(): DataSource {
     devices: () => withSpace((sp) => delay({
       spaceId: sp.detail.id,
       devices: sp.seeded ? [
-        { nodeId: 'mac-mini', harness: 'codex', source: 'link', status: 'online' },
-        { nodeId: 'build-server', harness: 'codex', source: 'env', status: 'offline' },
+        {
+          nodeId: 'mac-mini',
+          displayName: '研发 Mac mini',
+          platform: 'mac' as const,
+          harness: 'auto',
+          source: 'link' as const,
+          status: 'online' as const,
+          tags: ['macos', 'apple-silicon'],
+          maxConcurrency: 2,
+          workspaceModes: ['shared', 'worktree'] as Array<'shared' | 'worktree'>,
+          agents: [
+            { harness: 'claude-code', displayName: 'Claude Code', transport: 'cli' as const, available: true },
+            { harness: 'codex', displayName: 'Codex', transport: 'cli' as const, available: true },
+            { harness: 'pi', displayName: 'Pi', transport: 'cli' as const, available: true },
+            { harness: 'antigravity', displayName: 'Antigravity', transport: 'acp' as const, available: true },
+          ],
+        },
+        { nodeId: 'build-server', displayName: '团队云构建机', platform: 'linux' as const, harness: 'codex', source: 'env' as const, status: 'offline' as const, tags: ['cloud', 'linux'] },
       ] : [],
     })),
     createDeviceLink: () => fail('演示数据是只读的'),
+    createSshDevice: () => fail('演示数据是只读的'),
+    reconnectDevice: () => fail('演示数据是只读的'),
     revokeDevice: () => fail('演示数据是只读的'),
     setMembers: (members, reason) =>
       needReason(reason) ??

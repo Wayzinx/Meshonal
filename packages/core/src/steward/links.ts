@@ -15,5 +15,6 @@ export const stewardLinks = {
   /** 运行成品里的一个网页：服务端跳到预览端口（docs/design/17）。 */
   preview: (space: string, runId: string, path: string) => `/api/s/${e(space)}/runs/${e(runId)}/preview?path=${e(path)}`,
   settings: (space: string, tab: string) => `/s/${e(space)}/settings?tab=${e(tab)}`,
+  devices: (space: string) => `/s/${e(space)}/devices`,
   attention: (space: string) => `/s/${e(space)}/attention`,
 }

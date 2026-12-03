@@ -7,12 +7,16 @@ import type { Handler } from './routes.js'
 import type { M3Callbacks } from './m3-routes.js'
 import { testRuntime } from './runtime-test.js'
 import { auditSpace } from './space.js'
+import { agentInstallJob, listAgentSetup, setupSpecOf, startAgentInstall } from './agent-setup.js'
+import { agentSecretName } from '@meshonal/harness'
 import { createRuntimeModelCatalog } from './runtime-catalog.js'
+import { RuntimeQuotaService, type RuntimeQuotaOptions } from './runtime-quota.js'
 import { providerBrands, type CatalogCallbacks } from './catalog.js'
 
 export interface RuntimeCallbacks {
   bridge?: ProviderBridge
   catalogFetch?: typeof fetch
+  quotaOptions?: RuntimeQuotaOptions
   prepareRuntime?(stores: ProjectStores, config: TaktConfig): Promise<() => void>
 }
 const presets: RuntimeConfig['presets'] = {
@@ -52,6 +56,12 @@ function view(config: TaktConfig): RuntimeConfig {
 
 export function runtimeRoutes(add: (method: string, path: string, handler: Handler) => void, options: RuntimeCallbacks & M3Callbacks & CatalogCallbacks) {
   const catalog = createRuntimeModelCatalog(options)
+  const quota = new RuntimeQuotaService(options.quotaOptions)
+  add('GET', '/api/space/runtime/quota', ({ stores, url }) => quota.get(stores, url.searchParams.get('sync') === '1'))
+  add('POST', '/api/space/runtime/quota/refresh', async ({ stores, request }) => {
+    authorize(request, stores, 'member')
+    return quota.refresh(stores)
+  })
   add('GET', '/api/space/runtime/catalog', ({ stores, url }) => catalog.get(stores, url.searchParams.get('includeTest') === '1'))
   add('POST', '/api/space/runtime/catalog/refresh', async ({ stores, request }) => {
     authorize(request, stores, 'owner')
@@ -96,6 +106,38 @@ export function runtimeRoutes(add: (method: string, path: string, handler: Handl
     const input = await body(request)
     return testRuntime(stores.config, input as unknown as RuntimeTestRequest,
       async () => (await options.resolveRuntime?.(stores))?.harnesses ?? createHarnesses({ config: stores.config, projectDir: stores.projectDir }), options.bridge, options.catalogFetch, stores.projectDir)
+  })
+  // Hub 这台机器上的 agent：状态、一键安装、给某个 agent 填密钥（docs/design/42）
+  const adapters = async (stores: ProjectStores) => (await options.resolveRuntime?.(stores))?.harnesses ?? createHarnesses({ config: stores.config, projectDir: stores.projectDir })
+  add('GET', '/api/space/runtime/agents', async ({ stores }) => listAgentSetup(stores, await adapters(stores)))
+  add('GET', '/api/space/runtime/agents/jobs/:id', ({ params }) => {
+    const job = agentInstallJob(params.id!)
+    if (!job) throw new HttpError(404, '安装任务不存在（Hub 重启后记录会清空）')
+    return job
+  })
+  add('POST', '/api/space/runtime/agents/:harness/install', async ({ stores, request, params }) => {
+    authorize(request, stores, 'owner', '在 Hub 上安装 agent')
+    const reason = text((await body(request, true)).reason, 'reason（安装原因）')
+    if (!setupSpecOf(stores, params.harness!)) throw new HttpError(404, `${params.harness} 没有安装配方`)
+    await auditSpace(stores, actor(request, stores), reason, JSON.stringify({ agent: params.harness, operation: 'install' }))
+    try { return await startAgentInstall(stores, params.harness!) }
+    catch (error) { throw new HttpError(409, (error as Error).message) }
+  })
+  for (const method of ['PUT', 'DELETE']) add(method, '/api/space/runtime/agents/:harness/keys/:env', async ({ stores, request, params }) => {
+    authorize(request, stores, 'owner', '给 agent 配置密钥')
+    const found = setupSpecOf(stores, params.harness!)
+    if (!found?.spec.keys?.some(key => key.env === params.env)) throw new HttpError(404, `${params.harness} 不接受密钥 ${params.env}`)
+    const input = await body(request, true)
+    const reason = text(input.reason, 'reason（修改原因）')
+    const value = method === 'PUT' ? text(input.value, 'value') : null
+    const name = agentSecretName(found.key, params.env!)
+    return systemWrite(stores.projectDir, ['.takt/space-events.jsonl*'], async () => {
+      await auditSpace(stores, actor(request, stores), reason, JSON.stringify({ agent: params.harness, name, operation: method }))
+      const status = await setLocalSecret(name, value)
+      // 填了密钥就该重新探测"自带账号是否就绪"（例如 DeepSeek 的 MISSING_CREDENTIAL）
+      clearHarnessAvailability(stores.projectDir)
+      return status
+    })
   })
   for (const method of ['PUT', 'DELETE']) add(method, '/api/secrets/:name', async ({ stores, request, params }) => {
     authorize(request, stores, 'owner')

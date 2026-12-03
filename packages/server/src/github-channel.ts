@@ -1,12 +1,13 @@
 import { join } from 'node:path'
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { openProject, type ProjectStores } from '@meshonal/core'
+import { openProject, redactSecretLeaks, type ProjectStores } from '@meshonal/core'
 import { ChannelQueue, type ChannelEnvelope } from './feishu-queue.js'
 import { commandFrom, githubEvent, object, type GithubApp, type GithubBinding, type GithubComment } from './github-wire.js'
 import { HttpError, json } from './http.js'
 import type { M3Callbacks } from './m3-routes.js'
 import { storagePath, teamFileLock } from './team-storage.js'
 import { spaceId } from './space.js'
+import { connectionCredential } from './connection-policy.js'
 import { teamRoomService } from './team-room.js'
 import { teamJobs, teamNodes, enqueueTeamJob } from './team-hub.js'
 
@@ -70,27 +71,32 @@ export function githubChannel(root: string, app: GithubApp | undefined, spaces: 
     },
     deliver: (entry, message) => teamFileLock(storagePath(join(root, `send-${entry.event.repoId}-${entry.event.commentId}`)), async () => {
       const binding = bindingFor(entry)
-      if (!binding || !await currentStores(entry)) return
-      const identity = object(await call('/user'))
-      if (identity?.id !== app.botId) throw Object.assign(new Error('GitHub Token 与配置的 bot 数字 ID 不一致'), { retryable: false })
+      const stores = await currentStores(entry)
+      if (!binding || !stores) return
       const { event } = entry
+      const selected = await connectionCredential(stores, { id: 'github', kind: 'github', action: 'comment_issue', role: 'steward', responsibleUser: entry.memberId, resource: `${binding.repo}#${event.issueNumber}` })
+      const authorId = selected?.source === 'personal' ? event.userId : app.botId
+      const send = selected ? githubApi({ ...app, token: selected.credential.token }, fetcher) : call
+      const identity = object(await send('/user'))
+      if (identity?.id !== authorId) throw Object.assign(new Error('GitHub Token 与获准的发帖账户不一致'), { retryable: false })
       const issue = await liveIssue(binding, event)
       if (!issue) return
-      // GitHub 新建评论没有幂等键。遇到网络超时或进程重启，先核对同一 issue 中由本 bot 留下的回执。
+      // GitHub 新建评论没有幂等键。遇到网络超时或进程重启，先核对同一 issue 中由获授权账号留下的回执。
       const marker = `<!-- meshonal:github:${event.repoId}:${event.commentId} -->`
       const since = encodeURIComponent(new Date(Date.parse(event.createdAt) - 1000).toISOString())
       for (let page = 1; ; page++) {
         const comments = await call(`${issue.comments}?per_page=100&page=${page}&since=${since}`)
         if (!Array.isArray(comments)) throw new Error('GitHub 评论列表无效')
-        if (comments.some(row => object(row?.user)?.id === app.botId && typeof row?.body === 'string' && row.body.endsWith(marker))) return
+        if (comments.some(row => object(row?.user)?.id === authorId && typeof row?.body === 'string' && row.body.endsWith(marker))) return
         if (comments.length < 100) break
       }
       const fresh = await liveIssue(binding, event)
       if (!fresh || !await currentStores(entry)) return
-      const reply = binding.privateReplies && fresh.private && typeof message.content.text === 'string'
-        ? message.content.text.slice(0, 12_000).split('\n').map(line => '    ' + line).join('\n')
+      const safeText = typeof message.content.text === 'string' ? redactSecretLeaks(message.content.text).text : ''
+      const reply = binding.privateReplies && fresh.private && safeText
+        ? safeText.slice(0, 12_000).split('\n').map(line => '    ' + line).join('\n')
         : '空间管家已处理这条消息，已在项目空间记录回复。'
-      await call(fresh.comments, `${reply}\n\n${marker}`)
+      await send(fresh.comments, `${reply}\n\n${marker}`)
     }),
   })
   return {

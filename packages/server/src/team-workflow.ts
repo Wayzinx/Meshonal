@@ -6,6 +6,10 @@ interface TeamWorkerOptions {
   prompt: string
   harness: string
   nodeId?: string
+  platform?: 'mac' | 'linux'
+  tags?: string[]
+  model?: string
+  workspace?: 'shared' | 'worktree'
   timeoutMs?: number
   pollMs?: number
 }
@@ -24,7 +28,12 @@ function outcome(ctx: NodeContext, ref: JobRef, job?: Job, reason?: string): Nod
   return {
     status,
     message: status === 'failed' ? `${message}\n请人工核查远端工作目录；此运行不会重新派发。` : message,
-    data: { jobId: ref.id, nodeId: ref.nodeId, harness: ref.harness, status: job?.status, result: job?.result, ...(reason ? { reason } : {}) },
+    data: {
+      jobId: ref.id, nodeId: ref.nodeId, harness: ref.harness, status: job?.status, result: job?.result,
+      ...(job?.changedFiles ? { changedFiles: job.changedFiles } : {}),
+      ...(job?.gitDiff ? { gitDiff: job.gitDiff } : {}),
+      ...(reason ? { reason } : {}),
+    },
   }
 }
 
@@ -32,8 +41,15 @@ async function selectNode(stores: ProjectStores, options: TeamWorkerOptions, job
   const load = new Map<string, number>()
   for (const job of jobs) if (active(job)) load.set(job.nodeId, (load.get(job.nodeId) ?? 0) + 1)
   const nodes = (await teamNodes(stores)).filter(node => node.online && node.harness === options.harness
-    && (options.nodeId === undefined || node.id === options.nodeId))
-  return nodes.sort((left, right) => (load.get(left.id) ?? 0) - (load.get(right.id) ?? 0) || left.id.localeCompare(right.id))[0]
+    && (options.nodeId === undefined || node.id === options.nodeId)
+    && (!options.platform || node.platform === options.platform)
+    && (!options.tags?.length || options.tags.every(tag => node.tags?.includes(tag)))
+    && (options.workspace !== 'worktree' || !node.workspaceModes?.length || node.workspaceModes.includes('worktree')))
+  return nodes.sort((left, right) => {
+    const leftRatio = (load.get(left.id) ?? 0) / (left.maxConcurrency ?? 1)
+    const rightRatio = (load.get(right.id) ?? 0) / (right.maxConcurrency ?? 1)
+    return leftRatio - rightRatio || (load.get(left.id) ?? 0) - (load.get(right.id) ?? 0) || left.id.localeCompare(right.id)
+  })[0]
 }
 
 async function findJob(stores: ProjectStores, ref: JobRef): Promise<Job> {
@@ -113,7 +129,11 @@ export async function runTeamWorker(ctx: NodeContext, options: TeamWorkerOptions
   const ref = { id, nodeId: node.id, harness }
   const actorId = run.origin?.by.type === 'human' ? run.origin.by.id : `workflow:${run.workflowId}`
   try {
-    const enqueued = await enqueueTeamJob(stores, { ...ref, prompt, actorId })
+    const enqueued = await enqueueTeamJob(stores, {
+      ...ref, prompt, actorId,
+      ...(options.model ? { model: options.model } : {}),
+      ...(options.workspace ? { workspace: options.workspace } : {}),
+    })
     if (enqueued.id !== id) throw new Error('Hub 返回了不同的作业 ID')
   } catch (error) {
     ctx.signal?.throwIfAborted()

@@ -864,6 +864,32 @@ it('半开失败类别变化时更新指纹/类别并从 1 计连续次数，保
   expect(lead.calls()).toBe(4)
 })
 
+it('额度失败带恢复时间时首错即熔断到恢复时间，到点半开探测成功后续跑', async () => {
+  const { stores, requirementId } = await setup()
+  const time = clock()
+  const resetAt = time.now() + 2 * 3_600_000
+  const lead = stub((call) => {
+    if (call === 1) throw new LeadTurnError('Lead 回合失败：额度用完或被限流', '额度用完或被限流', resetAt)
+    return { results: [{ action: 'dispatch_task', ok: true, message: '已派发' }] }
+  })
+  const driver = driverFor(stores, lead.lead, time)
+  await driver.tick()
+  const record = (await readGoalDrive(stores, requirementId))!
+  expect(record.circuit).toMatchObject({ kind: '额度用完或被限流', count: 1, probes: 0, retryAt: new Date(resetAt + 60_000).toISOString() })
+  expect(record.nextWakeAt).toBe(new Date(resetAt + 60_000).toISOString())
+  expect(record.reason).toMatch(/^额度用完或被限流，预计 .*恢复（.*）；到点自动续跑/)
+
+  time.advance(3_600_000)
+  driver.wake(requirementId)
+  await driver.tick()
+  expect(lead.calls()).toBe(1)
+
+  time.advance(3_600_000 + 60_001)
+  await driver.tick()
+  expect(lead.calls()).toBe(2)
+  expect((await readGoalDrive(stores, requirementId))!.circuit).toBeUndefined()
+})
+
 it('租约取得前其他进程延长熔断，拿租约重读后仍不调用 Lead', async () => {
   const { stores, requirementId } = await setup()
   const time = clock()

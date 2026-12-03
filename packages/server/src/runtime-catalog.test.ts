@@ -57,7 +57,7 @@ it('未完成项在 3 秒内返回 preset + 正在获取，后台完成后可读
   const releases: Array<() => void> = []
   const fetcher = vi.fn<typeof fetch>(() => new Promise(resolve => { releases.push(() => resolve(new Response(JSON.stringify({ data: [{ id: 'gpt-5.2' }] })))) }))
   const f = await fixture({ catalogFetch: fetcher, getHarnesses: () => new Promise(() => {}) })
-  f.harnesses.codex!.listModels = () => new Promise(resolve => { releases.push(() => resolve([])) })
+  f.harnesses.codex!.listModels = () => new Promise(resolve => { releases.push(() => resolve([{ id: 'gpt-5.2', label: 'GPT-5.2', origin: 'harness' }])) })
   vi.useFakeTimers()
   const pending = f.request('/api/space/runtime/catalog')
   await vi.waitFor(() => expect(fetcher).toHaveBeenCalledTimes(2))

@@ -1,39 +1,62 @@
-import { readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { qualityHandler } from './quality-routes.js'
+import { validateWebSuiteCases } from './eval-suite-policy.js'
 import {
   appendSuiteCaseJsonl,
   buildExecutionTrace,
+  calibrateFromAnnotations,
   compareSuiteRuns,
+  deleteAnnotation,
+  enqueueAnnotationsFromSuiteRun,
+  enqueueManualAnnotation,
   evaluateJudgeCalibration,
   fromWorkflowTrace,
   getEvalOutput,
   getEvalRun,
+  labelAnnotation,
+  listChangeEvents,
   listDefects,
   listEvalCases,
   listEvalRuns,
   listSuiteRuns,
+  loadAnnotations,
+  loadLatestCalibration,
   loadRunGraph,
+  loadSkillTriggersJsonl,
   loadSuiteCasesJsonl,
+  loadSuiteManifest,
   loadSuiteRun,
   parseEvalTarget,
   readQualityDefect,
+  saveSuiteCasesJsonl,
+  saveSuiteManifest,
   scorecards,
   traceToSuiteCase,
+  updateChangeEventSuite,
   type EngineDeps,
   type EvalCaseDifficulty,
-  type EvalSuiteRun,
+  type EvalSuiteBinding,
+  type EvalSuiteCase,
+  type EvalSuiteKind,
+  type EvalSuiteManifest,
   type JudgeCalibrationSample,
   type JudgeCalibrationThresholds,
   type ProjectStores,
   type ScorecardOptions,
 } from '@meshonal/core'
 import { commandExecutor, type M3Callbacks } from './m3-routes.js'
-import { body, HttpError, safeId, text } from './http.js'
+import { actor, body, HttpError, safeId, text } from './http.js'
 import type { Handler } from './routes.js'
-
-const suitesRoot = (stores: ProjectStores) => join(stores.taktDir, 'evals', 'suites')
-const compactSuiteRun = (run: EvalSuiteRun) => ({ ...run, trials: [] })
+import {
+  actorLabel,
+  compactSuiteRun,
+  ensureSuiteManifest,
+  getSuiteJob,
+  listEvalSuiteOverviews,
+  listSuiteJobs,
+  startEvalSuiteJob,
+  suitesRoot,
+} from './eval-suite-runner.js'
 
 export type EvalRuntimeResolver = (stores: ProjectStores) => EngineDeps | Promise<EngineDeps>
 export function registerEvalRoutes(register: (method: string, path: string, handler: Handler) => void, resolveRuntime: EvalRuntimeResolver, options: M3Callbacks = {}): void {
@@ -62,31 +85,103 @@ export function registerEvalRoutes(register: (method: string, path: string, hand
   add('GET', '/api/eval/runs/:id/output', ({ stores, params, url }) => getEvalOutput(stores, params.id!, text(url.searchParams.get('case'), 'case'), text(url.searchParams.get('variant'), 'variant')))
   add('POST', '/api/eval/runs', write('eval.run'))
 
-  // ---- 统一基准套件、Trace 回流与评委校准（docs/design/34） ----
-  add('GET', '/api/eval/suites', async ({ stores }) => {
-    const root = suitesRoot(stores)
-    let dirs: Array<{ name: string; isDirectory(): boolean }> = []
-    try { dirs = await readdir(root, { withFileTypes: true }) } catch { dirs = [] }
-    const suites = await Promise.all(
-      dirs.filter((d) => d.isDirectory()).sort((a, b) => a.name.localeCompare(b.name)).map(async (d) => {
-        const dir = join(root, d.name)
-        const [runs, cases] = await Promise.all([
-          listSuiteRuns(dir),
-          loadSuiteCasesJsonl(join(dir, 'cases.jsonl')).catch(() => []),
-        ])
-        const latest = runs[0]
-        return {
-          suiteId: d.name,
-          suiteTitle: latest?.suiteTitle ?? d.name,
-          kind: latest?.kind ?? 'workflow',
-          caseCount: Math.max(cases.length, latest?.summary.totalCases ?? 0),
-          runCount: runs.length,
-          latestRun: latest ? compactSuiteRun(latest) : undefined,
-          runs: runs.slice(0, 20).map(compactSuiteRun),
-        }
-      }),
-    )
-    return suites
+  // ---- 统一基准套件、Web 一键运行、Dataset CRUD、人工标注队列与变更回归联动（docs/design/34 P0–P3） ----
+  add('GET', '/api/eval/suites', ({ stores }) => listEvalSuiteOverviews(stores))
+  add('POST', '/api/eval/suites', async ({ stores, request }) => {
+    const input = await body(request)
+    const id = safeId(text(input.id, 'id'))
+    const title = text(input.title, 'title')
+    const kind = (typeof input.kind === 'string' && ['steward', 'lead', 'skill', 'node', 'workflow'].includes(input.kind) ? input.kind : 'workflow') as EvalSuiteKind
+    const dir = join(suitesRoot(stores), id)
+    const existing = await loadSuiteManifest(dir)
+    const cases = Array.isArray(input.cases) ? validateWebSuiteCases(input.cases) : undefined
+    const manifest = await saveSuiteManifest(dir, {
+      id,
+      title,
+      kind,
+      description: typeof input.description === 'string' ? input.description : existing?.description,
+      config: input.config && typeof input.config === 'object' ? (input.config as EvalSuiteManifest['config']) : existing?.config,
+      bindings: Array.isArray(input.bindings) ? (input.bindings as EvalSuiteBinding[]) : existing?.bindings,
+    })
+    if (cases) await saveSuiteCasesJsonl(join(dir, 'cases.jsonl'), cases)
+    return manifest
+  })
+  add('GET', '/api/eval/suites/jobs', ({ stores, url }) => listSuiteJobs(stores, url.searchParams.get('suiteId') ?? undefined))
+  add('GET', '/api/eval/suites/jobs/:jobId', async ({ stores, params }) => {
+    const job = await getSuiteJob(stores, safeId(params.jobId!))
+    if (!job) throw new HttpError(404, `评测任务不存在：${params.jobId}`)
+    return job
+  })
+  add('GET', '/api/eval/suites/:suiteId/cases', async ({ stores, params }) => {
+    const suiteId = safeId(params.suiteId!)
+    const dir = join(suitesRoot(stores), suiteId)
+    const [manifest, suiteCases] = await Promise.all([
+      loadSuiteManifest(dir),
+      loadSuiteCasesJsonl(join(dir, 'cases.jsonl')).catch(() => []),
+    ])
+    const skillName = manifest?.config?.skillName ?? (suiteId.startsWith('skill-') ? suiteId.slice('skill-'.length) : undefined)
+    let triggerCases: unknown[] = []
+    let fallbackCases: EvalSuiteCase[] = []
+    if (skillName) {
+      const skillEvalDir = join(stores.paths.skills, safeId(skillName), 'evals')
+      ;[triggerCases, fallbackCases] = await Promise.all([
+        loadSkillTriggersJsonl(join(skillEvalDir, 'triggers.jsonl')).catch(() => []),
+        suiteCases.length ? Promise.resolve([]) : loadSuiteCasesJsonl(join(skillEvalDir, 'cases.jsonl')).catch(() => []),
+      ])
+    }
+    return {
+      suiteId,
+      manifest,
+      cases: suiteCases.length ? suiteCases : fallbackCases,
+      triggerCases,
+    }
+  })
+  add('PUT', '/api/eval/suites/:suiteId/cases', async ({ stores, params, request }) => {
+    const suiteId = safeId(params.suiteId!)
+    const input = await body(request)
+    if (!Array.isArray(input.cases)) throw new HttpError(400, 'cases 必须是数组')
+    const dir = join(suitesRoot(stores), suiteId)
+    await saveSuiteCasesJsonl(join(dir, 'cases.jsonl'), validateWebSuiteCases(input.cases))
+    return { suiteId, count: input.cases.length, cases: input.cases }
+  })
+  add('PUT', '/api/eval/suites/:suiteId/bindings', async ({ stores, params, request }) => {
+    const suiteId = safeId(params.suiteId!)
+    const input = await body(request)
+    if (!Array.isArray(input.bindings)) throw new HttpError(400, 'bindings 必须是数组')
+    const dir = join(suitesRoot(stores), suiteId)
+    const existing = await loadSuiteManifest(dir)
+    const kind: EvalSuiteKind = existing?.kind ?? (suiteId.startsWith('skill-') ? 'skill' : suiteId.startsWith('steward') ? 'steward' : suiteId.startsWith('node-') ? 'node' : 'workflow')
+    return saveSuiteManifest(dir, {
+      id: suiteId,
+      title: existing?.title ?? suiteId,
+      kind,
+      description: existing?.description,
+      config: existing?.config,
+      bindings: input.bindings as EvalSuiteBinding[],
+    })
+  })
+  add('POST', '/api/eval/suites/:suiteId/run', async ({ stores, params, request }) => {
+    const suiteId = safeId(params.suiteId!)
+    const input = await body(request, true)
+    const repeats = input.repeats === undefined ? undefined : Number(input.repeats)
+    if (repeats !== undefined && (!Number.isSafeInteger(repeats) || repeats < 1 || repeats > 10)) {
+      throw new HttpError(400, 'repeats 必须是 1–10 的整数')
+    }
+    const by = actor(request, stores)
+    return startEvalSuiteJob(stores, resolveRuntime, suiteId, {
+      targetLabel: typeof input.targetLabel === 'string' && input.targetLabel.trim() ? input.targetLabel.trim() : undefined,
+      repeats,
+      concurrency: typeof input.concurrency === 'number' && input.concurrency >= 1 ? Math.min(4, Math.trunc(input.concurrency)) : undefined,
+      mode: input.mode === 'version_compare' ? 'version_compare' : input.mode === 'with_vs_without' ? 'with_vs_without' : undefined,
+      skillName: typeof input.skillName === 'string' && input.skillName.trim() ? input.skillName.trim() : undefined,
+      workflowId: typeof input.workflowId === 'string' && input.workflowId.trim() ? input.workflowId.trim() : undefined,
+      role: typeof input.role === 'string' && input.role.trim() ? input.role.trim() : undefined,
+      targetId: typeof input.targetId === 'string' && input.targetId.trim() ? input.targetId.trim() : undefined,
+      offline: typeof input.offline === 'boolean' ? input.offline : undefined,
+      baselineRunId: typeof input.baselineRunId === 'string' && input.baselineRunId.trim() ? safeId(input.baselineRunId.trim()) : undefined,
+      autoEnqueueAnnotations: input.autoEnqueueAnnotations === true,
+      triggeredBy: actorLabel(by),
+    })
   })
   add('GET', '/api/eval/suites/:suiteId/runs', async ({ stores, params }) => {
     const dir = join(suitesRoot(stores), safeId(params.suiteId!))
@@ -137,7 +232,13 @@ export function registerEvalRoutes(register: (method: string, path: string, hand
       difficulty,
       tags,
       note: typeof input.note === 'string' ? input.note : undefined,
-      input: { requirementId: state.requirementId, workflowId: state.workflowId, runId },
+      input: { requirementId: state.requirementId, workflowId: state.workflowId, runId, title },
+    })
+    await ensureSuiteManifest(stores, suiteId, {
+      title: suiteId === 'workflow-regressions' ? 'Workflow 线上回归集' : suiteId,
+      kind: 'workflow',
+      config: { workflowId: state.workflowId },
+      bindings: [{ kind: 'workflow', targetId: state.workflowId, mode: 'advise' }],
     })
     const file = join(suitesRoot(stores), suiteId, 'cases.jsonl')
     await appendSuiteCaseJsonl(file, evalCase)
@@ -151,6 +252,105 @@ export function registerEvalRoutes(register: (method: string, path: string, hand
       graderConfigHash: typeof input.graderConfigHash === 'string' ? input.graderConfigHash : undefined,
       thresholds: (input.thresholds && typeof input.thresholds === 'object' ? input.thresholds : undefined) as JudgeCalibrationThresholds | undefined,
     })
+  })
+
+  // ---- 人工标注队列（Annotation Queue）与真实 Meta-Eval 校准 ----
+  add('GET', '/api/eval/annotations', async ({ stores, url }) => {
+    const status = url.searchParams.get('status')
+    const suiteId = url.searchParams.get('suiteId')
+    const [all, latestCalibration] = await Promise.all([
+      loadAnnotations(stores.taktDir),
+      loadLatestCalibration(stores.taktDir),
+    ])
+    const items = all.filter(
+      (item) => (!status || status === 'all' || item.status === status) && (!suiteId || item.source.suiteId === suiteId),
+    )
+    return { items, latestCalibration: (suiteId ?? undefined) === latestCalibration?.suiteId ? latestCalibration : undefined }
+  })
+  add('POST', '/api/eval/annotations/sample', async ({ stores, request }) => {
+    const input = await body(request)
+    if (input.manual === true) {
+      const title = text(input.title, 'title')
+      const judgeOutcome = (typeof input.judgeOutcome === 'string' && ['pass', 'fail', 'insufficient'].includes(input.judgeOutcome) ? input.judgeOutcome : 'pass') as 'pass' | 'fail' | 'insufficient'
+      const split = input.split === 'dev' ? 'dev' : 'holdout'
+      const item = await enqueueManualAnnotation(stores.taktDir, {
+        source: { kind: 'manual', suiteId: typeof input.suiteId === 'string' ? safeId(input.suiteId) : undefined },
+        title,
+        inputSummary: typeof input.inputSummary === 'string' ? input.inputSummary : undefined,
+        outputSummary: typeof input.outputSummary === 'string' ? input.outputSummary : undefined,
+        judgeOutcome,
+        split,
+        humanOutcome: input.humanOutcome === 'pass' || input.humanOutcome === 'fail' ? input.humanOutcome : undefined,
+        humanNote: typeof input.humanNote === 'string' ? input.humanNote : undefined,
+      })
+      return { added: [item], total: (await loadAnnotations(stores.taktDir)).length }
+    }
+    const suiteId = safeId(text(input.suiteId, 'suiteId'))
+    const runsDir = join(suitesRoot(stores), suiteId, 'runs')
+    const runId = typeof input.runId === 'string' && input.runId.trim()
+      ? safeId(input.runId.trim())
+      : (await listSuiteRuns(join(suitesRoot(stores), suiteId)))[0]?.id
+    if (!runId) throw new HttpError(404, `套件 ${suiteId} 还没有可抽样的运行记录`)
+    let run
+    try { run = await loadSuiteRun(join(runsDir, `${runId}.json`)) }
+    catch { throw new HttpError(404, `基准评测运行不存在：${runId}`) }
+    return enqueueAnnotationsFromSuiteRun(stores.taktDir, run, {
+      limit: typeof input.limit === 'number' && input.limit >= 1 ? Math.min(50, Math.trunc(input.limit)) : 10,
+      split: input.split === 'dev' || input.split === 'holdout' ? input.split : undefined,
+      caseId: typeof input.caseId === 'string' ? input.caseId : undefined,
+      repeat: typeof input.repeat === 'number' ? input.repeat : undefined,
+    })
+  })
+  add('PATCH', '/api/eval/annotations/:id', async ({ stores, params, request }) => {
+    const input = await body(request)
+    const by = actor(request, stores)
+    return labelAnnotation(stores.taktDir, safeId(params.id!), {
+      humanOutcome: input.humanOutcome === 'pass' || input.humanOutcome === 'fail' ? input.humanOutcome : undefined,
+      split: input.split === 'dev' || input.split === 'holdout' ? input.split : undefined,
+      humanNote: typeof input.humanNote === 'string' ? input.humanNote : undefined,
+      status: input.status === 'labeled' || input.status === 'skipped' || input.status === 'pending' ? input.status : undefined,
+      labeledBy: actorLabel(by),
+    })
+  })
+  add('DELETE', '/api/eval/annotations/:id', async ({ stores, params }) => {
+    const removed = await deleteAnnotation(stores.taktDir, safeId(params.id!))
+    if (!removed) throw new HttpError(404, `标注项不存在：${params.id}`)
+    return { removed: true }
+  })
+  add('POST', '/api/eval/annotations/calibrate', async ({ stores, request }) => {
+    const input = await body(request, true)
+    return calibrateFromAnnotations(stores.taktDir, {
+      suiteId: typeof input.suiteId === 'string' && input.suiteId.trim() ? safeId(input.suiteId.trim()) : undefined,
+      judgeModel: typeof input.judgeModel === 'string' && input.judgeModel.trim() ? input.judgeModel.trim() : undefined,
+      graderConfigHash: typeof input.graderConfigHash === 'string' ? input.graderConfigHash : undefined,
+      thresholds: (input.thresholds && typeof input.thresholds === 'object' ? input.thresholds : undefined) as JudgeCalibrationThresholds | undefined,
+    })
+  })
+
+  // ---- 变更回归联动事件流 ----
+  add('GET', '/api/eval/change-events', ({ stores }) => listChangeEvents(stores.taktDir))
+  add('POST', '/api/eval/change-events/:eventId/run', async ({ stores, params, request }) => {
+    const eventId = safeId(params.eventId!)
+    const input = await body(request, true)
+    const events = await listChangeEvents(stores.taktDir)
+    const event = events.find((e) => e.id === eventId)
+    if (!event) throw new HttpError(404, `变更事件不存在：${eventId}`)
+    const requestedSuite = typeof input.suiteId === 'string' && input.suiteId.trim() ? safeId(input.suiteId.trim()) : undefined
+    const targets = requestedSuite ? event.matchedSuites.filter((s) => s.suiteId === requestedSuite) : event.matchedSuites
+    if (!targets.length) throw new HttpError(404, '未找到对应的绑定套件')
+    const by = actor(request, stores)
+    const jobs = []
+    for (const target of targets) {
+      const job = await startEvalSuiteJob(stores, resolveRuntime, target.suiteId, {
+        targetLabel: `chg:${event.targetKind}/${event.targetId}`,
+        triggeredBy: actorLabel(by),
+        changeEventId: event.id,
+        policy: { minPassPowK: target.minPassPowK, maxRegressionCases: target.maxRegressionCases },
+      })
+      await updateChangeEventSuite(stores.taktDir, event.id, target.suiteId, { jobId: job.id, status: 'running' })
+      jobs.push(job)
+    }
+    return { eventId: event.id, jobs }
   })
 
   add('GET', '/api/requirements/:id/defects', async ({ stores, params }) => Promise.all((await listDefects(stores, safeId(params.id!))).map(async defect => ({ ...await readQualityDefect(stores, params.id!, defect.id), ...(defect.attributing ? { attributing: true } : {}) }))))

@@ -1,5 +1,6 @@
 import { execFile, spawn } from 'node:child_process'
 import { promisify } from 'node:util'
+import { evaluateShellCommand } from '@meshonal/core'
 import { linuxBashArgs } from './linux-bash.js'
 import { access, lstat, readdir } from 'node:fs/promises'
 import { constants } from 'node:fs'
@@ -77,6 +78,8 @@ function profile(paths: ToolPaths): string {
 }
 
 export async function runBash(command: string, paths: ToolPaths): Promise<string> {
+  const verdict = evaluateShellCommand(command, { cwd: paths.root, context: 'headless' })
+  if (!verdict.allowed) throw new Error(`命令守卫已拒绝执行（${verdict.rule ?? 'blocked'}）：${verdict.reason ?? command}`)
   if (!await sandboxAvailable()) throw new Error('bash requires macOS sandbox-exec or usable Linux bwrap; unsupported host, command was not executed')
   await inspectTree(paths)
   const linux = process.platform === 'linux'

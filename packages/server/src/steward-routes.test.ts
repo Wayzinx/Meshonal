@@ -15,7 +15,8 @@ async function fixture(onLeadMention?: StewardRouteDeps['onLeadMention']) {
   const root = await mkdtemp(join(tmpdir(), 'takt-steward-http-')); cleanup.push(() => rm(root, { recursive: true, force: true }))
   const stores = await initProject(root, { name: '商店' })
   const router = createRouter<Handler>(), registered: string[] = [], connections = new Set<() => void>()
-  const registration = registerStewardRoutes((method, path, handler) => { registered.push(`${method} ${path}`); router.add(method, path, handler) }, { projectDir: root, connections, onLeadMention })
+  const registry = new Map([[root.split('/').at(-1)!, stores]])
+  const registration = registerStewardRoutes((method, path, handler) => { registered.push(`${method} ${path}`); router.add(method, path, handler) }, { projectDir: root, registry, connections, onLeadMention })
   const server = createServer((request, response) => {
     const url = new URL(request.url!, 'http://localhost')
     try {
@@ -28,7 +29,7 @@ async function fixture(onLeadMention?: StewardRouteDeps['onLeadMention']) {
   cleanup.push(async () => { await registration.close(); await new Promise<void>((resolve, reject) => { server.close((error) => error ? reject(error) : resolve()); server.closeAllConnections() }) })
   const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`
   const request = (path: string, user = 'alice', method = 'GET', value?: unknown) => fetch(`${base}/api/steward${path}`, { method, headers: { 'x-takt-user': user, ...(method === 'GET' ? {} : { 'content-type': 'application/json' }) }, ...(value === undefined ? {} : { body: JSON.stringify(value) }) })
-  return { root, stores, registered, registration, base, request, connections }
+  return { root, stores, registered, registration, base, request, connections, registry }
 }
 it('实现协议中的管家路由与重发，用户会话/提案/偏好/反馈隔离', async () => {
   const f = await fixture(); expect(f.registered).toContain('POST /api/steward/delegations/:messageId/resend')
@@ -50,6 +51,19 @@ it('实现协议中的管家路由与重发，用户会话/提案/偏好/反馈�
   await f.request('/profile', 'alice', 'PUT', { content: 'alice only' })
   expect(await (await f.request('/profile', 'bob')).json()).toEqual({ content: '' })
   const agent = f.registration.agents.get('alice')!
+  const target = (await agent.deps.spaces())[0]!.id
+  const exportPath = `/messages/${reply.id}/export-case`
+  expect((await f.request(exportPath, 'alice', 'POST', {})).status).toBe(400)
+  expect((await f.request(exportPath, 'alice', 'POST', { spaceId: 'missing-space' })).status).toBe(404)
+  const other = await initProject(join(f.root, 'other-tenant'))
+  await writeFile(join(other.projectDir, 'takt.config.json'), JSON.stringify({ ...other.config, members: [{ id: 'bob', name: 'Bob', role: 'owner' }] }))
+  f.registry.set('other-tenant', other)
+  expect((await f.request(exportPath, 'alice', 'POST', { spaceId: 'other-tenant' })).status).toBe(403)
+  const members = (role: string) => writeFile(join(f.root, 'takt.config.json'), JSON.stringify({ ...f.stores.config, members: [{ id: 'alice', name: 'Alice', role }] }))
+  await members('viewer')
+  expect((await f.request(exportPath, 'alice', 'POST', { spaceId: target })).status).toBe(403)
+  await members('member')
+  expect((await f.request(exportPath, 'alice', 'POST', { spaceId: target })).status).toBe(200)
   const p = await agent.proposals.create(created.thread.id, '记忆', '测试', [{ kind: 'file', path: 'profile.md', content: 'approved memory' }])
   expect((await f.request(`/proposals/${p.id}/approve`, 'bob', 'POST', { hash: p.hash })).status).toBe(404)
   expect(await (await f.request('/proposals', 'bob')).json()).toEqual([])

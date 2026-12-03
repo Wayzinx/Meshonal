@@ -68,6 +68,8 @@ export interface Requirement {
   description?: string
   /** 截止时间：管家据此判断 deadline 风险。 */
   dueAt?: Timestamp
+  /** 关联的空间目标 id（docs/design/41 §3.3 目标谱系）。 */
+  objectiveId?: string
   /** 归档时间：status 为 archived 时有值；恢复时清空并按运行记录重新推导状态。 */
   archivedAt?: Timestamp
   createdAt: Timestamp
@@ -141,6 +143,29 @@ export interface ArtifactRecord {
   versions: ArtifactVersion[]
 }
 
+/** 评审问题与人工批注共用的精确定位锚点（docs/design/37 §3.1）。 */
+export interface TextAnchor {
+  scope: 'artifact' | 'diff' | 'preview'
+  path: string
+  version?: number
+  repo?: string
+  baseCommit?: string
+  headCommit?: string
+  runId?: RunId
+  nodeId?: NodeId
+  side?: 'old' | 'new'
+  startLine?: number
+  endLine?: number
+  quote?: string
+  prefix?: string
+  suffix?: string
+  selector?: string
+  elementSummary?: { tag: string; text?: string; styles?: Record<string, string>; viewport?: { w: number; h: number } }
+  screenshotRef?: ArtifactRef
+}
+
+export type AnchorStatus = 'valid' | 'relocated' | 'outdated' | 'unanchored'
+
 export interface ArtifactComment {
   id: string
   path: string
@@ -149,6 +174,13 @@ export interface ArtifactComment {
   body: string
   createdAt: Timestamp
   resolved?: boolean
+  /** 批注语义（docs/design/37 §3.2）。 */
+  kind?: 'comment' | 'redline' | 'replace' | 'question'
+  anchor?: TextAnchor
+  replacement?: string
+  severity?: ReviewIssue['severity']
+  batchId?: string
+  anchorStatus?: AnchorStatus
 }
 
 // ============================================================ Workflow 定义（代码即流程）
@@ -191,6 +223,31 @@ export interface OutputSpec {
   finalize?: boolean | string
 }
 
+/** 单台远端设备上报的一个已安装 Agent 能力（docs/design/35）。 */
+export interface DeviceAgentCapability {
+  harness: string
+  displayName?: string
+  transport?: 'cli' | 'acp' | 'custom'
+  available: boolean
+  reason?: string
+  version?: string
+  models?: string[]
+}
+
+/** Harness 远端执行定位与亲和性约束（docs/design/35）。 */
+export interface RemoteTarget {
+  /** local = 仅 Hub 本机；remote = 仅远端设备池；any = 优先本地，缺失时回退远端。 */
+  locality?: 'local' | 'remote' | 'any'
+  /** 指定某台已注册设备（nodeId）。 */
+  nodeId?: string
+  /** 限定设备操作系统。 */
+  platform?: 'mac' | 'linux'
+  /** 设备必须全部具备的标签（如 ['macos', 'xcode'] / ['gpu']）。 */
+  tags?: string[]
+  /** 远端工作区模式：shared = 共享绑定目录；worktree = 作业级独立 git worktree。 */
+  workspace?: 'shared' | 'worktree'
+}
+
 /** 选哪个 harness 和模型；fallback 按顺序尝试。 */
 export interface HarnessSelector {
   harness: string
@@ -199,6 +256,8 @@ export interface HarnessSelector {
   /** 把模型指到另一家 LLM API（TaktConfig.providers 的 id）；harness 必须声明 customProvider。 */
   provider?: string
   effort?: Effort
+  /** 可选：将调用路由到远端设备池（docs/design/35）。 */
+  target?: RemoteTarget
   fallback?: HarnessSelector[]
 }
 
@@ -476,6 +535,8 @@ export interface ReviewNodeDef extends BaseNodeDef {
   references?: string[]
   /** 评审通过后自动把目标产物当前版本标为最终版；true 使用各自 kind，或传自定义槽位名。 */
   finalizeOnApprove?: boolean | string
+  /** 聚合品位审批（docs/design/39 §3.4）：内部收敛 technical 问题，仅把 taste 决策聚合成单张审批卡。 */
+  consolidatedSignoff?: boolean
 }
 
 export type ReviewVerdict = 'approve' | 'request_changes' | 'reject'
@@ -484,6 +545,11 @@ export interface ReviewIssue {
   id: string
   severity: 'blocker' | 'major' | 'minor' | 'nit'
   location?: string
+  /** 精确定位锚点（docs/design/37 §3.1）。 */
+  anchor?: TextAnchor
+  anchorStatus?: AnchorStatus
+  /** 技术细节由模型自决，品位/范围决策汇总交人拍板（docs/design/39 §3.4）。 */
+  decisionType?: 'technical' | 'taste'
   /** 短标题；问题延续用它和 location、category 算 groupKey。 */
   title?: string
   /** correctness / testability / security / performance / readability …… */
@@ -869,6 +935,10 @@ export interface EventPayloads {
    */
   'harness.tool_call': { tool: string; input: string; output?: string; ok?: boolean; phase?: 'start' | 'end'; callId?: string; durationMs?: number }
   'harness.usage': Usage
+  /** 订阅配额低余量预警路由：按配置跳过低余量自带订阅候选并切往 fallback。 */
+  'harness.quota_routed': { from: string; to: string; windowId: string; remainingPct: number; thresholdPct: number }
+  /** 需求 Lead 备忘压缩与无损交接记录。 */
+  'lead.handover': { previousBytes: number; nextBytes: number; messageCount: number }
   'context.assembled': ContextSnapshot
   'context.compacted': CompactionRecord
   /** queryId 之后的字段为 docs/design/23 新增：召回评测与线上监控用。 */
@@ -928,6 +998,26 @@ export interface EventPayloads {
   'output.invalid': { attempt: number; errors: string[]; excerpt?: string }
   /** 追问修正后通过校验：attempts 为追问次数。 */
   'output.repaired': { attempts: number }
+  // —— 37–41 新增审计事件 ——
+  'artifact.commented': { commentId: string; path: string; version: number; kind?: ArtifactComment['kind']; batchId?: string }
+  'annotation.submitted': { batchId: string; targetKind: 'review' | 'human' | 'lead' | 'record'; count: number; targetId?: string }
+  'bridge.masked': { count: number; kinds: string[]; action: 'mask' | 'warn' | 'block'; providerId: string }
+  'bridge.failover': { groupId: string; from: string; to: string; status: number; reason: string }
+  'bridge.loop_aborted': { providerId: string; model: string; repeatedChars: number }
+  'receipt.published': { pr: string; head: string; tree?: string; patchId?: string; verified: boolean }
+  'receipt.voided': { pr: string; head: string; reason: string }
+  'egress.blocked': { sink: string; host: string; reason: string }
+  'terminal.attached': { paneId: string; deviceId?: string; mode: 'read' | 'write' }
+  'terminal.prompt_answered': { paneId: string; choice: string }
+  'session.taken_over': { harness: string; sessionId: string; cwd: string; requirementId?: RequirementId }
+  'handoff.completed': { fromHarness: string; toHarness: string; worktree?: string; summaryBytes: number }
+  'claim.unverified': { jobId: string; claims: string[]; missingEvidence: string[] }
+  'connection.called': { connectionId: string; action: string; responsibleUser: string; onBehalfOf?: string; ok: boolean }
+  'connection.rule_saved': { ruleId: string; connectionId: string; action: string; memberId: string; role: string }
+  'budget.reserved': { policyId: string; reservationId: string; estimatedUsd?: number; estimatedTokens?: number }
+  'budget.policy_exhausted': { policyId: string; scopeKind: 'space' | 'role' | 'requirement'; period: 'monthly' | 'lifetime' }
+  'stall.verified': { requirementId: RequirementId; fingerprint: string; verdict: 'needs_human' | 'recoverable'; summary: string }
+  'space.imported': { packVersion: string; workflows: number; agents: number; skills: number; dryRun: boolean }
   log: { level: 'info' | 'warn' | 'error'; message: string }
 }
 
@@ -1206,7 +1296,7 @@ export interface ChatResponse {
   usage?: Usage
 }
 
-/** harness 与 LLM API 怎么接上（docs/design/31 §2）：builtin 用 harness 自带的登录与模型；direct 协议对上直连；bridge 经进程内协议桥转换。 */
+/** harness 与 LLM API 怎么接上（docs/design/31 §2、38 §3.2）：builtin 用 harness 自带；direct 直连；bridge 经进程内协议桥（含路由组与脱敏）。 */
 export type PairingMode = 'builtin' | 'direct' | 'bridge'
 
 export interface Pairing {
@@ -1215,11 +1305,27 @@ export interface Pairing {
   protocol?: ProviderProtocol
   /** bridge 时 provider 那一侧的协议。 */
   upstream?: ProviderProtocol
+  /** 命中的路由组 ID（docs/design/38 §3.2）。 */
+  groupId?: string
+  /** 是否开启双向隐私脱敏。 */
+  privacyMasked?: boolean
+}
+
+export interface ProviderBridgeOpenOptions {
+  model?: string
+  effort?: Effort
+  signal?: AbortSignal
+  /** Prompt-Cache 粘性亲和键（docs/design/38 §3.2）。 */
+  affinityKey?: string
+  privacy?: BridgePrivacyConfig
+  group?: { id: string; config: ProviderGroupConfig; providers: Record<string, ProviderConfig> }
+  middlewares?: string[]
+  onAudit?: (event: { kind: 'masked' | 'failover' | 'loop_aborted'; detail: Record<string, unknown> }) => void
 }
 
 /**
- * 进程内协议桥（docs/design/31 §3）：harness 说的协议与 provider 提供的对不上时，在 127.0.0.1 上开一条只认一次性令牌的路由，
- * 上下行流式双向转换。上游密钥由桥按 provider 的 apiKeyEnv 自己读，不进 harness 进程。
+ * 进程内协议桥（docs/design/31 §3、38）：harness 说的协议与 provider 提供的对不上、或启用了路由组/隐私脱敏/中间件时，
+ * 在 127.0.0.1 上开一条只认一次性令牌的路由，上下行流式双向转换。上游密钥由桥自己读，不进 harness 进程。
  */
 export interface ProviderBridge {
   /** 能否把 harness 说的 accept 协议转成 provider 提供的 upstream 协议。 */
@@ -1228,7 +1334,7 @@ export interface ProviderBridge {
    * 为一次调用开路由。target 是 provider 提供 upstream 协议的那个入口（protocol / baseURL 已按入口选好）。
    * effort 是这次调用明确选的推理强度：桥按上游协议写进请求（harness 自己发的强度在转换时丢掉，不确定上游认不认）。
    */
-  open(target: { id: string } & ProviderConfig, accept: ProviderProtocol, opts?: { model?: string; effort?: Effort; signal?: AbortSignal }): Promise<BridgeRoute>
+  open(target: { id: string } & ProviderConfig, accept: ProviderProtocol, opts?: ProviderBridgeOpenOptions): Promise<BridgeRoute>
   /** 关掉所有路由与监听（进程退出、测试收尾）。 */
   close(): Promise<void>
 }
@@ -1492,6 +1598,12 @@ export interface RepoBinding {
   bootstrap?: string
   /** 从仓库主检出软链进 worktree 的目录（如 node_modules），避免每个 worktree 重装。 */
   share?: string[]
+  /** 并发 worktree 端口段分配（docs/design/40 §3.5）。 */
+  portRange?: { start: number; count: number }
+  /** worktree 回收前执行的清理脚本（docs/design/40 §3.5）。 */
+  teardown?: string
+  /** worktree 续聊保留小时数，到期由自动清理回收。 */
+  worktreeRetentionHours?: number
 }
 
 export interface SkillRecord {
@@ -1603,7 +1715,13 @@ export interface LeadActionResult {
 // ============================================================ 项目配置
 
 export interface TaktConfig {
-  project: { name: string; description?: string; color?: string }
+  project: {
+    name: string
+    description?: string
+    color?: string
+    /** 空间级目标（docs/design/41 §3.3 目标谱系）。 */
+    objectives?: Array<{ id: string; title: string; summary?: string }>
+  }
   /** 项目空间：id 用于多空间 serve 的路由。 */
   space?: { id: string }
   members?: SpaceMember[]
@@ -1611,15 +1729,26 @@ export interface TaktConfig {
   repos?: RepoBinding[]
   /** 目录约定；不写时新空间用顶层 agents/ workflows/ skills/ knowledge/ requirements/，旧项目沿用 .takt/ 下的目录。 */
   paths?: { agents?: string; workflows?: string; skills?: string; knowledge?: string; requirements?: string; evals?: string }
-  sandbox?: { provider: 'local' | 'bwrap' | 'docker' | (string & {}); image?: string; network?: SandboxSpec['network'] }
+  sandbox?: {
+    provider: 'local' | 'bwrap' | 'docker' | (string & {})
+    image?: string
+    network?: SandboxSpec['network']
+    /** 可选常驻 PTY 加速底座（docs/design/40 §3.1）：auto 探测 herdr 可用则启用，未装无感回退纯 Node。 */
+    runtimeEngine?: 'auto' | 'direct' | 'herdr'
+    herdrSocketPath?: string
+  }
   /** 需求群的 Lead Agent。maxHops：任务派任务的跳数上限（默认 10）；receiptTimeoutMinutes：派出的任务多久没人接手标为过期（默认 30）。 */
   lead?: { harness?: HarnessSelector; progressUpdates?: boolean; maxHops?: number; receiptTimeoutMinutes?: number }
   /** 等人的默认时限（节点可覆盖，docs/design/26 §3）。 */
   human?: HumanTimebox
   /** 回放评测（docs/design/21 §6）：每个样本每个变体重复次数（默认 3）、发布门槛。 */
   eval?: { repeats?: number; gate?: EvalGate }
-  /** 路由器：用哪个模型判档；没有合适流程时的兜底流程。 */
-  route?: { harness?: HarnessSelector; defaultWorkflow?: string }
+  /** 路由器：用哪个模型判档；没有合适流程时的兜底流程；可选订阅配额预警与跳过阈值。 */
+  route?: {
+    harness?: HarnessSelector
+    defaultWorkflow?: string
+    quotaGuard?: { warnPct?: number; fallbackBelowPct?: number }
+  }
   /** 默认预算（workflow 与启动参数可覆盖）。 */
   budget?: RunBudget
   /**
@@ -1641,8 +1770,12 @@ export interface TaktConfig {
   knowledgeBindings?: KnowledgeBinding[]
   /** 知识库默认值：嵌入模型（models 里 kind 为 embedding 的别名）、检索参数。 */
   knowledgeDefaults?: { embeddingModel?: string; retrieval?: Partial<KnowledgeRetrieval> }
-  /** 管家在本空间的默认 harness（用户偏好可覆盖）。 */
-  steward?: { harness?: HarnessSelector }
+  /** 管家在本空间的默认 harness、无损换班阈值与夜间记忆整理配置。 */
+  steward?: {
+    harness?: HarnessSelector
+    handover?: { rotatePct?: number; upFrontBudgetBytes?: number }
+    dream?: { enabled?: boolean; schedule?: string; hygiene?: boolean }
+  }
   /** 上下文预算（token），超过即在账本里标红并触发策略。 */
   contextBudgetTokens?: number
   /** 插件：npm 包名或相对路径。 */
@@ -1659,6 +1792,24 @@ export interface TaktConfig {
   automations?: AutomationConfig[]
   /** 通知渠道：飞书 / Lark 机器人、Slack、通用 Webhook。地址与签名密钥只写环境变量名。 */
   channels?: ChannelConfig[]
+  /** 声明式 CLI Git 平台（GitLab / Gitea / 无公网 GitHub / 内网自研代码平台）。 */
+  gitForges?: GitForgeConfig[]
+  /** 合规多上游 API 路由组（docs/design/38 §3.2）。 */
+  providerGroups?: Record<string, ProviderGroupConfig>
+  /** 协议桥隐私脱敏与中间件配置（docs/design/38 §3.1/3.3）。 */
+  bridge?: BridgeConfig
+  /** 无联网模型的统一只读 MCP 搜索/抓取补齐（docs/design/38 §3.4）。 */
+  webTools?: WebToolsConfig
+  /** 事前命令守卫、作弊改动扫描与外发账本策略（docs/design/36、39）。 */
+  guard?: GuardConfig
+  /** 外部连接与 MCP 工具网关三级治理（docs/design/41 §3.2）。 */
+  connections?: ExternalConnectionConfig[]
+  /** 跨运行多层预算策略（docs/design/41 §3.5）。 */
+  budgetPolicies?: ScopedBudgetPolicy[]
+  /** 统一 Trigger Inbox 分流策略（docs/design/41 §3.4）。 */
+  inbox?: { defaultPolicy?: 'respond' | 'candidate' | 'ignore'; sourcePolicies?: Record<string, 'respond' | 'candidate' | 'ignore'>; spillThresholdChars?: number }
+  /** 外部受控 MCP 控制面开关（docs/design/41 §3.6）。 */
+  mcpGateway?: { enabled?: boolean; maxTokenDays?: number }
 }
 
 // ============================================================ 自动化与通知渠道（docs/design/30 §4）
@@ -1681,6 +1832,8 @@ export type AutomationAction =
   | { kind: 'digest'; sinceHours?: number }
   /** 只发消息。text 可用 {{requirement.title}} {{run.id}} {{run.status}} {{node.id}} {{link}} 占位。 */
   | { kind: 'notify'; text: string }
+  /** 夜间记忆整理与低风险环境盘点（无新活动自动跳过，只盘点不自动删用户文件）。 */
+  | { kind: 'dream'; target?: 'space' | 'personal'; hygiene?: boolean; maxBudgetBytes?: number }
 
 export interface AutomationConfig {
   id: string
@@ -1700,6 +1853,49 @@ export interface ChannelConfig {
   urlEnv: string
   /** 飞书机器人的签名校验密钥（可选）。 */
   secretEnv?: string
+}
+
+/** 声明式 CLI Git 平台接入配置：纯 argv 模板，严禁 shell 拼接。 */
+export interface GitForgeConfig {
+  id: string
+  name: string
+  termPr?: 'PR' | 'MR'
+  enabled: boolean
+  /** notify：仅通知进空间；advise：只读调研出建议；agent：允许按成员映射执行 /workflow 与 /vibe。 */
+  mode: 'notify' | 'advise' | 'agent'
+  botLogin: string
+  pollIntervalSec?: number
+  timeoutSec?: number
+  maxConcurrency?: number
+  authErrorPatterns?: string[]
+  /** 传给 CLI 的环境变量：值写成 $ENV_NAME 时从环境或本机密钥库读取。 */
+  env?: Record<string, string>
+  probe?: { cmd: string[]; okPath?: string; userPath?: string }
+  poll: {
+    cmd: string[]
+    itemsPath?: string
+    fields: {
+      id: string
+      number: string
+      kind?: string
+      authorId: string
+      authorLogin?: string
+      body: string
+      createdAt: string
+      url?: string
+    }
+  }
+  comment?: {
+    cmd: string[]
+    stdinBody?: boolean
+  }
+  bindings: Array<{
+    repo: string
+    privateReplies?: boolean
+    members: Record<string, string>
+  }>
+  /** Commit-Bound PR 交付证据回执配置（docs/design/39 §3.2）。 */
+  prReceipt?: { enabled?: boolean; publicUrl?: string }
 }
 
 // ============================================================ 评测与归因（docs/design/20）
@@ -2124,6 +2320,8 @@ export interface QualityLogEntry {
 export interface RewindPoint {
   repos?: Array<{ repo: string; path: string; head: string }>
   artifacts?: ArtifactRef[]
+  /** Hidden Git Refs 快照（docs/design/40 §3.4），不污染业务分支 commit 历史。 */
+  hiddenRefs?: Array<{ repo: string; preRef: string; postRef?: string }>
   at: Timestamp
 }
 
@@ -2280,4 +2478,197 @@ export interface KnowledgeEvalRun {
     verdict: 'better' | 'worse' | 'same' | 'inconclusive'
   }
   error?: string
+}
+
+// ============================================================ 37–41 新增领域契约
+
+/** AI 章节化 Diff 导读（docs/design/37 §3.3）。 */
+export interface GuidedReviewChapter {
+  id: string
+  order: number
+  tier: 'core' | 'effects' | 'glue'
+  title: string
+  summary: string
+  hunks: Array<{ path: string; startLine: number; endLine: number; note?: string }>
+}
+
+export interface GuidedReviewGuide {
+  patchSha256: string
+  generatedAt: Timestamp
+  model: string
+  overview: string
+  chapters: GuidedReviewChapter[]
+  uncoveredFiles: string[]
+}
+
+/** 合规多上游 API 路由组（docs/design/38 §3.2）。 */
+export interface ProviderGroupMember {
+  provider: string
+  model?: string
+  apiKeyEnv?: string
+  weight?: number
+  backupOnly?: boolean
+}
+
+export interface ProviderGroupConfig {
+  strategy: 'order' | 'least_used' | 'latency' | 'weighted'
+  members: ProviderGroupMember[]
+  cacheStickySec?: number
+  intraRequestFailover?: { enabled: boolean; maxSwitches?: number; retryOnStatus?: number[] }
+}
+
+/** 协议桥双向隐私脱敏与中间件配置（docs/design/38 §3.1/3.3）。 */
+export type PrivacyAction = 'mask' | 'warn' | 'block'
+
+export interface PrivacyCustomPattern {
+  id: string
+  label: string
+  pattern: string
+  action?: PrivacyAction
+}
+
+export interface BridgePrivacyConfig {
+  enabled: boolean
+  defaultAction?: PrivacyAction
+  categoryActions?: Record<string, PrivacyAction>
+  customPatterns?: PrivacyCustomPattern[]
+  neverMask?: string[]
+}
+
+export interface BridgeConfig {
+  privacy?: BridgePrivacyConfig
+  middlewares?: {
+    thinkTags?: boolean
+    reasoningLoopGuard?: boolean | { minChunkChars?: number; repeatThreshold?: number; minTotalChars?: number }
+    paramOverride?: Record<string, unknown>
+    modelMap?: Record<string, string>
+  }
+}
+
+export interface WebToolsConfig {
+  enabled?: boolean
+  providers: Array<{
+    kind: 'tavily' | 'brave' | 'exa' | 'jina' | 'searxng'
+    apiKeyEnv?: string
+    baseURL?: string
+    enabled?: boolean
+  }>
+}
+
+/** 事前命令守卫、作弊改动扫描与外发账本策略（docs/design/36、39）。 */
+export interface GuardConfig {
+  commands?: {
+    mode: 'off' | 'observe' | 'enforce'
+    interactiveMode?: 'ask' | 'block'
+    deny?: string[]
+  }
+  gateEdit?: { mode: 'off' | 'observe' | 'enforce' }
+  egress?: { enabled?: boolean; failClosedSinks?: string[] }
+}
+
+/** Commit-Bound PR 交付证据回执（docs/design/39 §3.2）。 */
+export interface DeliveryReceipt {
+  schema: 'meshonal.delivery-receipt.v1'
+  head: string
+  tree?: string
+  patchId?: string
+  requirementId: RequirementId
+  runId: RunId
+  generatedAt: Timestamp
+  checks: {
+    acTotal: number
+    acVerified: number
+    testsPassed: number
+    reviewPasses: number
+    crossModelVerified?: { primary: string; verifier: string }
+    gateEditsClean: boolean
+  }
+  voided?: { reason: string; at: Timestamp }
+}
+
+/** Skill 实证消融状态（docs/design/39 §3.3）。 */
+export type SkillEvidenceLabel = 'helps' | 'no_diff' | 'hurts' | 'safety' | 'untested'
+
+export interface SkillEvidenceStatus {
+  skill: string
+  status: SkillEvidenceLabel
+  updatedAt: Timestamp
+  evalRunId?: string
+  passDelta?: number
+  costDeltaRatio?: number
+  samples?: number
+  note?: string
+}
+
+/** 外部连接与 MCP 工具网关三级治理（docs/design/41 §3.2）。 */
+export type GatewayActionPolicy = 'allow' | 'ask' | 'deny'
+
+export interface ExternalConnectionConfig {
+  id: string
+  kind: 'github' | 'gitlab' | 'feishu' | 'jira' | 'linear' | 'mcp' | (string & {})
+  title?: string
+  baseURL?: string
+  authMode: 'personal_required' | 'personal_preferred' | 'shared_service'
+  sharedSecretEnv?: string
+  allowedRoles: string[]
+  actionPolicies: Record<string, GatewayActionPolicy>
+}
+
+export interface ActionPolicyRule {
+  id: string
+  spaceId: string
+  memberId: string
+  role: string
+  connectionId: string
+  action: string
+  resourceGlob?: string
+  decision: 'allow' | 'deny'
+  createdAt: Timestamp
+  expiresAt?: Timestamp
+  revokedAt?: Timestamp
+}
+
+/** 跨运行多层预算策略（docs/design/41 §3.5）。 */
+export interface ScopedBudgetPolicy {
+  id: string
+  scope: { kind: 'space' } | { kind: 'role'; role: string } | { kind: 'requirement'; requirementId: RequirementId }
+  period: 'monthly' | 'lifetime'
+  maxTokens?: number
+  maxCostUsd?: number
+  warnAtRatio?: number
+  hardStop?: boolean
+}
+
+/** 统一 Trigger Inbox 与订阅（docs/design/41 §3.4）。 */
+export interface TriggerItem {
+  id: string
+  source: string
+  threadKey?: string
+  idempotencyKey?: string
+  from?: string
+  policy: 'respond' | 'candidate' | 'ignore'
+  preview: string
+  spillId?: string
+  totalChars: number
+  routedTo?: string
+  receivedAt: Timestamp
+}
+
+export interface ThreadSubscription {
+  threadKey: string
+  targetKind: 'lead' | 'worker'
+  targetId: string
+  requirementId?: RequirementId
+  createdAt: Timestamp
+}
+
+/** 空间配置移植包清单（docs/design/41 §3.6）。 */
+export interface SpaceExportManifest {
+  schema: 'meshonal.space-pack.v1'
+  exportedAt: Timestamp
+  sourceSpaceId: string
+  sourceSpaceName: string
+  files: Array<{ path: string; sha256: string; bytes: number; kind: 'workflow' | 'agent' | 'skill' | 'knowledge' | 'config' }>
+  redactedSecrets: string[]
+  pausedOnImport: string[]
 }

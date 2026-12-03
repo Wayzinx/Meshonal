@@ -6,6 +6,7 @@ import { StatCard, StatStrip } from '../../components/stat-card'
 import { CountUp, EmptyState, ErrorState, Menu, ReasonDialog, Segmented, Skeleton, toast, useFlashRows, useStagger } from '../../components/ui'
 import { StewardEditNote } from './ask-steward'
 import { DownGroup, HarnessListHead, HarnessRow } from './harness-list'
+import { AgentSetupActions, InstallProgress, useAgentSetup } from './agent-setup'
 import { harnessMeta, isTestOnly } from '../../lib/harness-meta'
 import { CustomHarnessDrawer, OverrideDrawer } from './runtime/harness-edit'
 import { ModelsCard } from './runtime/models'
@@ -192,6 +193,7 @@ export function RuntimeTab() {
   const [custom, setCustom] = useState<{ open: boolean; editing?: string }>({ open: false })
   const [removing, setRemoving] = useState<HarnessInfo>()
   const [downOpen, setDownOpen] = useState(false)
+  const setup = useAgentSetup(() => hq.reload())
 
   // 测试替身不进列表；真有角色指到它时才露出来，免得配置看不见
   const hs = hq.data?.filter((h) => !isTestOnly(h) || h.roles.length > 0)
@@ -206,13 +208,35 @@ export function RuntimeTab() {
   const hidden = shown.filter((h) => h.override?.disabled)
   const row = (h: HarnessInfo, i: number) => {
     const sx = st(i)
+    const agent = setup.byHarness.get(h.id)
+    const job = agent?.job
+    const state = job?.status === 'running' ? 'installing' : agent?.state
+    // 没装、装着、没登录时，安装 / 登录按钮就是状态本身；已就绪的只在操作里留个钥匙
+    const setupActions = agent && setup.view && access.ok && !h.override?.disabled ? (
+      <AgentSetupActions
+        info={agent}
+        machine={`本机（${setup.view.machine.name}）`}
+        onInstall={(reason) => setup.install(h.id, reason)}
+        onChanged={() => { void setup.reload(); hq.reload() }}
+      />
+    ) : undefined
+    const inStatus = state === 'missing' || state === 'installing' || state === 'needs_login' || state === 'auth_unknown'
     return (
       <HarnessRow
         key={h.id}
         h={h}
-        below={results[h.id] && <div className={['hx-below', sx.className, flash(h.id)].filter(Boolean).join(' ')}><TestOutcome r={results[h.id]!} /></div>}
+        setup={state}
+        status={inStatus ? setupActions : undefined}
+        below={(results[h.id] || job) && (
+          <div className={['hx-below', sx.className, flash(h.id)].filter(Boolean).join(' ')}>
+            {job && <InstallProgress job={job} />}
+            {results[h.id] && <TestOutcome r={results[h.id]!} />}
+          </div>
+        )}
         actions={
           access.ok && (
+            <>
+            {!inStatus && setupActions}
             <HarnessActions
               h={h}
               rt={rt}
@@ -221,6 +245,7 @@ export function RuntimeTab() {
               onEdit={() => setCustom({ open: true, editing: h.id })}
               onRemove={() => setRemoving(h)}
             />
+            </>
           )
         }
       />

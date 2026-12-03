@@ -2,7 +2,7 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import { createClaudeCodeHarness } from './claude-code.js'
 import { createCodexHarness, createTraeHarness } from './codex.js'
 import { execFile } from 'node:child_process'
-import { parseCodexModels, parseTraeModels } from './model-list.js'
+import { parseAcpSessionModels, parseCodexModels, parseTraeModels } from './model-list.js'
 
 vi.mock('node:child_process', async original => ({ ...await original<typeof import('node:child_process')>(), execFile: vi.fn() }))
 type Callback = (error: Error | null, stdout: string, stderr: string) => void
@@ -64,6 +64,30 @@ it('TRAE 逐行公开模型样本保留原 ID，拒绝无法可靠解析的文�
   expect(execFile).toHaveBeenCalledWith('traecli', ['models'], expect.anything(), expect.any(Function))
   expect(() => parseTraeModels('Please sign in')).toThrow('格式')
   expect(() => parseTraeModels('')).toThrow('格式')
+})
+
+it('TRAE 没登录：debug models 给空数组、models 不输出，报"多半还没登录"而不是返回空列表', async () => {
+  vi.mocked(execFile).mockImplementation(((...args: unknown[]) => {
+    const callback = args.findLast((arg): arg is Callback => typeof arg === 'function')
+    callback?.(null, (args[1] as string[])[0] === 'debug' ? '{"models":[]}' : '', '')
+    return {} as ReturnType<typeof execFile>
+  }) as unknown as typeof execFile)
+  await expect(createTraeHarness().listModels!()).rejects.toThrow('多半还没登录')
+})
+
+it('ACP 会话：读 model 下拉（分组摊平）和思考档；只有老式 models 字段时退回它', () => {
+  // 2026-12-03 本机 agy acp（Antigravity ACP Server 1.5.22）session/new 的片段
+  const session = { sessionId: 's1', configOptions: [
+    { id: 'model', category: 'model', type: 'select', currentValue: 'gemini-4-neon', options: [
+      { value: 'gemini-4-neon', name: 'Gemini 4 Neon' }, { group: 'Anthropic', options: [{ value: 'claude-opus-5-5', name: 'Claude Opus 5.5' }] }] },
+    { id: 'thought_level', category: 'thought_level', type: 'select', currentValue: 'high', options: ['low', 'medium', 'high', 'xhigh', 'turbo'].map(value => ({ value, name: value })) },
+    { id: 'mode', category: 'mode', type: 'select', currentValue: 'default', options: [{ value: 'default', name: 'Default' }] }],
+  models: { availableModels: [{ modelId: 'gemini-4-neon-high', name: 'Gemini 4 Neon (High)' }] } }
+  const reasoning = { reasoning: true, efforts: ['low', 'medium', 'high', 'xhigh'], defaultEffort: 'high', origin: 'harness' }
+  expect(parseAcpSessionModels(session)).toEqual([
+    { id: 'gemini-4-neon', label: 'Gemini 4 Neon', ...reasoning }, { id: 'claude-opus-5-5', label: 'Claude Opus 5.5', ...reasoning }])
+  expect(parseAcpSessionModels({ models: session.models })).toEqual([{ id: 'gemini-4-neon-high', label: 'Gemini 4 Neon (High)', origin: 'harness' }])
+  expect(parseAcpSessionModels({ sessionId: 's2' })).toEqual([])
 })
 
 it.each([true, false])('Claude 固定别名，按 help 是否存在 effort=%s 决定推理档', async enabled => {

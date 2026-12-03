@@ -2,35 +2,242 @@ import { randomUUID } from 'node:crypto'
 import { dirname, join } from 'node:path'
 import { constants } from 'node:fs'
 import { mkdir, open } from 'node:fs/promises'
-import type { ProjectStores } from '@meshonal/core'
+import type { AgentQuota, DeviceAgentCapability, Effort, HarnessEvent, ProjectStores, Usage } from '@meshonal/core'
 import { HttpError, safeId } from './http.js'
+import type { LinkBundleMeta } from './link-bundle.js'
 import { checkTeamPath, missingFile, storagePath, teamFileLock, writeTeamJson } from './team-storage.js'
 
 export const TEAM_LEASE_MS = 30_000
 export const TEAM_RESULT_BYTES = 16 * 1024
+export const TEAM_FINAL_TEXT_BYTES = 256 * 1024
+export const TEAM_DIFF_BYTES = 256 * 1024
+export const TEAM_ARTIFACTS_BYTES = 512 * 1024
+export const TEAM_INPUTS_BYTES = 256 * 1024
 const LOST = 'Worker 租约过期；未自动重试，请检查工作目录后再派发。'
 const RETIRED = 'Worker 登记已撤销或更换；未自动重试，请检查工作目录后再派发。'
 
-interface NewJob { id: string; nodeId: string; harness: string; prompt: string; actorId: string }
-type Outcome = { status: 'succeeded' | 'failed'; result: string }
-interface TeamJob {
+export interface TeamJobFile { path: string; content: string }
+
+export interface NewTeamJob {
   id: string
   nodeId: string
   harness: string
-  status: 'queued' | 'running' | Outcome['status']
-  result?: string
+  prompt: string
+  actorId: string
+  model?: string
+  effort?: Effort
+  sessionId?: string
+  systemAppend?: string
+  readOnly?: boolean
+  workspace?: 'shared' | 'worktree'
+  inputs?: TeamJobFile[]
+  expectedOutputs?: string[]
+  baseCommit?: string
+  timeoutMs?: number
 }
+
+export interface TeamJobOutcome {
+  status: 'succeeded' | 'failed'
+  result: string
+  finalText?: string
+  sessionId?: string
+  usage?: Usage
+  structured?: unknown
+  artifacts?: TeamJobFile[]
+  gitDiff?: string
+  changedFiles?: string[]
+}
+
+export interface TeamJobView {
+  id: string
+  nodeId: string
+  harness: string
+  status: 'queued' | 'running' | TeamJobOutcome['status']
+  result?: string
+  model?: string
+  workspace?: 'shared' | 'worktree'
+  finalText?: string
+  sessionId?: string
+  usage?: Usage
+  structured?: unknown
+  artifacts?: TeamJobFile[]
+  gitDiff?: string
+  changedFiles?: string[]
+  eventsCount?: number
+}
+
+export interface TeamNodeView {
+  id: string
+  harness: string
+  online: boolean
+  platform?: 'mac' | 'linux'
+  tags?: string[]
+  transport?: 'cli' | 'acp' | 'custom'
+  models?: string[]
+  maxConcurrency?: number
+  activeCount?: number
+  workspaceModes?: Array<'shared' | 'worktree'>
+}
+
+export interface LinkUpdateDirective {
+  buildId: string
+  sha256: string
+  bytes: number
+}
+
+export interface PollMetadata {
+  agents?: DeviceAgentCapability[]
+  tags?: string[]
+  platform?: 'mac' | 'linux'
+  maxConcurrency?: number
+  workspaceModes?: Array<'shared' | 'worktree'>
+  activeJobIds?: string[]
+  linkVersion?: string
+  canSelfUpdate?: boolean
+  managedService?: boolean
+  quota?: AgentQuota[]
+}
+
+interface PendingUpdate {
+  buildId: string
+  requestedAt: string
+  requestedBy: string
+}
+
 interface Claim { id: string; session: string; expiresAt: number }
 interface AdmissionIdentity { harness: string; generation?: string }
-interface Job extends TeamJob, NewJob { claim?: Claim; generation?: string }
-interface Worker extends WorkerIdentity { seenAt: number; poll: number; jobId?: string }
+interface Job extends TeamJobView, NewTeamJob { claim?: Claim; generation?: string }
+interface Worker extends WorkerIdentity {
+  seenAt: number
+  poll: number
+  jobId?: string
+  activeJobIds?: string[]
+  agents?: DeviceAgentCapability[]
+  tags?: string[]
+  platform?: 'mac' | 'linux'
+  maxConcurrency?: number
+  workspaceModes?: Array<'shared' | 'worktree'>
+  linkVersion?: string
+  canSelfUpdate?: boolean
+  managedService?: boolean
+  quota?: AgentQuota[]
+  pendingUpdate?: PendingUpdate
+  updateState?: 'idle' | 'pending' | 'failed'
+  updateError?: string
+}
 interface State { version: 1; nodes: Worker[]; jobs: Job[] }
-interface WorkerIdentity extends AdmissionIdentity { id: string; session: string }
-interface Assignment { id: string; claimId: string; prompt: string }
+export interface WorkerIdentity extends AdmissionIdentity { id: string; session: string }
+interface Assignment {
+  id: string
+  claimId: string
+  prompt: string
+  harness?: string
+  model?: string
+  effort?: Effort
+  sessionId?: string
+  systemAppend?: string
+  readOnly?: boolean
+  workspace?: 'shared' | 'worktree'
+  inputs?: TeamJobFile[]
+  expectedOutputs?: string[]
+  baseCommit?: string
+  timeoutMs?: number
+}
+
+const eventSubscribers = new Map<string, Set<(event: HarnessEvent) => void>>()
+const settledSubscribers = new Map<string, Set<(job: TeamJobView) => void>>()
+const subKey = (file: string, jobId: string) => `${file}\0${jobId}`
+
+export function subscribeTeamJobEvents(stores: ProjectStores, jobId: string, listener: (event: HarnessEvent) => void): () => void {
+  const key = subKey(workFile(stores), jobId)
+  let set = eventSubscribers.get(key)
+  if (!set) { set = new Set(); eventSubscribers.set(key, set) }
+  set.add(listener)
+  return () => {
+    set?.delete(listener)
+    if (set?.size === 0) eventSubscribers.delete(key)
+  }
+}
+
+export function subscribeTeamJobSettled(stores: ProjectStores, jobId: string, listener: (job: TeamJobView) => void): () => void {
+  const key = subKey(workFile(stores), jobId)
+  let set = settledSubscribers.get(key)
+  if (!set) { set = new Set(); settledSubscribers.set(key, set) }
+  set.add(listener)
+  return () => {
+    set?.delete(listener)
+    if (set?.size === 0) settledSubscribers.delete(key)
+  }
+}
+
+function notifySettled(file: string, job: TeamJobView): void {
+  const set = settledSubscribers.get(subKey(file, job.id))
+  if (!set) return
+  for (const listener of [...set]) {
+    try { listener(job) } catch {}
+  }
+}
 
 function online(node: Worker, now: number): boolean { return now - node.seenAt < TEAM_LEASE_MS }
-const sameAdmission = (left: AdmissionIdentity, right: AdmissionIdentity) => left.harness === right.harness && left.generation === right.generation
+const sameAdmission = (left: AdmissionIdentity, right: AdmissionIdentity) =>
+  left.generation === right.generation && (left.harness === right.harness || left.harness === 'auto' || right.harness === 'auto')
 const workFile = (stores: ProjectStores) => storagePath(join(stores.taktDir, 'runs', '.team-hub', 'state.json'))
+
+function jobView(job: Job): TeamJobView {
+  return {
+    id: job.id,
+    nodeId: job.nodeId,
+    harness: job.harness,
+    status: job.status,
+    ...(job.result === undefined ? {} : { result: job.result }),
+    ...(job.model === undefined ? {} : { model: job.model }),
+    ...(job.workspace === undefined ? {} : { workspace: job.workspace }),
+    ...(job.finalText === undefined ? {} : { finalText: job.finalText }),
+    ...(job.sessionId === undefined ? {} : { sessionId: job.sessionId }),
+    ...(job.usage === undefined ? {} : { usage: job.usage }),
+    ...(job.structured === undefined ? {} : { structured: job.structured }),
+    ...(job.artifacts === undefined ? {} : { artifacts: job.artifacts }),
+    ...(job.gitDiff === undefined ? {} : { gitDiff: job.gitDiff }),
+    ...(job.changedFiles === undefined ? {} : { changedFiles: job.changedFiles }),
+    ...(job.eventsCount === undefined ? {} : { eventsCount: job.eventsCount }),
+  }
+}
+
+function nodeSupportsHarness(node: Worker, harness: string): boolean {
+  if (node.agents?.length) return node.agents.some(agent => agent.available && agent.harness === harness)
+  return node.harness === harness || node.harness === 'auto'
+}
+
+function jobToAssignment(job: Job, worker: WorkerIdentity): Assignment {
+  const hasExtended = worker.harness === 'auto'
+    || job.model !== undefined
+    || job.effort !== undefined
+    || job.sessionId !== undefined
+    || job.systemAppend !== undefined
+    || job.readOnly !== undefined
+    || job.workspace !== undefined
+    || job.inputs !== undefined
+    || job.expectedOutputs !== undefined
+    || job.timeoutMs !== undefined
+    || job.baseCommit !== undefined
+  if (!hasExtended) return { id: job.id, claimId: job.claim!.id, prompt: job.prompt }
+  return {
+    id: job.id,
+    claimId: job.claim!.id,
+    prompt: job.prompt,
+    harness: job.harness,
+    ...(job.model === undefined ? {} : { model: job.model }),
+    ...(job.effort === undefined ? {} : { effort: job.effort }),
+    ...(job.sessionId === undefined ? {} : { sessionId: job.sessionId }),
+    ...(job.systemAppend === undefined ? {} : { systemAppend: job.systemAppend }),
+    ...(job.readOnly === undefined ? {} : { readOnly: job.readOnly }),
+    ...(job.workspace === undefined ? {} : { workspace: job.workspace }),
+    ...(job.inputs === undefined ? {} : { inputs: job.inputs }),
+    ...(job.expectedOutputs === undefined ? {} : { expectedOutputs: job.expectedOutputs }),
+    ...(job.timeoutMs === undefined ? {} : { timeoutMs: job.timeoutMs }),
+    ...(job.baseCommit === undefined ? {} : { baseCommit: job.baseCommit }),
+  }
+}
 
 async function readState(path: string): Promise<State> {
   await checkTeamPath(path)
@@ -48,7 +255,8 @@ async function readState(path: string): Promise<State> {
 
 async function access<T>(stores: ProjectStores, write: boolean, fn: (state: State, now: number) => T, writeIf?: (result: T) => boolean): Promise<T> {
   const file = workFile(stores)
-  return teamFileLock(file, async () => {
+  const settled: TeamJobView[] = []
+  const output = await teamFileLock(file, async () => {
     const state = await readState(file)
     const save = async () => {
       await mkdir(dirname(file), { recursive: true, mode: 0o700 })
@@ -61,22 +269,46 @@ async function access<T>(stores: ProjectStores, write: boolean, fn: (state: Stat
       job.result = LOST
       delete job.claim
       expired = true
+      settled.push(jobView(job))
     }
     if (expired) await save()
     const result = fn(state, now)
     if (write || writeIf?.(result)) await save()
     return result
   })
+  for (const job of settled) notifySettled(file, job)
+  return output
 }
 
 export async function teamPresence(stores: ProjectStores) {
   const state = await readState(workFile(stores))
   const now = Date.now()
-  const running = new Map(state.jobs.filter(job => job.status === 'running' && job.claim!.expiresAt > now).map(job => [job.id, job]))
+  const running = state.jobs.filter(job => job.status === 'running' && job.claim!.expiresAt > now)
+  const runningById = new Map(running.map(job => [job.id, job]))
   return new Map(state.nodes.map(node => {
-    const job = node.jobId && running.get(node.jobId)
-    return [node.id, { harness: node.harness, generation: node.generation, seenAt: node.seenAt, online: online(node, now),
-      jobId: job && job.nodeId === node.id && sameAdmission(job, node) && job.claim!.session === node.session ? job.id : undefined }]
+    const nodeRunning = running.filter(job => job.nodeId === node.id && sameAdmission(job, node) && job.claim!.session === node.session)
+    const job = node.jobId && runningById.get(node.jobId)
+    const activeJobs = nodeRunning.map(item => ({ id: item.id, harness: item.harness }))
+    return [node.id, {
+      harness: node.harness,
+      generation: node.generation,
+      seenAt: node.seenAt,
+      online: online(node, now),
+      jobId: job && job.nodeId === node.id && sameAdmission(job, node) && job.claim!.session === node.session ? job.id : activeJobs[0]?.id,
+      ...(node.agents?.length ? { agents: node.agents } : {}),
+      ...(node.tags?.length ? { tags: node.tags } : {}),
+      ...(node.platform ? { platform: node.platform } : {}),
+      ...(node.maxConcurrency !== undefined ? { maxConcurrency: node.maxConcurrency } : {}),
+      ...(node.workspaceModes?.length ? { workspaceModes: node.workspaceModes } : {}),
+      ...(activeJobs.length ? { activeJobs } : {}),
+      ...(node.linkVersion ? { linkVersion: node.linkVersion } : {}),
+      ...(node.canSelfUpdate !== undefined ? { canSelfUpdate: node.canSelfUpdate } : {}),
+      ...(node.managedService !== undefined ? { managedService: node.managedService } : {}),
+      ...(node.quota?.length ? { quota: node.quota } : {}),
+      ...(node.pendingUpdate ? { pendingUpdate: node.pendingUpdate } : {}),
+      ...(node.updateState ? { updateState: node.updateState } : {}),
+      ...(node.updateError ? { updateError: node.updateError } : {}),
+    }]
   }))
 }
 
@@ -100,21 +332,113 @@ export async function forgetTeamDevice(stores: ProjectStores, nodeId: string): P
   }, changed => changed)
 }
 
-export function teamNodes(stores: ProjectStores): Promise<Array<{ id: string; harness: string; online: boolean }>> {
-  return access(stores, false, (state, now) => state.nodes.map((node) => ({ id: node.id, harness: node.harness, online: online(node, now) })))
+export function teamNodes(stores: ProjectStores): Promise<TeamNodeView[]> {
+  return access(stores, false, (state, now) => {
+    const activeByNode = new Map<string, number>()
+    for (const job of state.jobs) {
+      if (job.status === 'queued' || job.status === 'running') activeByNode.set(job.nodeId, (activeByNode.get(job.nodeId) ?? 0) + 1)
+    }
+    const list: TeamNodeView[] = []
+    for (const node of state.nodes) {
+      const isOnline = online(node, now)
+      if (node.agents?.length) {
+        const available = node.agents.filter(agent => agent.available)
+        for (const agent of available) {
+          list.push({
+            id: node.id,
+            harness: agent.harness,
+            online: isOnline,
+            ...(node.platform ? { platform: node.platform } : {}),
+            ...(node.tags?.length ? { tags: node.tags } : {}),
+            ...(agent.transport ? { transport: agent.transport } : {}),
+            ...(agent.models?.length ? { models: agent.models } : {}),
+            ...(node.maxConcurrency !== undefined ? { maxConcurrency: node.maxConcurrency } : {}),
+            activeCount: activeByNode.get(node.id) ?? 0,
+            ...(node.workspaceModes?.length ? { workspaceModes: node.workspaceModes } : {}),
+          })
+        }
+        continue
+      }
+      // 旧版单 harness 节点保持极简结构，不附加多余字段。
+      const hasMeta = !!(node.platform || node.tags?.length || node.maxConcurrency !== undefined || node.workspaceModes?.length)
+      list.push(hasMeta ? {
+        id: node.id,
+        harness: node.harness,
+        online: isOnline,
+        ...(node.platform ? { platform: node.platform } : {}),
+        ...(node.tags?.length ? { tags: node.tags } : {}),
+        ...(node.maxConcurrency !== undefined ? { maxConcurrency: node.maxConcurrency } : {}),
+        activeCount: activeByNode.get(node.id) ?? 0,
+        ...(node.workspaceModes?.length ? { workspaceModes: node.workspaceModes } : {}),
+      } : { id: node.id, harness: node.harness, online: isOnline })
+    }
+    return list
+  })
 }
 
-export function teamJobs(stores: ProjectStores): Promise<TeamJob[]> {
-  return access(stores, false, (state) => state.jobs.map(({ id, nodeId, harness, status, result }) =>
-    ({ id, nodeId, harness, status, ...(result === undefined ? {} : { result }) })))
+export function teamJobs(stores: ProjectStores): Promise<TeamJobView[]> {
+  return access(stores, false, (state) => state.jobs.map(jobView))
 }
 
-export async function enqueueTeamJob(stores: ProjectStores, { id, nodeId, harness, prompt, actorId }: NewJob): Promise<{ id: string }> {
+export interface NodeMatchCriteria {
+  harness: string
+  nodeId?: string
+  platform?: 'mac' | 'linux'
+  tags?: string[]
+  workspace?: 'shared' | 'worktree'
+}
+
+export async function selectBestTeamNode(stores: ProjectStores, criteria: NodeMatchCriteria, extraTagsByNode?: Map<string, { platform?: 'mac' | 'linux'; tags?: string[] }>): Promise<TeamNodeView | undefined> {
+  const [nodes, jobs, presence] = await Promise.all([teamNodes(stores), teamJobs(stores), teamPresence(stores)])
+  const activeCount = new Map<string, number>()
+  for (const job of jobs) {
+    if (job.status === 'queued' || job.status === 'running') activeCount.set(job.nodeId, (activeCount.get(job.nodeId) ?? 0) + 1)
+  }
+  const candidates = nodes.filter(node => {
+    if (!node.online || node.harness !== criteria.harness) return false
+    if (presence.get(node.id)?.pendingUpdate) return false
+    if (criteria.nodeId !== undefined && node.id !== criteria.nodeId) return false
+    const admissionMeta = extraTagsByNode?.get(node.id)
+    const platform = node.platform ?? admissionMeta?.platform
+    if (criteria.platform && platform !== criteria.platform) return false
+    if (criteria.tags?.length) {
+      const merged = new Set([...(node.tags ?? []), ...(admissionMeta?.tags ?? [])])
+      if (criteria.tags.some(tag => !merged.has(tag))) return false
+    }
+    if (criteria.workspace === 'worktree' && !node.workspaceModes?.includes('worktree')) return false
+    return true
+  })
+  const quotaPenalty = (nodeId: string, harness: string): number => {
+    const quotas = presence.get(nodeId)?.quota
+    const matched = quotas?.find(item => item.harness === harness && item.status === 'ok')
+    const mins = matched?.pools?.flatMap(pool => pool.windows.map(win => win.remainingPct)) ?? []
+    if (!mins.length) return 0
+    const lowest = Math.min(...mins)
+    return lowest <= 10 ? 100 - lowest : 0
+  }
+  return candidates.sort((left, right) => {
+    const leftPenalty = quotaPenalty(left.id, criteria.harness)
+    const rightPenalty = quotaPenalty(right.id, criteria.harness)
+    if (leftPenalty !== rightPenalty) return leftPenalty - rightPenalty
+    const leftLoad = (activeCount.get(left.id) ?? 0) / (left.maxConcurrency ?? 1)
+    const rightLoad = (activeCount.get(right.id) ?? 0) / (right.maxConcurrency ?? 1)
+    return leftLoad - rightLoad
+      || (activeCount.get(left.id) ?? 0) - (activeCount.get(right.id) ?? 0)
+      || left.id.localeCompare(right.id)
+  })[0]
+}
+
+export async function enqueueTeamJob(stores: ProjectStores, input: NewTeamJob): Promise<{ id: string }> {
+  const { id, nodeId, harness, prompt, actorId } = input
   teamId(id)
   teamId(nodeId)
   teamId(harness)
   if (!prompt.trim() || Buffer.byteLength(prompt) > 64 * 1024) throw new HttpError(400, '任务 prompt 必须非空且不超过 64 KiB')
   if (!actorId.trim() || Buffer.byteLength(actorId) > 256) throw new HttpError(400, '任务 actorId 不合法')
+  if (input.inputs?.length) {
+    const total = input.inputs.reduce((sum, item) => sum + Buffer.byteLength(item.content), 0)
+    if (total > TEAM_INPUTS_BYTES) throw new HttpError(400, '任务输入文件总大小超过 256 KiB')
+  }
   return access(stores, true, (state, now) => {
     const existing = state.jobs.find((job) => job.id === id)
     if (existing) {
@@ -124,22 +448,43 @@ export async function enqueueTeamJob(stores: ProjectStores, { id, nodeId, harnes
       return { id }
     }
     const node = state.nodes.find((node) => node.id === nodeId)
-    if (!node || !online(node, now) || node.harness !== harness) throw new HttpError(409, 'Worker 离线或 harness 不匹配')
-    state.jobs.push({ id, nodeId, harness, prompt, actorId, status: 'queued', generation: node.generation })
+    if (!node || !online(node, now) || !nodeSupportsHarness(node, harness)) throw new HttpError(409, 'Worker 离线或 harness 不匹配')
+    state.jobs.push({
+      id,
+      nodeId,
+      harness,
+      prompt,
+      actorId,
+      status: 'queued',
+      generation: node.generation,
+      ...(input.model === undefined ? {} : { model: input.model }),
+      ...(input.effort === undefined ? {} : { effort: input.effort }),
+      ...(input.sessionId === undefined ? {} : { sessionId: input.sessionId }),
+      ...(input.systemAppend === undefined ? {} : { systemAppend: input.systemAppend }),
+      ...(input.readOnly === undefined ? {} : { readOnly: input.readOnly }),
+      ...(input.workspace === undefined ? {} : { workspace: input.workspace }),
+      ...(input.inputs === undefined ? {} : { inputs: input.inputs }),
+      ...(input.expectedOutputs === undefined ? {} : { expectedOutputs: input.expectedOutputs }),
+      ...(input.baseCommit === undefined ? {} : { baseCommit: input.baseCommit }),
+      ...(input.timeoutMs === undefined ? {} : { timeoutMs: input.timeoutMs }),
+    })
     return { id }
   })
 }
 
-/** 周期内的 heartbeat 会通知执行端停止；已完成的回执保持原样。 */
-export function cancelTeamJob(stores: ProjectStores, id: string, reason: string): Promise<void> {
-  return access(stores, true, state => {
+/** 周期内的 heartbeat / events 会通知执行端停止；已完成的回执保持原样。 */
+export async function cancelTeamJob(stores: ProjectStores, id: string, reason: string): Promise<void> {
+  let cancelled: TeamJobView | undefined
+  await access(stores, true, state => {
     const job = state.jobs.find(item => item.id === id)
     if (!job) throw new HttpError(404, '作业不存在')
     if (job.status === 'queued' || job.status === 'running') {
       job.status = 'failed'
       job.result = reason
+      cancelled = jobView(job)
     }
   })
+  if (cancelled) notifySettled(workFile(stores), cancelled)
 }
 
 export function teamId(value: string): string {
@@ -147,43 +492,205 @@ export function teamId(value: string): string {
   return safeId(value)
 }
 
-export function pollTeamJob(stores: ProjectStores, worker: WorkerIdentity, poll: number): Promise<{ job: Assignment | null }> {
+export function requestTeamNodeUpdate(
+  stores: ProjectStores,
+  nodeId: string,
+  buildId: string,
+  requestedBy: string,
+): Promise<{ nodeId: string; status: 'queued' | 'already_latest' | 'offline'; buildId: string }> {
+  teamId(nodeId)
+  return access(stores, false, (state, now) => {
+    const node = state.nodes.find(item => item.id === nodeId)
+    if (!node || !online(node, now)) return { nodeId, status: 'offline' as const, buildId }
+    if (node.linkVersion && node.linkVersion === buildId) {
+      delete node.pendingUpdate
+      node.updateState = 'idle'
+      delete node.updateError
+      return { nodeId, status: 'already_latest' as const, buildId }
+    }
+    node.pendingUpdate = { buildId, requestedAt: new Date(now).toISOString(), requestedBy }
+    node.updateState = 'pending'
+    delete node.updateError
+    return { nodeId, status: 'queued' as const, buildId }
+  }, result => result.status !== 'offline')
+}
+
+export function requestAllTeamNodeUpdates(
+  stores: ProjectStores,
+  buildId: string,
+  requestedBy: string,
+): Promise<{ buildId: string; queued: string[]; skipped: string[] }> {
+  return access(stores, true, (state, now) => {
+    const queued: string[] = []
+    const skipped: string[] = []
+    for (const node of state.nodes) {
+      if (!online(node, now) || node.linkVersion === buildId || node.canSelfUpdate === false) {
+        skipped.push(node.id)
+        continue
+      }
+      node.pendingUpdate = { buildId, requestedAt: new Date(now).toISOString(), requestedBy }
+      node.updateState = 'pending'
+      delete node.updateError
+      queued.push(node.id)
+    }
+    return { buildId, queued, skipped }
+  })
+}
+
+export function ackTeamNodeUpdate(
+  stores: ProjectStores,
+  worker: WorkerIdentity,
+  buildId: string,
+  ok: boolean,
+  error?: string,
+): Promise<{ ok: true }> {
+  return access(stores, true, (state, now) => {
+    const node = state.nodes.find(item => item.id === worker.id && sameAdmission(item, worker))
+    if (!node) return { ok: true as const }
+    node.seenAt = now
+    if (node.pendingUpdate?.buildId === buildId) delete node.pendingUpdate
+    if (ok) {
+      node.linkVersion = buildId
+      node.updateState = 'idle'
+      delete node.updateError
+    } else {
+      node.updateState = 'failed'
+      node.updateError = error?.slice(0, 400) ?? '远端节点升级失败'
+    }
+    return { ok: true as const }
+  })
+}
+
+export function pollTeamJob(
+  stores: ProjectStores,
+  worker: WorkerIdentity,
+  poll: number,
+  meta?: PollMetadata,
+  bundleMeta?: LinkBundleMeta,
+): Promise<{ job: Assignment | null; update?: LinkUpdateDirective }> {
   return access(stores, true, (state, now) => {
     const node = state.nodes.find((node) => node.id === worker.id)
     const admitted = node && sameAdmission(node, worker) ? node : undefined
     const same = admitted?.session === worker.session ? admitted : undefined
     if (admitted && online(admitted, now) && !same) throw new HttpError(409, '此 Worker 节点已有活跃进程')
+    const maxSlots = Math.max(1, Math.min(16, meta?.maxConcurrency ?? node?.maxConcurrency ?? 1))
     if (same && poll === same.poll) {
       const job = state.jobs.find((job) => job.id === same.jobId && job.status === 'running' && sameAdmission(job, worker) && job.claim!.session === worker.session)
       same.seenAt = now
-      return { job: job ? { id: job.id, claimId: job.claim!.id, prompt: job.prompt } : null }
+      return { job: job ? jobToAssignment(job, worker) : null }
     }
     if (poll !== (same?.poll ?? 0) + 1) throw new HttpError(409, 'Worker 轮询序号不合法')
     retireJobs(state, worker.id, worker)
-    if (state.jobs.some((job) => job.nodeId === worker.id && job.status === 'running')) throw new HttpError(409, '上一个任务尚未结束')
-    const job = state.jobs.find((job) => job.nodeId === worker.id && sameAdmission(job, worker) && job.status === 'queued')
-    const updated: Worker = { ...worker, generation: worker.generation, seenAt: now, poll, jobId: job?.id }
+    const runningOnNode = state.jobs.filter((job) => job.nodeId === worker.id && job.status === 'running')
+    if (maxSlots === 1 && runningOnNode.length > 0) throw new HttpError(409, '上一个任务尚未结束')
+    const nextLinkVersion = meta?.linkVersion ?? same?.linkVersion
+    let pendingUpdate = admitted?.pendingUpdate
+    let updateState = admitted?.updateState
+    let updateError = admitted?.updateError
+    if (pendingUpdate && nextLinkVersion === pendingUpdate.buildId) {
+      pendingUpdate = undefined
+      updateState = 'idle'
+      updateError = undefined
+    }
+    const updated: Worker = {
+      ...worker,
+      generation: worker.generation,
+      seenAt: now,
+      poll,
+      agents: meta?.agents ?? same?.agents,
+      tags: meta?.tags ?? same?.tags,
+      platform: meta?.platform ?? same?.platform,
+      maxConcurrency: meta?.maxConcurrency ?? same?.maxConcurrency,
+      workspaceModes: meta?.workspaceModes ?? same?.workspaceModes,
+      linkVersion: nextLinkVersion,
+      canSelfUpdate: meta?.canSelfUpdate ?? same?.canSelfUpdate,
+      managedService: meta?.managedService ?? same?.managedService,
+      quota: meta?.quota ?? same?.quota,
+      pendingUpdate,
+      updateState,
+      updateError,
+      activeJobIds: runningOnNode.map(item => item.id),
+    }
+    const updateDirective: LinkUpdateDirective | undefined = pendingUpdate && bundleMeta && pendingUpdate.buildId === bundleMeta.buildId
+      ? { buildId: bundleMeta.buildId, sha256: bundleMeta.sha256, bytes: bundleMeta.bytes }
+      : undefined
+    const availableSet = updated.agents?.length
+      ? new Set(updated.agents.filter(agent => agent.available).map(agent => agent.harness))
+      : undefined
+    // 有待执行升级指令时排空节点，不再下发新作业，待在跑任务结束后无缝升级。
+    const canTakeMore = !updateDirective && runningOnNode.length < maxSlots
+    const job = canTakeMore
+      ? state.jobs.find((candidate) =>
+        candidate.nodeId === worker.id
+        && sameAdmission(candidate, worker)
+        && candidate.status === 'queued'
+        && (!availableSet || availableSet.has(candidate.harness)))
+      : undefined
+    updated.jobId = job?.id
+    if (job) updated.activeJobIds = [...(updated.activeJobIds ?? []), job.id]
     if (node) Object.assign(node, updated)
     else state.nodes.push(updated)
-    if (!job) return { job: null }
+    if (!job) return updateDirective ? { job: null, update: updateDirective } : { job: null }
     const claimId = randomUUID()
     job.status = 'running'
     job.claim = { id: claimId, session: worker.session, expiresAt: now + TEAM_LEASE_MS }
-    return { job: { id: job.id, claimId, prompt: job.prompt } }
+    return { job: jobToAssignment(job, worker) }
   })
 }
 
-export function updateTeamClaim(stores: ProjectStores, worker: WorkerIdentity, id: string, claimId: string, outcome?: Outcome): Promise<{ ok: true }> {
-  return access(stores, true, (state, now) => {
+export async function appendTeamJobEvents(
+  stores: ProjectStores,
+  worker: WorkerIdentity,
+  id: string,
+  claimId: string,
+  events: HarnessEvent[],
+): Promise<{ ok: true; cancelled: boolean }> {
+  const file = workFile(stores)
+  const result = await access(stores, true, (state, now) => {
+    const job = state.jobs.find((item) => item.id === id && item.nodeId === worker.id && sameAdmission(item, worker))
+    if (!job?.claim || job.claim.id !== claimId || job.claim.session !== worker.session) throw new HttpError(409, 'Worker 任务认领不匹配')
+    const node = state.nodes.find((item) => item.id === worker.id)
+    if (node) node.seenAt = now
+    if (job.status !== 'running') return { ok: true as const, cancelled: true }
+    job.claim.expiresAt = now + TEAM_LEASE_MS
+    job.eventsCount = (job.eventsCount ?? 0) + events.length
+    return { ok: true as const, cancelled: false }
+  })
+  if (!result.cancelled && events.length) {
+    const set = eventSubscribers.get(subKey(file, id))
+    if (set) {
+      for (const event of events) {
+        for (const listener of [...set]) {
+          try { listener(event) } catch {}
+        }
+      }
+    }
+  }
+  return result
+}
+
+export async function updateTeamClaim(stores: ProjectStores, worker: WorkerIdentity, id: string, claimId: string, outcome?: TeamJobOutcome): Promise<{ ok: true }> {
+  let settled: TeamJobView | undefined
+  const result = await access(stores, true, (state, now) => {
     const job = state.jobs.find((job) => job.id === id && job.nodeId === worker.id && sameAdmission(job, worker))
     if (!job?.claim || job.claim.id !== claimId || job.claim.session !== worker.session) throw new HttpError(409, 'Worker 任务认领不匹配')
     if (job.status !== 'running') {
-      if (outcome && outcome.status === job.status && outcome.result === job.result) return { ok: true }
+      if (outcome && outcome.status === job.status && outcome.result === job.result) return { ok: true as const }
       throw new HttpError(409, 'Worker 任务认领已结束')
     }
-    state.nodes.find((node) => node.id === worker.id)!.seenAt = now
-    if (outcome) Object.assign(job, outcome)
-    else job.claim.expiresAt = now + TEAM_LEASE_MS
-    return { ok: true }
+    const node = state.nodes.find((node) => node.id === worker.id)
+    if (node) {
+      node.seenAt = now
+      if (outcome && node.activeJobIds) node.activeJobIds = node.activeJobIds.filter(item => item !== id)
+    }
+    if (outcome) {
+      Object.assign(job, outcome)
+      settled = jobView(job)
+    } else {
+      job.claim.expiresAt = now + TEAM_LEASE_MS
+    }
+    return { ok: true as const }
   })
+  if (settled) notifySettled(workFile(stores), settled)
+  return result
 }

@@ -1,4 +1,5 @@
 import { QualityConflictError, RewindConflictError, requireRole, type SpaceMember } from '@meshonal/core'
+import { timingSafeEqual } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { assertArtifactPath, assertNodeId, assertRequirementId, assertRunId, type Actor, type ProjectStores, type Viewer } from '@meshonal/core'
 import { sendBody } from './static.js'
@@ -76,12 +77,34 @@ export function requestUser(request: IncomingMessage): string | undefined {
 
 const firstOwner = (stores?: Pick<ProjectStores, 'config'>) => stores?.config.members?.find((member) => member.role === 'owner' && member.id !== 'web')?.id
 
+const loopback = (host: string | undefined): boolean => host === '::1' || host === '127.0.0.1' || host === '::ffff:127.0.0.1'
+
+function localRequest(request: IncomingMessage): boolean {
+  return loopback(request.socket?.remoteAddress)
+    && /^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/i.test(request.headers.host ?? '')
+    && !Object.keys(request.headers).some(name => name === 'forwarded' || name === 'via' || name === 'x-real-ip' || name.startsWith('x-forwarded-'))
+}
+
+const gatewayRequests = new WeakSet<IncomingMessage>()
+
+export function assertApiIdentity(request: IncomingMessage, host: string, gatewayToken?: string): void {
+  if (!gatewayToken && (loopback(host) || host === 'localhost') && localRequest(request)) return
+  const supplied = request.headers['x-takt-gateway-token']
+  const user = requestUser(request)
+  if (gatewayToken && typeof supplied === 'string' && Buffer.byteLength(supplied) === Buffer.byteLength(gatewayToken)
+    && timingSafeEqual(Buffer.from(supplied), Buffer.from(gatewayToken)) && user && user !== 'web') {
+    gatewayRequests.add(request)
+    return
+  }
+  throw new HttpError(401, '远程控制台需要受信任身份网关')
+}
+
+export function requireExplicitMembership(request: IncomingMessage): boolean {
+  return gatewayRequests.has(request)
+}
+
 function localOwner(request: IncomingMessage, stores?: Pick<ProjectStores, 'config'>): string | undefined {
-  const peer = request.socket?.remoteAddress
-  if (peer !== '::1' && peer !== '127.0.0.1' && peer !== '::ffff:127.0.0.1') return
-  if (!/^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/i.test(request.headers.host ?? '')) return
-  if (Object.keys(request.headers).some(name => name === 'forwarded' || name === 'via' || name === 'x-real-ip' || name.startsWith('x-forwarded-'))) return
-  return firstOwner(stores)
+  return localRequest(request) ? firstOwner(stores) : undefined
 }
 
 export function actor(request: IncomingMessage, stores?: Pick<ProjectStores, 'config'>): Actor {
@@ -93,6 +116,10 @@ export function actor(request: IncomingMessage, stores?: Pick<ProjectStores, 'co
  * 和空间内接口没选身份时取第一个 owner 一致（space 不给时用缺省空间）。推断不出时为 undefined，不冒充成员。
  */
 export function globalActor(request: IncomingMessage, fallback?: ProjectStores): Actor | ((space?: Pick<ProjectStores, 'config'>) => Actor | undefined) {
+  if (requireExplicitMembership(request)) return (space) => {
+    const by = actor(request)
+    return by.type === 'human' && space?.config.members?.some(member => member.id === by.id) ? by : undefined
+  }
   if (requestUser(request)) return actor(request)
   return (space) => {
     const id = localOwner(request, space ?? fallback)
@@ -102,8 +129,9 @@ export function globalActor(request: IncomingMessage, fallback?: ProjectStores):
 
 export function viewer(request: IncomingMessage, stores: ProjectStores): Viewer {
   const id = (actor(request, stores) as Extract<Actor, { type: 'human' }>).id
-  const member = id === 'web' && (stores.config.members?.length || requestUser(request)) ? undefined : stores.config.members?.length ? stores.config.members.find((member) => member.id === id)
-    : { id, name: id, role: 'owner' as const }
+  const explicit = requireExplicitMembership(request) || Boolean(stores.config.members?.length)
+  const member = explicit ? stores.config.members?.find((member) => member.id === id && member.id !== 'web')
+    : id === 'web' && requestUser(request) ? undefined : { id, name: id, role: 'owner' as const }
   return { id, name: member?.name ?? id, member }
 }
 
@@ -118,6 +146,7 @@ export function authorize(request: IncomingMessage, stores: ProjectStores, minRo
   const by = actor(request, stores)
   // 没配置成员的旧式本地项目保持开放；有成员表时匿名身份没有权限。显式 web 由写请求入口统一拒绝。
   if (by.type === 'human' && by.id === 'web' && (stores.config.members?.length || requestUser(request))) throw new HttpError(403, '匿名身份 web 不能修改空间，请选择真实成员身份')
+  if (requireExplicitMembership(request) && !viewer(request, stores).member) throw roleDenied(stores, by, minRole, what)
   try { requireRole(stores, by, minRole, what) } catch { throw roleDenied(stores, by, minRole, what) }
 }
 

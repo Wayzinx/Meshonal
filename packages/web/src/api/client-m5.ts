@@ -26,6 +26,7 @@ export function createM5Http({ req, get }: Http): M5Source {
     nodeChanges: (runId, nodeId) => get(`${NODE(runId, nodeId)}/changes`),
     runDelivery: (runId) => get(`/runs/${enc(runId)}/delivery`),
     nodeDiff: (runId, nodeId, path) => get(`${NODE(runId, nodeId)}/diff${qs({ path })}`),
+    guidedReview: (runId, nodeId, opts) => req('POST', `${NODE(runId, nodeId)}/guided-review`, opts ?? {}),
     rewindPreview: (runId, nodeId) => req('POST', `${NODE(runId, nodeId)}/rewind/preview`),
     rewind: (runId, nodeId, body) => on409(req('POST', `${NODE(runId, nodeId)}/rewind`, body), (m) => new RewindConflictError(m)),
     resendDelegation: (messageId, reason) => req('POST', `/steward/delegations/${enc(messageId)}/resend`, { reason }),

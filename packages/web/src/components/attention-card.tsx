@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ArrowRight, ArrowUpRight, Check, ChevronDown, ChevronRight, Clock, CornerDownLeft, FileClock, Gauge, GitBranch, History, Lightbulb, MessageSquareText, PencilLine, RefreshCcwDot, ShieldAlert, Sparkles, TriangleAlert, Undo2, UserRound, UserRoundCheck, Workflow, X } from 'lucide-react'
+import { ArrowRight, ArrowUpRight, Check, ChevronDown, ChevronRight, Clock, CornerDownLeft, FileClock, Gauge, GitBranch, History, Lightbulb, MessageSquareText, PencilLine, RefreshCcwDot, ShieldAlert, TriangleAlert, Undo2, UserRound, UserRoundCheck, Workflow, X } from 'lucide-react'
 import type { AttentionItem, AttentionTraceStep } from '@meshonal/core'
 import { invalidate, useAsync, useSource } from '../api'
 import { actorName, fmtDuration, fmtRelative, fmtTokens, tidyText } from '../lib/format'
@@ -152,7 +152,7 @@ function AttentionTraceStrip({ item }: { item: AttentionItem }) {
     <div className="att-trace">
       <div className="att-trace-head">
         <span className="att-trace-title">
-          <Sparkles />
+          <Lightbulb />
           Agent 接力轨迹
         </span>
         {ctx.activeMs > 0 && (

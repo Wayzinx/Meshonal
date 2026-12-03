@@ -125,6 +125,25 @@ it.each([false, true])('模型 effort 只记录服务端确认的值，忽略设
   expect(f.events.find(event => event.type === 'started')).toMatchObject({ model: ignoreConfig ? 'old' : 'new', effort: ignoreConfig ? 'low' : 'high' })
   expect(JSON.stringify(f.events)).toContain(`\\"applied\\":${!ignoreConfig}`)
 })
+it('listModels 在临时目录建空会话读模型和思考档，声明了 close 就关会话，不留进程和目录', async () => {
+  const f = await fixture({ configOptions, capabilities: { sessionCapabilities: { close: {} } } })
+  // 当前思考档 low 不在可选档里，所以不带 defaultEffort
+  expect(await f.harness.listModels!()).toEqual([{ id: 'new', label: 'New', reasoning: true, efforts: ['high'], origin: 'harness' }])
+  const calls = await f.messages()
+  expect(calls.map(call => call.method)).toEqual(['initialize', 'session/new', 'session/close'])
+  expect(calls[1].params.cwd).toContain('takt-acp-models-')
+  await expect(readFile(calls[1].params.cwd)).rejects.toThrow()
+  expect(() => process.kill(Number(readFileSync(f.pid)), 0)).toThrow()
+  expect(f.harness.capabilities).toMatchObject({ modelOverride: true, effortOverride: true })
+})
+it('只有老式 models 字段的 agent：列表退回 availableModels，运行时用 session/set_model 切', async () => {
+  const models = { currentModelId: 'a', availableModels: [{ modelId: 'a', name: 'A' }, { modelId: 'b', name: 'B' }] }
+  const f = await fixture({ models })
+  expect((await f.harness.listModels!()).map(model => model.id)).toEqual(['a', 'b'])
+  await f.run({ model: 'b' })
+  expect((await f.messages()).filter(call => call.method === 'session/set_model').map(call => call.params)).toEqual([{ sessionId: 'fake-session', modelId: 'b' }])
+  expect(JSON.stringify(f.events)).toContain('\\"applied\\":true')
+})
 it('不支持的 model/effort 明确 applied:false，无伪造 reported', async () => {
   const f = await fixture(); await f.run({ model: 'new', effort: 'high' })
   expect(f.events.find(event => event.type === 'started')).toMatchObject({ model: undefined, effort: undefined })
@@ -181,7 +200,7 @@ it('越界权限与只读写请求被拒绝，每次权限留痕', async () => {
 })
 
 it('预设命令可覆盖；缺失命令与未知预设明确报错', () => {
-  expect(ACP_PRESETS.map(preset => preset.id)).toEqual(['hermes', 'openclaw', 'gemini', 'claude', 'codex', 'opencode', 'qwen', 'kimi', 'goose', 'copilot'])
+  expect(ACP_PRESETS.map(preset => preset.id)).toEqual(['hermes', 'openclaw', 'gemini', 'claude', 'codex', 'opencode', 'qwen', 'kimi', 'goose', 'copilot', 'antigravity'])
   expect(acpCommand({ id: 'x', kind: 'acp', preset: 'gemini' })).toEqual(ACP_PRESETS.find(p => p.id === 'gemini')!.command)
   expect(acpCommand({ id: 'x', kind: 'acp', preset: 'unknown', command: ['local'] })).toEqual(['local'])
   expect(() => acpCommand({ id: 'x', kind: 'acp', preset: 'unknown' })).toThrow('command')

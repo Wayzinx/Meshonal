@@ -9,7 +9,7 @@ import {
   Play,
   RefreshCcw,
   ShieldCheck,
-  Sparkles,
+  TrendingUp,
   Wrench,
   Zap,
 } from 'lucide-react'
@@ -105,7 +105,7 @@ export function RsiTab() {
         </div>
         <div className="rsi-quick-bar">
           <button type="button" className="btn btn-sm" disabled={busy !== null} onClick={() => runAction('harvest_lessons', '提炼卡点经验')}>
-            <Sparkles />
+            <TrendingUp />
             {busy === 'harvest_lessons' ? '提炼中…' : '一键提炼卡点经验'}
           </button>
           <button type="button" className="btn btn-sm" disabled={busy !== null} onClick={() => runAction('seed_kb_from_decisions', '沉淀人工决策到知识库')}>

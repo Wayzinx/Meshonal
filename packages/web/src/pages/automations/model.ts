@@ -15,6 +15,7 @@ export const ACTIONS: Record<AutomationAction['kind'], { label: string; hint: st
   digest: { label: '发进展汇报', hint: '各需求的最新进展、等人的事、失败的运行；同一需求只留最新一条，没变化不发' },
   notify: { label: '发消息', hint: '按模板发一句话，可以带需求、运行和链接' },
   start_workflow: { label: '启动流水线', hint: '对需求跑一条流水线；已有运行在跑时跳过' },
+  dream: { label: '夜间整理记忆', hint: '无新活动时零消耗跳过；整理管家前置记忆并只读盘点 worktree / 失败运行异常' },
 }
 
 export const CHANNEL_KINDS: Record<ChannelConfig['kind'], { label: string; hint: string }> = {
@@ -60,6 +61,7 @@ export function actionText(a: Pick<AutomationConfig, 'action'>): string {
   const x = a.action
   if (x.kind === 'start_workflow') return `启动 ${x.workflowId}${x.requirementId ? `（${x.requirementId}）` : '（事件里的需求）'}`
   if (x.kind === 'digest') return x.sinceHours ? `发最近 ${x.sinceHours} 小时的进展汇报` : '发进展汇报'
+  if (x.kind === 'dream') return x.hygiene === false ? '整理空间记忆' : '整理空间记忆与环境巡检'
   return '发消息'
 }
 
@@ -95,6 +97,12 @@ export const TEMPLATES: Template[] = [
     title: '新需求自动启动',
     body: '新建需求后自动跑一条流水线，不用再手动点启动',
     make: () => ({ id: 'auto-start', title: '新需求自动启动', enabled: true, trigger: { event: 'requirement.created' }, action: { kind: 'start_workflow', workflowId: '' } }),
+  },
+  {
+    id: 'nightly-dream',
+    title: '夜间整理记忆',
+    body: '每天凌晨 03:00 整理空间管家前置记忆并只读盘点异常（无新活动自动跳过）',
+    make: () => ({ id: 'nightly-dream', title: '夜间整理记忆', enabled: true, trigger: { schedule: '0 3 * * *' }, action: { kind: 'dream', hygiene: true } }),
   },
 ]
 

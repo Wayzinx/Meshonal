@@ -7,7 +7,8 @@ import { executionAdapters } from '../engine/execution.js'
 import { resolveHarnessSelector } from '../engine/selection.js'
 import { addUsage } from '../insights/usage.js'
 import { resolveSecret } from '../secrets/index.js'
-import { fileExists } from '../store/fs-utils.js'
+import { assertNoSymlinks, fileExists } from '../store/fs-utils.js'
+import { assertArtifactPath } from '../store/paths.js'
 import { sha256 } from '../util/hash.js'
 import { estimateTokens } from '../util/tokens.js'
 import { freezeEvalCandidate, protectCandidate, verifyCandidate, type EvalCandidate } from './candidates.js'
@@ -150,7 +151,8 @@ export async function runNodeSandboxEval(deps: EngineDeps, options: NodeSandboxE
           await cp(testCase.repoFixtureDir, workdir, { recursive: true })
         }
         for (const [relPath, content] of Object.entries(testCase.frozenFiles ?? {})) {
-          const full = join(workdir, relPath)
+          const full = join(workdir, assertArtifactPath(relPath))
+          await assertNoSymlinks(workdir, full)
           await mkdir(dirname(full), { recursive: true })
           await writeFile(full, content, 'utf8')
         }
@@ -198,7 +200,7 @@ export async function runNodeSandboxEval(deps: EngineDeps, options: NodeSandboxE
           signal: AbortSignal.timeout(180_000),
         }
         if (pairing?.mode === 'bridge') {
-          route = await deps.bridge!.open(provider!, pairing.protocol!, { model, signal: request.signal })
+          route = await deps.bridge!.open(provider!, pairing.protocol!, { model, signal: request.signal, privacy: deps.stores.config.bridge?.privacy })
           request.provider = route.provider
           Object.assign(env, route.env)
         }

@@ -5,8 +5,10 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { agent } from '../dsl.js'
 import { initProject } from '../store/project.js'
 import type { AgentProfile, EventPayloads, HarnessAdapter, HarnessResult, NodeDef, WorkflowDefinition } from '../types.js'
+import { listHarnessHealth } from './harness-circuit.js'
 import { harnessEnvFailure } from './harness-failure.js'
 import { createEngine } from './index.js'
+import { writeCachedQuotaSnapshot } from './quota-guard.js'
 
 const roots: string[] = []
 afterEach(async () => { await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true }))) })
@@ -136,6 +138,74 @@ it.each([
   ['{"type":"error","message":"Reconnecting... 5/5 (stream disconnected before completion: Concurrency limit exceeded for user, please retry later)"}', '额度用完或被限流'],
   ['stream disconnected before completion: error sending request', '服务连接中断'], ['Process error: spawn codex EACCES', '进程启动失败'], ['Process timeout after 1000ms', '调用超时'],
   ['用例 TC-1 未通过\nProcess exited with code 1', undefined], ['assign in order failed', undefined], ['写权限越界：src/a.ts', undefined],
+  ['prompt is too long: 210000 tokens > 200000 maximum', undefined],
+  ["This model's maximum context length is 128000 tokens; rate limits apply per request", undefined],
+  ['上下文超长，请压缩后重试', undefined],
 ])('环境类失败识别：%s', (message, kind) => {
   expect(harnessEnvFailure(message)).toBe(kind)
+})
+
+const logsOf = async (f: Awaited<ReturnType<typeof fixture>>, runId: string) =>
+  (await f.stores.events.read(runId, { types: ['log'] })).map((event) => (event.data as EventPayloads['log']).message)
+
+it('厂商给了恢复时间时按它等，不按固定间隔；恢复后节点照常成功', async () => {
+  let codexCalls = 0
+  const f = await fixture(async () => ({ ok: false, finalText: '', error: expired }),
+    async () => ++codexCalls < 2 ? { ok: false, finalText: '', error: 'Rate limit reached. Please try again in 6ms.' } : { ok: true, finalText: '恢复后完成' })
+  // 固定间隔设成 10 分钟：如果没按恢复时间等，这个用例会超时
+  f.stores.config.retry = { transientBackoffMs: [600_000] }
+  const state = await createEngine(f.deps).start({ requirementId: f.requirementId, workflow: workflow([agent({ id: 'spec', title: '', role: 'pm', prompt: '' })]) })
+  expect(state.status).toBe('succeeded')
+  expect(codexCalls).toBe(2)
+  expect(await logsOf(f, state.runId)).toContainEqual(expect.stringMatching(/^额度用完或被限流，预计 .*恢复（.*），\d+ 秒后重试（第 1\/1 次）/))
+})
+
+it('恢复时间超出最长等待时不在节点里干等，报错写明预计几点恢复', async () => {
+  const f = await fixture(async () => ({ ok: false, finalText: '', error: expired }),
+    async () => ({ ok: false, finalText: '', error: "You've hit your usage limit. Upgrade to Pro or try again in 2 hours." }))
+  f.stores.config.retry = { transientBackoffMs: [1] }
+  const state = await createEngine(f.deps).start({ requirementId: f.requirementId, workflow: workflow([agent({ id: 'spec', title: '', role: 'pm', prompt: '' })]) })
+  expect(state.nodes.spec!.status).toBe('failed')
+  expect(f.calls).toEqual(['claude-code', 'codex'])
+  expect(state.nodes.spec!.error).toMatch(/codex 额度用完或被限流（预计 .*恢复（.*Z））：You've hit/)
+  expect(state.nodes.spec!.error).toMatch(/\n处理建议：预计 .*恢复（.*Z）；稍后重试/)
+})
+
+it('厂商说了几点恢复的 harness 首错即熔断，排在链尾也跳过，不再重打', async () => {
+  const limited = (hours: number) => async () => ({ ok: false as const, finalText: '', error: `usage limit reached, try again in ${hours} hours` })
+  const f = await fixture(limited(2), limited(3))
+  const run = () => createEngine(f.deps).start({ requirementId: f.requirementId, workflow: workflow([agent({ id: 'spec', title: '', role: 'pm', prompt: '' })]) })
+  expect((await run()).nodes.spec!.status).toBe('failed')
+  expect(f.calls).toEqual(['claude-code', 'codex'])
+  const health = await listHarnessHealth(f.stores.taktDir)
+  expect(health.map((entry) => [entry.harness, entry.state, entry.consecutiveFailures, entry.resetSource])).toEqual([
+    ['claude-code', 'open', 1, 'message'], ['codex', 'open', 1, 'message']])
+  expect(Date.parse(health[0]!.openUntil!) - Date.parse(health[0]!.resetAt!)).toBe(60_000)
+
+  const second = await run()
+  expect(f.calls).toEqual(['claude-code', 'codex'])
+  expect(second.nodes.spec!.error).toMatch(/^claude-code 处于熔断冷却（额度用完或被限流，预计 .*）；codex 处于熔断冷却/)
+  expect(second.nodes.spec!.error).toContain('处理建议：预计')
+})
+
+it('自带订阅报错没写时间时，从配额快照里已用尽窗口读恢复时间', async () => {
+  const resetsAt = new Date(Date.now() + 3 * 3_600_000).toISOString()
+  const f = await fixture(async () => ({ ok: false, finalText: '', error: expired }), async () => ({ ok: false, finalText: '', error: 'HTTP 429 rate_limit' }))
+  await writeCachedQuotaSnapshot(f.stores.taktDir, { stale: false, refreshing: false, refreshCooldownSec: 60, agents: [{
+    harness: 'codex', name: 'Codex', status: 'ok', pools: [{ windows: [
+      { id: '5h', label: '5 小时窗口', remainingPct: 0, resetsAt },
+      { id: 'weekly', label: '7 天窗口', remainingPct: 40, resetsAt: new Date(Date.now() + 5 * 86_400_000).toISOString() },
+    ] }] }] })
+  const state = await createEngine(f.deps).start({ requirementId: f.requirementId, workflow: workflow([agent({ id: 'spec', title: '', role: 'pm', prompt: '' })]) })
+  expect(state.nodes.spec!.error).toContain('codex 额度用完或被限流（预计')
+  const codex = (await listHarnessHealth(f.stores.taktDir)).find((entry) => entry.harness === 'codex')
+  expect(codex).toMatchObject({ state: 'open', resetAt: resetsAt, resetSource: 'quota' })
+})
+
+it('上下文超长不换 harness，也不记熔断', async () => {
+  const f = await fixture(async () => ({ ok: false, finalText: '', error: 'prompt is too long: 210000 tokens > 200000 maximum' }))
+  const state = await createEngine(f.deps).start({ requirementId: f.requirementId, workflow: workflow([agent({ id: 'spec', title: '', role: 'pm', prompt: '' })]) })
+  expect(state.nodes.spec!.status).toBe('failed')
+  expect(f.calls).toEqual(['claude-code'])
+  expect(await listHarnessHealth(f.stores.taktDir)).toEqual([])
 })

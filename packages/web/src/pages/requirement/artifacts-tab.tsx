@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { BadgeCheck, Check, ChevronDown, ChevronRight, Copy, FileCode2, FileJson, FileText, FolderOpen, GitCommitHorizontal, Image as ImageIcon, MessageSquare, Pencil, Send, Star, TriangleAlert, X } from 'lucide-react'
-import type { ArtifactEditResponse, ArtifactFinalResponse, ArtifactKind, ArtifactRecord, ArtifactVersion, RequirementDetail, RunDetail } from '@meshonal/core'
+import { BadgeCheck, BookOpen, Check, ChevronDown, ChevronRight, Copy, FileCode2, FileDiff, FileJson, FileText, FolderOpen, GitCommitHorizontal, Image as ImageIcon, MessageSquare, Pencil, Send, Star, TriangleAlert, X } from 'lucide-react'
+import type { ArtifactComment, ArtifactEditResponse, ArtifactFinalResponse, ArtifactKind, ArtifactRecord, ArtifactVersion, RequirementDetail, RunDetail } from '@meshonal/core'
 import { invalidate, useAsync, useSource } from '../../api'
 import { Avatar, EmptyState, ErrorState, GlideMark, Segmented, Skeleton, SkeletonRows, toast, useGlide } from '../../components/ui'
 import { AgentMark } from '../../components/agent-mark'
@@ -363,6 +363,11 @@ export function ArtifactPreview({ reqId, record, version: chosen, onVersion, onO
   const [markingFinal, setMarkingFinal] = useState(false)
   const [result, setResult] = useState<ArtifactEditResponse | null>(null)
   const [finalResult, setFinalResult] = useState<ArtifactFinalResponse | null>(null)
+  const [viewMode, setViewMode] = useState<'body' | 'diff'>('body')
+  const diffQuery = useAsync(
+    (s) => (viewMode === 'diff' && record.versions.length > 1 ? s.artifactDiff(reqId, record.path, undefined, ver.version) : Promise.resolve(null)),
+    [viewMode, reqId, record.path, ver.version, record.versions.length],
+  )
   const image = record.mediaType.startsWith('image/')
   const isViewingFinal = record.final?.version === ver.version
   const finalSlotText = slotLabel(record.final?.slot, record.kind)
@@ -466,6 +471,17 @@ export function ArtifactPreview({ reqId, record, version: chosen, onVersion, onO
                 设为最终版
               </button>
             )
+          )}
+          {!image && !editing && record.versions.length > 1 && (
+            <button
+              type="button"
+              className={`btn btn-sm${viewMode === 'diff' ? ' btn-primary' : ''}`}
+              onClick={() => setViewMode((m) => (m === 'body' ? 'diff' : 'body'))}
+              title="查看与上一版本的行级修订对比"
+            >
+              <FileDiff />
+              {viewMode === 'diff' ? '返回正文' : '修订对比'}
+            </button>
           )}
           {!image && !editing && (
             <button className="btn btn-sm" onClick={startEdit} disabled={!content.data}>
@@ -588,6 +604,49 @@ export function ArtifactPreview({ reqId, record, version: chosen, onVersion, onO
             <Skeleton w="80%" h={11} />
             <Skeleton w="86%" h={11} />
           </div>
+        ) : viewMode === 'diff' ? (
+          diffQuery.error ? (
+            <ErrorState error={diffQuery.error} onRetry={diffQuery.reload} />
+          ) : !diffQuery.data ? (
+            <Skeleton w="100%" h={180} />
+          ) : (
+            <div className="art-diff-view">
+              <div className="art-meta" style={{ marginBottom: 8 }}>
+                <span className="chip mono">
+                  v{diffQuery.data.fromVersion} → v{diffQuery.data.toVersion}
+                </span>
+                <span className="chip">+{diffQuery.data.added}</span>
+                <span className="chip">−{diffQuery.data.removed}</span>
+                {diffQuery.data.annotations.some((a) => a.status === 'outdated') && (
+                  <span className="chip">含 {diffQuery.data.annotations.filter((a) => a.status === 'outdated').length} 条已过期历史批注</span>
+                )}
+              </div>
+              <pre className="json-view mono" style={{ whiteSpace: 'pre-wrap' }}>
+                {diffQuery.data.lines.map((line, idx) => (
+                  <div
+                    key={idx}
+                    style={{
+                      background:
+                        line.kind === 'add'
+                          ? 'color-mix(in oklab, var(--ok, #16a34a) 14%, transparent)'
+                          : line.kind === 'del'
+                            ? 'color-mix(in oklab, var(--danger, #dc2626) 14%, transparent)'
+                            : undefined,
+                      padding: '0 6px',
+                    }}
+                  >
+                    <span className="faint" style={{ display: 'inline-block', width: 42 }}>
+                      {line.kind === 'del' ? line.oldLine : line.newLine}
+                    </span>
+                    <span style={{ display: 'inline-block', width: 14 }}>
+                      {line.kind === 'add' ? '+' : line.kind === 'del' ? '-' : ' '}
+                    </span>
+                    {line.text}
+                  </div>
+                ))}
+              </pre>
+            </div>
+          )
         ) : image ? (
           <div className="art-image">
             <img alt={record.title ?? record.path} src={`data:${content.data.mediaType};base64,${content.data.content}`} />
@@ -605,22 +664,70 @@ export function ArtifactPreview({ reqId, record, version: chosen, onVersion, onO
   )
 }
 
+function kindTag(kind?: ArtifactComment['kind']): string | undefined {
+  if (kind === 'redline') return '红线删除'
+  if (kind === 'replace') return '替换建议'
+  if (kind === 'question') return '待澄清'
+  return undefined
+}
+
 function Comments({ reqId, path, version }: { reqId: string; path: string; version: number }) {
   const ds = useSource()
   const q = useAsync((s) => s.comments(reqId, path), [reqId, path])
   const [text, setText] = useState('')
-  async function add() {
-    if (!text.trim()) return
-    await ds.addComment(reqId, { path, version, body: text.trim() })
-    setText('')
-    q.reload()
+  const [kind, setKind] = useState<'comment' | 'redline' | 'replace'>('comment')
+  const [quote, setQuote] = useState('')
+  const [replacement, setReplacement] = useState('')
+  const [submitting, setSubmitting] = useState(false)
+
+  function captureSelection() {
+    const sel = window.getSelection?.()?.toString().trim()
+    if (sel) setQuote(sel.slice(0, 300))
   }
+
+  async function add(dispatchLead = false) {
+    if (!text.trim() || submitting) return
+    setSubmitting(true)
+    try {
+      const anchor = quote.trim() ? { scope: 'artifact' as const, path, version, quote: quote.trim() } : undefined
+      if (dispatchLead) {
+        const res = await ds.submitAnnotationBatch(reqId, {
+          items: [{ path, version, body: text.trim(), kind, anchor, ...(kind === 'replace' ? { replacement } : {}) }],
+          target: { kind: 'lead' },
+        })
+        toast(res.dispatchedTo === 'lead' ? '已派发给需求 Lead' : '批注已留痕，未派发 Lead', { body: `批次 ${res.batchId} 已记录到需求群`, tone: 'success' })
+      } else {
+        await ds.addComment(reqId, {
+          path,
+          version,
+          body: text.trim(),
+          kind,
+          anchor,
+          ...(kind === 'replace' ? { replacement } : {}),
+        })
+      }
+      setText('')
+      setQuote('')
+      setReplacement('')
+      q.reload()
+    } catch (e) {
+      toast('提交批注失败', { body: (e as Error).message, tone: 'failed' })
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
   return (
     <div className="art-comments">
       <div className="art-comments-head">
         <MessageSquare />
-        评论
+        行内批注与评论
         <span className="faint num">{q.data?.length ?? 0}</span>
+        <span style={{ flex: 1 }} />
+        <button type="button" className="btn btn-ghost btn-sm" onClick={captureSelection} title="捕获当前在上方文档里划选的文本作为锚点摘录">
+          <BookOpen />
+          带入划选原文
+        </button>
       </div>
       {q.data?.map((c) => (
         <div key={c.id} className={`comment${c.resolved ? ' resolved' : ''}`}>
@@ -629,18 +736,50 @@ function Comments({ reqId, path, version }: { reqId: string; path: string; versi
             <div className="comment-head">
               <b>{actorName(c.author)}</b>
               <span className="chip mono">v{c.version}</span>
+              {kindTag(c.kind) && <span className="chip">{kindTag(c.kind)}</span>}
+              {c.anchorStatus === 'outdated' && <span className="chip">锚点已过期</span>}
               {c.resolved && <span className="chip">已解决</span>}
               <span className="faint">{fmtRelative(c.createdAt)}</span>
             </div>
+            {c.anchor?.quote && (
+              <div className="faint mono" style={{ fontSize: 12, margin: '4px 0', textDecoration: c.kind === 'redline' ? 'line-through' : undefined }}>
+                “{c.anchor.quote}”
+              </div>
+            )}
             <div className="comment-body">{c.body}</div>
+            {c.kind === 'replace' && c.replacement !== undefined && (
+              <div className="mono" style={{ fontSize: 12, marginTop: 4 }}>
+                → 建议替换为：{c.replacement}
+              </div>
+            )}
           </div>
         </div>
       ))}
-      <div className="comment-new">
-        <input className="input" placeholder={`评论 v${version}…`} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && void add()} />
-        <button className="btn btn-icon" disabled={!text.trim()} onClick={() => void add()} aria-label="发送">
-          <Send />
-        </button>
+      <div style={{ display: 'grid', gap: 6, marginTop: 8 }}>
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+          <Segmented<'comment' | 'redline' | 'replace'>
+            value={kind}
+            onChange={setKind}
+            options={[
+              { value: 'comment', label: '批注' },
+              { value: 'redline', label: '红线删除' },
+              { value: 'replace', label: '替换建议' },
+            ]}
+          />
+          <input className="input mono" style={{ flex: 1, minWidth: 160 }} placeholder="原文摘录锚点（可选，点击右上「带入划选原文」）" value={quote} onChange={(e) => setQuote(e.target.value)} />
+        </div>
+        {kind === 'replace' && (
+          <input className="input mono" placeholder="建议替换后的文本…" value={replacement} onChange={(e) => setReplacement(e.target.value)} />
+        )}
+        <div className="comment-new">
+          <input className="input" placeholder={`针对 v${version} 写下修改意见…`} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && void add(false)} />
+          <button type="button" className="btn btn-sm" disabled={!text.trim() || submitting} onClick={() => void add(true)} title="写入批注并直接发送到需求群让 Lead 修订">
+            回灌 Lead
+          </button>
+          <button type="button" className="btn btn-icon" disabled={!text.trim() || submitting} onClick={() => void add(false)} aria-label="发送">
+            <Send />
+          </button>
+        </div>
       </div>
     </div>
   )

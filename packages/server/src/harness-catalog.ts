@@ -1,5 +1,5 @@
 import { canonicalJson, collectSecrets, createRedactor, selectHarness, sha256, type HarnessAdapter, type HarnessInfo, type ProjectStores } from '@meshonal/core'
-import { createHarnesses, harnessCatalogInfo, harnessCommand } from '@meshonal/harness'
+import { createHarnesses, harnessCatalogInfo, harnessCommand, RETIRED_HARNESSES } from '@meshonal/harness'
 import type { CatalogCallbacks } from './catalog.js'
 import type { M3Callbacks } from './m3-routes.js'
 import { harnessAvailability, harnessAvailabilityRevision, knownHarnessAvailability, ProbeCache } from './harness-availability.js'
@@ -18,6 +18,9 @@ export function legacyCatalog(stores: ProjectStores, options: Options) {
   if (!cache) { cache = new ProbeCache(); legacyCatalogs.set(options, cache) }
   return cache.get(legacyKey(stores), () => options.getCatalog!(stores, true))
 }
+
+/** 退役的 harness（native）不进目录；还有角色指着它时照列，免得配置看不见（docs/design/42）。 */
+export const listedHarness = (row: Pick<HarnessInfo, 'id' | 'roles'>) => !RETIRED_HARNESSES.has(row.id) || row.roles.length > 0
 
 export function harnessInfo(stores: ProjectStores, harness: HarnessAdapter): HarnessInfo {
   const config = stores.config
@@ -50,7 +53,7 @@ export async function catalogHarnesses(stores: ProjectStores, options: Options,
       ? await cache.get(legacyKey(stores), () => options.getHarnesses!(stores, true))
       : (await legacyCatalog(stores, options)).harnesses
     const adapters = createHarnesses({ config: stores.config, projectDir: stores.projectDir, includeDisabled: true })
-    return rows.map(row => {
+    return rows.filter(listedHarness).map(row => {
       // 手工测试的新结果优先于兼容回调内部可能保留的旧快照。
       const adapter = adapters[row.id] ?? { ...row, available: async () => ({ ok: row.available }), run: async () => ({ ok: false, finalText: '' }) }
       const result = knownHarnessAvailability(stores.config, stores.projectDir, adapter)
@@ -62,7 +65,7 @@ export async function catalogHarnesses(stores: ProjectStores, options: Options,
   const roles = { ...stores.config.roles }
   for (const role of Object.keys(profiles)) roles[role] = selectHarness(role, undefined, { config: stores.config, profiles, harnesses: adapters })
   const rows = Object.values(adapters).map(harness => ({ ...harnessInfo(stores, harness),
-    roles: Object.entries(roles).filter(([, selector]) => selector.harness === harness.id).map(([role]) => role).sort() }))
+    roles: Object.entries(roles).filter(([, selector]) => selector.harness === harness.id).map(([role]) => role).sort() })).filter(listedHarness)
   onRows?.(rows)
   await Promise.all(rows.map(async row => {
     if (row.hidden) return

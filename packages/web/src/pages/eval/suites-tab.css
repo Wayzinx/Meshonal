@@ -164,3 +164,332 @@
   font-size: 12px;
   color: var(--st-waiting);
 }
+
+/* P3：一键运行任务条、变更回归横幅、Trial 下钻、Dataset 与人工标注队列 */
+.st-btn-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.st-btn-row.is-right {
+  justify-content: flex-end;
+}
+.st-subtabs {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.st-run-row {
+  cursor: pointer;
+}
+.st-run-row:hover {
+  background: var(--surface-hover);
+}
+.st-table tr.is-disabled {
+  opacity: 0.55;
+}
+.st-job {
+  padding: 12px 16px;
+  display: grid;
+  gap: 8px;
+}
+.st-job.is-running {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+}
+.st-job.is-failed {
+  border-color: color-mix(in srgb, var(--st-failed) 45%, var(--border));
+}
+.st-job.is-succeeded {
+  border-color: color-mix(in srgb, var(--st-succeeded) 40%, var(--border));
+}
+.st-progress {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--bg-2);
+  overflow: hidden;
+}
+.st-progress > div {
+  height: 100%;
+  background: var(--accent);
+  transform-origin: left;
+  transition: transform 220ms ease;
+}
+@keyframes st-rot {
+  to { transform: rotate(360deg); }
+}
+.st-spin {
+  animation: st-rot 1.1s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .st-spin { animation: none; }
+  .st-progress > div { transition: none; }
+}
+.st-chg-banner {
+  padding: 12px 16px;
+  display: grid;
+  gap: 10px;
+  border-color: color-mix(in srgb, var(--st-waiting) 38%, var(--border));
+}
+.st-chg-list {
+  display: grid;
+  gap: 8px;
+}
+.st-chg-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--bg-2);
+  border: 1px solid var(--border);
+}
+.st-chg-meta {
+  display: grid;
+  gap: 2px;
+  font-size: 12px;
+}
+.st-chg-suites {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.st-chg-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+}
+.st-chg-pill.is-passed {
+  border-color: color-mix(in srgb, var(--st-succeeded) 45%, var(--border));
+  color: var(--st-succeeded);
+}
+.st-chg-pill.is-regressed,
+.st-chg-pill.is-failed {
+  border-color: color-mix(in srgb, var(--st-failed) 45%, var(--border));
+  color: var(--st-failed);
+}
+.st-chg-pill.is-advised {
+  border-color: color-mix(in srgb, var(--st-waiting) 45%, var(--border));
+}
+
+/* Trial Trace 下钻抽屉 */
+.st-drawer-body {
+  display: grid;
+  gap: 14px;
+}
+.st-trials {
+  display: grid;
+  gap: 8px;
+}
+.st-trial {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--bg-2);
+}
+.st-trial.is-fail {
+  border-color: color-mix(in srgb, var(--st-failed) 40%, var(--border));
+}
+.st-trial-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  cursor: pointer;
+  font-size: 12px;
+}
+.st-trial-head:hover {
+  background: var(--surface-hover);
+}
+.st-trial-chev {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+}
+.st-trial-body {
+  padding: 10px 12px 12px;
+  border-top: 1px solid var(--border);
+  background: var(--bg);
+  display: grid;
+  gap: 10px;
+}
+.st-trial-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+}
+.st-trial-err {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--st-failed);
+}
+.st-trial-sec h5 {
+  margin: 0 0 6px;
+  font-size: 11px;
+  color: var(--text-2);
+}
+.st-checks,
+.st-spans {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 5px;
+}
+.st-check,
+.st-span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 5px 8px;
+  border-radius: 6px;
+  background: var(--bg-2);
+  font-size: 12px;
+}
+.st-span svg {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+}
+.st-layer-tag,
+.st-span-kind {
+  font-size: 10px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+}
+.st-check-reason {
+  color: var(--text-2);
+  font-size: 11px;
+}
+.st-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 11px;
+  font-weight: 500;
+}
+.st-badge svg {
+  width: 13px;
+  height: 13px;
+}
+.st-badge.is-pass { color: var(--st-succeeded); }
+.st-badge.is-fail { color: var(--st-failed); }
+.st-badge.is-ins { color: var(--st-waiting); }
+.st-trial-io {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 8px;
+  font-size: 11px;
+}
+
+/* 表单、联动规则与人工标注队列 */
+.st-form {
+  display: grid;
+  gap: 12px;
+}
+.st-form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 10px;
+}
+.st-check-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.st-bind-list {
+  display: grid;
+  gap: 8px;
+}
+.st-bind-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.st-bind-row .input {
+  height: 30px;
+  font-size: 12px;
+}
+.st-bind-num {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+}
+.st-bind-num input {
+  width: 72px;
+}
+.st-trigger-sec {
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+  display: grid;
+  gap: 8px;
+}
+.st-trigger-sec h5 {
+  margin: 0;
+  font-size: 12px;
+}
+.st-tag-pill.is-pos {
+  border-color: color-mix(in srgb, var(--st-succeeded) 40%, var(--border));
+  color: var(--st-succeeded);
+}
+.st-tag-pill.is-neg {
+  border-color: color-mix(in srgb, var(--st-failed) 35%, var(--border));
+  color: var(--st-failed);
+}
+.st-ann-list {
+  display: grid;
+  gap: 10px;
+}
+.st-ann-card {
+  padding: 12px 14px;
+  display: grid;
+  gap: 8px;
+}
+.st-ann-card.is-fp {
+  border-color: color-mix(in srgb, var(--st-failed) 55%, var(--border));
+}
+.st-ann-card.is-mismatch {
+  border-color: color-mix(in srgb, var(--st-waiting) 50%, var(--border));
+}
+.st-ann-io {
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--bg-2);
+}
+.st-ann-reasons {
+  font-size: 11px;
+}
+.st-ann-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.st-ann-foot .input {
+  flex: 1;
+  min-width: 180px;
+  height: 28px;
+  font-size: 12px;
+}

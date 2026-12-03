@@ -8,6 +8,21 @@ export interface ProviderHttpOptions {
   resolveSecret?: (name: string) => string | undefined
 }
 
+/** 厂商要求等多久以内就在请求里原地等；更久的不干等，带着时间报给引擎去熔断、到点续跑。 */
+const MAX_INLINE_RETRY_MS = 30_000
+
+/**
+ * 规范化响应头 Retry-After：只认秒数和 HTTP 日期。
+ * text 写进报错（引擎的 parseRetryAt 认得），header 原样转给下游 harness，ms 是现在起要等多久。
+ */
+export function retryAfterOf(headers: Headers, now = Date.now()): { header: string; text: string; ms: number } | undefined {
+  const raw = headers.get('retry-after')?.trim()
+  if (!raw) return undefined
+  if (/^\d+(?:\.\d+)?$/.test(raw)) return { header: raw, text: `retry-after ${raw}s`, ms: Number(raw) * 1000 }
+  const at = Date.parse(raw)
+  return /GMT$/.test(raw) && Number.isFinite(at) ? { header: raw, text: `retry-after ${raw}`, ms: Math.max(0, at - now) } : undefined
+}
+
 export class ProviderHttpError extends Error {
   constructor(message: string, readonly status?: number, readonly schemaUnsupported = false) {
     super(`Provider request ${status === undefined ? '' : `HTTP ${status}: `}${message}`)
@@ -99,13 +114,15 @@ export class HttpOperation {
         if (response.ok) {
           try { return JSON.parse(text) } catch { throw new ProviderHttpError('invalid JSON response', response.status) }
         }
-        if ((response.status === 429 || response.status >= 500 && response.status <= 599) && this.retries < 3) {
-          const ms = (this.options.retryDelayMs ?? 200) * 2 ** this.retries++
+        const after = retryAfterOf(response.headers)
+        if ((response.status === 429 || response.status >= 500 && response.status <= 599) && this.retries < 3 && (!after || after.ms <= MAX_INLINE_RETRY_MS)) {
+          const ms = after?.ms ?? (this.options.retryDelayMs ?? 200) * 2 ** this.retries
+          this.retries++
           await delay(ms, undefined, { signal: this.controller.signal })
           continue
         }
         // 不保存或传播服务端正文；其中可能回显认证 header、prompt 或 URL 中的密钥。
-        throw new ProviderHttpError('request rejected', response.status, unsupportedSchema(response.status, text))
+        throw new ProviderHttpError(`request rejected${after ? `; ${after.text}` : ''}`, response.status, unsupportedSchema(response.status, text))
       }
     } catch (error) {
       if (this.controller.signal.aborted) throw new ProviderHttpError(this.timedOut ? 'timed out' : 'cancelled', this.status)

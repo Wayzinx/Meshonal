@@ -7,16 +7,19 @@ import { initProject } from '../store/project.js'
 import { agent, human, planner } from '../dsl.js'
 import type { AgentProfile, HarnessAdapter, ProviderBridge } from '../types.js'
 
-it.each([false, true])('桥接注入与事件脱敏，成功/失败都关闭路由：%s', async fail => {
+it.each([[false, false], [true, false], [false, true]])('桥接注入与事件脱敏（失败=%s，强制同协议桥=%s）', async (fail, privacyEnabled) => {
   const root = await mkdtemp(join(tmpdir(), 'takt-engine-bridge-'))
   try {
     const stores = await initProject(root)
     stores.config.providers = { chat: { protocol: 'openai-chat', apiKeyEnv: 'UPSTREAM_SECRET' } }
+    const privacy = privacyEnabled ? { enabled: true } : undefined
+    const protocol = privacyEnabled ? 'openai-chat' : 'openai-responses'
+    if (privacy) stores.config.bridge = { privacy }
     const requirement = await stores.workspaces.createRequirement({ title: '桥接' })
     const close = vi.fn(async () => {})
-    const bridge: ProviderBridge = { supports: () => true, close: async () => {}, open: vi.fn(async () => ({ provider: { id: 'chat', protocol: 'openai-responses', baseURL: 'http://127.0.0.1:12345/r/test/v1', apiKeyEnv: 'TAKT_BRIDGE_TOKEN' }, env: { TAKT_BRIDGE_TOKEN: 'synthetic-bridge-token' }, close })) }
-    const harness: HarnessAdapter = { id: 'test', displayName: 'test', capabilities: { customProvider: true, providerProtocols: ['openai-responses'] }, available: async () => ({ ok: true }), run: async (req, emit) => {
-      expect(req.provider).toMatchObject({ protocol: 'openai-responses', baseURL: 'http://127.0.0.1:12345/r/test/v1' })
+    const bridge: ProviderBridge = { supports: () => true, close: async () => {}, open: vi.fn(async () => ({ provider: { id: 'chat', protocol, baseURL: 'http://127.0.0.1:12345/r/test/v1', apiKeyEnv: 'TAKT_BRIDGE_TOKEN' }, env: { TAKT_BRIDGE_TOKEN: 'synthetic-bridge-token' }, close })) }
+    const harness: HarnessAdapter = { id: 'test', displayName: 'test', capabilities: { customProvider: true, providerProtocols: [protocol] }, available: async () => ({ ok: true }), run: async (req, emit) => {
+      expect(req.provider).toMatchObject({ protocol, baseURL: 'http://127.0.0.1:12345/r/test/v1' })
       expect(req.env?.TAKT_BRIDGE_TOKEN).toBe('synthetic-bridge-token')
       expect(req.env?.UPSTREAM_SECRET).toBeUndefined()
       emit({ type: 'message', text: req.env!.TAKT_BRIDGE_TOKEN! })
@@ -27,8 +30,9 @@ it.each([false, true])('桥接注入与事件脱敏，成功/失败都关闭路�
     const state = await engine.start({ requirementId: requirement.id, workflow: { id: 'test', title: '桥接', version: '1', stages: [], nodes: [{ id: 'call', title: '', kind: 'agent', role: 'dev', prompt: 'OK' }] } })
     expect(state.status).toBe(fail ? 'failed' : 'succeeded')
     expect(close).toHaveBeenCalledOnce()
+    expect(bridge.open).toHaveBeenCalledWith(expect.objectContaining({ id: 'chat' }), protocol, expect.objectContaining({ privacy }))
     const events = await stores.events.read(state.runId)
-    expect(events.find(e => e.type === 'invocation.started')?.data).toMatchObject({ provider: 'chat', pairing: { mode: 'bridge', protocol: 'openai-responses', upstream: 'openai-chat' } })
+    expect(events.find(e => e.type === 'invocation.started')?.data).toMatchObject({ provider: 'chat', pairing: { mode: 'bridge', protocol, upstream: 'openai-chat' } })
     expect(JSON.stringify(events)).not.toContain('synthetic-bridge-token')
   } finally { await rm(root, { recursive: true, force: true }) }
 })
@@ -68,6 +72,22 @@ const outputsFixture = async (run: HarnessAdapter['run'], writeScope: string[], 
   const workflow = (nodes: Parameters<typeof engine.start>[0]['workflow']['nodes']) => ({ requirementId: requirement.id, workflow: { id: 'test', title: '产出', version: '1', stages: [], nodes } })
   return { root, stores, workspace: stores.workspaces.dir(requirement.id), harness, engine, workflow }
 }
+
+it('跨运行硬预算在模型调用前拒绝超限并留下审计事件', async () => {
+  const f = await outputsFixture(async () => ({ ok: true, finalText: 'done', usage: { inputTokens: 1500, outputTokens: 200 } }), [])
+  try {
+    f.harness.capabilities = { usage: true }
+    f.stores.config.budgetPolicies = [{ id: 'limit', scope: { kind: 'space' }, period: 'lifetime', maxTokens: 3000 }]
+    const workflow = f.workflow([agent({ id: 'work', title: '', role: 'dev', prompt: '测试' })])
+    const first = await f.engine.start(workflow)
+    expect(first.nodes.work, first.nodes.work?.error).toMatchObject({ status: 'succeeded' })
+    expect(await f.stores.events.read(first.runId, { types: ['budget.reserved'] })).toHaveLength(1)
+    const run = await f.engine.start(workflow)
+    expect(f.harness.run).toHaveBeenCalledOnce()
+    expect(run.status).not.toBe('succeeded')
+    expect((await f.stores.events.read(run.runId, { types: ['budget.policy_exhausted'] }))[0]?.data).toMatchObject({ policyId: 'limit', scopeKind: 'space' })
+  } finally { await rm(f.root, { recursive: true, force: true }) }
+})
 
 it('声明的产出不在写权限里：静态节点不让启动，拆出的节点开跑前阻塞，通配产出也查', async () => {
   const f = await outputsFixture(async () => ({ ok: true, finalText: 'done', structured: { items: [{ key: 'a', title: 'A' }] } }), ['src/**', '**/reports/**'])

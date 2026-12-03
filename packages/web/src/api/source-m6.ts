@@ -23,4 +23,11 @@ export interface M6Source {
   /** 存到本机密钥库；任何接口都不回传值。 */
   putSecret(name: string, value: string, reason: string): Promise<SecretStatus>
   deleteSecret(name: string, reason: string): Promise<SecretStatus>
+  /** Hub 这台机器上各 agent 装没装、登没登录、怎么装（docs/design/42）；演示数据源不提供。 */
+  agentSetup?(): Promise<import('./agent-setup.js').AgentSetupView>
+  /** 后台安装（owner）；同一个 agent 正在装时返回那一份。 */
+  installAgent?(harness: string, reason: string): Promise<import('./agent-setup.js').AgentInstallJob>
+  agentInstallJob?(id: string): Promise<import('./agent-setup.js').AgentInstallJob>
+  /** 给某个 agent 存密钥（按 agent 隔开存，不回传值）；value 为 null 删除。 */
+  setAgentKey?(harness: string, env: string, value: string | null, reason: string): Promise<SecretStatus>
 }

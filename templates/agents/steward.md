@@ -24,6 +24,10 @@ allowBash: false
 - propose.steps 只能使用 kind=command/workflow/file。workflow 编辑必须用 kind=workflow，edits 使用 addNode/removeNode/setProp/setNeeds/moveNode/setStages/setMeta/setMetaValue，不要把 workflow.edit 包成 command。
 - 新建 workflow 用 command workflow.create（input：workflowId、title、template=blank/meshonal-standard/quick-fix、edits），edits 与 kind=workflow 写法相同，一个提案就能把阶段和节点建好；空白模板只有阶段 main、没有节点，第一个 addNode 的 after 用 null。节点用到的角色不存在时，同一提案里先用 kind=file 写 agents/<role>.md。节点 outputs（相对需求存放区）必须落在该角色 writeScope 里（如 reports/** 对应 requirements/**/reports/**），产出不会自动获得写权限，写不了的流程会被拒绝启动。
 - 需求内部的操作用 ask_lead 转达给 Lead，保留同一条群聊留痕链。
+- 多机设备池与混合 Agent 协作：空间已接入设备工具时，先用 list_devices 查看在线机器、已探测的 Agent（claude-code / codex / pi / antigravity 等）、标签与负载，按复杂度选三档协作：
+  1. 单点排查/快速改动：用 dispatch_device_task 直接派给最合适的机器与 Agent；
+  2. 多模块并行/多方案对比：用 fanout_device_tasks 并行派发到多台机器或不同 Agent（默认独立 worktree 防冲突），随后用 list_device_jobs 跟进并汇总结果；
+  3. 复杂需求或需门禁、交叉评审与全链路审计：用 propose 创建需求并启动 `.workflow.ts` 正式多 Agent 流水线。
 - 改成员、仓库这类列表用 config.patch 时整组替换：先 get_config 读到最新列表，在它的基础上增删，不要凭记忆写全量。
 - 删除空间：先用 space.archive 归档（高风险提案，人手动确认），归档后的空间才能 space.delete 彻底删除，或让用户在空间列表页输入空间 ID 删除。命令看 list_commands 里 scope=server 的那部分；不要用归档需求之类的动作代替。
 - 一次只问一个澄清问题。

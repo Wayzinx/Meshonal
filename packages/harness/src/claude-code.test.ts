@@ -1,3 +1,4 @@
+import { existsSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { HarnessEvent, HarnessRequest } from '@meshonal/core'
@@ -29,7 +30,8 @@ function mockOutput(output: string, proc: Partial<ProcessResult> = {}) {
   })
 }
 
-beforeEach(() => vi.mocked(runProcess).mockReset())
+// 不能返回 mock 本身：vitest 会把 beforeEach 的返回值当清理函数无参调用一次
+beforeEach(() => { vi.mocked(runProcess).mockReset() })
 
 describe('Claude stream parser', () => {
   it('回放本机录制：result.subtype=success 不能覆盖 is_error=true', async () => {
@@ -144,8 +146,9 @@ describe('Claude adapter', () => {
     const events: HarnessEvent[] = []
     const result = await createClaudeCodeHarness({ bin: '/custom/claude' }).run(request, event => events.push(event))
     expect(runProcess).toHaveBeenCalledWith('/custom/claude', ['-p', '--output-format', 'stream-json', '--verbose',
-      '--model', 'opus', '--effort', 'high', '--resume', 'old', '--append-system-prompt', 'system', '--permission-mode', 'bypassPermissions', '--setting-sources', 'project,local'],
-    { ...request, env: { CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1', TEST: '1' } }, { stdin: req.prompt, onLine: expect.any(Function) })
+      '--model', 'opus', '--effort', 'high', '--resume', 'old', '--append-system-prompt', 'system', '--permission-mode', 'bypassPermissions', '--setting-sources', 'project,local',
+      '--settings', expect.stringMatching(/takt-claude-.*settings\.json$/)],
+    { ...request, env: { CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1', TEST: '1', TAKT_GUARD_ROOTS: JSON.stringify([req.cwd]) } }, { stdin: req.prompt, onLine: expect.any(Function) })
     expect(result.ok).toBe(true)
     expect(events.some(event => event.type === 'usage')).toBe(true)
   })
@@ -160,14 +163,43 @@ describe('Claude adapter', () => {
   it('流水线里默认关自动记忆，env 显式给了就按给的', async () => {
     mockOutput('{"type":"result","result":"done"}')
     await createClaudeCodeHarness().run({ ...req, env: { CLAUDE_CODE_DISABLE_AUTO_MEMORY: '0' } }, () => {})
-    expect(vi.mocked(runProcess).mock.calls[0]![2].env).toEqual({ CLAUDE_CODE_DISABLE_AUTO_MEMORY: '0' })
+    expect(vi.mocked(runProcess).mock.calls[0]![2].env).toEqual({ CLAUDE_CODE_DISABLE_AUTO_MEMORY: '0', TAKT_GUARD_ROOTS: JSON.stringify([req.cwd]) })
   })
 
   it('新会话不附加 resume/model/system 参数', async () => {
     mockOutput(fixture)
     await createClaudeCodeHarness().run(req, () => {})
     expect(vi.mocked(runProcess).mock.calls[0]?.slice(0, 2)).toEqual(['claude',
-      ['-p', '--output-format', 'stream-json', '--verbose', '--permission-mode', 'bypassPermissions', '--setting-sources', 'project,local']])
+      ['-p', '--output-format', 'stream-json', '--verbose', '--permission-mode', 'bypassPermissions', '--setting-sources', 'project,local', '--settings', expect.any(String)]])
+  })
+
+  it('本机档注入命令守卫：PreToolUse 拦 Bash，放行范围是工作目录和读写挂载，跑完删掉临时设置', async () => {
+    let settings: { hooks: { PreToolUse: Array<{ matcher: string; hooks: Array<{ type: string; command: string; timeout: number }> }> } } | undefined
+    let file = ''
+    vi.mocked(runProcess).mockImplementation(async (_bin, args, _req, options) => {
+      file = args[args.indexOf('--settings') + 1]!
+      settings = JSON.parse(readFileSync(file, 'utf8'))
+      options?.onLine?.('{"type":"result","result":"done"}')
+      return success
+    })
+    const sandbox = { id: 's', provider: 'local', spec: { workdir: req.cwd, mounts: [
+      { source: req.cwd, target: req.cwd, mode: 'rw' as const }, { source: '/work/ws', target: '/work/ws', mode: 'rw' as const }, { source: '/work/skills', target: '/work/skills', mode: 'ro' as const }] } }
+    await createClaudeCodeHarness().run({ ...req, sandbox: sandbox as unknown as HarnessRequest['sandbox'] }, () => {})
+    const hook = settings!.hooks.PreToolUse[0]!
+    expect(hook.matcher).toBe('Bash')
+    expect(hook.hooks[0]).toMatchObject({ type: 'command', timeout: 10, command: expect.stringMatching(/'--no-warnings' '.*command-guard\.(?:js|ts)'$/) })
+    expect(vi.mocked(runProcess).mock.calls[0]![2].env!.TAKT_GUARD_ROOTS).toBe(JSON.stringify([req.cwd, '/work/ws']))
+    expect(existsSync(file)).toBe(false)
+  })
+
+  it.each([
+    ['TAKT_COMMAND_GUARD=off', { env: { TAKT_COMMAND_GUARD: 'off' } }],
+    ['只读调用', { readOnly: true }],
+    ['docker 沙箱', { sandbox: { id: 's', provider: 'docker', spec: { workdir: '/w', mounts: [] } } as unknown as HarnessRequest['sandbox'] }],
+  ])('%s 时不注入命令守卫', async (_label, patch) => {
+    mockOutput('{"type":"result","result":"done"}')
+    await createClaudeCodeHarness().run({ ...req, ...patch }, () => {})
+    expect(vi.mocked(runProcess).mock.calls[0]![1]).not.toContain('--settings')
   })
 
   it('合并进程失败、解析错误、exitCode/transcript', async () => {
@@ -196,5 +228,37 @@ describe('Claude adapter', () => {
     vi.mocked(runProcess).mockResolvedValue({ ...success, ok, error: ok ? undefined : 'ENOENT' })
     expect(await createClaudeCodeHarness().available()).toEqual(ok ? { ok: true } : { ok: false, reason: 'ENOENT' })
     expect(runProcess).toHaveBeenCalledWith('claude', ['--version'], expect.objectContaining({ timeoutMs: 5000 }))
+  })
+})
+
+describe('cca 账号变体', () => {
+  const launcher = ['/bin/zsh', '-ic', 'cca "$@"', 'cca', 'max']
+  const account = () => createClaudeCodeHarness({ id: 'claude-code.max', displayName: 'Claude Code · max', launcher })
+
+  it('经 cca 启动：启动前缀在前，takt 的参数原样跟在后面；提示词仍走 stdin', async () => {
+    mockOutput(fixture)
+    const result = await account().run({ ...req, model: 'opus' }, () => {})
+    expect(result.ok).toBe(true)
+    const [bin, args, , options] = vi.mocked(runProcess).mock.calls[0]!
+    expect(bin).toBe('/bin/zsh')
+    expect(args.slice(0, 4)).toEqual(['-ic', 'cca "$@"', 'cca', 'max'])
+    expect(args.slice(4, 6)).toEqual(['-p', '--output-format'])
+    expect(args).toContain('--model')
+    expect(options?.stdin).toBe(req.prompt)
+  })
+
+  it('不能改接别家 API（cca 会盖掉 ANTHROPIC_BASE_URL），能力里也不声明', async () => {
+    const harness = account()
+    expect(harness.capabilities).toMatchObject({ customProvider: false })
+    expect(harness.capabilities?.providerProtocols).toBeUndefined()
+    const result = await harness.run({ ...req, provider: { id: 'ds', protocol: 'anthropic-messages', baseURL: 'https://example.invalid' } }, () => {})
+    expect(result).toMatchObject({ ok: false, error: expect.stringContaining('不能改接其他模型 API') })
+    expect(runProcess).not.toHaveBeenCalled()
+  })
+
+  it('cca 不存在（shell 退出码 127）说清楚原因；可用性检查也经 cca', async () => {
+    vi.mocked(runProcess).mockResolvedValue({ ok: false, stdout: '', stderr: 'zsh: command not found: cca', exitCode: 127 })
+    expect(await account().available()).toMatchObject({ ok: false, reason: expect.stringContaining('没找到 cca') })
+    expect(vi.mocked(runProcess).mock.calls[0]![1]).toEqual(['-ic', 'cca "$@"', 'cca', 'max', '--version'])
   })
 })

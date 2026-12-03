@@ -2,7 +2,7 @@ import { readFile, access } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { HarnessEvent, HarnessRequest } from '@meshonal/core'
-import { createDshHarness, createDshParser } from './dsh.js'
+import { createDshHarness, createDshParser, dshOwnReason } from './dsh.js'
 import { runProcess } from './process.js'
 import type { ProcessResult } from './process.js'
 
@@ -257,6 +257,18 @@ describe('DSH launch and fallback', () => {
     vi.resetModules()
   })
 
+  it('设置页给 DeepSeek 填了 Key：没选模型也打补丁，切到官方 API 路由并用出厂默认模型', async () => {
+    mockOutput(fixture)
+    let config: unknown
+    vi.mocked(runProcess).mockImplementationOnce(async (_bin, args, _req, options) => {
+      config = JSON.parse(await readFile(args[args.indexOf('--patch') + 1]!, 'utf8'))[0].config
+      fixture.split('\n').forEach(line => options?.onLine?.(line))
+      return success
+    })
+    expect((await createDshHarness({ bin: '/custom/dsh', env: { DEEPSEEK_API_KEY: 'sk-synthetic' } }).run(req, () => {})).ok).toBe(true)
+    expect(config).toEqual({ provider: 'deepseek-official', model: 'deepseek-flash' })
+  })
+
   it('使用 headless/json/session-id/stdin，model 和 effort 通过临时 patch 覆盖', async () => {
     mockOutput(fixture)
     const request = { ...req, model: 'chosen', effort: 'high' as const, sessionId: 'old', systemAppend: 'role' }
@@ -375,6 +387,16 @@ describe('DSH availability', () => {
     expect(await adapter.available()).toEqual(expected)
     expect(await adapter.available()).toEqual(expected)
     expect(runProcess).toHaveBeenCalledTimes(2)
+  })
+
+  it('没配 API Key（MISSING_CREDENTIAL）说人话，其余 JSON 报错只留 message', () => {
+    // 2026-12-03 本机 dsh 在没有凭据的 HOME 下的真实报错
+    const missingKey = '{"kind":"error","error":{"message":"llm-deepseek: no API key for provider route \\"deepseek-official\\"; store DEEPSEEK_API_KEY through the credentials service","code":"MISSING_CREDENTIAL"}}'
+    expect(dshOwnReason(missingKey)).toBe('还没配置 DeepSeek API Key（DEEPSEEK_API_KEY）')
+    expect(dshOwnReason('{"kind":"error","error":{"message":"quota exhausted","code":"QUOTA"}}')).toBe('quota exhausted')
+    expect(dshOwnReason(undefined)).toBe('DeepSeek 账号就绪状态未确认')
+    // 2026-12-03 本机用假 key 走官方路由的真实报错
+    expect(dshOwnReason('{"kind":"error","error":{"message":"Authentication Fails, Your api key: ****0000 is invalid","code":"AUTH","status":401}}')).toBe('DeepSeek API Key 无效或已过期，请重新填写')
   })
 
   it('探测复用 ENOENT 回退，版本失败保留原因', async () => {

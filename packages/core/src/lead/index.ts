@@ -28,6 +28,7 @@ import { errorText, LeadTurnError, type LeadRuntimeOptions, type LeadTurnResult,
 import { briefError } from '../util/brief.js'
 import { runEndText } from '../engine/chat-events.js'
 import { envFailureOf } from '../engine/harness-failure.js'
+import { formatResetAt } from '../engine/retry-at.js'
 import { goalContext, goalDefinitionHash } from '../goals/service.js'
 import { driveView, readGoalDrive } from '../goals/drive.js'
 import type { GoalDriverTickInput, GoalDriverTickResult } from '../goals/driver.js'
@@ -39,6 +40,7 @@ export { taskWorkflow } from './task.js'
 export { LeadTurnError } from './contracts.js'
 export { assertTaskResendable, TaskResendConflictError } from './delegation.js'
 export { DEFAULT_RECEIPT_TIMEOUT_MINUTES, expireTaskReceipts, recoverTaskReceipts } from './receipts.js'
+export { compactLeadNotes, type LeadHandoverResult } from './handover.js'
 
 interface Proposal { requestId: string; workflowId: string; description: string; baseRev: string; source?: string }
 const system: Actor = { type: 'system', id: 'lead' }
@@ -371,7 +373,7 @@ export function createLeadRuntime(options: LeadRuntimeOptions) {
       await post(requirementId, { author: system, kind: 'system', replyTo: message.id, refs: { runId: state.runId },
         text: env.kind ? `Lead 回合失败：${env.kind}。${env.hint}。\n原因：${briefError(env.cause)}` : `Lead 回合失败：${briefError(error)}` })
       // 调用方（server）可能把 message 再写一条到群里：只放中文摘要，原文已由上面那条说明带上。
-      throw new LeadTurnError(`Lead 回合失败：${env.kind ?? briefError(env.cause, 160)}`, env.kind)
+      throw new LeadTurnError(`Lead 回合失败：${env.kind ?? briefError(env.cause, 160)}${env.resetAt === undefined ? '' : `（预计 ${formatResetAt(env.resetAt)}）`}`, env.kind, env.resetAt)
     }
     failures.delete(requirementId)
     const result = state.nodes.lead!.result as LeadTurn

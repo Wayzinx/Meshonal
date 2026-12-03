@@ -35,5 +35,6 @@ export const errorText = (error: unknown): string => error instanceof Error ? er
 /** Lead 回合失败，原因已经发到群里：调用方看到 reported 就不要再写一条失败消息。 */
 export class LeadTurnError extends Error {
   readonly reported = true
-  constructor(message: string, readonly envKind?: string) { super(message) }
+  /** retryAt：厂商给的恢复时刻（epoch ms），Goal-Drive 据此熔断到点再续跑。 */
+  constructor(message: string, readonly envKind?: string, readonly retryAt?: number) { super(message) }
 }

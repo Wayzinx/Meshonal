@@ -7,7 +7,8 @@ import { executionAdapters } from '../engine/execution.js'
 import { resolveHarnessSelector } from '../engine/selection.js'
 import { addUsage } from '../insights/usage.js'
 import { resolveSecret } from '../secrets/index.js'
-import { fileExists, isEnoent } from '../store/fs-utils.js'
+import { assertNoSymlinks, fileExists, isEnoent } from '../store/fs-utils.js'
+import { assertArtifactPath } from '../store/paths.js'
 import { parseFrontmatter } from '../util/frontmatter.js'
 import { canonicalJson, sha256 } from '../util/hash.js'
 import { skillContentHash } from '../util/skill-hash.js'
@@ -242,7 +243,8 @@ async function executeSkillTrial(
   const files = options.testCase.input.files as Record<string, string> | undefined
   if (files && typeof files === 'object') {
     for (const [relPath, content] of Object.entries(files)) {
-      const target = join(workdir, relPath)
+      const target = join(workdir, assertArtifactPath(relPath))
+      await assertNoSymlinks(workdir, target)
       await mkdir(dirname(target), { recursive: true })
       await writeFile(target, content, 'utf8')
     }
@@ -302,7 +304,7 @@ async function executeSkillTrial(
       signal: AbortSignal.timeout(120_000),
     }
     if (pairing?.mode === 'bridge') {
-      route = await deps.bridge!.open(provider!, pairing.protocol!, { model, signal: req.signal })
+      route = await deps.bridge!.open(provider!, pairing.protocol!, { model, signal: req.signal, privacy: deps.stores.config.bridge?.privacy })
       req.provider = route.provider
       Object.assign(env, route.env)
     }

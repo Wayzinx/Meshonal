@@ -1,7 +1,7 @@
 import { processBridge } from '../bridge.js'
 import { loadRuntimeProfiles } from '../runtime-profiles.js'
 import { access } from 'node:fs/promises'
-import { discoverSpaces, createServer, spaceId, type LeadMention, type ServerOptions } from '@meshonal/server'
+import { createRemoteHarnessResolver, discoverSpaces, createServer, spaceId, type LeadMention, type ServerOptions } from '@meshonal/server'
 import { createGoalDriver, learnFromRun, resetHarnessCircuit, resumeInBackground, RuntimeConfigError, validateHarnessSelector, type AttentionItem, type ProjectStores, type TaktConfig } from '@meshonal/core'
 import { createHarnesses } from '@meshonal/harness'
 import { createPrinter } from '../output.js'
@@ -72,8 +72,9 @@ export function liveRuntime(initial: ProjectContext) {
       Object.defineProperty(harnesses, id, { value: harness, enumerable: true, configurable: true })
     }
     const next = { ...current, stores: { ...current.stores, config: normalized }, providers, harnesses }
+    const resolveRemote = createRemoteHarnessResolver(next.stores)
     for (const selector of [...Object.values(normalized.roles ?? {}), normalized.lead?.harness, normalized.route?.harness, normalized.steward?.harness, normalized.lessons?.learner]) {
-      if (selector) validateHarnessSelector(selector, normalized, harnesses, processBridge)
+      if (selector) validateHarnessSelector(selector, normalized, harnesses, processBridge, resolveRemote)
     }
     let activated = false
     return { context: wrap(() => activated ? current : next), activate() { current = next; activated = true } }

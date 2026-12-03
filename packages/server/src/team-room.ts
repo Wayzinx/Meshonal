@@ -5,7 +5,15 @@ import type { Handler } from './routes.js'
 import { roomContext, teamChat, vibePrompt } from './team-room-context.js'
 import { teamRoomStore, type TeamChannel, type TeamMessage, type TeamReply } from './team-room-store.js'
 
-interface TeamNode { id: string; harness: string; online: boolean }
+interface TeamNode {
+  id: string
+  harness: string
+  online: boolean
+  displayName?: string
+  platform?: 'mac' | 'linux'
+  tags?: string[]
+  transport?: 'cli' | 'acp' | 'custom'
+}
 export interface TeamJob { id: string; nodeId: string; harness: string; status: 'queued' | 'running' | 'succeeded' | 'failed'; result?: unknown }
 interface TeamHub {
   teamNodes(stores: ProjectStores): TeamNode[] | Promise<TeamNode[]>
@@ -132,11 +140,38 @@ export function teamRoomService(stores: ProjectStores, options: M3Callbacks, hub
   }
 }
 
-export function teamRoomRoutes(add: (method: string, path: string, handler: Handler) => void, options: M3Callbacks, hub: TeamHub) {
+export function teamRoomRoutes(
+  add: (method: string, path: string, handler: Handler) => void,
+  options: M3Callbacks,
+  hub: TeamHub,
+  deviceNames?: (stores: ProjectStores) => Promise<Map<string, { displayName?: string; platform?: 'mac' | 'linux'; tags?: string[] }>>,
+) {
   const snapshot = async (stores: ProjectStores) => {
-    const [messages, nodes, jobs] = await Promise.all([teamRoomStore(stores.taktDir).messages(), hub.teamNodes(stores), hub.teamJobs(stores)])
-    return { messages, nodes: nodes.map(({ id, harness, online }) => ({ id, harness, online })),
-      jobs: jobs.map(({ id, nodeId, harness, status, result }) => ({ id, nodeId, harness, status, result })) }
+    const [messages, nodes, jobs, meta] = await Promise.all([
+      teamRoomStore(stores.taktDir).messages(),
+      hub.teamNodes(stores),
+      hub.teamJobs(stores),
+      deviceNames ? deviceNames(stores).catch(() => undefined) : Promise.resolve(undefined),
+    ])
+    return {
+      messages,
+      nodes: nodes.map((node) => {
+        const info = meta?.get(node.id)
+        const displayName = node.displayName ?? info?.displayName
+        const platform = node.platform ?? info?.platform
+        const tags = [...new Set([...(info?.tags ?? []), ...(node.tags ?? [])])]
+        return {
+          id: node.id,
+          harness: node.harness,
+          online: node.online,
+          ...(displayName ? { displayName } : {}),
+          ...(platform ? { platform } : {}),
+          ...(tags.length ? { tags } : {}),
+          ...(node.transport ? { transport: node.transport } : {}),
+        }
+      }),
+      jobs: jobs.map(({ id, nodeId, harness, status, result }) => ({ id, nodeId, harness, status, result })),
+    }
   }
   add('GET', '/api/space/team', ({ stores, request, response }) => {
     response.setHeader('cache-control', 'private, no-store')

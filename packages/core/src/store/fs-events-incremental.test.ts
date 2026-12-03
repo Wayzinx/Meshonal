@@ -40,20 +40,16 @@ const reference = (content: string) => {
   return brokenAt === undefined ? { ok: true } : { ok: false, brokenAt }
 }
 
-it('已校验前缀不重解析，读取/追加缓存不能代替校验缓存', async () => {
-  await writeFile(file, text(chain(2000)))
+it('显式校验不复用读取或追加缓存', async () => {
+  const originals = chain(2000)
+  await writeFile(file, text(originals))
   await store.read(runId)
   expect(await store.verify(runId)).toEqual({ ok: true })
-  const next = await store.append(runId, input)
-  await store.read(runId)
-  const parse = vi.spyOn(JSON, 'parse')
-  expect(await store.verify(runId)).toEqual({ ok: true })
-  // 信封解析一次，哈希规范化再解析一次；已校验的 2000 条不再解析。
-  expect(parse).toHaveBeenCalledTimes(2)
-  expect(JSON.parse(parse.mock.calls[0]![0])).toEqual(next)
-  parse.mockClear()
-  expect(await store.verify(runId)).toEqual({ ok: true })
-  expect(parse).not.toHaveBeenCalled()
+  const added = await store.append(runId, input)
+  const changed = { ...originals[20]!, hash: 'f'.repeat(64) }
+  originals[20] = changed
+  await writeFile(file, text([...originals, added]))
+  expect(await store.verify(runId)).toEqual({ ok: false, brokenAt: 21 })
 })
 
 it('半行每次重新校验，合法无换行尾部、空行和额外字段与整文件语义一致', async () => {
@@ -155,17 +151,21 @@ it.each(['replace', 'truncate', 'same-size'] as const)('%s 使稀疏检查点失
   expect(await store.read(runId, { afterSeq: 2400 })).toEqual(replacement.filter(e => e.seq > 2400))
 })
 
-it('5 万行追加 100 次逐次校验、两个游标各补读 100 次，分别小于 1 秒', async () => {
+it('日志增长不能掩盖历史行修改', async () => {
+  const events = chain(5)
+  await writeFile(file, text(events.slice(0, 4)))
+  expect(await store.verify(runId)).toEqual({ ok: true })
+  events[1] = { ...events[1]!, data: { level: 'info', message: '内容已经改变' } }
+  await writeFile(file, text(events))
+  expect(await store.verify(runId)).toEqual({ ok: false, brokenAt: 2 })
+})
+
+it('5 万行追加 100 次后，两个游标各补读 100 次小于 1 秒', async () => {
   await writeFile(file, text(chain(50000)))
   expect(await store.verify(runId)).toEqual({ ok: true })
   await store.read(runId)
-  const verifyStart = performance.now()
-  for (let i = 0; i < 100; i++) {
-    await store.append(runId, input)
-    expect(await store.verify(runId)).toEqual({ ok: true })
-  }
-  const verifyMs = performance.now() - verifyStart
-  expect(verifyMs).toBeLessThan(1000)
+  for (let i = 0; i < 100; i++) await store.append(runId, input)
+  expect(await store.verify(runId)).toEqual({ ok: true })
   await store.read(runId)
   const other = new FsEventStore(root)
   const readStart = performance.now()
@@ -178,5 +178,5 @@ it('5 万行追加 100 次逐次校验、两个游标各补读 100 次，分别�
   }
   const readMs = performance.now() - readStart
   expect(readMs).toBeLessThan(1000)
-  console.log(`增量性能：100 次追加并校验 ${verifyMs.toFixed(0)}ms；双游标各 100 次 ${readMs.toFixed(0)}ms`)
+  console.log(`增量读取：双游标各 100 次 ${readMs.toFixed(0)}ms`)
 })

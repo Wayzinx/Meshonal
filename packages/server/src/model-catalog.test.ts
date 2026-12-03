@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdir, writeFile, mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -202,6 +202,15 @@ it('harness 缓存命中、过期后台去重、强制刷新、错误脱敏和 2
   expect((await pending).error).toBe('获取模型超过 20 秒')
 })
 
+it('harness 列出空列表（多半没登录）当失败：给出登录提示，不写缓存，登录后下次就能拿到', async () => {
+  const { catalog } = await fixture(async () => { throw new Error('不应联网') })
+  const listModels = vi.fn(async (): Promise<Array<{ id: string; label: string; origin: 'harness' }>> => [])
+  const harness: HarnessAdapter = { id: 'trae', displayName: 'TRAE CLI', available: async () => ({ ok: true }), run: async () => ({ ok: true, finalText: '' }), listModels }
+  expect(await catalog.harness(config(), harness)).toMatchObject({ models: [], source: 'preset', error: 'TRAE CLI 没有列出任何自带模型：多半还没登录，登录后再刷新' })
+  listModels.mockResolvedValueOnce([{ id: 'GPT-6.2-Sol', label: 'GPT-6.2-Sol', origin: 'harness' }])
+  expect(await catalog.harness(config(), harness, true)).toMatchObject({ source: 'live', models: [{ id: 'GPT-6.2-Sol' }] })
+})
+
 it('网关模型不带推理档时，借 harness 自带列表里同名模型报的档（多个 harness 取并集），[1m] 后缀与大小写不算区别', async () => {
   const fetcher = vi.fn<typeof fetch>(async () => json({ data: [{ id: 'GPT-6-Astra[1m]' }, { id: 'gpt-6-astra' }, { id: 'mystery-model' }, { id: 'own-levels', efforts: ['low'] }] }))
   const { catalog } = await fixture(fetcher)
@@ -219,4 +228,14 @@ it('网关模型不带推理档时，借 harness 自带列表里同名模型报�
   // 上游自己报了档就用上游的；谁都没报过的不编造
   expect(byId('own-levels')?.efforts).toEqual(['low'])
   expect(byId('mystery-model')?.efforts).toBeUndefined()
+})
+
+it('升级时拒用磁盘中的旧空列表，正常读取也会重新发现', async () => {
+  const { catalog, dir } = await fixture(vi.fn())
+  const { sha256 } = await import('@meshonal/core')
+  const base = join(dir, 'cache/harness-models'); await mkdir(base, { recursive: true })
+  await writeFile(join(base, 'trae.json'), JSON.stringify({fingerprint: sha256(JSON.stringify(['trae', null, null, null])), fetchedAt: new Date().toISOString(), value: []}))
+  const listModels = vi.fn(async () => [{id:'fixture',label:'fixture',origin:'harness' as const}])
+  const result = await catalog.harness(config(), {id:'trae',displayName:'TRAE',available:async()=>({ok:true}),run:async()=>({ok:true,finalText:''}),listModels})
+  expect(listModels).toHaveBeenCalledOnce(); expect(result.source).toBe('live')
 })

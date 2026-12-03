@@ -39,6 +39,14 @@
 | 32 | [Harness 目录、模型发现与选择器](32-Harness目录模型发现与选择器.md) | provider 实时列模型 + models.dev 补元数据、harness 自带模型、逐个核实能接哪些 API、两级选择器 |
 | 33 | [用例全自动与交付校验](33-用例全自动与交付校验.md) | 用例只有 api / ui 两类，测分评审与追溯对齐拦截手工用例；`meshonal browser` 执行界面用例；校验写清原因，确定性失败不重试 |
 | 34 | [统一评测与基准体系](34-统一评测与基准体系.md) | 统一 `AgentTrace`、三层混合 Grader（确定性 / 轨迹 / Rubric）、数据驱动基准套件（$\text{Pass}^k$ + 双快照 A/B）、评委校准与四类对象接入路线 |
+| 35 | [多机设备池与混合 Agent 编排](35-多机设备池与混合Agent编排.md) | Mac / 云机多 Agent 自动发现、纯 Node ACP（含 Antigravity）、`git worktree` 多槽隔离、流式 `RemoteHarnessAdapter` 与管家三档混合协作 |
+| 36 | [执行可靠性加固](36-执行可靠性加固.md) | 限流按厂商恢复时间冷却与续跑（已实现）、远端节点改动回流 DAG、本机档命令守卫、作弊式改动扫描与证据核验 |
+| 37 | [行内批注、修订对比与章节导读评审](37-行内批注与章节导读评审.md) | 评审问题与人工批注统一 `TextAnchor`、文档划词红线批注与修订 Diff、代码 Diff 行内批注与 AI 章节导读、UI 预览 Design Mode |
+| 38 | [协议桥隐私脱敏、多上游路由组与网关中间件](38-协议桥隐私脱敏与多上游智能路由.md) | 协议桥双向内存占位符脱敏（不破缓存/Fail-Closed）、合规多上游 API 路由组与请求内切流、Prompt-Cache 粘性、中间件与 Gemini 桥接 |
+| 39 | [安全前置、可验证交付回执与技能实证消融](39-安全前置可验证交付与技能消融.md) | 跨运行时统一事前命令守卫与离线压测、Commit-Bound PR 交付证据回执、Skill 纯模型基线消融淘汰、聚合品位审批、`meshonal browser` 常驻与出口安全加固 |
+| 40 | [可选常驻 PTY 运行时、外部会话热接管与原子检查点](40-常驻PTY运行时与外部会话热接管.md) | 可选 `herdr` 常驻 PTY 加速底座（未装无感回退纯 Node）、实时终端热切换与菜单卡片、外部会话发现接管、Hidden Git Refs 快照与 Worktree 全生命周期 |
+| 41 | [团队个人账号归因、工具网关治理与空间可移植性](41-团队个人账号归因与空间可移植性.md) | 服务端 AES-256-GCM 个人凭据库（PAT 首发 + OAuth 扩展位）、外部连接三级正交权限与归因、目标谱系与原子认领、Trigger Inbox、多层预算、空间整包移植与 Skill Studio |
+| 42 | [Harness 即装即登、模型发现修正与多账号](42-Harness即装即登与多账号.md) | 设置页按状态一键安装 agent（Meshonal 自有前缀、只执行内置配方）、按 agent 隔开的 Key、cca 多账号经用户 shell 启动、空模型列表不缓存、ACP 会话读模型、native 退出目录（第一期已实现，远端设备待做） |
 
 ## 参考资料
 
@@ -49,3 +57,4 @@
 - 秘秘 Mimi super agent 功能先导（B 站 BV1vix26sEzR）与 intelligence-ui：回复是能勾选、能点的界面而不是长文；Agent 输出组件树、宿主校验修正后渲染。
 - [MeowCode](https://github.com/MuLiuSaMa/MeowCode)（GPL-3.0，只借思路）：动词开头的动作清单、回合改动卡、检查点与回退；[Agent HUD](https://github.com/jazzenchen/agent-hud-open)：每个 Agent 一个有状态的形象、渐进展开、"有新回复"卡、会话页迷你图、Agent 互发消息的回执与跳数上限。
 - [OpenBitFun](https://github.com/GCWing/OpenBitFun)：`docs/sdlc-harness/`、`docs/architecture/review-lifecycle.md`（评审记录 / 修订 / 正交状态）、`src/web-ui/MOTION_AUDIT.md`（动效审计）。
+- 2026-12 同类项目调研（[36](36-执行可靠性加固.md) 第 7 节与参考表）：t3code、magpie、persona、emdash、herdr、orca、gstack、paperclip、plannotator、claude-mem、collie（无 LICENSE，只借思路）。

@@ -1,0 +1,34 @@
+{
+  "id": "github-gh-poll",
+  "name": "GitHub 无公网轮询 (gh CLI)",
+  "termPr": "PR",
+  "enabled": false,
+  "mode": "advise",
+  "botLogin": "takt-bot",
+  "pollIntervalSec": 60,
+  "timeoutSec": 15,
+  "authErrorPatterns": ["401", "not logged into", "Bad credentials"],
+  "env": {
+    "GH_TOKEN": "$GH_TOKEN"
+  },
+  "probe": {
+    "cmd": ["gh", "auth", "status"]
+  },
+  "poll": {
+    "cmd": ["gh", "api", "repos/{{repo}}/issues/comments?since={{since}}&per_page=50"],
+    "fields": {
+      "id": "id",
+      "number": "issue_url",
+      "authorId": "user.id",
+      "authorLogin": "user.login",
+      "body": "body",
+      "createdAt": "created_at",
+      "url": "html_url"
+    }
+  },
+  "comment": {
+    "cmd": ["gh", "issue", "comment", "{{number}}", "--repo", "{{repo}}", "--body-file", "-"],
+    "stdinBody": true
+  },
+  "bindings": []
+}

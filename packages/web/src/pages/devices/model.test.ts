@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process'
 import type { Viewer } from '@meshonal/core'
 import { describe, expect, it } from 'vitest'
 import { ApiRequestError } from '../../api/client.js'
-import { canManageDevices, deviceError, hubAddress, linkCommand, linkHub, linkDownloadCommand, loopbackHub } from './model.js'
+import { canManageDevices, deviceError, hubAddress, linkCommand, linkHub, linkDownloadCommand, linkInstallServiceCommand, loopbackHub, parseTagsInput } from './model.js'
 
 describe('设备配对', () => {
   it('从浏览器地址派生 Hub，保留 HTTPS 和端口', () => {
@@ -27,6 +27,17 @@ describe('设备配对', () => {
     const command = linkCommand(hub, space, nodeId)
     const args = execFileSync('/bin/sh', ['-c', `set -- ${command}; printf '%s\\0' "$@"`], { encoding: 'utf8' }).split('\0')
     expect(args.slice(0, -1)).toEqual(['node', `${process.env.HOME}/Downloads/meshonal-link.mjs`, '--hub', hub, '--space', space, '--node', nodeId])
+
+    const multi = linkCommand(hub, 'shop', 'mac-1', { harness: 'auto', tags: ['macos', 'xcode'] })
+    const multiArgs = execFileSync('/bin/sh', ['-c', `set -- ${multi}; printf '%s\\0' "$@"`], { encoding: 'utf8' }).split('\0')
+    expect(multiArgs.slice(0, -1)).toEqual([
+      'node', `${process.env.HOME}/Downloads/meshonal-link.mjs`, '--hub', hub, '--space', 'shop', '--node', 'mac-1',
+      '--harness', 'auto', '--tag', 'macos', '--tag', 'xcode',
+    ])
+    expect(parseTagsInput('macos, xcode，gpu macos')).toEqual({ tags: ['macos', 'xcode', 'gpu'] })
+    expect(parseTagsInput('good, ../bad').invalid).toBe('../bad')
+    expect(linkInstallServiceCommand(hub, 'ddt', 'mac-1', { harness: 'auto', tags: ['macos'] }))
+      .toBe("node ~/Downloads/meshonal-link.mjs install-service --hub 'https://hub.example' --space 'ddt' --node 'mac-1' --harness 'auto' --tag 'macos' --worktree")
   })
 
   it('识别回环 Hub，并向无桌面的 Linux 提供同源 Link 下载命令', () => {

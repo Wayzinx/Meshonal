@@ -27,7 +27,8 @@ it('覆盖优先级为运行请求 > 空间覆盖 > 工厂选项，且相对命�
   const c = config(); c.harnessOverrides = { codex: { command: './bin/codex', env: { SHARED: 'override' } } }
   const harness = createHarnesses({ config: c, projectDir: tmpdir(), codex: { bin: '/old', env: { ORIGINAL: 'kept', SHARED: 'factory' } } }).codex!
   await harness.run({ cwd: tmpdir(), prompt: 'x' }, () => {})
-  expect(runProcess).toHaveBeenCalledWith(join(tmpdir(), 'bin/codex'), expect.any(Array), expect.objectContaining({ env: { ORIGINAL: 'kept', SHARED: 'override' } }), expect.anything())
+  // PATH 是注册表补的 agent 搜索路径（见 agent-setup）
+  expect(runProcess).toHaveBeenCalledWith(join(tmpdir(), 'bin/codex'), expect.any(Array), expect.objectContaining({ env: { PATH: expect.any(String), ORIGINAL: 'kept', SHARED: 'override' } }), expect.anything())
 })
 it('disabled 从注册表移除，不进行探测且不能借停用覆盖保留 ID', () => {
   const c = config(); c.harnessOverrides = { codex: { disabled: true }, native: { disabled: true } }

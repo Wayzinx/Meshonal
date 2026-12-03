@@ -23,5 +23,9 @@ export function createM6Http({ req, get }: Http): M6Source {
     testRuntime: (body) => req('POST', '/space/runtime/test', body),
     putSecret: (name, value, reason) => req('PUT', `/secrets/${enc(name)}`, { value, reason }),
     deleteSecret: (name, reason) => req('DELETE', `/secrets/${enc(name)}`, { reason }),
+    agentSetup: () => get('/space/runtime/agents'),
+    installAgent: (harness, reason) => req('POST', `/space/runtime/agents/${enc(harness)}/install`, { reason }),
+    agentInstallJob: (id) => get(`/space/runtime/agents/jobs/${enc(id)}`),
+    setAgentKey: (harness, env, value, reason) => req(value === null ? 'DELETE' : 'PUT', `/space/runtime/agents/${enc(harness)}/keys/${enc(env)}`, value === null ? { reason } : { value, reason }),
   }
 }

@@ -16,6 +16,8 @@ const keyName = 'TAKT_ADAPTER_TEST_CREDENTIAL'
 const ignore = () => {}
 
 beforeEach(() => {
+  // 这里只测连接信息注入；命令守卫在 claude-code.test.ts 单独测
+  vi.stubEnv('TAKT_COMMAND_GUARD', 'off')
   vi.mocked(runProcess).mockReset().mockImplementation(async (bin, _args, _req, options) => {
     options?.onLine?.(bin === 'claude' ? '{"type":"result","result":"done"}' : '{"type":"turn.completed"}')
     return { ok: true, stdout: '', stderr: '', exitCode: 0 }

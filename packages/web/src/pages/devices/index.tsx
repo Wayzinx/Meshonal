@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Laptop, Plus, RotateCw } from 'lucide-react'
-import { useAsync, useSource, type SpaceDevice } from '../../api/index.js'
+import { useAsync, useSource, type DeviceSshRequest, type SpaceDevice } from '../../api/index.js'
 import type { ComputerDetails } from '../../api/devices.js'
 import { useCrumbs } from '../../components/layout.js'
 import { Dialog, EmptyState, PageHeader, Skeleton, SkeletonRows } from '../../components/ui.js'
@@ -8,12 +8,13 @@ import { actingUserHeader, setActingUser, subscribeActingUser } from '../../lib/
 import { Link, useLocation } from '../../lib/router.js'
 import { splitSpace } from '../../lib/space.js'
 import { ConnectDialog, DeviceTime, type Pairing } from './connect-dialog.js'
-import { authDenied, canManageDevices, deviceError, DEVICE_ID, hubAddress, PLATFORM_LABEL, ROLE_LABELS } from './model.js'
+import { authDenied, canManageDevices, deviceError, DEVICE_ID, hubAddress, LINK_HARNESS_LABELS, LINK_HARNESS_SET, PLATFORM_LABEL, ROLE_LABELS, SSH_STATE_LABELS } from './model.js'
 import { REQUEST_MS, useDevices } from './use-devices.js'
 import './devices.css'
 
 const TITLE = '设备与 Agent'
 const STATUS: Record<SpaceDevice['status'], string> = { online: '在线', offline: '离线', pending: '待配对' }
+const SOURCE_LABEL: Record<SpaceDevice['source'], string> = { env: '环境变量管理', link: 'Link 配对接入', ssh: 'SSH 托管直连' }
 const explicitUser = (spaceId?: string) => actingUserHeader(false, spaceId)['x-takt-user']
 
 export function DevicesPage() {
@@ -34,6 +35,7 @@ function DevicesSession({ spaceId, user }: { spaceId?: string; user?: string }) 
   const viewer = useAsync(() => source.me(), [spaceId, user])
   const [dialog, setDialog] = useState<'link' | SpaceDevice>()
   const [pairing, setPairing] = useState<Pairing>()
+  const [sshResult, setSshResult] = useState<SpaceDevice>()
   const [pairedNode, setPairedNode] = useState<string>()
   const [expired, setExpired] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -51,6 +53,7 @@ function DevicesSession({ spaceId, user }: { spaceId?: string; user?: string }) 
     setBusy(false)
     setDialog(undefined)
     setPairing(undefined)
+    setSshResult(undefined)
     setExpired(false)
     setPairedNode(undefined)
     setWriteError(undefined)
@@ -68,7 +71,7 @@ function DevicesSession({ spaceId, user }: { spaceId?: string; user?: string }) 
     return () => clearTimeout(timer)
   }, [pairing, refresh])
 
-  const write = async <T,>(operation: 'link' | 'revoke', send: (signal: AbortSignal) => Promise<T>, success: (value: T) => void) => {
+  const write = async <T,>(operation: 'link' | 'ssh' | 'reconnect' | 'revoke', send: (signal: AbortSignal) => Promise<T>, success: (value: T) => void) => {
     if (!canManage || !isCurrent() || request.current) return
     const controller = new AbortController()
     request.current = controller
@@ -95,17 +98,34 @@ function DevicesSession({ spaceId, user }: { spaceId?: string; user?: string }) 
   const link = (computer: ComputerDetails) => {
     if (!data) return
     void write('link', (signal) => source.createDeviceLink(computer, signal), (value) => {
-      if (!DEVICE_ID.test(value.nodeId ?? '') || value.displayName !== computer.displayName || value.platform !== computer.platform || value.harness !== 'codex' || !value.code || !(Date.parse(value.expiresAt) > Date.now())) {
+      if (!DEVICE_ID.test(value.nodeId ?? '') || value.displayName !== computer.displayName || value.platform !== computer.platform || !LINK_HARNESS_SET.has(value.harness) || !value.code || !(Date.parse(value.expiresAt) > Date.now())) {
         setWriteError('Hub 未返回有效的配对码。请刷新设备列表，检查是否已登记，再重试。')
         return
       }
-      setPairing({ ...value, ...computer, hub, spaceId: data.spaceId })
+      setPairing({ ...value, ...computer, harness: value.harness, tags: value.tags ?? computer.tags, hub, spaceId: data.spaceId })
       setPairedNode(value.nodeId)
     })
   }
-  const connected = data?.devices.find(device => device.nodeId === pairedNode && device.status !== 'pending')
+  const connectSsh = (payload: DeviceSshRequest) => {
+    if (!data) return
+    void write('ssh', (signal) => source.createSshDevice(payload, signal), (value) => {
+      setSshResult(value)
+      setPairedNode(value.nodeId)
+    })
+  }
+  const reconnect = (device: SpaceDevice) => void write('reconnect', (signal) => source.reconnectDevice(device.nodeId, signal), () => {})
+  const updateNode = (device: SpaceDevice) => {
+    if (!source.updateDevice) return
+    void write('reconnect', (signal) => source.updateDevice!(device.nodeId, signal), () => {})
+  }
+  const updateAll = () => {
+    if (!source.updateAllDevices) return
+    void write('reconnect', (signal) => source.updateAllDevices!(signal), () => {})
+  }
+  const hasUpdatable = Boolean(data?.devices.some(d => d.updateAvailable && d.canSelfUpdate !== false))
+  const connected = data?.devices.find(device => device.nodeId === pairedNode && (device.source === 'ssh' ? device.status === 'online' : device.status !== 'pending'))
   useEffect(() => {
-    if (connected) { setPairing(undefined); setExpired(false) }
+    if (connected) { setPairing(undefined); setSshResult(undefined); setExpired(false) }
   }, [connected])
   const revokeTarget = dialog && dialog !== 'link' ? dialog : undefined
   const revoke = (device: SpaceDevice) => void write('revoke', (signal) => source.revokeDevice(device.nodeId, signal), () => {
@@ -118,6 +138,7 @@ function DevicesSession({ spaceId, user }: { spaceId?: string; user?: string }) 
     <div className="page devices-page">
       <PageHeader title={TITLE} description="管理空间可调度的电脑与 Agent。" actions={<>
         <button type="button" className="btn" onClick={refreshPage} disabled={loading}><RotateCw aria-hidden /> 刷新</button>
+        {canManage && hasUpdatable && <button type="button" className="btn" disabled={busy} onClick={updateAll}>全部升级 Link</button>}
         {canManage && <button type="button" className="btn btn-primary" onClick={() => { setRevoked(undefined); setDialog('link') }}><Plus aria-hidden /> 添加电脑</button>}
       </>} />
 
@@ -152,22 +173,60 @@ function DevicesSession({ spaceId, user }: { spaceId?: string; user?: string }) 
         {data?.devices.length ? <ul className="device-list">{data.devices.map((device) => <li key={device.nodeId}>
           <div className="device-main">
             <strong>{device.displayName ?? device.nodeId}</strong>
-            <span className="device-meta">{device.platform && <>{PLATFORM_LABEL[device.platform]} · </>}Agent：{device.harness === 'codex' ? 'Codex' : device.harness} · {device.source === 'env' ? '环境变量管理' : '配对接入'}</span>
-            {device.jobId && <span className="device-meta">任务：<code>{device.jobId}</code></span>}
+            <span className="device-meta">
+              {device.platform && <>{PLATFORM_LABEL[device.platform]} · </>}
+              模式：{LINK_HARNESS_LABELS[device.harness] ?? device.harness} · {SOURCE_LABEL[device.source]}
+              {device.maxConcurrency && device.maxConcurrency > 1 ? <> · {device.activeJobs?.length ?? 0}/{device.maxConcurrency} 并发槽位</> : null}
+              {device.workspaceModes?.includes('worktree') ? <> · 支持 Worktree 隔离</> : null}
+            </span>
+            {device.ssh && (
+              <span className="device-meta">
+                SSH：<code>{device.ssh.target}{device.ssh.port ? `:${device.ssh.port}` : ''}</code> · 目录：<code>{device.ssh.projectDir}</code>
+                {device.sshState && device.status !== 'online' ? <> · {SSH_STATE_LABELS[device.sshState]}</> : null}
+              </span>
+            )}
+            {device.sshError && device.status !== 'online' && <span className="device-error" role="alert">{device.sshError}</span>}
+            {device.agents && device.agents.length > 0 && (
+              <div className="device-chips" aria-label="已发现的 Agent">
+                {device.agents.map((agent) => (
+                  <span key={agent.harness} className="device-chip" data-available={agent.available}>
+                    {agent.displayName ?? LINK_HARNESS_LABELS[agent.harness] ?? agent.harness}
+                    {agent.transport ? <span className="device-chip-proto">{agent.transport.toUpperCase()}</span> : null}
+                  </span>
+                ))}
+              </div>
+            )}
+            {device.tags && device.tags.length > 0 && (
+              <div className="device-chips" aria-label="设备标签">
+                {device.tags.map((tag) => <span key={tag} className="device-tag">#{tag}</span>)}
+              </div>
+            )}
+            {device.activeJobs && device.activeJobs.length > 0
+              ? <span className="device-meta">运行中：{device.activeJobs.map(j => `${j.harness}(${j.id})`).join('、')}</span>
+              : device.jobId && <span className="device-meta">任务：<code>{device.jobId}</code></span>}
+            {device.linkVersion && (
+              <span className="device-meta">
+                Link 版本：<code>{device.linkVersion}</code>
+                {device.updateState === 'pending' ? ' · 等待空闲升级…' : device.updateAvailable ? ' · 有新版可升级' : ''}
+              </span>
+            )}
+            {device.updateError && <span className="device-error" role="alert">{device.updateError}</span>}
             {device.lastSeenAt && <span className="device-meta">最后在线：<DeviceTime value={device.lastSeenAt} /></span>}
             {device.status === 'pending' && device.expiresAt && <span className="device-meta">配对截止：<DeviceTime value={device.expiresAt} /></span>}
           </div>
           <div className="device-row-actions">
             <span className="device-status" data-status={device.status}>{STATUS[device.status]}</span>
-            {canManage && device.source === 'link' && <button type="button" className="btn btn-sm" aria-label={`撤销设备 ${device.displayName ?? device.nodeId} 的连接`} onClick={() => setDialog(device)}>撤销连接</button>}
+            {canManage && device.updateAvailable && device.canSelfUpdate !== false && <button type="button" className="btn btn-sm" disabled={busy || device.updateState === 'pending'} onClick={() => updateNode(device)}>{device.updateState === 'pending' ? '排空升级中' : '升级 Link'}</button>}
+            {canManage && device.source === 'ssh' && <button type="button" className="btn btn-sm" disabled={busy} onClick={() => reconnect(device)}>重连</button>}
+            {canManage && (device.source === 'link' || device.source === 'ssh') && <button type="button" className="btn btn-sm" aria-label={`撤销设备 ${device.displayName ?? device.nodeId} 的连接`} onClick={() => setDialog(device)}>{device.source === 'ssh' ? '断开并移除' : '撤销连接'}</button>}
           </div>
         </li>)}</ul>
-          : !error && (data ? <EmptyState compact title="还没有连接设备" body={canManage ? '点击「添加电脑」，连接第一台 Mac 或 Linux 服务器。' : '设备接入后会出现在这里。'} />
+          : !error && (data ? <EmptyState compact title="还没有连接设备" body={canManage ? '点击「添加电脑」，通过 SSH 一键直连云机/Devbox 或配对 NAT 后的电脑。' : '设备接入后会出现在这里。'} />
             : loading && <div className="device-loading" role="status" aria-label="正在读取设备"><SkeletonRows rows={3} /></div>)}
       </section>
       <p className="device-note"><Laptop aria-hidden /> 环境变量管理的设备须由 Hub 管理员修改服务配置，不能在本页撤销。</p>
 
-      <ConnectDialog open={canManage && dialog === 'link'} connected={connected} pairing={pairing} expired={expired} error={writeError} busy={busy} onClose={closing} onLink={link} />
+      <ConnectDialog open={canManage && dialog === 'link'} connected={connected} pairing={pairing} sshResult={sshResult} expired={expired} error={writeError} busy={busy} onClose={closing} onLink={link} onSsh={connectSsh} />
       <Dialog open={canManage && !!revokeTarget} onClose={closing} dismissible={false} className="device-dialog" title="撤销设备连接？" tone="danger" size="sm"
         footer={<><button type="button" className="btn" onClick={closing}>取消</button><button type="button" className="btn btn-danger" disabled={busy || !revokeTarget} aria-busy={busy}
           onClick={() => { if (revokeTarget) revoke(revokeTarget) }}>撤销连接</button></>}>

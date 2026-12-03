@@ -17,6 +17,7 @@ export const ACP_PRESETS: AcpPresetInfo[] = [
   { id: 'kimi', displayName: 'Kimi CLI（Legacy）', command: ['kimi', 'acp'], install: '从 https://github.com/MoonshotAI/kimi-cli/releases 安装 1.52.0 对应二进制并加入 PATH；官方已归档，新用户可自定义 Kimi Code 命令' },
   { id: 'goose', displayName: 'Goose', command: ['goose', 'acp'], install: '从 https://github.com/block/goose/releases 安装适合本机的二进制并加入 PATH（核对版本 1.57.0）' },
   { id: 'copilot', displayName: 'GitHub Copilot', command: ['npx', '--no-install', '@github/copilot@1.0.107', '--acp'], install: 'npm install -g @github/copilot@1.0.107；先完成 GitHub 登录' },
+  { id: 'antigravity', displayName: 'Antigravity', command: ['antigravity-acp'], install: '安装支持 ACP 的 Antigravity CLI/侧车并加入 PATH，或在空间设置里覆盖启动命令' },
 ]
 
 /** 能改接别家模型 API 的预设：接哪些协议、怎么注入（只登记真跑或官方源码核实过的）。 */

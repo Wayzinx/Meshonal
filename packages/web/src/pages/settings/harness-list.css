@@ -342,3 +342,14 @@
 .hx-own-pending {
   color: var(--st-waiting);
 }
+
+/* 安装进度与账号对话框（docs/design/42） */
+.ax-progress { display: grid; gap: 4px; font-size: 12px; }
+.ax-progress.is-failed b { color: var(--st-failed); }
+.ax-progress.is-succeeded b { color: var(--st-success); }
+.ax-log { margin: 0; padding: 6px 8px; max-height: 6.5em; overflow: auto; white-space: pre-wrap; word-break: break-all; font-size: 11px; background: var(--bg-sunken); border-radius: 6px; }
+.ax-copy { display: grid; gap: 4px; }
+.ax-copy-row { display: flex; align-items: center; gap: 6px; }
+.ax-copy-row code { flex: 1; min-width: 0; padding: 6px 8px; overflow-x: auto; white-space: nowrap; font-size: 12px; background: var(--bg-sunken); border-radius: 6px; }
+.ax-login { display: grid; gap: 6px; }
+.hx-status-action { color: inherit; font-weight: inherit; }

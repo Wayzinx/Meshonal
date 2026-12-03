@@ -54,6 +54,8 @@ describe('空间设备接口', () => {
     const empty = source.forSpace('growth-lab')
     await expect(empty.devices()).resolves.toEqual({ spaceId: 'growth-lab', devices: [] })
     await expect(source.createDeviceLink({ nodeId: 'mac-mini', harness: 'codex' })).rejects.toMatchObject({ status: 405 })
+    await expect(source.createSshDevice({ displayName: 'devbox', platform: 'linux', ssh: { target: 'u@10.0.0.1', projectDir: '~/app' } })).rejects.toMatchObject({ status: 405 })
+    await expect(source.reconnectDevice('mac-mini')).rejects.toMatchObject({ status: 405 })
     await expect(empty.revokeDevice('mac-mini')).rejects.toMatchObject({ status: 405 })
   })
 })

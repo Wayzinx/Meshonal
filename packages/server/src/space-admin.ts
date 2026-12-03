@@ -451,14 +451,16 @@ export async function updateSpace(
 export async function listSpaces(
   deps: ServerCommandDeps,
   includeArchived = false,
+  visible: (stores: ProjectStores) => boolean = () => true,
 ): Promise<SpaceSummary[]> {
   const spaces = deps.spacesDir
     ? await active(rootOf(deps))
     : [await openProject(deps.projectDir ?? process.cwd())]
-  const result = includeArchived ? [] : await Promise.all(spaces.map(spaceSummary))
+  const result = includeArchived ? [] : await Promise.all(spaces.filter(visible).map(spaceSummary))
   if (includeArchived && deps.spacesDir)
     for (const id of await archives(rootOf(deps))) {
       const stores = await openProject(await checkedDir(join(rootOf(deps), '.archive'), id))
+      if (!visible(stores)) continue
       const time = id.slice(id.indexOf('@') + 1)
       result.push({
         ...(await spaceSummary(stores)),

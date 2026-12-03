@@ -1,12 +1,12 @@
 import { AsyncResource } from 'node:async_hooks'
 import { harnessAvailability } from './harness-availability.js'
-import { providerFor, providerProtocols, resolvePairing, resolveHarnessSelector, resolveSecret, StewardError, type BridgeRoute, type HarnessAdapter, type ProviderBridge, type StewardDeps, type StewardPrefs, type StewardRuntimeChoice } from '@meshonal/core'
+import { providerProtocols, resolvePairing, resolveHarnessSelector, resolveSecret, StewardError, type BridgeRoute, type HarnessAdapter, type ProviderBridge, type StewardDeps, type StewardPrefs, type StewardRuntimeChoice } from '@meshonal/core'
 import { createHarnesses, createProvider, providerConfig, createRedactor } from '@meshonal/harness'
 import type { StewardMcp } from './steward-mcp.js'
 
 export function stewardRuntime(deps: StewardDeps, userId: string, mcp: StewardMcp, url: () => string,
   harnesses = createHarnesses, bridge?: ProviderBridge): Pick<StewardDeps, 'runtimeChoices' | 'resolveRuntime'> {
-  const catalog = async (prefs: StewardPrefs) => {
+  const prepare = async (prefs: StewardPrefs) => {
     const spaces = (await deps.spaces()).filter(space => !space.archived)
     let preferred = spaces.find(space => space.id === prefs.defaultSpace)
     let stores = preferred ? (await deps.open(preferred.id)).stores : undefined
@@ -17,8 +17,12 @@ export function stewardRuntime(deps: StewardDeps, userId: string, mcp: StewardMc
       if (Object.keys(opened.config.models ?? {}).length) { preferred = space; stores = opened; break }
     }
     const config = stores?.config
-    const adapters = harnesses({ config, projectDir: stores?.projectDir })
     const selection = prefs.harness ?? config?.steward?.harness ?? { harness: 'native' }
+    return { stores, config, selection, preferred }
+  }
+  const catalog = async (prefs: StewardPrefs) => {
+    const { stores, config, selection, preferred } = await prepare(prefs)
+    const adapters = harnesses({ config, projectDir: stores?.projectDir })
     const choices: StewardRuntimeChoice[] = []
     for (const [id, adapter] of Object.entries(adapters)) {
       // 管家靠 MCP 调 Meshonal 的工具：外部 harness 只列能接 MCP 的
@@ -31,7 +35,7 @@ export function stewardRuntime(deps: StewardDeps, userId: string, mcp: StewardMc
         const raw = model && config?.providers?.[model.provider]
         const configured = raw ? providerConfig(model!.provider, raw) : undefined
         // 内置直接调模型 API，只认 provider 提供的入口；外部 harness 协议对不上时经协议桥（和节点调用同一套判断）
-        const resolved = id === 'native' ? { target: configured && providerFor(configured, adapter.capabilities?.providerProtocols) } : resolvePairing(adapter.capabilities ?? {}, configured, bridge)
+        const resolved = resolvePairing(adapter.capabilities ?? {}, configured, bridge, config?.bridge?.privacy?.enabled)
         const provider = resolved.target
         let reason: string | undefined
         if (!availability.ok) reason = `${adapter.displayName} 未安装或不可用，请安装后重新选择`
@@ -42,7 +46,7 @@ export function stewardRuntime(deps: StewardDeps, userId: string, mcp: StewardMc
         else if ('reason' in resolved && resolved.reason) reason = resolved.reason
         else if (provider?.apiKeyEnv && !resolveSecret(provider.apiKeyEnv)) reason = `缺少密钥环境变量 ${provider.apiKeyEnv}，请在模型设置中配置`
         else if (provider && !provider.baseURL) reason = '模型地址未配置，请在空间设置中补全'
-        const pairing = 'pairing' in resolved ? resolved.pairing : undefined
+        const pairing = id === 'native' && resolved.pairing?.mode !== 'bridge' ? undefined : resolved.pairing
         const choice: StewardRuntimeChoice = { harness: id, harnessLabel: id === 'native' ? '内置（直连模型 API）' : adapter.displayName,
           model: alias, modelLabel: model?.id ?? `${adapter.displayName} 自带模型`, provider: model?.provider,
           spaceId: preferred?.id, available: !reason, reason,
@@ -50,15 +54,16 @@ export function stewardRuntime(deps: StewardDeps, userId: string, mcp: StewardMc
         choices.push(choice)
       }
     }
-    return { stores, adapters, selection, choices }
+    return choices
   }
   return {
-    runtimeChoices: async prefs => (await catalog(prefs)).choices,
+    runtimeChoices: catalog,
     resolveRuntime: async (prefs, runtime) => {
-      const { stores, adapters, selection } = await catalog(prefs)
+      const { stores, config: storedConfig, selection } = await prepare(prefs)
       const selected = runtime ?? selection
       if (!runtime && (selected.harness ?? 'native') === 'native' && !selected.model && !selected.provider) return {}
       if (!stores) throw new StewardError(400, '请先创建空间并配置运行时')
+      const adapters = harnesses({ config: storedConfig, projectDir: stores.projectDir })
       const config = { ...stores.config, providers: Object.fromEntries(Object.entries(stores.config.providers ?? {}).map(([id, value]) => [id, providerConfig(id, value)])) }
       let resolved: ReturnType<typeof resolveHarnessSelector>
       try { resolved = resolveHarnessSelector({ ...selected, harness: selected.harness ?? 'native' }, config, adapters, bridge) }
@@ -73,12 +78,13 @@ export function stewardRuntime(deps: StewardDeps, userId: string, mcp: StewardMc
       if (provider && (!provider.baseURL || !modelId?.trim())) throw new StewardError(400, '模型地址或模型未配置')
       if (adapter.id === 'native') {
         if (!provider || !modelId) throw new StewardError(400, '直连 API 需要 provider 与模型')
-        const target = providerFor(provider, adapter.capabilities?.providerProtocols)
-        if (!target) throw new StewardError(400, '直连 API 不支持此协议')
         const chat: NonNullable<StewardDeps['chat']> = async (request, onToken) => {
-          const result = await createProvider(provider.id, target, { resolveSecret }).chat({ ...request, model: modelId })
-          if (result.message.content) onToken?.(result.message.content)
-          return result
+          const route = pairing?.mode === 'bridge' ? await bridge!.open(provider, pairing.protocol!, { model: modelId, privacy: config.bridge?.privacy, signal: request.signal }) : undefined
+          try {
+            const result = await createProvider(provider.id, route?.provider ?? provider, { resolveSecret: name => route?.env[name] ?? resolveSecret(name) }).chat({ ...request, model: modelId })
+            if (result.message.content) onToken?.(result.message.content)
+            return result
+          } finally { await route?.close() }
         }
         return { chat, model: selected.model }
       }
@@ -97,7 +103,7 @@ export function stewardRuntime(deps: StewardDeps, userId: string, mcp: StewardMc
           // 协议对不上：每轮开一条本机协议桥路由，harness 连桥、拿一次性令牌，本轮结束就关
           if (pairing?.mode === 'bridge') {
             if (!bridge) throw new Error('协议桥没有启动')
-            route = await bridge.open(connection!, pairing.protocol!, { model: modelId, effort: selected.effort })
+            route = await bridge.open(connection!, pairing.protocol!, { model: modelId, ...(selected.effort ? { effort: selected.effort } : {}), ...(config.bridge?.privacy ? { privacy: config.bridge.privacy } : {}) })
             connection = route.provider
           }
           const result = await adapter.run({ prompt: history, systemAppend: turn.messages.filter(message => message.role === 'system').map(message => message.content).join('\n\n'),

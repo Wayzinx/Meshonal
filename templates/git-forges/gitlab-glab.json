@@ -1,0 +1,34 @@
+{
+  "id": "gitlab-glab",
+  "name": "GitLab (glab CLI)",
+  "termPr": "MR",
+  "enabled": false,
+  "mode": "advise",
+  "botLogin": "takt-bot",
+  "pollIntervalSec": 60,
+  "timeoutSec": 15,
+  "authErrorPatterns": ["401 Unauthorized", "not logged in", "token expired"],
+  "env": {
+    "GITLAB_TOKEN": "$GITLAB_TOKEN"
+  },
+  "probe": {
+    "cmd": ["glab", "auth", "status"]
+  },
+  "poll": {
+    "cmd": ["glab", "api", "projects/{{repo}}/notes?sort=asc&updated_after={{since}}"],
+    "fields": {
+      "id": "id",
+      "number": "noteable_iid",
+      "kind": "noteable_type",
+      "authorId": "author.id",
+      "authorLogin": "author.username",
+      "body": "body",
+      "createdAt": "created_at"
+    }
+  },
+  "comment": {
+    "cmd": ["glab", "mr", "note", "{{number}}", "--repo", "{{repo}}", "--message", "-"],
+    "stdinBody": true
+  },
+  "bindings": []
+}

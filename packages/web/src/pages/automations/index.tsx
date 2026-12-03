@@ -1,5 +1,5 @@
 import { useRef, useState, type CSSProperties } from 'react'
-import { BellRing, CalendarClock, FileText, History, MoreHorizontal, OctagonAlert, Pencil, Play, Plus, Trash2, Zap, type LucideIcon } from 'lucide-react'
+import { BellRing, CalendarClock, FileText, History, Moon, MoreHorizontal, OctagonAlert, Pencil, Play, Plus, Trash2, Zap, type LucideIcon } from 'lucide-react'
 import type { AutomationAction, AutomationConfig, AutomationView, ChannelView } from '@meshonal/core'
 import { useAsync, useSource } from '../../api'
 import { useCrumbs } from '../../components/layout'
@@ -11,7 +11,7 @@ import { actionText, blankAutomation, CHANNEL_KINDS, freeId, RUN_STATUS, TEMPLAT
 import { RunLog } from './run-log'
 import './automations.css'
 
-const ACTION_ICON: Record<AutomationAction['kind'], LucideIcon> = { digest: FileText, notify: BellRing, start_workflow: Play }
+const ACTION_ICON: Record<AutomationAction['kind'], LucideIcon> = { digest: FileText, notify: BellRing, start_workflow: Play, dream: Moon }
 
 function AutomationRow({ a, channels, onEdit, onLog, onChanged, stagger }: { a: AutomationView; channels: ChannelView[]; onEdit: () => void; onLog: () => void; onChanged: () => void; stagger?: { className?: string; style?: CSSProperties } }) {
   const ds = useSource()

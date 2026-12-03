@@ -52,15 +52,16 @@ export async function workerDirectories(project: string) {
   return { cwd, home, codexHome, operatorConfig }
 }
 
-export async function localCodex(project: string): Promise<(prompt: string, signal: AbortSignal) => Promise<WorkerOutcome>> {
+export async function localCodex(project: string, options: { readOnly?: boolean; model?: string; timeoutMs?: number } = {}): Promise<(prompt: string, signal: AbortSignal) => Promise<WorkerOutcome>> {
   const { cwd, home, codexHome, operatorConfig } = await workerDirectories(project)
   const { file, path } = await locate(cwd)
   const env = { PATH: path, HOME: home, CODEX_HOME: codexHome, LANG: process.env.LANG, LC_ALL: process.env.LC_ALL }
-  const args = operatorConfig ? ARGS.filter(arg => arg !== '--ignore-user-config') : ARGS
-  return (prompt, signal) => execute(file, args, cwd, env, prompt, signal)
+  const args = ARGS.filter(arg => arg !== '--ignore-user-config' || !operatorConfig || options.readOnly).map(arg => options.readOnly && arg === 'workspace-write' ? 'read-only' : arg)
+  if (options.model) args.splice(args.length - 1, 0, '--model', options.model)
+  return (prompt, signal) => execute(file, args, cwd, env, prompt, signal, Math.min(options.timeoutMs ?? MAX_RUN_MS, MAX_RUN_MS))
 }
 
-function execute(file: string, args: string[], cwd: string, env: NodeJS.ProcessEnv, prompt: string, signal: AbortSignal): Promise<WorkerOutcome> {
+function execute(file: string, args: string[], cwd: string, env: NodeJS.ProcessEnv, prompt: string, signal: AbortSignal, timeoutMs: number): Promise<WorkerOutcome> {
   if (signal.aborted) return Promise.resolve(failed('Worker 已停止；任务未运行。'))
   return new Promise((resolve) => {
     const child = spawn(file, args, { cwd, env, shell: false, detached: true, stdio: ['pipe', 'pipe', 'ignore'] })
@@ -82,7 +83,7 @@ function execute(file: string, args: string[], cwd: string, env: NodeJS.ProcessE
       stopping = delay(1000).then(() => { kill('SIGKILL'); child.stdout.destroy(); child.stdin.destroy() })
     }
     const interrupted = () => stop('Worker 已停止或租约丢失；请检查工作目录。')
-    const timer = setTimeout(() => stop('Codex 执行超时；请检查工作目录。'), MAX_RUN_MS)
+    const timer = setTimeout(() => stop('Codex 执行超时；请检查工作目录。'), timeoutMs)
     signal.addEventListener('abort', interrupted, { once: true })
     child.on('error', () => { failure ??= '无法启动本机 Codex。' })
     child.stdin.on('error', () => { failure ??= '无法将任务 prompt 传给 Codex。' })

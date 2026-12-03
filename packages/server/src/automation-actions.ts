@@ -1,5 +1,5 @@
 import { join } from 'node:path'
-import { buildDigest, StewardStore, type AutomationConfig, type AutomationRunRecord, type ProjectStores, type StewardDeps } from '@meshonal/core'
+import { buildDigest, runStewardDream, StewardStore, type AutomationConfig, type AutomationRunRecord, type ProjectStores, type StewardDeps } from '@meshonal/core'
 import { commandExecutor, type M3Callbacks } from './m3-routes.js'
 import { spaceId, spaceSummary, workflowStore } from './space.js'
 import type { ChannelMessage } from './channel-delivery.js'
@@ -34,6 +34,23 @@ export async function automationAction(stores: ProjectStores, automation: Automa
     const values: Record<string, string> = { 'requirement.title': req?.title ?? '', 'run.id': event?.runId ?? '', 'run.status': run?.status ?? '', 'node.id': event?.nodeId ?? '', link }
     message.text = action.text.replace(/{{\s*([^{}]+?)\s*}}/g, (_, key: string) => values[key] ?? '')
     message.links = link ? [link] : []; record.summary = '已发送通知'
+  } else if (action.kind === 'dream') {
+    const stewardDir = join(stores.taktDir, 'space-steward')
+    const outcome = await runStewardDream({
+      store: new StewardStore(stewardDir),
+      stores,
+      hygiene: action.hygiene ?? true,
+      maxBudgetBytes: action.maxBudgetBytes,
+      force: record.trigger === 'manual',
+      reason: record.trigger,
+    })
+    if (outcome.status === 'skipped') return skip(outcome.reason ?? '自上次整理以来无新活动')
+    record.summary = `已整理空间记忆（${outcome.memoryBytesBefore}B → ${outcome.memoryBytesAfter}B，巡检异常 ${outcome.anomalies.length} 项）`
+    message.text = [
+      `${stores.config.project.name} · 夜间记忆整理完成`,
+      record.summary,
+      ...outcome.anomalies.map(item => `- ${item.title}：${item.detail}`),
+    ].join('\n')
   } else {
     const since = action.sinceHours ? new Date(Date.now() - action.sinceHours * 3600_000).toISOString() : lastSuccess ?? new Date(Date.now() - 86400_000).toISOString()
     const dataDir = join(stores.taktDir, 'automations/digest')

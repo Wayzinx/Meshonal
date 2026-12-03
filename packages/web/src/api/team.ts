@@ -17,6 +17,9 @@ export interface TeamNode {
   displayName?: string
   harness: string
   online: boolean
+  platform?: 'mac' | 'linux'
+  tags?: string[]
+  transport?: 'cli' | 'acp' | 'custom'
 }
 
 export interface TeamJob {

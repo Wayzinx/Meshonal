@@ -43,6 +43,20 @@ it('Lead 回合 harness 登录过期：群里只有一条中文、可操作的�
   expect(lead.getPresence(requirement.id).detail).toBeUndefined()
 }, 60_000)
 
+it('Lead 回合撞上额度且厂商给了恢复时间：LeadTurnError 带上 retryAt，群里写明预计几点恢复', async () => {
+  const limited = "You've hit your usage limit. Upgrade to Pro or try again in 2 hours."
+  const { send, system } = await setup([{ ok: false, finalText: '', error: limited }])
+  const before = Date.now()
+  const failure = await send('@lead 开始').catch((error: unknown) => error) as LeadTurnError
+  expect(failure).toBeInstanceOf(LeadTurnError)
+  expect(failure.envKind).toBe('额度用完或被限流')
+  expect(failure.retryAt! - before).toBeGreaterThanOrEqual(2 * 3_600_000)
+  // 报的是熔断解除的时刻：厂商时间加 60 秒宽限
+  expect(failure.retryAt! - Date.now()).toBeLessThanOrEqual(2 * 3_600_000 + 60_000)
+  expect(failure.message).toMatch(/^Lead 回合失败：额度用完或被限流（预计 .*恢复（.*Z））$/)
+  expect((await system())[0]).toMatch(/^Lead 回合失败：额度用完或被限流。预计 .*恢复（.*Z）；稍后重试/)
+}, 60_000)
+
 it('Lead 启动运行失败时回执说清原因：没有接得住该档位的流水线', async () => {
   const chatAuto: WorkflowDefinition = { id: 'chat-auto', title: '群聊路由演示', version: '1', tiers: ['T0', 'T1'], stages: [], nodes: [{ id: 'ready', kind: 'script', title: '路由接入', run: async () => {} }] }
   const { send, system } = await setup([{ ok: true, finalText: '', structured: { reply: '按改动形状选择流程并启动。', actions: [{ type: 'start_run', workflowId: 'auto' }] } }], [chatAuto])

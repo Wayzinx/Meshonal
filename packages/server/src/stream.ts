@@ -1,5 +1,5 @@
 import type { ServerResponse } from 'node:http'
-import type { EventStore } from '@meshonal/core'
+import { sanitizeJsonReplacer, type EventStore } from '@meshonal/core'
 
 export async function stream<T extends { seq: number } = Awaited<ReturnType<EventStore['read']>>[number]>(events: { read(id: string, opts?: { afterSeq?: number }): Promise<T[]>; subscribe(id: string, onEvent: (event: T) => void): () => void }, runId: string, after: number | 'tail', response: ServerResponse, connections: Set<() => void>): Promise<void> {
   if (response.destroyed) return
@@ -20,7 +20,7 @@ export async function stream<T extends { seq: number } = Awaited<ReturnType<Even
   const send = (event: T) => {
     if (closed || event.seq <= last) return
     last = event.seq
-    response.write(`id: ${event.seq}\ndata: ${JSON.stringify(event)}\n\n`)
+    response.write(`id: ${event.seq}\ndata: ${JSON.stringify(event, sanitizeJsonReplacer)}\n\n`)
   }
   response.once('close', cleanup)
   response.once('error', cleanup)

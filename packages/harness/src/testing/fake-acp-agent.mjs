@@ -34,7 +34,9 @@ createInterface({ input: process.stdin }).on('line', async line => {
       agentCapabilities: scenario.capabilities ?? { loadSession: true, sessionCapabilities: { resume: {} } } })
   } else if (['session/new', 'session/load', 'session/resume'].includes(method)) {
     if (method === 'session/load') update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: '历史消息' } })
-    respond(id, { ...(method === 'session/new' ? { sessionId } : {}), configOptions })
+    respond(id, { ...(method === 'session/new' ? { sessionId } : {}), configOptions, ...(scenario.models ? { models: scenario.models } : {}) })
+  } else if (method === 'session/set_model' || method === 'session/close') {
+    respond(id, {})
   } else if (method === 'session/set_config_option') {
     if (!scenario.ignoreConfig) configOptions = configOptions.map(option => option.id === params.configId ? { ...option, currentValue: params.value } : option)
     respond(id, { configOptions })

@@ -1,5 +1,6 @@
 import { resolve } from 'node:path'
 import { githubChannel } from './github-channel.js'
+import { GitForgeCliManager } from './gitforge-cli.js'
 import { githubConfig, githubCallbackPath } from './github-wire.js'
 import { createFeishuRuntime, feishuAppFromEnv, feishuCallbackPath } from './feishu-runtime.js'
 import { createProviderBridge } from '@meshonal/harness'
@@ -22,7 +23,7 @@ import type { Handler } from './routes.js'
 import { attachCrudServices, discoverSpaces, spaceSummary, spaceId } from './space.js'
 import type { LeadMention } from './space-routes.js'
 import type { CatalogCallbacks } from './catalog.js'
-import { actor, authorize, routeRole, validateWriteRequest, fail, HttpError, json } from './http.js'
+import { actor, assertApiIdentity, authorize, routeRole, validateWriteRequest, fail, HttpError, json } from './http.js'
 import { routes, STREAMING } from './routes.js'
 import { createPreviewServer } from './preview.js'
 import { attachLessons } from './commands.js'
@@ -30,9 +31,14 @@ import type { M3Callbacks } from './m3-routes.js'
 import type { GoalCallbacks } from './goal-routes.js'
 import { staticFile } from './static.js'
 import { TEAM_WORKER_PATH, teamWorkerApi } from './team-hub-http.js'
-import { TeamAdmissions } from './team-admissions.js'
+import { createLinkBundleProvider } from './link-bundle.js'
+import { LINK_HARNESSES, TeamAdmissions } from './team-admissions.js'
+import { SshDeviceManager } from './team-ssh.js'
+export { LINK_HARNESSES }
+export { SshDeviceManager, buildRemoteSshScript, buildSshArgs } from './team-ssh.js'
 export { runTeamWorker } from './team-workflow.js'
-export { enqueueTeamJob, teamJobs, teamNodes } from './team-hub.js'
+export { createRemoteHarnessResolver } from './remote-harness.js'
+export { cancelTeamJob, enqueueTeamJob, selectBestTeamNode, teamJobs, teamNodes, teamPresence } from './team-hub.js'
 
 export interface ServerOptions extends CatalogCallbacks, M3Callbacks, RuntimeCallbacks, GoalCallbacks {
   onSpaceLoad?: (stores: import('@meshonal/core').ProjectStores) => Promise<void>
@@ -57,6 +63,8 @@ export async function createServer(options: ServerOptions): Promise<RunningServe
   if (options.spacesDir && options.projectDir) throw new Error('projectDir 与 spacesDir 不能同时指定')
   let spaces = options.spacesDir ? await discoverSpaces(options.spacesDir) : [await openProject(options.projectDir ?? process.cwd())]
   for (const space of spaces) await options.onSpaceLoad?.(space)
+  const host = options.host ?? '127.0.0.1'
+  const gatewayToken = process.env.TAKT_IDENTITY_GATEWAY_TOKEN?.trim() || undefined
   const byId = new Map(spaces.map((space) => [spaceId(space), space]))
   const rememberStores = (stores: import('@meshonal/core').ProjectStores) => {
     const index = spaces.findIndex(space => space.projectDir === stores.projectDir)
@@ -83,9 +91,12 @@ export async function createServer(options: ServerOptions): Promise<RunningServe
   const feishu = createFeishuRuntime(feishuRoot, feishuAppFromEnv(process.env), () => spaces, options, options.feishuFetch)
   const githubQueue = options.spacesDir ? resolve(options.spacesDir, '.takt-github') : resolve(spaces[0]!.taktDir, 'runs', '.github-channel')
   const github = githubChannel(githubQueue, githubConfig(process.env), () => spaces, options, options.githubFetch)
+  const gitForges = new GitForgeCliManager(() => spaces, options)
   const teamRoot = options.spacesDir ? resolve(options.spacesDir, '.takt-team-link') : resolve(spaces[0]!.taktDir, 'runs', '.team-link')
   const teamAdmissions = new TeamAdmissions(teamRoot, process.env.TAKT_TEAM_NODES)
-  const routeOptions = { ...options, bridge, automationRuntime, preview, feishu, teamAdmissions }
+  const sshDevices = new SshDeviceManager(teamAdmissions)
+  const linkBundle = createLinkBundleProvider(options.webDir)
+  const routeOptions = { ...options, bridge, automationRuntime, preview, feishu, teamAdmissions, sshDevices, linkBundle }
   const routers = new Map(spaces.map((space) => [spaceId(space), routes(connections,
     options.onSpaceAnswer ? (item) => options.onSpaceAnswer!(space.projectDir, item) : options.onAnswer, routeOptions,
     options.onSpaceLeadMention ? (id, message) => options.onSpaceLeadMention!(space.projectDir, id, message) : options.onLeadMention)]))
@@ -117,19 +128,21 @@ export async function createServer(options: ServerOptions): Promise<RunningServe
     if (!current) return undefined
     const fresh = await openProject(current.projectDir)
     return fresh.projectDir === current.projectDir && spaceId(fresh) === id ? fresh : undefined
-  })
+  }, linkBundle)
   const admin = createRouter<Handler>()
   const modelSpaces = async () => (await Promise.all(spaces.map(space =>
     openProject(space.projectDir).catch(() => undefined)))).filter(space => space !== undefined)
   const adminDeps = { spacesDir: options.spacesDir, projectDir: options.projectDir, onChange: refresh }
   let stewardMcpUrl = ''
-  const stewardOptions = { ...adminDeps, registry: byId, connections, mcpUrl: () => stewardMcpUrl, bridge,
+  const stewardOptions = { ...adminDeps, registry: byId, teamAdmissions, sshDevices, connections, mcpUrl: () => stewardMcpUrl, bridge,
     serverCommands: createServerCommandRegistry(adminDeps),
     prepareStores: async (stores: import('@meshonal/core').ProjectStores) => attachKnowledge(stores, options.spacesDir),
     commands: options.getCommands,
     onLeadMention: options.onSpaceLeadMention ?? (options.onLeadMention ? (_dir: string, id: string, message: Parameters<LeadMention>[1]) => options.onLeadMention!(id, message) : undefined),
     steward: { extraRisks: knowledgeRisks },
-    resolveChat: async (prefs: import('@meshonal/core').StewardPrefs) => stewardModel(await modelSpaces(), prefs).chat,
+    explicitMembership: Boolean(gatewayToken),
+    resolveChat: async (prefs: import('@meshonal/core').StewardPrefs, id: string) => stewardModel((await modelSpaces()).filter(space =>
+      space.config.members?.some(member => member.id === id) || (!gatewayToken && !space.config.members?.length)), prefs).chat,
   }
   const userService = (request: import('node:http').IncomingMessage) => {
     const by = actor(request, spaces[0])
@@ -142,14 +155,19 @@ export async function createServer(options: ServerOptions): Promise<RunningServe
       throw error
     }
   }
+  const visibleTo = (request: import('node:http').IncomingMessage) => (stores: import('@meshonal/core').ProjectStores) => {
+    try { authorize(request, stores, 'viewer', '读取空间'); return true } catch { return false }
+  }
   const serverRead: Handler = async ({ request }) => {
     const { store } = userService(request)
-    return { ...serverInfo(adminDeps), steward: stewardModel(await modelSpaces(), await store.prefs()).info }
+    return { ...serverInfo(adminDeps), steward: stewardModel((await modelSpaces()).filter(visibleTo(request)), await store.prefs()).info }
   }
   const spacesRead: Handler = async ({ request, url }) => {
-    const { deps, store } = userService(request)
+    const { store } = userService(request)
     const risks = Object.values(await store.read<Record<string, import('@meshonal/core').Risk>>('risks.json') ?? {})
-    return (url.searchParams.get('archived') === '1' ? await listSpaces(adminDeps, true) : await Promise.all(spaces.map(spaceSummary))).map(space => ({ ...space, risks: risks.filter(r => r.spaceId === space.id && r.state === 'open').length }))
+    const visible = visibleTo(request)
+    const items = url.searchParams.get('archived') === '1' ? await listSpaces(adminDeps, true, visible) : await Promise.all((await modelSpaces()).filter(visible).map(spaceSummary))
+    return items.map(space => ({ ...space, risks: risks.filter(r => r.spaceId === space.id && r.state === 'open').length }))
   }
   serverCrudRoutes(admin.add, adminDeps, { server: serverRead, spaces: spacesRead })
   const steward = registerStewardRoutes(admin, stewardOptions)
@@ -178,7 +196,11 @@ export async function createServer(options: ServerOptions): Promise<RunningServe
         response.setHeader('access-control-allow-headers', 'Content-Type, X-Takt-User, X-Takt-Reason, Last-Event-ID')
       }
       if (request.method === 'OPTIONS') { response.writeHead(204); response.end(); return }
-      if (url.pathname.startsWith('/api/') && Date.now() - refreshedAt > 2000) await refresh()
+      if (url.pathname === '/api' || url.pathname.startsWith('/api/')) {
+        // MCP 使用独立的当轮令牌，设备与外部回调也各自验证身份。
+        if (url.pathname !== '/api/steward/mcp') assertApiIdentity(request, host, gatewayToken)
+        if (Date.now() - refreshedAt > 2000) await refresh()
+      }
       const adminRoute = admin.match(request.method ?? 'GET', url.pathname)
       if (adminRoute) {
         validateWriteRequest(request)
@@ -199,7 +221,9 @@ export async function createServer(options: ServerOptions): Promise<RunningServe
       const scopedAdmin = prefix && admin.match(request.method ?? 'GET', url.pathname)
       if (scopedAdmin && (url.pathname.startsWith('/api/steward/') || url.pathname.startsWith('/api/space/steward/'))) {
         validateWriteRequest(request)
-        const result = await scopedAdmin.handler({ stores: selected!, request, response, url, params: scopedAdmin.params })
+        const fresh = await openProject(selected!.projectDir)
+        authorize(request, fresh, request.method === 'GET' ? 'viewer' : 'member', '访问空间管家')
+        const result = await scopedAdmin.handler({ stores: fresh, request, response, url, params: scopedAdmin.params })
         if (result !== STREAMING) json(response, result)
         return
       }
@@ -214,6 +238,7 @@ export async function createServer(options: ServerOptions): Promise<RunningServe
         rememberStores(fresh)
         // 命令与路由预览有独立角色校验，但也不能信任历史配置里的匿名 owner。
         const by = actor(request, fresh)
+        if (url.pathname !== '/api/me') authorize(request, fresh, 'viewer', '访问空间')
         if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(request.method ?? '') && fresh.config.members?.length && by.type === 'human' && by.id === 'web') authorize(request, fresh)
         // 兜底：写操作至少 member；路由用 requires 声明了更高角色时按它校验，提示里写出真正需要的角色
         const declared = url.pathname === '/api/space/files' && url.searchParams.get('kind') === 'agent'
@@ -243,15 +268,21 @@ export async function createServer(options: ServerOptions): Promise<RunningServe
   } catch (error) { await steward.close(); throw error }
   const maintenance = startMaintenance(() => spaces, (stores, item) => options.onSpaceAnswer ? options.onSpaceAnswer(stores.projectDir, item) : options.onAnswer?.(item))
   const address = server.address() as AddressInfo
+  sshDevices.setHubPort(address.port)
   stewardMcpUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/steward/mcp`
   automationUrl = `http://${address.address.includes(':') ? `[${address.address}]` : address.address}:${address.port}`
   const syncAutomations = async () => {
     const dirs = new Set(spaces.map(s => s.projectDir))
     for (const [dir, pending] of automations) if (!dirs.has(dir)) { await (await pending).close(); automations.delete(dir); await options.onSpaceUnload?.(dir) }
-    for (const space of spaces) await automationRuntime(space)
+    for (const space of spaces) {
+      await automationRuntime(space)
+      void sshDevices.startSpace(spaceId(space))
+    }
+    gitForges.sync()
   }
   try { await syncAutomations() } catch (error) {
-    await maintenance.close(); await steward.close(); await preview.close()
+    gitForges.close()
+    await sshDevices.close(); await maintenance.close(); await steward.close(); await preview.close()
     for (const pending of automations.values()) await (await pending).close()
     await new Promise<void>(resolve => server.close(() => resolve()))
     throw error
@@ -270,7 +301,10 @@ export async function createServer(options: ServerOptions): Promise<RunningServe
   }
   const feishuScanner = feishu.configured ? setInterval(scanFeishu, 2000) : undefined
   feishuScanner?.unref()
-  if (feishu.configured) scanFeishu()
+  if (feishu.configured) {
+    feishu.start()
+    scanFeishu()
+  }
   github.start()
   let closePromise: Promise<void> | undefined
   return {
@@ -280,7 +314,8 @@ export async function createServer(options: ServerOptions): Promise<RunningServe
       closing = true
       clearInterval(automationScanner)
       clearInterval(feishuScanner)
-      closePromise = Promise.all([automationRefresh, refreshing, feishuScan]).then(() => Promise.all([feishu.close(), github.close()])).then(async () => { for (const pending of automations.values()) await (await pending).close() }).then(() => maintenance.close()).then(() => steward.close()).then(() => new Promise<void>((resolve, reject) => {
+      gitForges.close()
+      closePromise = Promise.all([automationRefresh, refreshing, feishuScan]).then(() => Promise.all([sshDevices.close(), feishu.close(), github.close()])).then(async () => { for (const pending of automations.values()) await (await pending).close() }).then(() => maintenance.close()).then(() => steward.close()).then(() => new Promise<void>((resolve, reject) => {
         for (const close of connections) close()
         server.close((error) => { if (error) reject(error); else resolve() })
         server.closeAllConnections()

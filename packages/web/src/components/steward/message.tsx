@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Brain, ChevronRight, CircleAlert, CircleCheck, CircleStop, Copy, CornerDownRight, FileCode, Forward, RotateCcw, ThumbsDown, ThumbsUp } from 'lucide-react'
+import { Activity, Brain, ChevronRight, CircleAlert, CircleCheck, CircleStop, Copy, CornerDownRight, FileCode, FlaskConical, Forward, RotateCcw, ThumbsDown, ThumbsUp } from 'lucide-react'
 import type { Proposal, StewardContextRef, StewardDelegation, StewardMessage } from '@meshonal/core'
 import { useSource } from '../../api'
 import { Bee } from '../mascot'
@@ -14,6 +14,7 @@ import { StewardText } from './citation'
 import { plainWithSources } from './cite-text'
 import { ProposalCard } from './proposal-card'
 import { ToolList } from './tool-card'
+import { StewardTraceDrawer } from './trace-drawer'
 
 const DOWN_REASONS = [
   { id: 'wrong', label: '答错了' },
@@ -26,17 +27,19 @@ function Feedback({ m, onPatch }: { m: StewardMessage; onPatch: (patch: Partial<
   const ds = useSource()
   const down = useRef<HTMLButtonElement>(null)
   const [menu, setMenu] = useState(false)
+  const [traceOpen, setTraceOpen] = useState(false)
   const rate = async (rating: 'up' | 'down', reason?: string) => {
     const prev = m.feedback
     onPatch({ feedback: { rating, reason, at: new Date().toISOString() } })
     try {
       await ds.stewardFeedback(m.id, { rating, reason })
-      if (rating === 'down') toast('谢谢反馈', { body: '这条会进入管家周报，用来改进回答' })
+      if (rating === 'down') toast('谢谢反馈', { body: '可点右侧「沉淀为回归用例」把这条直接加入管家基准套件' })
     } catch (e) {
       onPatch({ feedback: prev })
       toast('反馈没有送达', { tone: 'failed', body: (e as Error).message })
     }
   }
+  const openExport = () => setTraceOpen(true)
   // 默认复制成能直接转发的纯文本（来源列在末尾）；也可以原样复制 Markdown
   const copy = async (markdown?: boolean) => {
     try {
@@ -55,14 +58,28 @@ function Feedback({ m, onPatch }: { m: StewardMessage; onPatch: (patch: Partial<
       <button type="button" className="btn btn-ghost btn-icon btn-sm" title="复制为 Markdown" aria-label="复制为 Markdown" onClick={() => void copy(true)}>
         <FileCode />
       </button>
+      <button type="button" className="btn btn-ghost btn-icon btn-sm" title="查看轨迹（Token / Span / OTel）" aria-label="查看轨迹" onClick={() => setTraceOpen(true)}>
+        <Activity />
+      </button>
+      <button type="button" className="btn btn-ghost btn-icon btn-sm" title="沉淀为管家回归用例" aria-label="沉淀为回归用例" onClick={openExport}>
+        <FlaskConical />
+      </button>
       <button type="button" className="btn btn-ghost btn-icon btn-sm" title="有帮助" aria-label="有帮助" aria-pressed={r === 'up'} onClick={() => void rate('up')}>
         <ThumbsUp />
       </button>
       <button ref={down} type="button" className="btn btn-ghost btn-icon btn-sm" title="没帮助" aria-label="没帮助" aria-pressed={r === 'down'} aria-haspopup="menu" onClick={() => setMenu(true)}>
         <ThumbsDown />
       </button>
-      {r === 'down' && m.feedback?.reason && <span className="faint">{DOWN_REASONS.find((x) => x.id === m.feedback?.reason)?.label ?? m.feedback.reason}</span>}
+      {r === 'down' && m.feedback?.reason && (
+        <>
+          <span className="faint">{DOWN_REASONS.find((x) => x.id === m.feedback?.reason)?.label ?? m.feedback.reason}</span>
+          <button type="button" className="btn btn-xs" onClick={openExport}>
+            <FlaskConical /> 沉淀为回归用例
+          </button>
+        </>
+      )}
       <Menu open={menu} onClose={() => setMenu(false)} anchor={down} ariaLabel="哪里不好" items={DOWN_REASONS.map((x, i) => ({ id: x.id, label: x.label, section: i === 0 ? '哪里不好' : undefined, checked: m.feedback?.reason === x.id, onSelect: () => void rate('down', x.id) }))} />
+      <StewardTraceDrawer note={DOWN_REASONS.find(x => x.id === m.feedback?.reason)?.label} messageId={traceOpen ? m.id : undefined} onClose={() => setTraceOpen(false)} />
     </div>
   )
 }

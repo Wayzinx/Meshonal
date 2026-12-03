@@ -1,15 +1,26 @@
+import { existsSync } from 'node:fs'
 import { mkdtemp, writeFile, rm } from 'node:fs/promises'
 import { listClaudeModels } from './model-list.js'
+import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { HarnessCapabilities } from '@meshonal/core'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import type { HarnessCapabilities, HarnessRequest } from '@meshonal/core'
 import type { HarnessAdapter } from '@meshonal/core'
 import { ParseState, object, string, number, readUsage, readProviderApiKey } from './parse.js'
 import type { EventSink, JsonObject, StreamParser } from './parse.js'
 import { claudeProviderEnv } from './claude-env.js'
 import { finalizeResult, runProcess } from './process.js'
 
-export interface ClaudeCodeOptions { bin?: string; env?: Record<string, string> }
+export interface ClaudeCodeOptions {
+  bin?: string
+  env?: Record<string, string>
+  /** 多账号变体（cca 账号）用自己的 id 和名字 */
+  id?: string
+  displayName?: string
+  /** 启动前缀：给了就用它代替 bin，例如经用户的 cca 启动某个账号 */
+  launcher?: string[]
+}
 
 /** is_error 的 result 只留人能读的部分（HTTP 状态、result 文本、errors）；一样都取不到才整段保留。 */
 function resultError(data: JsonObject): unknown {
@@ -26,6 +37,22 @@ function resultError(data: JsonObject): unknown {
  * 一个评审节点能刷出几十万条，原样记成消息会把事件日志撑到上百 MB、运行页每次刷新都重绘。
  */
 const NOISE_SYSTEM = new Set(['thinking_tokens'])
+
+// 发布物直接运行 JS；源码模式须显式加载 tsx，Node 20 本身不识别 .ts。
+const GUARD_SCRIPT = ['js', 'ts'].map((ext) => fileURLToPath(new URL(`./guard/command-guard.${ext}`, import.meta.url))).find((file) => existsSync(file))
+const shellQuote = (part: string) => `'${part.replaceAll("'", `'\\''`)}'`
+
+/**
+ * 本机档（没有沙箱或 local 沙箱）且会用 Bash 时注入命令守卫（36 §3.3）：bypassPermissions 下没有别的关口。
+ * 放行范围是工作目录和读写挂载；TAKT_COMMAND_GUARD=off 可以关。
+ */
+function commandGuard(req: HarnessRequest): { settings: string; roots: string[] } | undefined {
+  if ((req.env?.TAKT_COMMAND_GUARD ?? process.env.TAKT_COMMAND_GUARD) === 'off' || !GUARD_SCRIPT) return undefined
+  if (req.readOnly || req.mcpServers?.length || (req.sandbox && req.sandbox.provider !== 'local')) return undefined
+  const roots = [req.cwd, ...(req.sandbox?.spec.mounts ?? []).filter((mount) => mount.mode === 'rw').map((mount) => mount.target)]
+  const command = [process.execPath, '--no-warnings', ...(GUARD_SCRIPT.endsWith('.ts') ? ['--import', pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href] : []), GUARD_SCRIPT].map(shellQuote).join(' ')
+  return { roots: [...new Set(roots)], settings: JSON.stringify({ hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command, timeout: 10 }] }] } }) }
+}
 
 export function createClaudeCodeParser(onEvent: EventSink = () => {}): StreamParser {
   const state = new ParseState(onEvent)
@@ -79,25 +106,35 @@ function withoutCost(onEvent: EventSink): EventSink {
 }
 
 export function createClaudeCodeHarness(options: ClaudeCodeOptions = {}): HarnessAdapter {
-  const bin = options.bin ?? 'claude'
+  const command = options.launcher?.length ? options.launcher : [options.bin ?? 'claude']
+  const [bin, ...prefix] = command as [string, ...string[]]
+  // 账号变体走账号自己的订阅或网关：cca 会导出自己的 ANTHROPIC_BASE_URL，再改接别家 API 会被它盖掉
+  const account = Boolean(options.launcher?.length)
   const capabilities: HarnessCapabilities = {
     toolPhases: true, readOnly: false, modelOverride: true, effortOverride: true,
     resume: true, structuredOutput: true, toolEvents: true, usage: true, cost: true,
-    compactionEvents: false, customProvider: true, sandbox: false, mcp: true,
-    providerProtocols: ['anthropic-messages'],
+    compactionEvents: false, customProvider: !account, sandbox: false, mcp: true,
+    ...(account ? {} : { providerProtocols: ['anthropic-messages'] }),
   }
+  const displayName = options.displayName ?? 'Claude Code'
   return {
-    id: 'claude-code',
-    displayName: 'Claude Code',
+    id: options.id ?? 'claude-code',
+    displayName,
     capabilities,
-    listModels: () => listClaudeModels(bin, options.env),
+    listModels: () => listClaudeModels(command, options.env),
     async available() {
-      const proc = await runProcess(bin, ['--version'], { prompt: '', cwd: process.cwd(), env: options.env, timeoutMs: 5_000 })
-      return proc.ok ? { ok: true } : { ok: false, reason: proc.error || proc.stderr || 'Claude Code 不可用' }
+      // 经 cca 时它会先做出口校验，比直接 --version 慢
+      const proc = await runProcess(bin, [...prefix, '--version'], { prompt: '', cwd: process.cwd(), env: options.env, timeoutMs: account ? 20_000 : 5_000 })
+      if (proc.ok) return { ok: true }
+      if (account && proc.exitCode === 127) return { ok: false, reason: '没找到 cca：账号变体经你登录 shell 里的 cca 启动，请确认 cca 在交互 shell 里可用' }
+      return { ok: false, reason: proc.error || proc.stderr || `${displayName} 不可用` }
     },
     async run(req, onEvent) {
       if (options.env && Object.keys(options.env).length) req = { ...req, env: { ...options.env, ...req.env } }
       let processReq = req
+      if (req.provider && account) {
+        return finalizeResult(req, { ok: false, finalText: '', error: `${displayName} 用账号自己的订阅或网关，不能改接其他模型 API；要接 API 请选 Claude Code` }, { ok: true, stdout: '', stderr: '' })
+      }
       if (req.provider) {
         if (req.provider.protocol !== 'anthropic-messages') {
           return finalizeResult(req, { ok: false, finalText: '', error: 'Claude Code provider requires anthropic-messages protocol' }, { ok: true, stdout: '', stderr: '' })
@@ -124,18 +161,25 @@ export function createClaudeCodeHarness(options: ClaudeCodeOptions = {}): Harnes
       const parser = createClaudeCodeParser(sink)
       // 自动记忆会往个人 ~/.claude/projects 写东西，流水线里关掉（env 里显式给了就按给的）
       processReq = { ...processReq, env: { CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1', ...processReq.env } }
-      let mcpDir: string | undefined
+      let tempDir: string | undefined
       let proc: Awaited<ReturnType<typeof runProcess>>
       try {
+        const guard = commandGuard(processReq)
+        if (guard || req.mcpServers?.length) tempDir = await mkdtemp(join(tmpdir(), 'takt-claude-'))
+        if (guard) {
+          const file = join(tempDir!, 'settings.json')
+          await writeFile(file, guard.settings, { mode: 0o600 })
+          args.push('--settings', file)
+          processReq = { ...processReq, env: { ...processReq.env, TAKT_GUARD_ROOTS: JSON.stringify(guard.roots) } }
+        }
         if (req.mcpServers?.length) {
-          mcpDir = await mkdtemp(join(tmpdir(), 'takt-mcp-'))
-          const file = join(mcpDir, 'mcp.json')
+          const file = join(tempDir!, 'mcp.json')
           await writeFile(file, JSON.stringify({ mcpServers: Object.fromEntries(req.mcpServers.map(server => [server.name, { type: 'http', url: server.url, headers: server.headers }])) }), { mode: 0o600 })
           args.push('--mcp-config', file, '--strict-mcp-config', '--allowedTools', 'mcp__meshonal__*', '--tools', '')
         }
-        proc = await runProcess(bin, args, processReq, { stdin: req.prompt, onLine: parser.onLine })
+        proc = await runProcess(bin, [...prefix, ...args], processReq, { stdin: req.prompt, onLine: parser.onLine })
       } finally {
-        if (mcpDir) await rm(mcpDir, { recursive: true, force: true })
+        if (tempDir) await rm(tempDir, { recursive: true, force: true })
       }
       const result = finalizeResult(req, parser.result(), proc)
       if (req.provider && result.usage) delete result.usage.costUsd

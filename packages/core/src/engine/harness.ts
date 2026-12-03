@@ -24,10 +24,13 @@ import { completionPrompt, completionSchema, checkCompletion, completionErrors, 
 import { FailureError } from './fingerprint.js'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { harnessEnvFailure, isTransientEnvFailure, withEnvHint } from './harness-failure.js'
-import { checkHarnessCircuit, recordHarnessFailure, recordHarnessSuccess } from './harness-circuit.js'
+import { checkHarnessCircuit, recordHarnessFailure, recordHarnessSuccess, type HarnessHealthEntry } from './harness-circuit.js'
+import { checkHarnessQuota, quotaResetAt } from './quota-guard.js'
+import { policyMatchesScope, reserveScopedBudget, settleScopedBudget } from './scoped-budget.js'
+import { formatResetAt, MAX_RESET_WAIT_MS, parseRetryAt, type RetryAtHint } from './retry-at.js'
 import { extractJsonBlock } from '../util/json-block.js'
 import { listFiles, matchGlob } from '../util/glob.js'
-import { workingDirectory, sandboxCall, cwdGuard, saveWorktreeDiff } from './execution.js'
+import { workingDirectory, sandboxCall, cwdGuard, saveWorktreeDiff, recordGateEdits } from './execution.js'
 import { withAttentionStaleness } from '../insights/attention.js'
 
 export class BlockedError extends Error {}
@@ -179,14 +182,49 @@ export async function callHarness(host: HarnessHost, node: AgentNodeDef, ctx: No
     const backoff = stores.config.retry?.transientBackoffMs ?? []
     let waits = 0
     let transient: string | undefined
+    // 本轮每个可等待的失败各记一项：厂商给了恢复时间就是熔断解除的时刻（已含宽限），没给是 undefined。
+    const resets: Array<number | undefined> = []
+    const soonestReset = (): number | undefined => {
+      const known = resets.filter((at): at is number => at !== undefined)
+      return known.length ? Math.min(...known) : undefined
+    }
+    const resetHint = async (kind: string, message: string, harnessId: string, builtin: boolean): Promise<RetryAtHint | undefined> => {
+      if (!isTransientEnvFailure(kind)) return undefined
+      const parsed = parseRetryAt(message)
+      if (parsed || kind !== '额度用完或被限流' || !builtin) return parsed
+      // 自带订阅的报错常常不写几点恢复：配额快照里已用尽窗口的重置时间就是答案。
+      const at = await quotaResetAt(stores.taktDir, harnessId)
+      return at !== undefined && at - Date.now() <= MAX_RESET_WAIT_MS ? { at, source: 'quota' } : undefined
+    }
+    const noteTransient = (kind: string, reopenAt?: number) => {
+      if (!isTransientEnvFailure(kind)) return
+      transient ??= kind
+      resets.push(reopenAt)
+    }
+    const reopenAt = (entry: HarnessHealthEntry) => entry.resetAt && entry.openUntil ? Date.parse(entry.openUntil) : undefined
+    const resetNote = (reset?: RetryAtHint) => reset ? `（预计 ${formatResetAt(reset.at)}）` : ''
+    const nextWait = (): { ms: number; resetAt?: number } | undefined => {
+      if (!transient || waits >= backoff.length || host.signal.aborted) return undefined
+      const fixed = backoff[waits]!
+      const resetAt = soonestReset()
+      if (resetAt === undefined) return { ms: fixed }
+      // 等到熔断解除之后再从头试；多留 100ms，免得计时器提前一点点醒来时熔断还没过期
+      const ms = Math.max(0, resetAt - Date.now()) + 100
+      // 每一环都报了恢复时间：等到最早那个；超过配置里最长的一档就不在节点里干等，交给熔断和 Goal-Drive 到点续跑。
+      if (resets.every((at) => at !== undefined)) return ms <= Math.max(...backoff) ? { ms, resetAt } : undefined
+      return ms < fixed ? { ms, resetAt } : { ms: fixed }
+    }
     const waitAndRestart = async (): Promise<boolean> => {
-      if (!transient || waits >= backoff.length || host.signal.aborted) return false
-      const ms = backoff[waits++]!
-      await host.emit('log', { level: 'warn', message: `${transient}，${Math.ceil(ms / 1000)} 秒后重试（第 ${waits}/${backoff.length} 次）：${skipped.join('；')}` }, node.id)
-      await sleep(ms, undefined, { signal: host.signal })
+      const wait = nextWait()
+      if (!wait) return false
+      waits++
+      const when = wait.resetAt === undefined ? '' : `预计 ${formatResetAt(wait.resetAt)}，`
+      await host.emit('log', { level: 'warn', message: `${transient}，${when}${Math.ceil(wait.ms / 1000)} 秒后重试（第 ${waits}/${backoff.length} 次）：${skipped.join('；')}` }, node.id)
+      await sleep(wait.ms, undefined, { signal: host.signal })
       previous = ''
       skipped.length = 0
       transient = undefined
+      resets.length = 0
       circuitChecks = await checkCircuits()
       hasHealthyCandidate = circuitChecks.some((check) => !check.open)
       return true
@@ -196,6 +234,18 @@ export async function callHarness(host: HarnessHost, node: AgentNodeDef, ctx: No
       host.signal.throwIfAborted()
       const circuit = circuitChecks[index]!
       const circuitTarget = { harness: selector.harness, provider: selector.provider, model: selector.model }
+      if (circuit.open && circuit.resetAt !== undefined) {
+        // 厂商明说了几点恢复：期间排在链尾也不打，免得被风控；整条链都这样时按恢复时间等，等不了就报出恢复时间。
+        const kind = circuit.entry?.lastKind ?? '额度用完或被限流'
+        const reset: RetryAtHint = { at: circuit.resetAt, source: circuit.entry?.resetSource ?? 'message' }
+        previous = `${selector.harness} 处于熔断冷却（${kind}，预计 ${formatResetAt(reset.at)}）`
+        skipped.push(previous)
+        noteTransient(kind, reset.at)
+        await host.emit('log', { level: 'warn', message: `熔断跳过 ${selector.harness}：${previous}` }, node.id)
+        if (index < chain.length - 1) continue
+        if (await waitAndRestart()) { index = -1; continue }
+        throw new Error(withEnvHint(skipped.join('；'), kind, soonestReset()))
+      }
       if (circuit.open && hasHealthyCandidate && index < chain.length - 1) {
         const mins = Math.max(1, Math.ceil(circuit.remainingMs / 60_000))
         previous = `${selector.harness} 处于熔断冷却（${circuit.entry?.lastKind ?? '环境不可用'}，剩余约 ${mins} 分钟）`
@@ -206,22 +256,47 @@ export async function callHarness(host: HarnessHost, node: AgentNodeDef, ctx: No
       if (index && previous) await host.emit('log', { level: 'warn', message: `切换 harness → ${selector.harness}：${previous}` }, node.id)
       let resolved: ReturnType<typeof resolveHarnessSelector>
       try {
-        resolved = resolveHarnessSelector(selector, stores.config, harnesses, host.deps.bridge)
+        resolved = resolveHarnessSelector(selector, stores.config, harnesses, host.deps.bridge, host.deps.resolveRemoteHarness)
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error)
         const kind = harnessEnvFailure(message)
         if (!kind) throw error
-        await recordHarnessFailure(stores.taktDir, circuitTarget, kind, message)
-        if (isTransientEnvFailure(kind)) transient ??= kind
-        previous = `${selector.harness} ${kind}：${message}`
+        const reset = await resetHint(kind, message, selector.harness, false)
+        noteTransient(kind, reopenAt(await recordHarnessFailure(stores.taktDir, circuitTarget, kind, message, undefined, reset)))
+        previous = `${selector.harness} ${kind}${resetNote(reset)}：${message}`
         skipped.push(previous)
         if (index < chain.length - 1) continue
         if (await waitAndRestart()) { index = -1; continue }
-        throw new Error(withEnvHint(skipped.join('；'), kind))
+        throw new Error(withEnvHint(skipped.join('；'), kind, soonestReset()))
       }
       const { harness, model, provider, modelConfig, pairing } = resolved
+      const quotaThreshold = stores.config.route?.quotaGuard?.fallbackBelowPct
+      if (pairing?.mode === 'builtin' && quotaThreshold !== undefined && index < chain.length - 1) {
+        const quota = await checkHarnessQuota(stores.taktDir, harness.id, quotaThreshold)
+        if (quota.low && quota.windowId !== undefined && quota.remainingPct !== undefined) {
+          // 仅当后续存在非低配额候选时才跳过，防止全部耗尽时死锁。
+          const restChecks = await Promise.all(chain.slice(index + 1).map(next =>
+            next.provider ? Promise.resolve({ low: false }) : checkHarnessQuota(stores.taktDir, next.harness, quotaThreshold)))
+          if (restChecks.some(check => !check.low)) {
+            const nextHarness = chain[index + 1]!.harness
+            previous = `${harness.id} 订阅窗口 ${quota.windowId} 剩余 ${quota.remainingPct}%（≤ ${quotaThreshold}%），按配额守卫切换`
+            skipped.push(previous)
+            await host.emit('harness.quota_routed', {
+              from: harness.id,
+              to: nextHarness,
+              windowId: quota.windowId,
+              remainingPct: quota.remainingPct,
+              thresholdPct: quotaThreshold,
+            }, node.id)
+            continue
+          }
+        }
+      }
       const resolvedTarget = { harness: harness.id, provider: provider?.id ?? selector.provider, model: model ?? selector.model }
-      const available = await harness.available().catch((error: unknown) => ({ ok: false, reason: String(error) }))
+      // 内置适配器没有本机进程；桥接上游不在其直连 provider 列表中。
+      const available = harness.id === 'native' && pairing?.mode === 'bridge'
+        ? { ok: true, reason: undefined }
+        : await harness.available().catch((error: unknown) => ({ ok: false, reason: String(error) }))
       if (!available.ok) {
         previous = available.reason ?? `${selector.harness} unavailable`
         skipped.push(previous)
@@ -259,7 +334,14 @@ export async function callHarness(host: HarnessHost, node: AgentNodeDef, ctx: No
         const transcript = join(runDir(stores.taktDir, host.state.runId), 'transcripts', `${node.id}.jsonl`)
         await assertNoSymlinks(stores.taktDir, transcript)
         await mkdir(dirname(transcript), { recursive: true })
-        const env: Record<string, string> = { TAKT_ROLE: node.role, TAKT_NODE: node.id, TAKT_NODE_ID: node.id, TAKT_KB_BASES: JSON.stringify(spec?.bases ?? []), TAKT_WORKSPACE: ctx.workspaceDir, TAKT_RUN_ID: host.state.runId, TAKT_REQ: ctx.requirementId, TAKT_TRANSCRIPT: transcript }
+        const env: Record<string, string> = {
+          TAKT_ROLE: node.role, TAKT_NODE: node.id, TAKT_NODE_ID: node.id,
+          TAKT_KB_BASES: JSON.stringify(spec?.bases ?? []), TAKT_WORKSPACE: ctx.workspaceDir,
+          TAKT_RUN_ID: host.state.runId, TAKT_REQ: ctx.requirementId, TAKT_TRANSCRIPT: transcript,
+          ...(ns.inputs?.length ? { TAKT_INPUTS: JSON.stringify(ns.inputs.map((item) => item.path)) } : {}),
+          ...(node.outputs?.length ? { TAKT_EXPECTED_OUTPUTS: JSON.stringify(node.outputs.map((output) => output.path)) } : {}),
+          ...(node.repo && !identity.snapshot ? { TAKT_REMOTE_REPO: '1' } : {}),
+        }
         const apiKey = pairing?.mode !== 'bridge' && provider?.apiKeyEnv ? resolveSecret(provider.apiKeyEnv) : undefined
         if (provider?.apiKeyEnv && apiKey) env[provider.apiKeyEnv] = apiKey
         const sandbox = await sandboxCall(host, cwd, harness.id, ctx, env, node.timeoutMs, directories, identity.snapshot)
@@ -339,14 +421,37 @@ export async function callHarness(host: HarnessHost, node: AgentNodeDef, ctx: No
         let result: HarnessResult | undefined
         let failure: unknown
         let route: Awaited<ReturnType<NonNullable<EngineDeps['bridge']>['open']>> | undefined
+        let reservations: string[] = []
+        let callStarted = false
+        const scope = { role: node.role, requirementId: ctx.requirementId }
+        const policies = (stores.config.budgetPolicies ?? []).filter(policy => policyMatchesScope(policy, scope))
+        const inputEstimate = estimateTokens(requestPrompt) + estimateTokens(profile.instructions)
+        const outputEstimate = 2048
+        const price = modelConfig?.price
+        const costEstimate = price ? (inputEstimate * price.input + outputEstimate * price.output) / 1_000_000 : 0
         try {
+          if (policies.length) {
+            const unpriced = policies.find(policy => policy.hardStop !== false && policy.maxCostUsd !== undefined && !price && harness.id !== 'mock')
+            const budget = unpriced ? undefined : await reserveScopedBudget(stores.taktDir, policies, { ...scope, estimatedTokens: inputEstimate + outputEstimate, estimatedCostUsd: costEstimate })
+            if (!budget?.allowed) {
+              const exhausted = unpriced ?? policies.find(policy => policy.id === budget?.exhaustedPolicyId)
+              if (exhausted) await host.emit('budget.policy_exhausted', { policyId: exhausted.id, scopeKind: exhausted.scope.kind, period: exhausted.period }, node.id)
+              throw new BlockedError(unpriced ? `预算策略 ${unpriced.id} 要求可预估的模型价格` : budget?.reason ?? '跨运行预算拒绝调用')
+            }
+            reservations = budget.reservationIds
+            for (const [index, reservationId] of reservations.entries()) {
+              await host.emit('budget.reserved', { policyId: policies[index]!.id, reservationId, estimatedTokens: inputEstimate + outputEstimate, estimatedUsd: costEstimate }, node.id)
+            }
+            for (const { policyId, ratio } of budget.warnings) await host.emit('log', { level: 'warn', message: `预算策略 ${policyId} 已达到 ${Math.round(ratio * 100)}%` }, node.id)
+          }
           await host.emit('harness.message', { role: 'user', text: redactBridge(requestPrompt) }, node.id, actor)
           request = { ...request, sandbox, env }
           if (pairing?.mode === 'bridge') {
-            route = await host.deps.bridge!.open(provider!, pairing.protocol!, { model, effort: selector.effort, signal: request.signal })
+            route = await host.deps.bridge!.open(provider!, pairing.protocol!, { model, effort: selector.effort, signal: request.signal, privacy: stores.config.bridge?.privacy })
             request.provider = route.provider
             Object.assign(env, route.env)
           }
+          callStarted = true
           result = stores.kb ? await host.guard.system(['.takt/knowledge/queries.jsonl'], () => harness.run(request, onEvent)) : await harness.run(request, onEvent)
         } catch (error) { failure = error }
         finally { try { await route?.close() } catch (error) { failure ??= error }; try { await sandbox.dispose() } catch (error) { failure ??= error } }
@@ -363,7 +468,8 @@ export async function callHarness(host: HarnessHost, node: AgentNodeDef, ctx: No
           const untracked = await finishOutputs()
           if (node.strictOutputs && untracked.length) await host.emit('guard.violation', { rule: 'output-contract', paths: untracked.map((item) => item.path), action: 'reverted' }, node.id, actor)
           else for (const item of untracked) await host.emit('artifact.untracked', item, node.id, actor)
-          await saveWorktreeDiff(host, node.id, ns, undefined, actor)
+          const patch = await saveWorktreeDiff(host, node.id, ns, undefined, actor)
+          if (patch !== undefined && !identity.snapshot) await recordGateEdits(host, node.id, patch, actor)
           if (violation.paths.length) {
             await host.emit('guard.violation', { rule: violation.ambiguous ? 'concurrent-write' : 'writeScope', paths: violation.paths, action: violation.action }, node.id, violation.ambiguous ? { type: 'system', id: 'engine' } : actor)
             throw new BlockedError(`写权限越界：${violation.paths.join(', ')}`)
@@ -397,6 +503,10 @@ export async function callHarness(host: HarnessHost, node: AgentNodeDef, ctx: No
         } catch (error) { invocationFailure = error; throw error }
         finally {
           callUsage ??= result?.usage ? priced(result.usage, modelConfig?.price) : undefined
+          await settleScopedBudget(stores.taktDir, reservations, {
+            tokens: !callStarted ? 0 : callUsage ? callUsage.inputTokens + callUsage.outputTokens : inputEstimate + outputEstimate,
+            costUsd: callStarted ? callUsage?.costUsd ?? costEstimate : 0,
+          })
           if (callUsage) ns.usage = addUsage(ns.usage ?? { inputTokens: 0, outputTokens: 0 }, callUsage)
           await host.save()
           await host.emit('invocation.finished', { id: invocation.id, outcome: host.signal.aborted ? 'cancelled' : invocationFailure ? 'error' : 'ok',
@@ -454,21 +564,22 @@ export async function callHarness(host: HarnessHost, node: AgentNodeDef, ctx: No
         // 只有调用期的环境类失败（登录、额度、服务、进程）才换 harness；完成标准、越界、修正后的结构失败照常算节点失败。
         const kind = error === callFailure && !host.signal.aborted && !repairStarted && !(error instanceof FailureError) && !(error instanceof BlockedError) ? harnessEnvFailure(message) : undefined
         if (!kind) throw error
-        await recordHarnessFailure(stores.taktDir, circuitTarget, kind, message)
+        const reset = await resetHint(kind, message, harness.id, pairing?.mode === 'builtin')
+        const health = await recordHarnessFailure(stores.taktDir, circuitTarget, kind, message, undefined, reset)
         if (resolvedTarget.provider !== circuitTarget.provider || resolvedTarget.model !== circuitTarget.model) {
-          await recordHarnessFailure(stores.taktDir, resolvedTarget, kind, message)
+          await recordHarnessFailure(stores.taktDir, resolvedTarget, kind, message, undefined, reset)
         }
-        if (isTransientEnvFailure(kind)) transient ??= kind
-        previous = `${harness.id} ${kind}：${message}`
+        noteTransient(kind, reopenAt(health))
+        previous = `${harness.id} ${kind}${resetNote(reset)}：${message}`
         skipped.push(previous)
         if (index < chain.length - 1) continue
         if (await waitAndRestart()) { index = -1; continue }
-        throw new Error(withEnvHint(skipped.join('；'), kind))
+        throw new Error(withEnvHint(skipped.join('；'), kind, soonestReset()))
       }
     }
     const message = skipped.join('；') || '没有可用 harness'
     const kind = harnessEnvFailure(message)
-    throw new Error(kind ? withEnvHint(message, kind) : message)
+    throw new Error(kind ? withEnvHint(message, kind, soonestReset()) : message)
   }
   return acquireSlot ? host.semaphore.use(invoke) : invoke()
 }

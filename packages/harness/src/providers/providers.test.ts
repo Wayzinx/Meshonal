@@ -255,6 +255,19 @@ describe('shared transport', () => {
     expect(api.bodies).toHaveLength(4)
   })
 
+  it('honors a short Retry-After and stops retrying when the wait is too long', async () => {
+    const short = await serve((_body, _req, res, count) => {
+      if (count > 1) return json(res, openai())
+      res.writeHead(429, { 'retry-after': '0', 'content-type': 'application/json' }); res.end('{}')
+    })
+    expect((await local(short.baseURL).chat(request)).message.content).toBe('hello')
+    expect(short.bodies).toHaveLength(2)
+
+    const long = await serve((_body, _req, res) => { res.writeHead(429, { 'retry-after': '120', 'content-type': 'application/json' }); res.end('{}') })
+    await expect(local(long.baseURL).chat(request)).rejects.toMatchObject({ status: 429, message: 'Provider request HTTP 429: request rejected; retry-after 120s' })
+    expect(long.bodies).toHaveLength(1)
+  })
+
   it.each([400, 401, 403, 404, 408, 422])('does not retry HTTP %i or expose echoed credentials', async status => {
     const api = await serve((_body, _req, res) => json(res, { error: { message: 'fake-secret response_format is not supported' } }, status))
     await expect(local(api.baseURL).chat(request)).rejects.toMatchObject({ status, message: `Provider request HTTP ${status}: request rejected` })
@@ -347,10 +360,14 @@ describe('shared transport', () => {
       if (phase === 'body') { res.writeHead(200); res.write('{') }
       if (phase === 'retry') json(res, {}, 503)
     })
-    const provider = createProvider('test', { protocol: 'openai-chat', baseURL: api.baseURL }, { timeoutMs: 60, retryDelayMs: 1000 })
+    // 给回环连接留出调度余量；用状态码确认超时发生在指定阶段，而不是请求尚未送达。
+    const provider = createProvider('test', { protocol: 'openai-chat', baseURL: api.baseURL }, { timeoutMs: 350, retryDelayMs: 2000 })
     const started = Date.now()
-    await expect(provider.chat(request)).rejects.toThrow('timed out')
-    expect(Date.now() - started).toBeLessThan(500)
+    await expect(provider.chat(request)).rejects.toMatchObject({
+      message: expect.stringContaining('timed out'),
+      status: phase === 'body' ? 200 : phase === 'retry' ? 503 : undefined,
+    })
+    expect(Date.now() - started).toBeLessThan(1500)
     expect(api.bodies).toHaveLength(1)
   })
 

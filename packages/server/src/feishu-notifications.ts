@@ -14,7 +14,7 @@ interface Cursor {
   watching: Record<string, string[]>
 }
 
-export async function scanFeishuSpace(stores: ProjectStores, binding: FeishuBinding, publicUrl: string, queue: FeishuQueue) {
+export async function scanFeishuSpace(stores: ProjectStores, binding: FeishuBinding, publicUrl: string | undefined, queue: FeishuQueue) {
   const file = join(stores.taktDir, 'runs', '.feishu-sync', 'cursor.json')
   await assertNoSymlinks(stores.taktDir, file)
   const previous = await readJsonFile<Cursor>(file)
@@ -39,13 +39,13 @@ export async function scanFeishuSpace(stores: ProjectStores, binding: FeishuBind
   const runs = Object.keys(cursor.watching)
   const pending = runs.length ? await stores.attention.list({ pending: true }) : []
   for (const runId of runs) {
+    const runUrl = publicUrl ? `${publicUrl}/s/${encodeURIComponent(id)}/run/${encodeURIComponent(runId)}` : undefined
     for (const item of pending.filter(item => item.runId === runId)) {
       if (cursor.watching[runId]!.includes(item.requestId)) continue
-      const url = `${publicUrl}/s/${encodeURIComponent(id)}/run/${encodeURIComponent(runId)}`
       const card = item.form === 'approve'
         ? await feishuAttentionCard(stores, binding.revision, publicUrl, item.requestId, binding.chatId) : undefined
       if (item.form === 'approve' && !card) continue
-      await emit('attention:' + item.requestId, card ?? { type: 'text', content: { text: `需要人工处理：${item.ask.slice(0, 1000)}\n${url}` } })
+      await emit('attention:' + item.requestId, card ?? { type: 'text', content: { text: runUrl ? `需要人工处理：${item.ask.slice(0, 1000)}\n${runUrl}` : `需要人工处理：${item.ask.slice(0, 1000)}` } })
       cursor.watching[runId]!.push(item.requestId)
       changed = true
     }
@@ -53,7 +53,7 @@ export async function scanFeishuSpace(stores: ProjectStores, binding: FeishuBind
     if (!run || !['succeeded', 'failed', 'cancelled'].includes(run.status)) continue
     const label = run.status === 'succeeded' ? '已完成' : run.status === 'failed' ? '失败' : '已取消'
     await emit('run:' + runId, { type: 'text', content: {
-      text: `需求 ${run.requirementId} 的流程${label}。\n${publicUrl}/s/${encodeURIComponent(id)}/run/${encodeURIComponent(runId)}`,
+      text: runUrl ? `需求 ${run.requirementId} 的流程${label}。\n${runUrl}` : `需求 ${run.requirementId} 的流程${label}（运行 ${runId}）。`,
     } })
     delete cursor.watching[runId]
     changed = true

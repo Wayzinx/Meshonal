@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import type { HarnessAdapter, HarnessRequest, HarnessResult, Usage } from '@meshonal/core'
 import { ParseState, object, string, number, readUsage, addUsage, promptWithInstructions } from './parse.js'
 import type { EventSink, StreamParser } from './parse.js'
@@ -100,6 +101,16 @@ export function createDshParser(onEvent: EventSink = () => {}): StreamParser {
   })
 }
 
+/** 探测失败时 dsh 给的是整段 JSON（{"kind":"error","error":{...}}），换成用户能照着做的一句话。 */
+export function dshOwnReason(error: string | undefined): string {
+  if (!error) return 'DeepSeek 账号就绪状态未确认'
+  if (error.includes('ACCOUNT_SIGN_IN_REQUIRED')) return '需要先登录 DeepSeek 账号'
+  if (error.includes('MISSING_CREDENTIAL') || /no API key/i.test(error)) return '还没配置 DeepSeek API Key（DEEPSEEK_API_KEY）'
+  if (error.includes('"code":"AUTH"') || /api key[^"]*is invalid/i.test(error)) return 'DeepSeek API Key 无效或已过期，请重新填写'
+  const message = /"message"\s*:\s*"((?:[^"\\]|\\.)*)"/.exec(error)?.[1]
+  return (message ?? error).split('\n')[0]!.slice(0, 200)
+}
+
 const APP_BIN = process.platform === 'darwin' ? '/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh' : undefined
 const CACHE_MS = 10 * 60_000
 
@@ -117,7 +128,7 @@ export function createDshHarness(options: DshOptions = {}): HarnessAdapter {
     if (options.env && Object.keys(options.env).length) req = { ...req, env: { ...options.env, ...req.env } }
     let injection: ProviderInjection | undefined
     try {
-      if (req.provider || req.model || req.effort) {
+      if (req.provider || req.model || req.effort || req.env?.DEEPSEEK_API_KEY) {
         injection = await dshProvider.prepare(req)
         req = { ...req, env: { ...req.env, ...injection.env } }
       }
@@ -146,8 +157,7 @@ export function createDshHarness(options: DshOptions = {}): HarnessAdapter {
       if (!version.ok) return { ok: false, reason: version.error || version.stderr || 'DeepSeek Harness 不可用' }
       const result = await run({ ...req, prompt: 'Reply only OK.' }, () => {})
       if (result.ok) return { ok: true, ownReady: true }
-      const reason = result.error || 'DeepSeek 账号就绪状态未确认'
-      return { ok: true, ownReady: false, ownReason: reason.includes('ACCOUNT_SIGN_IN_REQUIRED') ? '需要先登录 DeepSeek 账号' : reason }
+      return { ok: true, ownReady: false, ownReason: dshOwnReason(result.error) }
     }
     return { ok: false, reason: '找不到 DeepSeek Harness' }
   }
@@ -161,7 +171,8 @@ export function createDshHarness(options: DshOptions = {}): HarnessAdapter {
       compactionEvents: false, customProvider: true, providerProtocols: dshProvider.protocols, sandbox: false, mcp: false,
     },
     async available() {
-      const key = JSON.stringify([options.bin, process.env.DSH_BIN, process.env.PATH])
+      // 填了 / 换了 DeepSeek Key 要重新探测：键里带上 env 的指纹（只在内存里比较）
+      const key = createHash('sha256').update(JSON.stringify([options.bin, process.env.DSH_BIN, process.env.PATH, options.env])).digest('hex')
       if (cache?.key === key && cache.expires > Date.now()) return cache.value
       if (pending?.key === key) return pending.promise
       const promise = probe().then(value => {

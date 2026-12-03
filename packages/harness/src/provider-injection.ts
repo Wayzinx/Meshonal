@@ -80,8 +80,11 @@ export const dshProvider: ProviderInjector = {
   async prepare(req) {
     const token = req.provider ? credentials(req, this.protocols) : undefined
     const apis: Record<string, string> = { 'openai-chat': 'openai-completions', 'openai-responses': 'openai-responses', 'anthropic-messages': 'anthropic-messages' }
-    const defaults = { provider: req.provider ? 'takt-runtime' : 'deepseek-account',
-      ...(req.model ? { model: req.model } : {}), ...(req.effort ? { reasoningEffort: req.effort } : {}) }
+    // 填了 DeepSeek API Key（设置页按 agent 存的那把）就走官方 API 路由；否则用 DeepSeek 账号登录
+    const own = req.env?.DEEPSEEK_API_KEY ? 'deepseek-official' : 'deepseek-account'
+    // 这个补丁必须带 model：没指定时用 dsh 出厂默认的 deepseek-flash
+    const defaults = { provider: req.provider ? 'takt-runtime' : own,
+      model: req.model ?? 'deepseek-flash', ...(req.effort ? { reasoningEffort: req.effort } : {}) }
     const patches = [
       { id: 'agent-default-model', name: '@deepseek-ai/dsh-agent-default-model', config: defaults },
       ...(req.provider ? [{ id: 'llm-pi-ai', name: '@deepseek-ai/dsh-llm-pi-ai', config: { providers: {

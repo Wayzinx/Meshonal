@@ -2,7 +2,7 @@ import { mkdtemp, writeFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { toStrictSchema, dropNullOptionals } from '@meshonal/core'
-import type { HarnessCapabilities } from '@meshonal/core'
+import type { CatalogModel, HarnessCapabilities } from '@meshonal/core'
 import type { HarnessAdapter, HarnessEvent, HarnessResult } from '@meshonal/core'
 import { addUsage, describeCodexSessions, readCodexSessions } from './codex-subagents.js'
 import { ParseState, object, string, text, readUsage, promptWithInstructions, readProviderApiKey } from './parse.js'
@@ -100,12 +100,14 @@ function createCodexFamilyHarness(id: string, displayName: string, command: stri
     capabilities,
     async listModels() {
       if (id === 'codex') return parseCodexModels(await listCliModels(bin, ['debug', 'models'], options.env))
-      // TRAE CLI 的 debug models 带每个模型的推理档（选择器靠它显示思考强度）；没有这个子命令的旧版本退回只有 ID 的 models
-      try {
-        return parseCodexModels(await listCliModels(bin, ['debug', 'models'], options.env))
-      } catch {
-        return parseTraeModels(await listCliModels(bin, ['models'], options.env))
-      }
+      // TRAE CLI 的 debug models 带每个模型的推理档（选择器靠它显示思考强度）；没有这个子命令的旧版本退回只有 ID 的 models。
+      // 没登录时 debug models 照样成功、只是给空数组，models 则什么都不输出：两边都空就明说要登录，别把空列表当结果缓存下来
+      let models: CatalogModel[] = []
+      try { models = parseCodexModels(await listCliModels(bin, ['debug', 'models'], options.env)) } catch { /* 旧版本没有 debug models */ }
+      if (models.length) return models
+      const output = await listCliModels(bin, ['models'], options.env)
+      if (!output.trim()) throw new Error(`${displayName} 没有返回任何模型：这台机器上的 ${displayName} 多半还没登录，登录后再刷新`)
+      return parseTraeModels(output)
     },
     async available() {
       const proc = await runProcess(bin, ['--version'], { prompt: '', cwd: process.cwd(), env: options.env, timeoutMs: 5_000 })

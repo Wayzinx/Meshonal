@@ -39,7 +39,7 @@ import type { FeishuSource } from './feishu.js'
 /** 单个空间的演示数据源；空间级接口（spaces / space / 技能文件…）由 mock-source.ts 包一层。 */
 export type ProjectSource = Omit<
   DataSource,
-  'me' | 'spaces' | 'space' | 'team' | 'postTeamMessage' | 'devices' | 'createDeviceLink' | 'revokeDevice' | 'setMembers' | 'addRepo' | 'updateRepo' | 'syncRepo' | 'spaceFile' | 'saveSpaceFile' | keyof WorkflowApi | keyof StewardSource | keyof KnowledgeSource | 'serverInfo' | 'createSpace' | 'updateSpace' | 'archiveSpace' | 'restoreSpace' | 'deleteSpace' | 'convertWorkflow' | 'routePreviewDraft' | 'forSpace' | keyof M8Source | keyof FeishuSource
+  'me' | 'spaces' | 'space' | 'team' | 'postTeamMessage' | 'devices' | 'createDeviceLink' | 'createSshDevice' | 'reconnectDevice' | 'revokeDevice' | 'setMembers' | 'addRepo' | 'updateRepo' | 'syncRepo' | 'spaceFile' | 'saveSpaceFile' | keyof WorkflowApi | keyof StewardSource | keyof KnowledgeSource | 'serverInfo' | 'createSpace' | 'updateSpace' | 'archiveSpace' | 'restoreSpace' | 'deleteSpace' | 'convertWorkflow' | 'routePreviewDraft' | 'forSpace' | keyof M8Source | keyof FeishuSource
 >
 
 const clone = <T,>(v: T): T => structuredClone(v)
@@ -316,11 +316,30 @@ export function createProjectMock(db: MockDb): ProjectSource {
       }
       return delay({ record: rec, demoted, staleNodes: [] }, 120)
     },
+    artifactDiff(id, path, fromVersion, toVersion) {
+      const rec = (db.artifacts.get(id) ?? []).find((a) => a.path === path)
+      const latestVer = rec?.versions.at(-1)?.version ?? 1
+      const to = toVersion ?? latestVer
+      const from = fromVersion ?? Math.max(1, to - 1)
+      const stored = db.contents.get(`${id}:${path}`)
+      const content = typeof stored === 'string' ? stored : (stored?.content ?? '')
+      const lines = content.split('\n').map((text: string, idx: number) => ({ kind: 'context' as const, oldLine: idx + 1, newLine: idx + 1, text }))
+      return delay({ path, fromVersion: from, toVersion: to, lines, added: 0, removed: 0, annotations: [] })
+    },
     comments: (id, path) => delay(db.comments.filter((c) => (path ? c.path === path : true) && (db.artifacts.get(id) ?? []).some((a) => a.path === c.path))),
     addComment(_id, body) {
-      const c = { id: `c${db.comments.length + 1}`, path: body.path, version: body.version, author: { type: 'human' as const, id: 'web' }, body: body.body, createdAt: new Date().toISOString() }
+      const c = { id: `c${db.comments.length + 1}`, path: body.path, version: body.version, author: { type: 'human' as const, id: 'web' }, body: body.body, kind: body.kind, anchor: body.anchor, replacement: body.replacement, severity: body.severity, batchId: body.batchId, createdAt: new Date().toISOString() }
       db.comments.push(c)
       return delay(c)
+    },
+    submitAnnotationBatch(_id, body) {
+      const batchId = `ann_${db.comments.length + 1}`
+      const created = body.items.map((item) => {
+        const c = { id: `c${db.comments.length + 1}`, path: item.path, version: item.version, author: { type: 'human' as const, id: 'web' }, body: item.body, kind: item.kind, anchor: item.anchor, replacement: item.replacement, severity: item.severity, batchId, createdAt: new Date().toISOString() }
+        db.comments.push(c)
+        return c
+      })
+      return delay({ batchId, comments: created, dispatchedTo: body.target?.kind ?? 'record', feedbackPrompt: created.map((c, i) => `${i + 1}. ${c.body}`).join('\n') })
     },
     trace: (id) => delay(db.traces.get(id) ?? { nodes: [], edges: [] }),
     metrics(id) {
@@ -430,6 +449,11 @@ export function createProjectMock(db: MockDb): ProjectSource {
     nodeDiff(runId, nodeId, path) {
       const run = getRun(runId)
       return run ? delay({ patch: changes.diff(run, nodeId, path) }, 80) : fail(`运行 ${runId} 不存在`)
+    },
+    guidedReview(runId, _nodeId) {
+      const run = getRun(runId)
+      if (!run) return fail(`运行 ${runId} 不存在`)
+      return delay({ patchSha256: 'mock', generatedAt: new Date().toISOString(), model: 'heuristic', overview: '已按核心逻辑与影响面编排导读章节。', chapters: [{ id: 'ch-core', order: 1, tier: 'core', title: '核心改动', summary: '优先核对主流程逻辑变更。', hunks: [] }], uncoveredFiles: [] }, 120)
     },
     rewindPreview(runId, nodeId) {
       const run = getRun(runId)
@@ -599,7 +623,7 @@ export function createProjectMock(db: MockDb): ProjectSource {
               return { runId: i.runId, nodeIds: ids }
             }, '重试已开始'),
           'run.resume': (i) => viaRun(async () => (interrupted.delete(String(i.runId)) ? { runId: i.runId } : Promise.reject(new Error('运行仍在执行'))), '继续运行已执行'),
-          'attention.answer': (i) => viaRun(() => this.answer(String(i.requestId), { decision: i.decision as string, answer: i.answer as string | undefined }), '回答待办已执行'),
+          'attention.answer': (i) => viaRun(() => this.answer(String(i.requestId), { decision: i.decision as string, answer: i.answer as string | undefined, note: i.note as string | undefined }), '回答待办已执行'),
           'eval.scorecards': (i) => viaRun(() => this.scorecards((i.by as never) ?? 'node', i.workflowId as string | undefined), '查询评测成绩单已执行'),
           'defect.report': (i) => viaRun(() => this.reportDefect(String(i.requirementId), i as never), '录入逃逸缺陷已执行'),
           'defect.attribute': (i) => viaRun(() => this.attributeDefect(String(i.requirementId), String(i.defectId)), '生成候选归因已执行'),

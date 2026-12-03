@@ -1,11 +1,31 @@
 import { parseCliArgs } from './args.js'
 import { runLinkCommand } from './link.js'
+import { runLinkServiceCommand } from './link-service.js'
+import { runWorkerCommand } from './worker.js'
 
-const usage = '用法：node meshonal-link.mjs --hub URL --space ID --node ID [--project DIR] [--relink]\n在目标项目目录运行；首次连接时按提示输入配对码。'
+const usage = `用法：
+  1) 首次配对或前台运行（默认）：
+     node meshonal-link.mjs --hub URL --space ID --node ID [--harness auto|codex|claude-code|pi|antigravity] [--project DIR] [--tag LABEL]... [--agent id=cmd]... [--concurrency N] [--worktree] [--relink]
+  2) 直接通过 stdin 传入 token 运行（SSH 托管直连使用）：
+     node meshonal-link.mjs worker --hub URL --space ID --node ID --harness auto|... --project DIR [--tag LABEL]... [--concurrency N] [--worktree]
+  3) 安装 / 卸载后台常驻服务（Mac launchd / Linux systemd --user，先完成一次配对）：
+     node meshonal-link.mjs install-service --hub URL --space ID --node ID [--harness auto|...] [--project DIR] [--tag LABEL]... [--concurrency N] [--worktree] [--dry-run]
+     node meshonal-link.mjs uninstall-service --space ID --node ID [--dry-run]`
+
 try {
-  const cli = parseCliArgs(['link', ...process.argv.slice(2)])
+  const raw = process.argv.slice(2)
+  const first = raw[0]
+  const mode = first === 'worker' || first === 'install-service' || first === 'uninstall-service' ? first : 'link'
+  const rest = mode === 'link' ? raw : raw.slice(1)
+  const cli = parseCliArgs([mode, ...rest])
   if (cli.options.help) console.log(usage)
-  else {
+  else if (mode === 'worker') {
+    cli.options.project ??= process.cwd()
+    process.exitCode = await runWorkerCommand(cli)
+  } else if (mode === 'install-service' || mode === 'uninstall-service') {
+    cli.options.project ??= process.cwd()
+    process.exitCode = await runLinkServiceCommand(mode, cli)
+  } else {
     cli.options.project ??= process.cwd()
     process.exitCode = await runLinkCommand(cli)
   }

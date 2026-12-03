@@ -1,3 +1,5 @@
+import { formatResetAt, parseRetryAt } from './retry-at.js'
+
 /**
  * harness 调用期的环境类失败：登录 / 密钥、额度与限流、服务过载、进程起不来、超时。
  * 换一个 harness 可能就能继续，所以按角色的 fallback 链切换；产物、完成标准、判决这类失败不在此列。
@@ -36,23 +38,29 @@ export function isTransientEnvFailure(kind: string): boolean {
 }
 const HINT = '\n处理建议：'
 
-/** 环境类失败的类别；不是环境问题（含业务失败）时返回 undefined。 */
+// 上下文超长不是环境问题：换一个 harness 也一样塞不下，该由节点拆分或压缩，不降级、不计熔断。
+const CONTEXT_OVERFLOW = /context[\s_-]?length[\s_-]?exceeded|maximum context length|context limit reached|prompt is too long|input is too long|exceeds? (?:the )?(?:model'?s? )?(?:maximum )?context(?: window| length)?|上下文(?:长度)?(?:超长|超限|超出|过长)|超出(?:模型)?(?:的)?上下文/i
+
+/** 环境类失败的类别；不是环境问题（含业务失败、上下文超长）时返回 undefined。 */
 export function harnessEnvFailure(message: string): string | undefined {
   if (/(?:^|\n)(?:用例|测试|断言|AssertionError\b|test (?:case|failed)\b)/i.test(message)) return undefined
+  if (CONTEXT_OVERFLOW.test(message)) return undefined
   return KINDS.find(([pattern]) => pattern.test(message))?.[1]
 }
 
 const hintFor = (kind: string) => KINDS.find(([, label]) => label === kind)?.[2] ?? `到${SETTINGS}检查 harness`
 
-/** 整条 fallback 链都没接住时，在报错后面接上给人的下一步。 */
-export function withEnvHint(message: string, kind: string): string {
-  return `${message}${HINT}${hintFor(kind)}`
+/** 整条 fallback 链都没接住时，在报错后面接上给人的下一步；知道厂商给的恢复时间就一并写上。 */
+export function withEnvHint(message: string, kind: string, resetAt?: number): string {
+  return `${message}${HINT}${resetAt === undefined ? '' : `预计 ${formatResetAt(resetAt)}；`}${hintFor(kind)}`
 }
 
 /** 拆开报错原文和处理建议：群聊这类只放一句话的地方分开排版。 */
-export function envFailureOf(message: string): { cause: string; kind?: string; hint?: string } {
+export function envFailureOf(message: string): { cause: string; kind?: string; hint?: string; resetAt?: number } {
   const at = message.indexOf(HINT)
   const cause = at < 0 ? message : message.slice(0, at)
   const kind = harnessEnvFailure(cause)
-  return { cause, kind, hint: kind && hintFor(kind) }
+  // 恢复时间先读处理建议里引擎写下的绝对时刻（失败当时算好的），再看报错原文
+  const resetAt = kind && isTransientEnvFailure(kind) ? (parseRetryAt(at < 0 ? '' : message.slice(at)) ?? parseRetryAt(cause))?.at : undefined
+  return { cause, kind, hint: kind && `${resetAt === undefined ? '' : `预计 ${formatResetAt(resetAt)}；`}${hintFor(kind)}`, ...(resetAt === undefined ? {} : { resetAt }) }
 }

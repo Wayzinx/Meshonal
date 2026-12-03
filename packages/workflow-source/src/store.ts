@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { appendFile, mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, join, relative, resolve } from 'node:path'
-import { sha256, withLock } from '@meshonal/core'
+import { sha256, withFileLock } from '@meshonal/core'
 import type { Actor, WorkflowChangedEvent, WorkflowConflict, WorkflowDiagnostic, WorkflowDocument, WorkflowEditRequest, WorkflowLayout, WorkflowRevision, WorkflowSourceRequest, WorkflowSummary } from '@meshonal/core'
 import { applyEdits, WorkflowSourceError } from './edit.js'
 import { assertId, readOptional, writeAtomic } from './files.js'
@@ -23,6 +23,7 @@ const external: Actor = { type: 'agent', role: 'unknown', harness: 'external' }
 export function createWorkflowStore(options: WorkflowStoreOptions) {
   const dir = resolve(options.dir)
   const historyDir = resolve(options.historyDir)
+  const editLock = join(historyDir, '.store')
   const guard = options.guard ?? (<T>(fn: () => Promise<T>) => fn())
   const expected = new Map<string, Actor>()
   const listeners = new Set<(event: WorkflowChangedEvent) => void>()
@@ -105,7 +106,7 @@ export function createWorkflowStore(options: WorkflowStoreOptions) {
     }
   }
   async function get(id: string, options: { record?: boolean } = {}): Promise<WorkflowDocument> {
-    return withLock(dir, async () => {
+    return withFileLock(editLock, async () => {
       for (let attempt = 0; attempt < 3; attempt++) {
         const file = await locate(id)
         if (options.record !== false) await observe(file)
@@ -116,7 +117,7 @@ export function createWorkflowStore(options: WorkflowStoreOptions) {
     })
   }
   async function list(options: { record?: boolean } = {}): Promise<WorkflowSummary[]> {
-    return withLock(dir, async () => {
+    return withFileLock(editLock, async () => {
       const entries = await files()
       const summaries: WorkflowSummary[] = []
       for (const file of entries) {
@@ -143,7 +144,7 @@ export function createWorkflowStore(options: WorkflowStoreOptions) {
     return { revision: record, source, diff: await sourceDiff(base, source) }
   }
   async function save(id: string, request: (WorkflowEditRequest | WorkflowSourceRequest) & { author: Actor }): Promise<WorkflowWriteResult> {
-    return withLock(dir, async () => {
+    return withFileLock(editLock, async () => {
       let current = await locate(id)
       await observe(current)
       const base = request.baseRev === current.rev ? current.source : (await revision(id, request.baseRev)).source
@@ -214,8 +215,13 @@ export function createWorkflowStore(options: WorkflowStoreOptions) {
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== 'ENOENT') reportError(error)
       }
-      void guard(() => withLock(dir, async () => {
-        for (const file of baseline) { await observe(file, false); watched.set(file.file, file) }
+      void guard(() => withFileLock(editLock, async () => {
+        const current = new Map((await files()).map(file => [file.file, file.rev]))
+        for (const file of baseline) {
+          // 取锁期间可能已有编辑写入新修订，旧基线只能用于轮询比对。
+          if (current.get(file.file) === file.rev || !(await revisions(file.id)).length) await observe(file, false)
+          watched.set(file.file, file)
+        }
       })).catch(reportError)
       timer = setInterval(() => {
         if (polling) return
@@ -223,7 +229,7 @@ export function createWorkflowStore(options: WorkflowStoreOptions) {
         void (async () => {
           // 先不加锁比对；有变化才进受控写入，agent 运行时不必每秒扫一遍修订目录
           if ((await files(watched)).every((file) => watched.get(file.file) === file)) return
-          await guard(() => withLock(dir, async () => {
+          await guard(() => withFileLock(editLock, async () => {
             for (const file of await files(watched)) {
               if (watched.get(file.file) === file) continue
               const previous = (await revisions(file.id)).at(-1)
@@ -255,7 +261,7 @@ export function createWorkflowStore(options: WorkflowStoreOptions) {
       listeners.delete(onChange)
       if (onError) errorListeners.delete(onError)
       if (!listeners.size && timer) { clearInterval(timer); timer = undefined }
-      await withLock(dir, async () => { if (!listeners.size) watched.clear() })
+      await withFileLock(editLock, async () => { if (!listeners.size) watched.clear() })
     }
   }
   return {
@@ -269,7 +275,7 @@ export function createWorkflowStore(options: WorkflowStoreOptions) {
       return save(id, { baseRev: current.rev, source: target.source, reason, author })
     },
     getLayout: async (id: string) => { await locate(id); return readWorkflowLayout(dir, id) },
-    setLayout: (id: string, layout: WorkflowLayout) => withLock(dir, async () => { await locate(id); return writeWorkflowLayout(dir, id, layout) }),
+    setLayout: (id: string, layout: WorkflowLayout) => withFileLock(editLock, async () => { await locate(id); return writeWorkflowLayout(dir, id, layout) }),
     expectExternalChange: (id: string, actor: Actor) => { assertId(id); expected.set(id, actor) },
   }
 }

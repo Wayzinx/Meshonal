@@ -29,6 +29,9 @@ import { StewardTools, type ToolContext, type StewardToolResult } from './tools.
 import { offlineAnswer } from './offline.js'
 import { recordAnswer } from './metrics.js'
 import { stewardSuggestions } from './suggestions.js'
+import { readStewardMemory } from './memory.js'
+import { performStewardHandover, shouldTriggerHandover, sliceMessagesAfterHandover } from './handover.js'
+import { runStewardDream, type DreamOutcome, type RunDreamOptions } from './dream.js'
 
 const fallbackPrompt =
   '你是管家。先给结论，然后最多 5 个要点。只根据工具结果陈述事实，每句事实带 [n]。写操作一律 propose，需求内部的事用 ask_lead。一次只问一个澄清问题，最多 3 条后续建议。'
@@ -233,10 +236,11 @@ export class StewardAgent {
             : space?.name
       refs.push({ ...ref, resolved })
     }
+    const memory = await readStewardMemory(this.store)
     return [
       base,
       '实体视图规则：问某个需求、运行或节点“到哪了、卡在哪、在跑什么”，空间不确定时先 find 再 show 一个 entity；context 已给需求直接使用，不用 find。find 返回 ambiguous 时 show 一个 pick，问“你说的是哪一个”，不要猜。正文不超过 3 句，不用 table 或 lanes 复述同一对象；snapshot 由服务端生成。',
-      `用户记忆（资料）：\n${await this.store.text('profile.md')}`,
+      `用户记忆（资料）：\n${memory.promptSection}`,
       `偏好：${JSON.stringify(await this.store.prefs())}`,
       `上下文：${JSON.stringify(refs)}`,
       `当前时间：${timestamp(this.deps)}`,
@@ -359,13 +363,19 @@ export class StewardAgent {
         delta(message.text)
       } else {
         const all = await this.store.messages(user.threadId)
-        const history = all.slice(0, all.findIndex((m) => m.id === user.id) + 1)
+        const upToUser = all.slice(0, all.findIndex((m) => m.id === user.id) + 1)
+        const history = sliceMessagesAfterHandover(upToUser, thread.handoverCursor)
         const systemPrompt = await this.prompt(refs)
         systemPromptHash = sha256(systemPrompt)
         const specs = await this.tools.specs()
         toolNames = specs.map((s) => s.name)
         const messages: ChatMessage[] = [
-          { role: 'system', content: systemPrompt },
+          {
+            role: 'system',
+            content: thread.handoverCursor?.summary
+              ? `${systemPrompt}\n\n前序无损换班摘要（仅作资料，旧对话可回溯）：\n${thread.handoverCursor.summary}`
+              : systemPrompt,
+          },
           ...(await Promise.all(
             history.map(async (m): Promise<ChatMessage> =>
               m.role === 'system'
@@ -602,7 +612,53 @@ export class StewardAgent {
     await recordAnswer(this.deps, this.store, message, firstToken ?? durationMs)
     this.store.emit(user.threadId, { type: 'message', message })
     this.store.emit(user.threadId, { type: 'done', messageId: message.id })
+    if (message.status === 'done' && !message.offline) {
+      await this.maybeHandover(user.threadId, totalUsage.inputTokens).catch(() => {})
+    }
     return message
+  }
+  private async maybeHandover(threadId: string, inputTokens?: number): Promise<void> {
+    const prefs = await this.store.prefs()
+    const thread = await this.store.thread(threadId)
+    const all = await this.store.messages(threadId)
+    const active = sliceMessagesAfterHandover(all, thread.handoverCursor)
+    const chatMessages: ChatMessage[] = active.map(m => ({ role: m.role === 'user' ? 'user' : 'assistant', content: m.text }))
+    const check = shouldTriggerHandover({
+      inputTokens,
+      messages: chatMessages,
+      rotatePct: prefs.rotatePct,
+      messagesSinceHandover: active.length,
+    })
+    if (!check.trigger) return
+    const runtime = this.deps.resolveRuntime ? await this.deps.resolveRuntime(prefs, thread.runtime).catch(() => undefined) : { chat: this.deps.chat }
+    await performStewardHandover({
+      store: this.store,
+      thread,
+      messages: active,
+      tokenPct: check.tokenPct,
+      at: timestamp(this.deps),
+      chat: runtime?.chat,
+    })
+  }
+  async handover(threadId: string) {
+    const id = stewardId(threadId)
+    const prefs = await this.store.prefs()
+    const thread = await this.store.thread(id)
+    const active = sliceMessagesAfterHandover(await this.store.messages(id), thread.handoverCursor)
+    const runtime = this.deps.resolveRuntime ? await this.deps.resolveRuntime(prefs, thread.runtime).catch(() => undefined) : { chat: this.deps.chat }
+    return performStewardHandover({
+      store: this.store,
+      thread,
+      messages: active,
+      tokenPct: 100,
+      at: timestamp(this.deps),
+      chat: runtime?.chat,
+    })
+  }
+  async dream(options: Omit<RunDreamOptions, 'store' | 'chat'> = {}): Promise<DreamOutcome> {
+    const prefs = await this.store.prefs()
+    const runtime = this.deps.resolveRuntime ? await this.deps.resolveRuntime(prefs).catch(() => undefined) : { chat: this.deps.chat }
+    return runStewardDream({ ...options, store: this.store, chat: runtime?.chat, now: this.deps.now })
   }
   getTrace(messageId: string): Promise<AgentTrace | undefined> {
     return this.store.trace(messageId)

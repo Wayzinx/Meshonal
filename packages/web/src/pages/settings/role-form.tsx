@@ -196,6 +196,14 @@ export function RoleForm({ role, space, onDirty, onSaved }: { role: string; spac
     try {
       setSaved(await ds.saveAgentRole(role, { ...write, baseRevision: v!.revision, reason: reason.trim() }))
       toast(`已保存角色 ${d!.title.trim() || role}`, { body: v!.path ? `写回 ${v!.path}；新开的节点马上用新设置。` : `已在空间里新建 agents/${role}.md；之后以空间档案为准。` })
+      void ds.evalChangeEvents().then((events) => {
+        const latest = events[0]
+        if (latest && latest.targetKind === 'role' && latest.targetId === role && Date.now() - Date.parse(latest.at) < 15_000 && latest.matchedSuites.length) {
+          toast(`关联 ${latest.matchedSuites.length} 个回归套件`, {
+            body: `${latest.matchedSuites.map((s) => s.suiteTitle).join('、')}，请前往「评测 → 基准套件」查看或一键回归`,
+          })
+        }
+      }).catch(() => {})
       q.reload()
       onSaved()
     } catch (e) {

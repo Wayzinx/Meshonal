@@ -1,7 +1,10 @@
-import { resolve } from 'node:path'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
 import type { AcpHarnessConfig, HarnessAdapter, HarnessCapabilities, HarnessRequest, HarnessResult } from '@meshonal/core'
 import { promptWithInstructions, readProviderApiKey } from '../parse.js'
 import { extractJsonBlock } from '../process.js'
+import { parseAcpSessionModels } from '../model-list.js'
 import { collectSecrets, createRedactor, redactValue } from '../redact.js'
 import type { ProviderInjection } from '../provider-injection.js'
 import { AcpClient } from './client.js'
@@ -16,6 +19,8 @@ export interface AcpOptions { projectDir?: string; handshakeTimeoutMs?: number; 
 const HANDSHAKE_MS = 30_000
 const CLIENT = { protocolVersion: 1, clientInfo: { name: 'meshonal', version: '0.0.0' },
   clientCapabilities: { fs: { readTextFile: true, writeTextFile: true }, terminal: false, session: { compaction: {} } } }
+
+const withMeta = (meta: Record<string, unknown> | undefined) => meta ? { _meta: meta } : {}
 
 export function createAcpHarness(config: AcpHarnessConfig, options: AcpOptions = {}): HarnessAdapter {
   const command = acpCommand(config)
@@ -55,6 +60,27 @@ export function createAcpHarness(config: AcpHarnessConfig, options: AcpOptions =
       cache = { expires: Infinity, value }
       void value.finally(() => { if (cache?.value === value) cache.expires = Date.now() + (options.cacheMs ?? 30_000) }).catch(() => {})
       return value
+    },
+    // ACP 没有"列模型"方法：模型和思考档是建会话时随 configOptions 报的，所以在临时目录建一个空会话读出来就关掉
+    async listModels() {
+      const cwd = await mkdtemp(join(tmpdir(), 'takt-acp-models-'))
+      const req = { prompt: '', cwd, env: config.env }
+      const client = new AcpClient(command, req, createRedactor(collectSecrets(req)), () => {}, async () => { throw new Error('列模型期间不接受会话请求') })
+      try {
+        const init = await initialize(client)
+        const session = await client.request('session/new', { cwd, mcpServers: [], ...withMeta(acpSessionMeta(config.preset, config.env)) }, options.handshakeTimeoutMs ?? HANDSHAKE_MS)
+        const models = parseAcpSessionModels(session)
+        capabilities.modelOverride = models.length > 0
+        capabilities.effortOverride = models.some(model => model.efforts?.length)
+        // 有的 agent 会把空会话存成历史记录，声明了 close 就顺手关掉；关不掉不影响列表
+        if (optionalObject(optionalObject(init.agentCapabilities).sessionCapabilities).close != null && typeof session.sessionId === 'string') {
+          await client.request('session/close', { sessionId: session.sessionId }, 3_000).catch(() => {})
+        }
+        return models
+      } finally {
+        await client.close()
+        await rm(cwd, { recursive: true, force: true })
+      }
     },
     async run(input, onEvent) {
       // 本机"沙箱"只是在宿主上起进程：并入它的环境变量照常跑；真隔离（bwrap / docker）下面明确拒绝
@@ -116,7 +142,7 @@ export function createAcpHarness(config: AcpHarnessConfig, options: AcpOptions =
         if (req.sessionId && !capabilities.resume) throw new Error('该 ACP agent 未声明续会话能力，请创建新会话')
         replaying = method === 'session/load'
         const meta = acpSessionMeta(config.preset, req.env)
-        const session = await client.request(method, { cwd: req.cwd, mcpServers: [], ...(req.sessionId ? { sessionId: req.sessionId } : {}), ...(meta ? { _meta: meta } : {}) }, options.handshakeTimeoutMs ?? HANDSHAKE_MS)
+        const session = await client.request(method, { cwd: req.cwd, mcpServers: [], ...(req.sessionId ? { sessionId: req.sessionId } : {}), ...withMeta(meta) }, options.handshakeTimeoutMs ?? HANDSHAKE_MS)
         replaying = false
         if (!req.sessionId) sessionId = string(session.sessionId)
         events.configure(session.configOptions ?? events.configOptions)
@@ -135,6 +161,11 @@ export function createAcpHarness(config: AcpHarnessConfig, options: AcpOptions =
               events.configure(response.configOptions)
               applied = events.configOptions.some(item => item.id === option.id && item.currentValue === requested)
             }
+          }
+          // 只有老式 models 字段（没有 model 下拉）的 agent 用 session/set_model 切
+          if (!option && category === 'model' && array(optionalObject(session.models).availableModels ?? []).some(item => optionalObject(item).modelId === requested)) {
+            await client.request('session/set_model', { sessionId, modelId: requested })
+            applied = true
           }
           events.audit('config', { category, requested, applied })
         }

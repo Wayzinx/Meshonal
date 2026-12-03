@@ -303,9 +303,10 @@ async function runDeterministicCheck(
       }
       try {
         const timeout = check.timeoutMs ?? 60_000
+        const env = { PATH: process.env.PATH, HOME: cwd, LANG: process.env.LANG }
         const { stdout, stderr } = check.args
-          ? await execFileAsync(check.command, check.args, { cwd, timeout })
-          : await execFileAsync('/bin/sh', ['-lc', check.command], { cwd, timeout })
+          ? await execFileAsync(check.command, check.args, { cwd, timeout, env })
+          : await execFileAsync('/bin/sh', ['-c', check.command], { cwd, timeout, env })
         return {
           id, layer: 'deterministic', kind: check.kind, outcome: 'pass', hard, score: 100,
           reason: check.description ?? `命令退出码 0：${check.command}`,

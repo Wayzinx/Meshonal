@@ -24,6 +24,40 @@ export interface EvalSuiteCase {
   disabled?: boolean
 }
 
+export interface EvalSuiteBinding {
+  kind: 'skill' | 'workflow' | 'role' | 'steward'
+  /** skillName / workflowId / roleId / '*'（通配全部同类目标） */
+  targetId: string
+  /** 变更触发策略：advise（记录提示，一键跑）或 auto_run（保存后自动后台触发回归）。 */
+  mode?: 'advise' | 'auto_run'
+  /** 可选门禁下限：Pass^k 低于此值时标为门禁未通过。 */
+  minPassPowK?: number
+  /** 允许的最大回归题数（默认 0）。 */
+  maxRegressionCases?: number
+}
+
+export interface EvalSuiteManifest {
+  id: string
+  title: string
+  kind: EvalSuiteKind
+  description?: string
+  updatedAt?: string
+  /** Web / 变更联动一键执行时的默认参数。 */
+  config?: {
+    skillName?: string
+    skillMode?: 'with_vs_without' | 'version_compare'
+    workflowId?: string
+    role?: string
+    targetId?: string
+    repeats?: number
+    concurrency?: number
+    offline?: boolean
+    allowLocalTemp?: boolean
+  }
+  /** 绑定到 Skill / Workflow / Role / Steward 变更的回归规则。 */
+  bindings?: EvalSuiteBinding[]
+}
+
 export interface EvalSuiteDefinition {
   id: string
   title: string
@@ -496,6 +530,37 @@ export async function loadSuiteCasesJsonl(filePath: string): Promise<EvalSuiteCa
 export async function appendSuiteCaseJsonl(filePath: string, item: EvalSuiteCase): Promise<void> {
   await mkdir(dirname(filePath), { recursive: true })
   await appendLine(filePath, JSON.stringify(item))
+}
+
+/** 原子覆盖写入套件用例集（JSONL），供 Web 用例编辑器新增/编辑/启停/删除用例使用。 */
+export async function saveSuiteCasesJsonl(filePath: string, cases: EvalSuiteCase[]): Promise<void> {
+  const seen = new Set<string>()
+  for (const item of cases) {
+    if (!item.id?.trim() || !item.title?.trim() || !item.grader) {
+      throw new Error(`用例定义不合法（缺少 id / title / grader）：${item.id ?? '(空)'}`)
+    }
+    if (seen.has(item.id)) throw new Error(`用例 ID 重复：${item.id}`)
+    seen.add(item.id)
+  }
+  await mkdir(dirname(filePath), { recursive: true })
+  const body = cases.map((c) => JSON.stringify(c)).join('\n')
+  await writeFileAtomic(filePath, body ? `${body}\n` : '')
+}
+
+export async function loadSuiteManifest(suiteDir: string): Promise<EvalSuiteManifest | undefined> {
+  try {
+    return JSON.parse(await readFile(join(suiteDir, 'manifest.json'), 'utf8')) as EvalSuiteManifest
+  } catch (error) {
+    if (isEnoent(error)) return undefined
+    throw error
+  }
+}
+
+export async function saveSuiteManifest(suiteDir: string, manifest: EvalSuiteManifest): Promise<EvalSuiteManifest> {
+  await mkdir(suiteDir, { recursive: true })
+  const saved: EvalSuiteManifest = { ...manifest, updatedAt: new Date().toISOString() }
+  await writeFileAtomic(join(suiteDir, 'manifest.json'), `${JSON.stringify(saved, null, 2)}\n`)
+  return saved
 }
 
 export async function saveSuiteRun(outDir: string, run: EvalSuiteRun): Promise<string> {

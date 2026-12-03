@@ -444,6 +444,59 @@ export function createMockSteward(): Omit<StewardSource, 'stewardFind' | 'stewar
       m.feedback = { rating: body.rating, reason: body.reason, at: now() }
       return delay(m)
     },
+    stewardMessageTrace(messageId) {
+      const m = messages.find((x) => x.id === messageId)
+      if (!m) return fail(404, `消息轨迹不存在：${messageId}`)
+      const idx = messages.findIndex((x) => x.id === messageId)
+      const prevUser = messages.slice(0, idx).reverse().find((x) => x.threadId === m.threadId && x.role === 'user')
+      return delay({
+        traceId: `stw-${m.id}`,
+        source: 'steward',
+        name: prevUser?.text.slice(0, 40) ?? m.id,
+        status: m.status === 'error' ? 'error' : 'ok',
+        startedAt: m.at,
+        endedAt: m.at,
+        durationMs: m.durationMs ?? 1280,
+        recipeKey: m.recipeKey ?? 'mock-steward-v1',
+        usage: m.usage ?? { inputTokens: 860, outputTokens: 240 },
+        spans: (m.tools ?? []).map((t, i) => ({
+          id: `tool-${i}`,
+          kind: 'tool' as const,
+          name: t.tool,
+          status: t.ok === false ? 'error' as const : 'ok' as const,
+          startedAt: m.at,
+          endedAt: m.at,
+          durationMs: t.ms ?? 180,
+          input: t.input,
+          output: t.output ?? t.summary,
+          error: t.ok === false ? t.summary : undefined,
+        })),
+        bottlenecks: [],
+        scores: m.feedback ? [{ name: 'human_feedback', value: m.feedback.rating === 'up' ? 1 : 0, pass: m.feedback.rating === 'up', layer: 'human' as const, reason: m.feedback.reason, at: m.feedback.at }] : [],
+        input: { text: prevUser?.text ?? '' },
+        output: m.text,
+      })
+    },
+    stewardMessageOtelTrace(messageId) {
+      return delay({ traceId: `stw-${messageId}`, spans: [] })
+    },
+    exportStewardTraceCase(messageId, body = {}) {
+      const m = messages.find((x) => x.id === messageId)
+      if (!m) return fail(404, `消息轨迹不存在：${messageId}`)
+      const suiteId = body.suiteId ?? 'steward-regressions'
+      return delay({
+        suiteId,
+        evalCase: {
+          id: body.caseId ?? `stw-${messageId.slice(-8)}`,
+          title: body.title ?? `管家回归：${m.text.slice(0, 24)}`,
+          difficulty: 'P0' as const,
+          tags: ['steward', 'feedback'],
+          input: { text: m.text.slice(0, 60), messageId },
+          grader: { deterministic: [{ kind: 'min_length' as const, min: 1 }] },
+          source: { kind: 'trace' as const, traceId: `stw-${messageId}`, note: body.note },
+        },
+      })
+    },
     proposals: (status) => delay(proposals.filter((p) => !status || p.status === status)),
     approveProposal(id, body) {
       const pr = findProposal(id)

@@ -145,6 +145,25 @@ describe('workflow 存储', () => {
     expect(events).toHaveLength(1)
     expect(errors).toEqual([])
   }, 10_000)
+  it('保存先于监听初始化拿到锁时，不把旧基线补记成新修订', async () => {
+    const base = await store.get('demo')
+    const events: WorkflowChangedEvent[] = []
+    let release = () => {}
+    const ready = new Promise<void>(resolve => { release = resolve })
+    let initialized = Promise.resolve<unknown>(undefined)
+    const watcher = createWorkflowStore({ dir: workflows, historyDir: history, guard: fn => {
+      const result = ready.then(fn)
+      initialized = result
+      return result
+    } })
+    const stop = watcher.watch(event => events.push(event))
+    stops.push(stop)
+    const saved = document(await store.edit('demo', { baseRev: base.rev, edits: [{ op: 'setMeta', key: 'title', value: 'new' }], author }))
+    release()
+    await initialized
+    await expect.poll(() => events.map(event => event.revision.author), { timeout: 5000 }).toEqual([author])
+    expect((await store.revisions('demo')).map(item => item.rev)).toEqual([base.rev, saved.rev])
+  }, 10_000)
   it('同目录另一个 store 实例保存的修订也通知本实例订阅者，且只通知一次', async () => {
     const base = await store.get('demo')
     const events: WorkflowChangedEvent[] = []

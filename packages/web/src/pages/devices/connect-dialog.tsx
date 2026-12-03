@@ -1,10 +1,23 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { CheckCircle2, Copy, Download } from 'lucide-react'
-import type { ComputerDetails, DeviceLink, SpaceDevice } from '../../api/devices.js'
+import type { ComputerDetails, DeviceLink, DeviceSshRequest, LinkHarnessId, SpaceDevice } from '../../api/devices.js'
 import { Dialog } from '../../components/ui/dialog.js'
-import { LINK_DOWNLOAD, linkCommand, linkDownloadCommand, linkHub, loopbackHub, PLATFORM_LABEL } from './model.js'
+import {
+  LINK_DOWNLOAD,
+  LINK_HARNESS_LABELS,
+  LINK_HARNESS_OPTIONS,
+  linkCommand,
+  linkDownloadCommand,
+  linkHub,
+  linkInstallServiceCommand,
+  loopbackHub,
+  parseTagsInput,
+  PLATFORM_LABEL,
+  SSH_STATE_LABELS,
+  SSH_TARGET,
+} from './model.js'
 
-export type Pairing = DeviceLink & ComputerDetails & { hub: string; spaceId: string }
+export type Pairing = DeviceLink & Pick<ComputerDetails, 'displayName' | 'platform'> & { hub: string; spaceId: string }
 
 export function DeviceTime({ value }: { value: string }) {
   const date = new Date(value)
@@ -38,12 +51,15 @@ function CopyValue({ label, value, secret = false }: { label: string; value: str
 }
 
 function InstallLink({ pairing }: { pairing: Pairing }) {
-  const { hub, platform, spaceId, nodeId, code, expiresAt } = pairing
+  const { hub, platform, spaceId, nodeId, harness, tags, code, expiresAt } = pairing
   const local = loopbackHub(hub)
   const [remote, setRemote] = useState(true)
   const [address, setAddress] = useState(local ? '' : hub)
   const target = remote ? linkHub(address) : linkHub(hub)
   const mustSetAddress = remote && !target
+  const agentHint = harness === 'auto'
+    ? '并安装、登录你要调度的任意 Agent（Claude Code、Codex、Pi、Antigravity 等，Link 启动时自动探测）'
+    : `并安装、登录 ${LINK_HARNESS_LABELS[harness] ?? harness}`
   const editAddress = <label className="ov-field device-hub-field">
     <span className="ov-field-label">目标电脑可访问的 Hub 地址</span>
     <input className="input" value={address} onChange={e => setAddress(e.target.value)} autoComplete="off" inputMode="url" placeholder="https://hub.example.com" spellCheck={false} />
@@ -60,45 +76,98 @@ function InstallLink({ pairing }: { pairing: Pairing }) {
     {target && !mustSetAddress && <>
       <div className="device-install">
         <h3>下载 Meshonal Link</h3>
-        <p>在目标{platform === 'mac' ? ' Mac' : ' Linux 电脑'}上准备 Node.js 20.12 或更高版本，并安装、登录 Codex。</p>
+        <p>在目标{platform === 'mac' ? ' Mac' : ' Linux 电脑'}上准备 Node.js 20.12 或更高版本，{agentHint}。</p>
         <a className="btn btn-sm" href={LINK_DOWNLOAD} download="meshonal-link.mjs"><Download aria-hidden /> 下载 Link 文件</a>
         {remote && local && <p>先在目标电脑执行下方的 curl 下载命令，成功后再启动 Link。</p>}
         <details open={platform === 'linux' || (remote && local)}><summary>在目标电脑用终端下载</summary><CopyValue label="下载命令" value={linkDownloadCommand(target)} /></details>
       </div>
       <div className="device-install">
         <h3>从项目目录启动 Link</h3>
-        <p>将文件存入目标电脑的 <code>~/Downloads</code>，在专用于此空间的项目目录打开终端并运行：</p>
-        <CopyValue label="启动命令" value={linkCommand(target, spaceId, nodeId)} />
+        <p>将文件存入目标电脑的 <code>~/Downloads</code>，在专用于此空间的项目目录打开终端并运行（可追加 <code>--concurrency 3</code>、<code>--worktree</code> 或 <code>--agent id=acp:cmd</code>）：</p>
+        <CopyValue label="启动命令" value={linkCommand(target, spaceId, nodeId, { harness, tags })} />
       </div>
       <div className="device-install">
         <h3>在终端提示时粘贴配对码</h3>
         <CopyValue label="一次性配对码" value={code} secret />
         <p>有效至 <DeviceTime value={expiresAt} />。完成后请保持 Link 运行。</p>
+        <details>
+          <summary>首次配对后设为后台常驻服务（{platform === 'mac' ? 'Mac launchd' : 'Linux systemd --user'}）</summary>
+          <p>类似 <code>persona-link install</code>，完成上方首次配对后在项目目录运行一次，开机自动后台重连：</p>
+          <CopyValue label="安装后台服务命令" value={linkInstallServiceCommand(target, spaceId, nodeId, { harness, tags })} />
+        </details>
       </div>
     </>}
     {mustSetAddress && <p role="status">确认目标电脑访问地址后，即可查看下载与配对步骤。</p>}
   </div>
 }
 
-export function ConnectDialog({ open, pairing, connected, expired, error, busy, onClose, onLink }: {
-  open: boolean; pairing?: Pairing; connected?: SpaceDevice; expired: boolean; error?: string; busy: boolean
-  onClose: () => void; onLink: (computer: ComputerDetails) => void
+export function ConnectDialog({ open, pairing, connected, sshResult, expired, error, busy, onClose, onLink, onSsh }: {
+  open: boolean; pairing?: Pairing; connected?: SpaceDevice; sshResult?: SpaceDevice; expired: boolean; error?: string; busy: boolean
+  onClose: () => void; onLink: (computer: ComputerDetails) => void; onSsh?: (request: DeviceSshRequest) => void
 }) {
-  const [platform, setPlatform] = useState<ComputerDetails['platform']>('mac')
+  const [mode, setMode] = useState<'ssh' | 'link'>(onSsh ? 'ssh' : 'link')
+  const [platform, setPlatform] = useState<ComputerDetails['platform']>('linux')
   const [name, setName] = useState('')
+  const [harness, setHarness] = useState<LinkHarnessId>('auto')
+  const [tagsRaw, setTagsRaw] = useState('')
+  const [sshTarget, setSshTarget] = useState('')
+  const [sshPort, setSshPort] = useState('')
+  const [projectDir, setProjectDir] = useState('')
+  const [concurrency, setConcurrency] = useState('2')
+  const [worktree, setWorktree] = useState(true)
+
   useEffect(() => {
-    if (!open) { setName(''); setPlatform('mac') }
-  }, [open])
+    if (!open) {
+      setMode(onSsh ? 'ssh' : 'link')
+      setName('')
+      setPlatform(onSsh ? 'linux' : 'mac')
+      setHarness('auto')
+      setTagsRaw('')
+      setSshTarget('')
+      setSshPort('')
+      setProjectDir('')
+      setConcurrency('2')
+      setWorktree(true)
+    }
+  }, [open, onSsh])
+
   const formId = useId()
   const result = useRef<HTMLHeadingElement>(null)
   const nameValid = !!name.trim() && !/[\p{Cc}\u2028\u2029\u202a-\u202e\u2066-\u2069]/u.test(name)
-  useEffect(() => { if (pairing || expired || connected) result.current?.focus() }, [pairing, expired, connected?.nodeId])
-  const first = !pairing && !connected && !expired
+  const parsedTags = parseTagsInput(tagsRaw)
+  const trimmedTarget = sshTarget.trim()
+  const sshTargetValid = !!trimmedTarget && !trimmedTarget.startsWith('-') && SSH_TARGET.test(trimmedTarget)
+  const trimmedPort = sshPort.trim()
+  const parsedPort = trimmedPort === '' ? undefined : (/^\d+$/.test(trimmedPort) ? Number(trimmedPort) : NaN)
+  const sshPortValid = parsedPort === undefined || (Number.isSafeInteger(parsedPort) && parsedPort >= 1 && parsedPort <= 65535)
+  const trimmedDir = projectDir.trim()
+  const projectDirValid = (trimmedDir.startsWith('/') || trimmedDir.startsWith('~/')) && trimmedDir !== '/' && trimmedDir !== '~/' && !/[\p{Cc}\u2028\u2029]/u.test(trimmedDir)
+  const parsedConcurrency = /^\d+$/.test(concurrency.trim()) ? Number(concurrency.trim()) : NaN
+  const concurrencyValid = Number.isSafeInteger(parsedConcurrency) && parsedConcurrency >= 1 && parsedConcurrency <= 16
+
+  const valid = nameValid && !parsedTags.invalid && (mode === 'link' || (sshTargetValid && sshPortValid && projectDirValid && concurrencyValid))
+
+  useEffect(() => { if (pairing || expired || connected || sshResult) result.current?.focus() }, [pairing, expired, connected?.nodeId, sshResult?.nodeId])
+  const first = !pairing && !connected && !expired && !sshResult
   let content: ReactNode
   if (!open) content = null
   else if (connected) content = <div className="device-pairing" role="status">
-    <h3 ref={result} tabIndex={-1}><CheckCircle2 aria-hidden /> {connected.displayName ?? connected.nodeId} 已配对</h3>
-    <p>{connected.status === 'online' ? 'Codex 已在线，空间成员现在可以把开发任务交给这台电脑。' : '正在等待 Link 上线。上线后，空间成员即可把任务交给这台电脑。'}</p>
+    <h3 ref={result} tabIndex={-1}><CheckCircle2 aria-hidden /> {connected.displayName ?? connected.nodeId} 已上线</h3>
+    <p>{connected.status === 'online'
+      ? `${connected.agents?.filter(a => a.available).length ? `已发现 ${connected.agents.filter(a => a.available).length} 个可用 Agent` : (LINK_HARNESS_LABELS[connected.harness] ?? connected.harness)}，空间成员和管家现在可以调度这台电脑。`
+      : '正在等待 Link 上线。上线后，空间成员和管家即可把任务交给这台电脑。'}</p>
+  </div>
+  else if (sshResult) content = <div className="device-pairing" role="status">
+    <h3 ref={result} tabIndex={-1}>
+      {sshResult.sshState === 'error' ? `SSH 连接「${sshResult.displayName ?? sshResult.nodeId}」失败` : `正在通过 SSH 接入「${sshResult.displayName ?? sshResult.nodeId}」`}
+    </h3>
+    <p>
+      目标：<code>{sshResult.ssh?.target}</code> · 目录：<code>{sshResult.ssh?.projectDir}</code>
+      {sshResult.sshState ? <> · 状态：{SSH_STATE_LABELS[sshResult.sshState]}</> : null}
+    </p>
+    {sshResult.sshError
+      ? <p className="device-error" role="alert">{sshResult.sshError}</p>
+      : <p>Hub 已建立加密隧道并正在远端自动拉起零依赖 Link（约 2–5 秒上线）。关闭弹窗后可在设备列表看到探测到的 Agent。</p>}
   </div>
   else if (pairing) content = <>
     <h3 className="device-pair-title" ref={result} tabIndex={-1}>连接「{pairing.displayName}」</h3>
@@ -110,8 +179,43 @@ export function ConnectDialog({ open, pairing, connected, expired, error, busy, 
   </div>
   else content = <form className="device-form" id={formId} onSubmit={event => {
     event.preventDefault()
-    if (nameValid && !busy) onLink({ displayName: name.trim(), platform })
+    if (!valid || busy) return
+    if (mode === 'ssh' && onSsh) {
+      onSsh({
+        displayName: name.trim(),
+        platform,
+        harness,
+        ...(parsedTags.tags.length ? { tags: parsedTags.tags } : {}),
+        ssh: {
+          target: trimmedTarget,
+          ...(parsedPort !== undefined ? { port: parsedPort } : {}),
+          projectDir: trimmedDir,
+          concurrency: parsedConcurrency,
+          worktree,
+        },
+      })
+      return
+    }
+    onLink({ displayName: name.trim(), platform, harness, ...(parsedTags.tags.length ? { tags: parsedTags.tags } : {}) })
   }}>
+    {onSsh && <fieldset className="device-platforms" disabled={busy}>
+      <legend className="ov-field-label">接入方式</legend>
+      <div className="device-mode-list">
+        <label>
+          <input type="radio" name={formId + '-mode'} value="ssh" checked={mode === 'ssh'} onChange={() => { setMode('ssh'); setPlatform('linux') }} />
+          <span>SSH 一键直连（云机 / Devbox）</span>
+        </label>
+        <label>
+          <input type="radio" name={formId + '-mode'} value="link" checked={mode === 'link'} onChange={() => { setMode('link'); setPlatform('mac') }} />
+          <span>Link 配对码（NAT 后电脑）</span>
+        </label>
+      </div>
+      <p className="ov-field-hint">
+        {mode === 'ssh'
+          ? '对标 Persona SSH：Hub 直接复用本机 ~/.ssh/config 与免密私钥，自动建隧道、拉起多 Agent，无需手动命令或配对码。'
+          : '对标 Persona Link：适合 NAT 后或跨公网电脑，下载单文件 Link 主动出站连 Hub，可一键注册为后台常驻服务。'}
+      </p>
+    </fieldset>}
     <fieldset className="device-platforms" disabled={busy}>
       <legend className="ov-field-label">这台电脑的系统</legend>
       <div className="device-platform-list">{(['mac', 'linux', 'windows'] as const).map(os =>
@@ -124,13 +228,57 @@ export function ConnectDialog({ open, pairing, connected, expired, error, busy, 
     <label className="ov-field">
       <span className="ov-field-label">电脑名称</span>
       <input data-autofocus className="input" type="text" maxLength={64} required value={name} onChange={e => setName(e.target.value)} disabled={busy}
-        autoComplete="off" placeholder={platform === 'mac' ? '比如：我的 MacBook' : '比如：团队开发服务器'} />
-      <span className="ov-field-hint">空间成员会看到这个名字，可以使用中文。</span>
+        autoComplete="off" placeholder={mode === 'ssh' ? '比如：devbox-217 / 云构建机' : platform === 'mac' ? '比如：我的 MacBook / Mac Studio' : '比如：团队云开发服务器'} />
+      <span className="ov-field-hint">空间成员和管家会看到这个名字，可以使用中文。</span>
+    </label>
+    {mode === 'ssh' && <>
+      <div className="device-ssh-row">
+        <label className="ov-field">
+          <span className="ov-field-label">SSH 目标地址</span>
+          <input className="input" type="text" required value={sshTarget} onChange={e => setSshTarget(e.target.value)} disabled={busy}
+            autoComplete="off" spellCheck={false} placeholder="wangzixin.wayzinx@10.37.89.217 或 ssh 别名" />
+          <span className="ov-field-hint">{sshTarget && !sshTargetValid ? '不能以 - 开头或含空格' : '支持 user@host 或 ~/.ssh/config 中的 Host 别名。'}</span>
+        </label>
+        <label className="ov-field">
+          <span className="ov-field-label">端口（可选）</span>
+          <input className="input" type="text" inputMode="numeric" value={sshPort} onChange={e => setSshPort(e.target.value)} disabled={busy}
+            autoComplete="off" placeholder="22" />
+        </label>
+      </div>
+      <label className="ov-field">
+        <span className="ov-field-label">远端项目目录</span>
+        <input className="input" type="text" required value={projectDir} onChange={e => setProjectDir(e.target.value)} disabled={busy}
+          autoComplete="off" spellCheck={false} placeholder="例如：~/work/ddt 或 /home/user/project" />
+        <span className="ov-field-hint">{projectDir && !projectDirValid ? '请填写绝对路径或 ~/子目录（不能是 / 或 ~/）' : '远端 Agent 工作的代码仓库目录（须已存在且独立于 $HOME）。'}</span>
+      </label>
+      <div className="device-ssh-row">
+        <label className="ov-field">
+          <span className="ov-field-label">并发槽位</span>
+          <input className="input" type="number" min={1} max={16} value={concurrency} onChange={e => setConcurrency(e.target.value)} disabled={busy} />
+        </label>
+        <label className="device-check">
+          <input type="checkbox" checked={worktree} onChange={e => setWorktree(e.target.checked)} disabled={busy} />
+          <span>启用独立 Git Worktree 隔离（推荐）</span>
+        </label>
+      </div>
+    </>}
+    <label className="ov-field">
+      <span className="ov-field-label">Agent 接入模式</span>
+      <select className="select" value={harness} onChange={e => setHarness(e.target.value as LinkHarnessId)} disabled={busy}>
+        {LINK_HARNESS_OPTIONS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+      </select>
+      <span className="ov-field-hint">{LINK_HARNESS_OPTIONS.find(o => o.value === harness)?.hint}</span>
+    </label>
+    <label className="ov-field">
+      <span className="ov-field-label">设备标签（可选）</span>
+      <input className="input" type="text" value={tagsRaw} onChange={e => setTagsRaw(e.target.value)} disabled={busy}
+        autoComplete="off" placeholder={mode === 'ssh' ? '例如：devbox, linux, cloud' : platform === 'mac' ? '例如：macos, xcode, apple-silicon' : '例如：cloud, gpu, docker'} />
+      <span className="ov-field-hint">{parsedTags.invalid ? `标签「${parsedTags.invalid}」仅允许字母、数字、._-` : '用逗号或空格分隔，工作流和管家可按标签路由任务。'}</span>
     </label>
   </form>
   return <Dialog open={open} onClose={onClose} dismissible={false} className="device-dialog" title="添加电脑"
     footer={<><button type="button" className="btn" onClick={onClose}>{first ? '取消' : '关闭'}</button>
-      {first && <button className="btn btn-primary" type="submit" form={formId} disabled={busy || !nameValid} aria-busy={busy}>下一步</button>}</>}>
+      {first && <button className="btn btn-primary" type="submit" form={formId} disabled={busy || !valid} aria-busy={busy}>{mode === 'ssh' ? '一键直连' : '下一步'}</button>}</>}>
     {content}
     {error && <p className="device-error" role="alert">{error}</p>}
   </Dialog>

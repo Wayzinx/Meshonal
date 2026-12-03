@@ -9,15 +9,110 @@ import { checkTeamPath, missingFile, storagePath, teamFileLock, writeTeamJson } 
 
 export const LINK_TTL_MS = 10 * 60_000
 export const WORKER_TOKEN = /^[A-Za-z0-9_-]{32,256}$/
+export const LINK_HARNESSES = ['auto', 'codex', 'claude-code', 'pi', 'opencode', 'gemini-cli', 'antigravity'] as const
+export type LinkHarness = (typeof LINK_HARNESSES)[number]
+const LINK_HARNESS_SET = new Set<string>(LINK_HARNESSES)
+const TAG_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$/
 const DIGEST = /^[a-f0-9]{64}$/
 const newSecret = () => randomBytes(32).toString('base64url')
 
-interface StaticAdmission { nodeId: string; harness: string; tokenHash: string }
+export function isLinkHarness(value: unknown): value is LinkHarness {
+  return typeof value === 'string' && LINK_HARNESS_SET.has(value)
+}
+
+export function validateDeviceTags(value: unknown): string[] | undefined {
+  if (value === undefined) return undefined
+  if (!Array.isArray(value) || value.length > 16) throw new HttpError(400, '设备标签必须是最多 16 项的字符串数组')
+  const tags: string[] = []
+  const seen = new Set<string>()
+  for (const item of value) {
+    if (typeof item !== 'string') throw new HttpError(400, '设备标签必须是字符串')
+    const normalized = item.trim()
+    if (!TAG_PATTERN.test(normalized)) throw new HttpError(400, `设备标签不合法：${item}`)
+    if (!seen.has(normalized)) { seen.add(normalized); tags.push(normalized) }
+  }
+  return tags.length ? tags : undefined
+}
+
+export interface SshDeviceConfig {
+  target: string
+  port?: number
+  projectDir: string
+  concurrency?: number
+  worktree?: boolean
+}
+
+const SSH_TARGET = /^[A-Za-z0-9._@:+-][A-Za-z0-9._@:+%-]{0,255}$/
+
+export function validateSshConfig(raw: unknown): SshDeviceConfig {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new HttpError(400, '缺少 SSH 配置')
+  const input = raw as Record<string, unknown>
+  const target = text(input.target, 'ssh.target').trim()
+  if (target.startsWith('-') || !SSH_TARGET.test(target)) {
+    throw new HttpError(400, 'SSH 目标格式不合法（示例：user@10.0.0.1 或 ~/.ssh/config 别名）')
+  }
+  let port: number | undefined
+  if (input.port !== undefined && input.port !== '') {
+    const parsed = typeof input.port === 'string' && /^\d+$/.test(input.port.trim()) ? Number(input.port.trim()) : input.port
+    if (typeof parsed !== 'number' || !Number.isSafeInteger(parsed) || parsed < 1 || parsed > 65535) {
+      throw new HttpError(400, 'SSH 端口必须是 1–65535 的整数')
+    }
+    port = parsed
+  }
+  const projectDir = text(input.projectDir, 'ssh.projectDir').trim()
+  if (projectDir.length > 1024 || /[\p{Cc}\u2028\u2029]/u.test(projectDir)) {
+    throw new HttpError(400, '远端项目目录格式不合法')
+  }
+  if ((!projectDir.startsWith('/') && !projectDir.startsWith('~/')) || projectDir === '/' || projectDir === '~/') {
+    throw new HttpError(400, '远端项目目录必须是绝对路径或 ~/子目录（不能是根目录或 $HOME 本身）')
+  }
+  let concurrency: number | undefined
+  if (input.concurrency !== undefined) {
+    if (typeof input.concurrency !== 'number' || !Number.isSafeInteger(input.concurrency) || input.concurrency < 1 || input.concurrency > 16) {
+      throw new HttpError(400, '并发槽位必须是 1–16 的整数')
+    }
+    concurrency = input.concurrency
+  }
+  if (input.worktree !== undefined && typeof input.worktree !== 'boolean') {
+    throw new HttpError(400, 'worktree 选项必须是布尔值')
+  }
+  return {
+    target,
+    ...(port !== undefined ? { port } : {}),
+    projectDir,
+    ...(concurrency !== undefined ? { concurrency } : {}),
+    ...(input.worktree !== undefined ? { worktree: input.worktree } : {}),
+  }
+}
+
+export interface StaticAdmission {
+  nodeId: string
+  harness: string
+  harnesses?: string[]
+  tokenHash: string
+  displayName?: string
+  platform?: 'mac' | 'linux'
+  tags?: string[]
+}
 interface Computer { displayName: string; platform: 'mac' | 'linux' }
-interface Pending extends Partial<Computer> { nodeId: string; harness: 'codex'; codeHash: string; expiresAt: number }
-interface Enrolled extends Partial<Computer> { nodeId: string; harness: 'codex'; tokenHash: string; generation: string }
+interface Pending extends Partial<Computer> { nodeId: string; harness: LinkHarness; tags?: string[]; codeHash: string; expiresAt: number }
+export interface Enrolled extends Partial<Computer> {
+  nodeId: string
+  harness: LinkHarness
+  tags?: string[]
+  source?: 'link' | 'ssh'
+  ssh?: SshDeviceConfig
+  tokenHash: string
+  generation: string
+}
 type Link = Pending | Enrolled
 type Registry = Map<string, Link>
+
+export function admissionAllowsHarness(admission: StaticAdmission | Enrolled, harness: string): boolean {
+  if (admission.harness === 'auto') return harness === 'auto' || /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(harness)
+  if ('harnesses' in admission && admission.harnesses?.includes(harness)) return true
+  return admission.harness === harness
+}
 
 function digestMatches(digest: string, secret: string): boolean {
   return timingSafeEqual(Buffer.from(digest, 'hex'), Buffer.from(sha256(secret), 'hex'))
@@ -31,13 +126,29 @@ function staticAdmissions(raw: string | undefined): Map<string, Map<string, Stat
     const value: unknown = JSON.parse(raw)
     if (!Array.isArray(value)) throw new Error()
     for (const entry of value) {
-      const { spaceId, nodeId, harness, token } = entry ?? {}
+      const { spaceId, nodeId, harness, harnesses, token, displayName, platform, tags } = entry ?? {}
       if (typeof token !== 'string' || !WORKER_TOKEN.test(token) || used.has(token)) throw new Error()
       const space = teamId(text(spaceId, 'spaceId'))
       const node = teamId(text(nodeId, 'nodeId'))
       const roster = spaces.get(space) ?? new Map<string, StaticAdmission>()
       if (roster.has(node)) throw new Error()
-      roster.set(node, { nodeId: node, harness: teamId(text(harness, 'harness')), tokenHash: sha256(token) })
+      const extraHarnesses = Array.isArray(harnesses)
+        ? harnesses.map((item: unknown) => teamId(text(item, 'harnesses')))
+        : undefined
+      if (harnesses !== undefined && !extraHarnesses) throw new Error()
+      const parsedDisplayName = displayName === undefined ? undefined : computerDetails(displayName, 'mac').displayName
+      const parsedPlatform = platform === undefined ? undefined
+        : platform === 'mac' || platform === 'linux' ? platform : (() => { throw new Error() })()
+      const parsedTags = validateDeviceTags(tags)
+      roster.set(node, {
+        nodeId: node,
+        harness: teamId(text(harness, 'harness')),
+        ...(extraHarnesses?.length ? { harnesses: extraHarnesses } : {}),
+        ...(parsedDisplayName !== undefined ? { displayName: parsedDisplayName } : {}),
+        ...(parsedPlatform !== undefined ? { platform: parsedPlatform } : {}),
+        ...(parsedTags ? { tags: parsedTags } : {}),
+        tokenHash: sha256(token),
+      })
       spaces.set(space, roster)
       used.add(token)
     }
@@ -60,10 +171,12 @@ function decodeRegistry(value: { version: number; links: Link[] }): Registry {
   if (value?.version !== 1 || !Array.isArray(value.links)) throw new Error('Team Link 注册表格式不合法')
   const records: Registry = new Map()
   for (const record of value.links) {
-    if (!record || typeof record.nodeId !== 'string' || teamId(record.nodeId) !== record.nodeId || record.harness !== 'codex' || records.has(record.nodeId)) {
+    if (!record || typeof record.nodeId !== 'string' || teamId(record.nodeId) !== record.nodeId || !isLinkHarness(record.harness) || records.has(record.nodeId)) {
       throw new Error('Team Link 设备格式不合法')
     }
     if (record.displayName !== undefined || record.platform !== undefined) computerDetails(record.displayName, record.platform)
+    if (record.tags !== undefined) validateDeviceTags(record.tags)
+    if ('ssh' in record && record.ssh !== undefined) validateSshConfig(record.ssh)
     const valid = 'codeHash' in record
       ? typeof record.codeHash === 'string' && DIGEST.test(record.codeHash) && Number.isSafeInteger(record.expiresAt) && !('tokenHash' in record) && !('generation' in record)
       : typeof record.tokenHash === 'string' && DIGEST.test(record.tokenHash) && typeof record.generation === 'string' && record.generation.length > 0
@@ -123,7 +236,8 @@ export class TeamAdmissions {
     })
   }
 
-  issue(space: string, nodeId: string, reset: () => Promise<void>, computer?: Computer) {
+  issue(space: string, nodeId: string, reset: () => Promise<void>, computer?: Computer, options?: { harness?: LinkHarness; tags?: string[] }) {
+    const harness: LinkHarness = options?.harness ?? 'codex'
     return this.locked(space, true, async records => {
       const current = records.get(nodeId)
       if (this.env.get(space)?.has(nodeId) || (current && 'tokenHash' in current)) {
@@ -134,25 +248,93 @@ export class TeamAdmissions {
         if ('expiresAt' in link && link.expiresAt <= Date.now()) records.delete(id)
       }
       const details = computer ?? (current && { displayName: current.displayName, platform: current.platform })
+      const tags = options?.tags ?? current?.tags
       const code = newSecret()
       const expiresAt = Date.now() + LINK_TTL_MS
-      records.set(nodeId, { ...details, nodeId, harness: 'codex', codeHash: sha256(code), expiresAt })
+      records.set(nodeId, { ...details, ...(tags?.length ? { tags } : {}), nodeId, harness, codeHash: sha256(code), expiresAt })
       await this.write(space, records)
-      return { ...details, nodeId, harness: 'codex', code, expiresAt: new Date(expiresAt).toISOString() }
+      return { ...details, ...(tags?.length ? { tags } : {}), nodeId, harness, code, expiresAt: new Date(expiresAt).toISOString() }
     })
   }
 
-  exchange(space: string, nodeId: string, code: string) {
+  exchange(space: string, nodeId: string, code: string, harness?: LinkHarness) {
     return this.locked(space, false, async records => {
       const record = records.get(nodeId)
       if (this.env.get(space)?.has(nodeId) || !record || !('codeHash' in record) || record.expiresAt <= Date.now() || !digestMatches(record.codeHash, code)) {
         throw new HttpError(401, 'Team Link 连接码无效或已失效')
       }
+      if (harness !== undefined && harness !== record.harness) {
+        throw new HttpError(400, `Team Link harness 不匹配（期望 ${record.harness}）`)
+      }
       const token = newSecret()
-      records.set(nodeId, { nodeId, harness: 'codex', displayName: record.displayName, platform: record.platform, tokenHash: sha256(token), generation: randomUUID() })
+      records.set(nodeId, {
+        nodeId,
+        harness: record.harness,
+        ...(record.displayName !== undefined ? { displayName: record.displayName } : {}),
+        ...(record.platform !== undefined ? { platform: record.platform } : {}),
+        ...(record.tags?.length ? { tags: record.tags } : {}),
+        tokenHash: sha256(token),
+        generation: randomUUID(),
+      })
       await this.write(space, records)
       return { token }
     })
+  }
+
+  enrollSsh(
+    space: string,
+    nodeId: string,
+    reset: () => Promise<void>,
+    computer: Computer,
+    ssh: SshDeviceConfig,
+    options?: { harness?: LinkHarness; tags?: string[] },
+  ) {
+    const harness: LinkHarness = options?.harness ?? 'auto'
+    return this.locked(space, true, async records => {
+      if (this.env.get(space)?.has(nodeId) || records.has(nodeId)) {
+        throw new HttpError(409, '此节点 ID 已登记')
+      }
+      await reset()
+      const token = newSecret()
+      const enrolled: Enrolled = {
+        nodeId,
+        harness,
+        displayName: computer.displayName,
+        platform: computer.platform,
+        ...(options?.tags?.length ? { tags: options.tags } : {}),
+        source: 'ssh',
+        ssh,
+        tokenHash: sha256(token),
+        generation: randomUUID(),
+      }
+      records.set(nodeId, enrolled)
+      await this.write(space, records)
+      return { record: enrolled, token }
+    })
+  }
+
+  rotateSshToken(space: string, nodeId: string) {
+    return this.locked(space, false, async records => {
+      const current = records.get(nodeId)
+      if (!current || !('tokenHash' in current) || current.source !== 'ssh' || !current.ssh) {
+        throw new HttpError(404, 'SSH 托管设备不存在')
+      }
+      const token = newSecret()
+      const updated: Enrolled = { ...current, tokenHash: sha256(token) }
+      records.set(nodeId, updated)
+      await this.write(space, records)
+      return { record: updated, token }
+    })
+  }
+
+  async listSshEntries(space: string): Promise<Enrolled[]> {
+    const records = await this.read(space)
+    if (!records) return []
+    const list: Enrolled[] = []
+    for (const record of records.values()) {
+      if ('tokenHash' in record && record.source === 'ssh' && record.ssh) list.push(record)
+    }
+    return list
   }
 
   revoke(space: string, nodeId: string, reset: () => Promise<void>) {

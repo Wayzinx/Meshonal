@@ -16,6 +16,10 @@ export interface CliOptions {
   space?: string
   hub?: string
   relink?: boolean
+  tag?: string[]
+  agent?: string[]
+  concurrency?: string
+  worktree?: boolean
   hash?: string
   config?: string
   base?: string[]
@@ -138,12 +142,12 @@ export const HELP = `用法：meshonal <命令> [选项]
   defect confirm <REQ> <defectId> [--note <text>]
   serve [--spaces <dir>] [--port 4870] [--host 127.0.0.1]
   wechat listen --project <空间目录> --by <成员ID> --config <腾讯微信账号文件>
-  worker --hub URL --space ID --node ID --harness codex --project <专用目录>
+  worker --hub URL --space ID --node ID --harness auto|codex|claude-code|pi|antigravity --project <专用目录> [--tag T]... [--agent id=cmd]... [--concurrency N] [--worktree]
                                                 从 stdin 读取单个 Worker token（仅 HTTPS 或本机 HTTP 隧道）
-  link --hub URL --space ID --node ID --project <专用目录> [--relink]
+  link --hub URL --space ID --node ID --project <专用目录> [--harness auto|codex|...] [--tag T]... [--agent id=cmd]... [--concurrency N] [--worktree] [--relink]
                                                 首次连接或 --relink 时从 stdin 读取配对码（终端不回显）
                                                 凭据保存在 ~/.takt-link（可用 TAKT_LINK_DIR 指定绝对路径）
-                                                仅 HTTPS 或本机 HTTP 隧道；在前台运行 Codex Worker
+                                                仅 HTTPS 或本机 HTTP 隧道；在前台运行单/多 Agent Worker
 
 需求与空间管理：
   req new <title> [--desc-file <file>] [--workflow <id>] [--start] [--due <date>]
@@ -177,13 +181,20 @@ const EXTRA_STRINGS = {
 } as const
 const EXTRA_COMMANDS: Record<string, string[]> = {
   'desc-file': ['req'], due: ['req'], owner: ['req'], start: ['req'], template: ['space'], from: ['space'],
-  parts: ['space'], color: ['space'], confirm: ['space', 'steward', 'req'], thread: ['steward'], space: ['steward', 'worker', 'link'], hub: ['worker', 'link'],
+  parts: ['space'], color: ['space'], confirm: ['space', 'steward', 'req'], thread: ['steward'],
+  space: ['steward', 'worker', 'link', 'install-service', 'uninstall-service'],
+  hub: ['worker', 'link', 'install-service'],
   hash: ['steward'], config: ['kb'], base: ['kb'], top: ['kb'], wait: ['kb'], force: ['kb'], off: ['kb'],
-  'dry-run': ['kb', 'workflow', 'runs'], rule: ['runs'], relink: ['link'],
+  'dry-run': ['kb', 'workflow', 'runs', 'install-service', 'uninstall-service'], rule: ['runs'], relink: ['link'],
+  tag: ['worker', 'link', 'install-service'], agent: ['worker', 'link', 'install-service'],
+  concurrency: ['worker', 'link', 'install-service'], worktree: ['worker', 'link', 'install-service'],
 }
-const LINK_FLAGS = new Set(['hub', 'space', 'node', 'project', 'relink', 'help', 'json'])
+const LINK_FLAGS = new Set(['hub', 'space', 'node', 'project', 'harness', 'tag', 'agent', 'concurrency', 'worktree', 'relink', 'help', 'json'])
+const LINK_REPEATABLE_FLAGS = new Set(['tag', 'agent'])
 const OPTIONS = {
   hub: { type: 'string' }, relink: { type: 'boolean' },
+  tag: { type: 'string', multiple: true }, agent: { type: 'string', multiple: true },
+  concurrency: { type: 'string' }, worktree: { type: 'boolean' },
   'desc-file': { type: 'string' }, due: { type: 'string' }, owner: { type: 'string' },
   template: { type: 'string' }, from: { type: 'string' }, parts: { type: 'string' }, color: { type: 'string' },
   confirm: { type: 'string' }, thread: { type: 'string' }, space: { type: 'string' }, hash: { type: 'string' },
@@ -244,7 +255,7 @@ export function parseCliArgs(argv: string[]): ParsedCli {
     const seen = new Set<string>()
     for (const token of parsed.tokens) {
       if (token.kind !== 'option') continue
-      if (!LINK_FLAGS.has(token.name) || seen.has(token.name)) throw new UsageError('meshonal link 不接受无关或重复选项')
+      if (!LINK_FLAGS.has(token.name) || (!LINK_REPEATABLE_FLAGS.has(token.name) && seen.has(token.name))) throw new UsageError('meshonal link 不接受无关或重复选项')
       seen.add(token.name)
     }
   }
@@ -276,7 +287,8 @@ export function parseCliArgs(argv: string[]): ParsedCli {
     if (value !== undefined) options[key] = value
   }
   Object.assign(options, { base: values.base, wait: values.wait, force: values.force, off: values.off,
-    start: values.start, dryRun: values['dry-run'], relink: values.relink })
+    start: values.start, dryRun: values['dry-run'], relink: values.relink,
+    tag: values.tag, agent: values.agent, concurrency: values.concurrency, worktree: values.worktree })
   if (values.top !== undefined) {
     if (!/^\d+$/.test(values.top) || !Number.isSafeInteger(Number(values.top))) throw new UsageError('--top 必须是非负整数')
     options.top = Number(values.top)

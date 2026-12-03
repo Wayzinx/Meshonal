@@ -31,9 +31,11 @@ cp examples/team-delivery/team-delivery.workflow.ts ./spaces/shop/workflows/
 
 启动 Hub 后，进入项目空间，在左侧打开 **设备与 Agent**（`/s/shop/devices`）。成员能看到这个空间下的设备、使用的 Agent、连接状态与执行中的作业。Owner 可以管理通过 Link 接入的设备。在本机受信开发模式，请先在「待办 → 我是」选中 Owner；部署团队服务时，由身份网关提供已验证的成员身份。
 
-1. 点击「添加电脑」，选择 Mac 或 Linux，填写便于同事辨认的名称，例如「小组构建机」。点击「下一步」，Hub 自动分配节点 ID，生成十分钟有效的一次性配对码。
-2. 在目标电脑上准备 Node.js 20.12 或更高版本、已登录的 Codex CLI 和项目代码。按向导下载单文件 Link，在该项目目录运行向导里的启动命令，收到终端提示后输入配对码。
-3. 保持 Link 运行。设备在线后，在「管家 → 空间讨论 → 直接开发」选择这台电脑。任务和回执对空间成员可见，编排流程也可以调度它。更多电脑逐台配对。
+1. 点击「添加电脑」，选择 Mac 或 Linux，填写便于同事辨认的名称，选择「自动发现全部 Agent（推荐）」或指定单个 Agent（Claude Code / Codex / Pi / Antigravity / OpenCode / Gemini CLI），可选填设备标签（如 `macos, xcode` / `cloud, gpu`）。点击「下一步」，Hub 自动分配节点 ID，生成十分钟有效的一次性配对码。
+2. 在目标电脑上准备 Node.js 20.12 或更高版本、已登录的任意目标 Agent（如 Claude Code、Codex、Pi、Antigravity ACP 等）和项目代码。按向导下载单文件 Link，在该项目目录运行向导里的启动命令，收到终端提示后输入配对码。
+   - 多并发与隔离工作树：可追加 `--concurrency 3 --worktree`，允许同一台机器并行执行多个 Agent 任务并在项目外自动创建/回收独立 `git worktree`。
+   - 接入 Antigravity 或自定义 Agent：默认自动探测 `antigravity-acp` / `agy`（走纯 Node ACP v1 通道），也可用 `TAKT_WORKER_ANTIGRAVITY_CMD` 或 `--agent mybot=acp:my-acp-bin` / `--agent mycli=my-bin` 声明自定义 Agent。
+3. 保持 Link 运行。设备在线后，在「设备与 Agent」页可看到自动探测到的多个 Agent、并发槽位与标签；在「管家 → 空间讨论 → 直接开发」、空间管家（`list_devices` / `dispatch_device_task` / `fanout_device_tasks`）和 `.workflow.ts` 流水线（通过 `harness.target`）均可按机器或标签调度。
 4. Link 将凭据保存在本机用户私有目录，重新运行同一命令即可重连。Owner 可在设备页撤销节点授权。Windows 原生执行暂未支持。
 
 在内网使用 SSH 隧道时，开发机上的 Hub 地址填隧道的回环端口。使用公网域名时，通过 TLS 代理转发 `/api/team-worker/` 到回环监听的 Hub。移动端用手机 Web 或飞书与空间交互，执行进程运行在开发机上。

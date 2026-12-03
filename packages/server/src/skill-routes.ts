@@ -6,6 +6,8 @@ import { actor, authorize, body, HttpError, text } from './http.js'
 import { atomicWrite, auditSpace } from './space.js'
 import { SKILL_LIMITS, SKIP_NAMES, finishImport, isText, previewImport, skillName, skillPath, stagedImport, walkFiles, withSkillName } from './skill-import.js'
 import { STREAMING, type Handler } from './routes.js'
+import type { EvalRuntimeResolver } from './eval-routes.js'
+import { actorLabel, notifyEvalChange } from './eval-suite-runner.js'
 
 const posix = (from: string, to: string) => relative(from, to).split(sep).join('/')
 const exists = (path: string) => lstat(path).then(() => true, () => false)
@@ -46,7 +48,7 @@ function writeSkills<T>(stores: ProjectStores, names: string[], fn: () => Promis
 const byPath = (a: { path: string }, b: { path: string }) =>
   a.path === 'SKILL.md' ? -1 : b.path === 'SKILL.md' ? 1 : a.path.localeCompare(b.path)
 
-export function skillRoutes(add: (method: string, path: string, handler: Handler) => void) {
+export function skillRoutes(add: (method: string, path: string, handler: Handler) => void, resolveRuntime?: EvalRuntimeResolver) {
   add('GET', '/api/space/skills/:name/files', async ({ stores, params }): Promise<SkillTree> => {
     const { name, dir } = await skillDir(stores, params.name)
     if (!await isDir(dir)) throw new HttpError(404, `技能 ${name} 不存在`)
@@ -86,7 +88,7 @@ export function skillRoutes(add: (method: string, path: string, handler: Handler
       if (files.reduce((n, f) => n + f.size, 0) - (previous?.size ?? 0) + data.length > SKILL_LIMITS.bytes) throw new HttpError(413, `一个技能总共不能超过 ${mb(SKILL_LIMITS.bytes)}`)
     }
     const verb = !present ? '新建技能' : await exists(file) ? '编辑' : '新建'
-    return writeSkills(stores, [name], async () => {
+    const saved = await writeSkills(stores, [name], async () => {
       await auditSpace(stores, actor(request, stores), reason, `${verb} ${posix(stores.projectDir, file)}`)
       try { await atomicWrite(file, data) } catch (error) {
         if (['ENOTDIR', 'EEXIST'].includes((error as NodeJS.ErrnoException).code ?? '')) throw new HttpError(400, `${path} 的上级目录和已有文件重名`)
@@ -94,6 +96,14 @@ export function skillRoutes(add: (method: string, path: string, handler: Handler
       }
       return { name, path, size: data.length, text: textual, content: textual ? data.toString('utf8') : '' }
     })
+    await notifyEvalChange(stores, resolveRuntime, {
+      targetKind: 'skill',
+      targetId: name,
+      actor: actorLabel(actor(request, stores)),
+      reason,
+      summary: `${verb}技能文件 skills/${name}/${path}`,
+    }).catch(() => {})
+    return saved
   })
 
   add('DELETE', '/api/space/skills/:name/file', async ({ stores, params, url, request, response }) => {

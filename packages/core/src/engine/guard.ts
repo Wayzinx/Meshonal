@@ -61,6 +61,7 @@ function metadata(file: string, requirements: string): boolean {
   return /^\.takt\/quality\/(?:log\.jsonl|anchor\.json|cursors\.json|views\/[^/]+\.json|eval-mutations|defect-projections)(?:\.[\da-f]+\.tmp|\.lock)?$/.test(file) ||
     // space-steward：管家的会话、提案、撤销记录和动态。人在节点执行期间和管家对话、批准提案是常态，不能算到 agent 头上。
     /^\.takt\/(runs|objects|chat|cache|channels|goals|rsi|space-steward)\//.test(file) ||
+    /^\.takt\/budgets\/ledger\.json(?:\.[\da-f]+\.tmp)?$/.test(file) ||
     /^\.takt\/(?:agent-edit|automations\/start|system-write)\.lock$/.test(file) ||
     /^\.takt\/attention\.jsonl(?:\.[\da-f]+\.tmp|\.lock)?$/.test(file) ||
     // 空间审计日志：serve 里配置、经验、知识库、命令等几十处都会追加，带哈希链，篡改由 verify 发现

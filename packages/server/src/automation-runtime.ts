@@ -143,7 +143,7 @@ export class AutomationRuntime {
       if (!message) return record
       for (const channelId of [...new Set(automation.notify?.channels ?? [])]) {
         const channel = stores.config.channels!.find(c => c.id === channelId)!
-        record.deliveries.push(await sendToChannel(channel, message, this.options.fetch))
+        record.deliveries.push(await sendToChannel(channel, message, this.options.fetch, { stores }))
       }
       record.status = record.deliveries.every(d => d.ok) ? 'ok' : 'failed'
       if (record.status === 'failed') { record.error = '部分渠道发送失败，请检查发送回执后重试'; record.summary = record.error }

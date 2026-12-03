@@ -8,6 +8,7 @@ import { actor, authorize, body, HttpError, text } from './http.js'
 import { atomicWrite, auditSpace, spaceFile, workflowStore } from './space.js'
 import type { Handler } from './routes.js'
 import type { M3Callbacks } from './m3-routes.js'
+import { actorLabel, notifyEvalChange } from './eval-suite-runner.js'
 
 const roleId = (id: string) => { if (!/^[a-z][a-z0-9-]{0,39}$/.test(id)) throw new HttpError(400, 'role 不合法，请使用小写字母开头的字母、数字或短横线，最多 40 位'); return id }
 const fields = ['title', 'description', 'harness', 'skills', 'knowledge', 'writeScope', 'readScope', 'allowBash'] as const
@@ -115,6 +116,13 @@ export function agentRoutes(add: (method: string, path: string, handler: Handler
         if (await readFile(file, 'utf8') !== content) throw new Error('角色档案写后读取不一致')
         parseRoleProfile(await readFile(file, 'utf8'), role)
       })
+      await notifyEvalChange(stores, options.resolveRuntime, {
+        targetKind: 'role',
+        targetId: role,
+        actor: actorLabel(actor(request, stores)),
+        reason,
+        summary: `更新角色档案 ${role}`,
+      }).catch(() => {})
       return (await agentRoles(stores, options)).find(r => r.role === role)
     })
   }))

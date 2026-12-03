@@ -1,5 +1,5 @@
 import { collectSecrets, createRedactor, providerProtocols, resolveSecret, type CatalogList, type ProjectStores, type RuntimeCatalog } from '@meshonal/core'
-import { createHarnesses, harnessCatalogInfo, providerConfig } from '@meshonal/harness'
+import { createHarnesses, harnessCatalogInfo, providerConfig, RETIRED_HARNESSES } from '@meshonal/harness'
 import { providerBrands, type CatalogCallbacks } from './catalog.js'
 import type { RuntimeCallbacks } from './runtime-routes.js'
 import type { M3Callbacks } from './m3-routes.js'
@@ -7,7 +7,7 @@ import { ModelCatalog, type ProviderModels } from './model-catalog.js'
 import type { ModelsDevData } from './model-metadata.js'
 import { pairingMatrix } from './pairings.js'
 import { HttpError } from './http.js'
-import { catalogAdapters, catalogHarnesses, harnessInfo } from './harness-catalog.js'
+import { catalogAdapters, catalogHarnesses, harnessInfo, listedHarness } from './harness-catalog.js'
 
 type Options = CatalogCallbacks & RuntimeCallbacks & M3Callbacks
 const waiting = (): CatalogList => ({ models: [], source: 'preset', error: '正在获取…' })
@@ -31,8 +31,9 @@ export function createRuntimeModelCatalog(options: Options) {
     const redact = createRedactor([...collectSecrets(undefined, config.providers),
       ...configs.flatMap(h => collectSecrets({ prompt: '', cwd: stores.projectDir, env: h.env }))])
     const fallback = registry(stores)
-    let infos = Object.values(fallback).map(h => harnessInfo(stores, h))
-    const owns = new Map<string, CatalogList>(Object.values(fallback).filter(h => h.listModels).map(h => [h.id, waiting()]))
+    const listed = (h: { id: string }) => !RETIRED_HARNESSES.has(h.id) || Object.values(config.roles ?? {}).some(selector => selector.harness === h.id)
+    let infos = Object.values(fallback).map(h => harnessInfo(stores, h)).filter(listedHarness)
+    const owns = new Map<string, CatalogList>(Object.values(fallback).filter(h => listed(h) && h.listModels).map(h => [h.id, waiting()]))
     const providers = new Map<string, ProviderModels>()
     let metadata: ModelsDevData | undefined
     const work: Promise<unknown>[] = [catalog.metadata().then(result => { metadata = result.value })]
@@ -44,8 +45,8 @@ export function createRuntimeModelCatalog(options: Options) {
     }
     work.push(catalogAdapters(stores, options).then(async resolved => {
       const { adapters } = resolved
-      for (const harness of Object.values(adapters)) if (harness.listModels && !owns.has(harness.id)) owns.set(harness.id, waiting())
-      const lists = Object.values(adapters).filter(h => h.listModels).map(async h => { owns.set(h.id, await catalog.harness(config, h)) })
+      for (const harness of Object.values(adapters)) if (listed(harness) && harness.listModels && !owns.has(harness.id)) owns.set(harness.id, waiting())
+      const lists = Object.values(adapters).filter(h => listed(h) && h.listModels).map(async h => { owns.set(h.id, await catalog.harness(config, h)) })
       await Promise.all([...lists, catalogHarnesses(stores, options, resolved, rows => { infos = rows })
         .then(rows => { infos = rows.map(row => harnessCatalogInfo(row, config)) })])
     }).catch(error => {

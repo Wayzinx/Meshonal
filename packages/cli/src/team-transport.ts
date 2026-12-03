@@ -62,6 +62,50 @@ export async function postTeamJson(
   return readReply(response, action)
 }
 
+export async function postTeamBytes(
+  url: URL, action: string, payload: object,
+  { token, signal, timeout = 30_000, maxBytes = 4 * 1024 * 1024 }: { token?: string; signal?: AbortSignal; timeout?: number; maxBytes?: number },
+): Promise<{ data: Buffer; headers: IncomingMessage['headers'] }> {
+  const requestTimeout = AbortSignal.timeout(timeout)
+  const combined = signal ? AbortSignal.any([signal, requestTimeout]) : requestTimeout
+  const target = new URL(action, url)
+  const secure = target.protocol === 'https:'
+  const body = JSON.stringify(payload)
+  let response: IncomingMessage
+  try {
+    response = await new Promise<IncomingMessage>((resolve, reject) => {
+      const request = (secure ? httpsRequest : httpRequest)(target,
+        { method: 'POST', agent: secure ? httpsAgent : httpAgent, signal: combined }, resolve)
+      request.once('error', reject)
+      request.setHeader('content-type', 'application/json')
+      request.setHeader('content-length', Buffer.byteLength(body))
+      if (token !== undefined) request.setHeader('authorization', `Bearer ${token}`)
+      request.end(body)
+    })
+  } catch { throw new RemoteError(503, action) }
+  const status = response.statusCode ?? 503
+  if (status < 200 || status >= 300) {
+    response.destroy()
+    throw new RemoteError(status, action)
+  }
+  const chunks: Buffer[] = []
+  let size = 0
+  try {
+    for await (const chunk of response as AsyncIterable<Buffer>) {
+      size += chunk.length
+      if (size > maxBytes) {
+        response.destroy()
+        throw new Error('Team Worker 下载文件过大')
+      }
+      chunks.push(chunk)
+    }
+  } catch (error) {
+    if (error instanceof Error && error.message === 'Team Worker 下载文件过大') throw error
+    throw new RemoteError(503, action)
+  }
+  return { data: Buffer.concat(chunks, size), headers: response.headers }
+}
+
 async function readReply(response: IncomingMessage, action: string): Promise<unknown> {
   const chunks: Buffer[] = []
   let size = 0

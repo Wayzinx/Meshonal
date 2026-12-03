@@ -23,13 +23,13 @@ export async function testPairing(config: TaktConfig, request: RuntimeTestReques
     const deadline = new Promise<never>((_, reject) => {
       timer = setTimeout(() => { controller.abort(); reject(new Error('搭配测试超过 120 秒')) }, 120_000)
     })
-    const available = await Promise.race([selected.harness.available(), deadline])
+    const available = selected.harness.id === 'native' && pairing?.mode === 'bridge' ? { ok: true, reason: undefined } : await Promise.race([selected.harness.available(), deadline])
     if (!available.ok) return result(false, available.reason ?? 'Harness 不可用')
     directory = await mkdtemp(join(tmpdir(), 'takt-pairing-'))
     let provider = selected.provider
     const env: Record<string, string> = {}
     if (selected.pairing?.mode === 'bridge') {
-      route = await bridge!.open(provider!, selected.pairing.protocol!, { model: selected.model, signal: controller.signal })
+      route = await bridge!.open(provider!, selected.pairing.protocol!, { model: selected.model, signal: controller.signal, privacy: config.bridge?.privacy })
       provider = route.provider; Object.assign(env, route.env)
     } else if (provider?.apiKeyEnv) {
       const key = resolveSecret(provider.apiKeyEnv)

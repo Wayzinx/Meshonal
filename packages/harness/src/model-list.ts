@@ -23,6 +23,36 @@ export function parseCodexModels(output: string): CatalogModel[] {
   })
 }
 
+/**
+ * ACP 会话建好后报的可选模型：优先读 configOptions 里 category=model 的下拉（分组的摊平），
+ * 思考档取 category=thought_level 里认得的档位；老版本只有 models.availableModels 时退回它。
+ */
+export function parseAcpSessionModels(session: unknown): CatalogModel[] {
+  const root = object(session)
+  const options = Array.isArray(root.configOptions) ? root.configOptions.map(object) : []
+  const choices = (category: string) => {
+    const option = options.find(item => item.category === category && item.type === 'select')
+    if (!option || !Array.isArray(option.options)) return { values: [] as Array<Record<string, unknown>>, current: undefined }
+    const values = option.options.flatMap(value => {
+      const item = object(value)
+      return Array.isArray(item.options) ? item.options.map(object) : [item]
+    }).filter(item => typeof item.value === 'string' && item.value.trim())
+    return { values, current: option.currentValue }
+  }
+  const models = choices('model')
+  const levels = choices('thought_level')
+  const supported = [...new Set(levels.values.map(item => effort(item.value)).filter((v): v is Effort => !!v))]
+  const selected = effort(levels.current)
+  const reasoning = supported.length ? { reasoning: true, efforts: supported, ...(selected && supported.includes(selected) ? { defaultEffort: selected } : {}) } : {}
+  if (models.values.length) {
+    return models.values.map(item => ({ id: String(item.value), label: typeof item.name === 'string' && item.name ? item.name : String(item.value), ...reasoning, origin: 'harness' as const }))
+  }
+  const legacy = object(root.models).availableModels
+  if (!Array.isArray(legacy)) return []
+  return legacy.map(object).filter(item => typeof item.modelId === 'string' && item.modelId.trim())
+    .map(item => ({ id: String(item.modelId), label: typeof item.name === 'string' && item.name ? item.name : String(item.modelId), ...reasoning, origin: 'harness' as const }))
+}
+
 export function parseTraeModels(output: string): CatalogModel[] {
   const lines = output.trim().split(/\r?\n/)
   // 本机 models 输出为每行一个 ID；拒绝标题、表格或诊断文本，避免把它们当模型。
@@ -41,8 +71,8 @@ export function listCliModels(bin: string, args: string[], env?: Record<string, 
   })
 }
 
-export async function listClaudeModels(bin: string, env?: Record<string, string>): Promise<CatalogModel[]> {
-  const help = await listCliModels(bin, ['--help'], env)
+export async function listClaudeModels(command: string[], env?: Record<string, string>): Promise<CatalogModel[]> {
+  const help = await listCliModels(command[0]!, [...command.slice(1), '--help'], env)
   const supportsEffort = /(?:^|\s)--effort(?:\s|=)/m.test(help)
   return ['opus', 'sonnet', 'haiku'].map(id => ({ id,
     label: `${id[0]!.toUpperCase()}${id.slice(1)}（订阅默认最新）`, origin: 'harness',

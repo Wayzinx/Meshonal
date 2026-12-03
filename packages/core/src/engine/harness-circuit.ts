@@ -1,7 +1,8 @@
 import { mkdir } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { readJsonFile, writeFileAtomic } from '../store/fs-utils.js'
-import { circuitPolicyForKind } from './harness-failure.js'
+import { circuitPolicyForKind, isTransientEnvFailure } from './harness-failure.js'
+import { MAX_RESET_WAIT_MS, resetGraceMs, type RetryAtHint } from './retry-at.js'
 
 export interface HarnessCircuitTarget {
   harness: string
@@ -25,6 +26,9 @@ export interface HarnessHealthEntry {
   lastFailureAt?: string
   lastSuccessAt?: string
   openUntil?: string
+  /** 厂商给的恢复时间：熔断到这个时刻（加宽限），期间排在链尾也不调用。 */
+  resetAt?: string
+  resetSource?: RetryAtHint['source']
 }
 
 interface HealthFile {
@@ -88,7 +92,7 @@ export async function checkHarnessCircuit(
   taktDir: string,
   target: HarnessCircuitTarget,
   now = Date.now(),
-): Promise<{ open: boolean; remainingMs: number; entry?: HarnessHealthEntry }> {
+): Promise<{ open: boolean; remainingMs: number; entry?: HarnessHealthEntry; resetAt?: number }> {
   const map = await ensureSpace(taktDir)
   const entry = map.get(targetKey(target))
   if (!entry || entry.state !== 'open' || !entry.openUntil) return { open: false, remainingMs: 0, entry }
@@ -97,7 +101,7 @@ export async function checkHarnessCircuit(
     // 冷却结束：允许半开探测一次
     return { open: false, remainingMs: 0, entry }
   }
-  return { open: true, remainingMs: until - now, entry }
+  return { open: true, remainingMs: until - now, entry, ...(entry.resetAt ? { resetAt: until } : {}) }
 }
 
 export async function recordHarnessFailure(
@@ -106,15 +110,19 @@ export async function recordHarnessFailure(
   kind: string,
   error: string,
   now = Date.now(),
+  reset?: RetryAtHint,
 ): Promise<HarnessHealthEntry> {
   const map = await ensureSpace(taktDir)
   const key = targetKey(target)
   const prev = map.get(key)
   const policy = circuitPolicyForKind(kind)
   const consecutiveFailures = (prev?.consecutiveFailures ?? 0) + 1
-  const shouldOpen = consecutiveFailures >= policy.threshold
+  // 厂商明说了几点恢复：首错就熔断到那个时刻，不再按次数试探，也不受 60 分钟上限约束。
+  const vendor = reset && isTransientEnvFailure(kind) && reset.at > now ? reset : undefined
+  const shouldOpen = vendor !== undefined || consecutiveFailures >= policy.threshold
   const tripCount = shouldOpen ? (prev?.tripCount ?? 0) + 1 : (prev?.tripCount ?? 0)
-  const cooldownMs = shouldOpen ? Math.min(MAX_COOLDOWN_MS, policy.cooldownMs * Math.pow(2, Math.max(0, tripCount - 1))) : 0
+  const cooldownMs = vendor ? Math.min(MAX_RESET_WAIT_MS, vendor.at - now + resetGraceMs(vendor.at - now))
+    : shouldOpen ? Math.min(MAX_COOLDOWN_MS, policy.cooldownMs * Math.pow(2, Math.max(0, tripCount - 1))) : 0
   const entry: HarnessHealthEntry = {
     key,
     harness: target.harness,
@@ -131,6 +139,7 @@ export async function recordHarnessFailure(
     lastFailureAt: new Date(now).toISOString(),
     ...(prev?.lastSuccessAt ? { lastSuccessAt: prev.lastSuccessAt } : {}),
     ...(shouldOpen ? { openUntil: new Date(now + cooldownMs).toISOString() } : {}),
+    ...(vendor ? { resetAt: new Date(vendor.at).toISOString(), resetSource: vendor.source } : {}),
   }
   map.set(key, entry)
   await persistSpace(taktDir, map)
@@ -171,7 +180,7 @@ export async function listHarnessHealth(taktDir: string, now = Date.now()): Prom
   const map = await ensureSpace(taktDir)
   return [...map.values()].map((entry) => {
     const expired = entry.state === 'open' && (!entry.openUntil || Date.parse(entry.openUntil) <= now)
-    return expired ? { ...entry, state: 'closed' as const, openUntil: undefined } : entry
+    return expired ? { ...entry, state: 'closed' as const, openUntil: undefined, resetAt: undefined, resetSource: undefined } : entry
   })
 }
 

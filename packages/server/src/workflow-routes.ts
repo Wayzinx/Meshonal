@@ -9,8 +9,10 @@ import { readFile, rm, writeFile } from 'node:fs/promises'
 import { join, relative } from 'node:path'
 import { STREAMING, type Handler } from './routes.js'
 import { liveStream } from './live-stream.js'
+import type { EvalRuntimeResolver } from './eval-routes.js'
+import { actorLabel, notifyEvalChange } from './eval-suite-runner.js'
 
-export function workflowRoutes(register: (method: string, path: string, handler: Handler) => void, connections: Set<() => void>, getStore: (stores: Parameters<typeof workflowStore>[0]) => WorkflowStore) {
+export function workflowRoutes(register: (method: string, path: string, handler: Handler) => void, connections: Set<() => void>, getStore: (stores: Parameters<typeof workflowStore>[0]) => WorkflowStore, resolveRuntime?: EvalRuntimeResolver) {
   // what：写接口的操作说明。改流水线（源码、布局、回滚、转换、新建）需要 maintainer，和命令表的 workflow.edit / workflow.convert 一致
   const add = (method: string, path: string, handler: Handler, what?: string) => {
     const mapped: Handler = async (ctx) => {
@@ -49,13 +51,37 @@ export function workflowRoutes(register: (method: string, path: string, handler:
     text(input.baseRev, 'baseRev')
     if (input.reason !== undefined) text(input.reason, 'reason')
     if (!Array.isArray(input.edits)) throw new HttpError(400, 'edits 必须是数组')
-    return result(await guarded(stores, () => getStore(stores).edit(safeId(params.id!), { ...input as unknown as WorkflowEditRequest, author: actor(request, stores) })), response)
+    const id = safeId(params.id!)
+    const by = actor(request, stores)
+    const value = await guarded(stores, () => getStore(stores).edit(id, { ...input as unknown as WorkflowEditRequest, author: by }))
+    if (!('error' in value)) {
+      await notifyEvalChange(stores, resolveRuntime, {
+        targetKind: 'workflow',
+        targetId: id,
+        actor: actorLabel(by),
+        reason: typeof input.reason === 'string' ? input.reason : undefined,
+        summary: `编辑流水线 ${id}（${input.edits.length} 项改动）`,
+      }).catch(() => {})
+    }
+    return result(value, response)
   }, '修改流水线')
   add('PUT', '/api/workflows/:id/source', async ({ stores, params, request, response }) => {
     const input = await body(request)
     text(input.baseRev, 'baseRev'); text(input.source, 'source')
     if (input.reason !== undefined) text(input.reason, 'reason')
-    return result(await guarded(stores, () => getStore(stores).replaceSource(safeId(params.id!), { ...input as unknown as WorkflowSourceRequest, author: actor(request, stores) })), response)
+    const id = safeId(params.id!)
+    const by = actor(request, stores)
+    const value = await guarded(stores, () => getStore(stores).replaceSource(id, { ...input as unknown as WorkflowSourceRequest, author: by }))
+    if (!('error' in value)) {
+      await notifyEvalChange(stores, resolveRuntime, {
+        targetKind: 'workflow',
+        targetId: id,
+        actor: actorLabel(by),
+        reason: typeof input.reason === 'string' ? input.reason : undefined,
+        summary: `更新流水线源码 ${id}`,
+      }).catch(() => {})
+    }
+    return result(value, response)
   }, '修改流水线源码')
   add('PUT', '/api/workflows/:id/layout', async ({ stores, params, request }) => {
     const input = await body(request)

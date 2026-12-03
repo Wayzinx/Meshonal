@@ -28,7 +28,7 @@ export async function callReadOnly(deps: EngineDeps, input: { cwd: string; promp
       effort: input.selector.effort, readOnly: true, tools: { writeScope: [], allowBash: false }, sandbox, env,
       resultSchema: input.schema, timeoutMs: 120000, signal: AbortSignal.timeout(120000) }
     if (pairing?.mode === 'bridge') {
-      route = await deps.bridge!.open(provider!, pairing.protocol!, { model, signal: request.signal })
+      route = await deps.bridge!.open(provider!, pairing.protocol!, { model, signal: request.signal, privacy: deps.stores.config.bridge?.privacy })
       request.provider = route.provider
       Object.assign(env, route.env)
     }

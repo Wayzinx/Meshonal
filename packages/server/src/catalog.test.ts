@@ -39,8 +39,8 @@ it('注入 runtime catalog 返回实际能力、插件来源、默认角色，�
   }))
   const { root, configure, get } = await fixture({ getCatalog })
   await configure({ plugins: ['./plugin.ts'], models: { fast: { provider: 'demo', id: 'first' } }, providers: { demo: { protocol: 'openai-chat', apiKeyEnv: 'TAKT_CATALOG_TEST_KEY' } } })
-  expect(await get<HarnessInfo[]>('/api/harnesses')).toEqual(runtimeHarnesses.map(row => expect.objectContaining({ ...row,
-    ...(row.id === 'native' ? { displayName: '直连 API（内置）' } : {}) })))
+  // native 已退役，但这里还有角色（judge）指着它，所以照列，免得配置看不见
+  expect(await get<HarnessInfo[]>('/api/harnesses')).toEqual(runtimeHarnesses.map(row => expect.objectContaining(row)))
   const models = await get<ModelInfo[]>('/api/models')
   expect(models).toEqual([{ alias: 'fast', provider: 'demo', protocol: 'openai-chat', id: 'first', keyPresent: true }])
   expect(JSON.stringify(models)).not.toContain('synthetic-catalog-secret')
@@ -48,6 +48,16 @@ it('注入 runtime catalog 返回实际能力、插件来源、默认角色，�
   expect(getCatalog.mock.calls[0]![0]).toMatchObject({ projectDir: root, config: { plugins: ['./plugin.ts'] } })
   await configure({ models: { fast: { provider: 'demo', id: 'second' } } })
   expect(await get<ModelInfo[]>('/api/models')).toEqual([{ alias: 'fast', provider: 'demo', protocol: 'openai-chat', id: 'second', keyPresent: true }])
+})
+
+it('退役的 native 没有角色在用时不进目录', async () => {
+  const runtimeHarnesses: HarnessInfo[] = [
+    { id: 'native', displayName: 'Native', source: 'native', available: false, capabilities: {}, roles: [] },
+    { id: 'codex', displayName: 'Codex', source: 'builtin', available: true, capabilities: {}, roles: [] },
+  ]
+  const { configure, get } = await fixture({ getCatalog: async () => ({ harnesses: runtimeHarnesses, models: [] }) })
+  await configure({})
+  expect((await get<HarnessInfo[]>('/api/harnesses')).map(row => row.id)).toEqual(['codex'])
 })
 
 it('未注入目录回调时两个端点都返回 501 ApiError，不从配置推导目录', async () => {

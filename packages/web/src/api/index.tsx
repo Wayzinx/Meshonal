@@ -4,11 +4,11 @@ import { connectApi, createHttpSource } from './client'
 import { demoMode, readOnlyDemo } from './demo'
 import type { DataSource } from './source'
 
-export type { CrudSource, DataSource, EvalOutputSnapshot, EvalSuiteOverview, KnowledgeSource, RepoPatch, ScorecardBy, StewardSource, StewardThreadDetail, WorkflowRevisionDetail } from './source'
+export type { CrudSource, DataSource, EvalAnnotationsResponse, EvalOutputSnapshot, EvalSuiteCasesResponse, EvalSuiteJob, EvalSuiteOverview, KnowledgeSource, RepoPatch, ScorecardBy, StartEvalSuiteJobRequest, StewardSource, StewardThreadDetail, WorkflowRevisionDetail } from './source'
 export { RevisionConflictError, RewindConflictError, RoleConflictError, RuntimeConflictError, WorkflowConflictError } from './source'
 export { DEMO_READONLY_MESSAGE, demoMode, type DemoMode } from './demo'
 export type { FeishuBinding, FeishuBindingStatus, FeishuBindingUpdate, FeishuMemberMapping } from './feishu.js'
-export type { DeviceLink, DeviceLinkRequest, SpaceDevice, SpaceDevices } from './devices.js'
+export type { DeviceLink, DeviceLinkRequest, DeviceSshRequest, ReconnectDeviceResponse, SpaceDevice, SpaceDevices, SshDeviceConfig } from './devices.js'
 
 const SourceContext = createContext<DataSource | null>(null)
 

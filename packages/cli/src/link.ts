@@ -1,15 +1,22 @@
-import { UsageError, type ParsedCli } from './args.js'
+import { parsePositiveInt, UsageError, type ParsedCli } from './args.js'
 import { readLinkCode } from './link-code.js'
 import { linkStore } from './link-store.js'
 import { postTeamJson, record, RemoteError, teamEndpoint, validToken } from './team-transport.js'
 import { workerDirectories } from './worker-harness.js'
 import { reportWorker, runTeamWorker, withWorkerSignals } from './worker.js'
 
+const SUPPORTED_LINK_HARNESSES = new Set(['auto', 'codex', 'claude-code', 'pi', 'opencode', 'gemini-cli', 'antigravity'])
+
 export function runLinkCommand({ options, positionals }: ParsedCli): Promise<number> {
-  const { hub, space, node, project, relink } = options
+  const { hub, space, node, project, relink, harness: rawHarness, tag, agent, concurrency, worktree } = options
   if (positionals.length || !hub || !space || node?.length !== 1 || !node[0] || !project) {
-    throw new UsageError('用法：meshonal link --hub URL --space ID --node ID --project DIR [--relink]（配对码从 stdin 读入）')
+    throw new UsageError('用法：meshonal link --hub URL --space ID --node ID --project DIR [--harness auto|codex|claude-code|pi|antigravity] [--tag T] [--agent id=cmd] [--concurrency N] [--worktree] [--relink]（配对码从 stdin 读入）')
   }
+  const harness = rawHarness ?? 'codex'
+  if (!SUPPORTED_LINK_HARNESSES.has(harness)) {
+    throw new UsageError(`--harness 不受支持：${harness}（支持：${[...SUPPORTED_LINK_HARNESSES].join(' / ')}）`)
+  }
+  const parsedConcurrency = concurrency !== undefined ? parsePositiveInt(concurrency, '--concurrency') : undefined
   const destination = { hub, space, node: node[0] }
   const endpoint = teamEndpoint(destination)
   return withWorkerSignals(async (stop) => {
@@ -22,14 +29,23 @@ export function runLinkCommand({ options, positionals }: ParsedCli): Promise<num
     let token = await store.load()
     if (token === undefined || relink) {
       const code = await readLinkCode(stop)
-      const reply = await postTeamJson(endpoint, 'link', { code, harness: 'codex' }, { signal })
+      const reply = await postTeamJson(endpoint, 'link', { code, harness }, { signal })
       if (!record(reply) || typeof reply.token !== 'string' || !validToken(reply.token)) throw new Error('Team Hub 返回的链接凭据无效')
       token = reply.token
       await store.save(token)
     }
     if (signal.aborted) return
     try {
-      await runTeamWorker({ ...destination, harness: 'codex', project: cwd, token }, signal, reportWorker)
+      await runTeamWorker({
+        ...destination,
+        harness,
+        project: cwd,
+        token,
+        tags: tag,
+        agents: agent,
+        concurrency: parsedConcurrency,
+        worktree,
+      }, signal, reportWorker)
     } catch (error) {
       if (error instanceof RemoteError && (error.status === 401 || error.status === 403)) {
         throw new Error(`${error.message}；请用新的配对码与 --relink 替换凭据`)

@@ -13,6 +13,4 @@ it('品牌、订阅来源、安装提示、hidden/testOnly 与 ACP 预设一致'
   expect(harnessCatalogInfo(info('subscription'), config)).toMatchObject({ icon: 'claude', ownLabel: '使用个人 Claude 订阅', install: expect.stringContaining('claude-agent-acp') })
   expect(harnessCatalogInfo(info('mock'), config).testOnly).toBe(true)
   expect(harnessCatalogInfo(info('command'), config).icon).toBeUndefined()
-  expect(harnessCatalogInfo(info('native'), config)).toMatchObject({ icon: 'takt', displayName: '直连 API（内置）' })
-  expect(harnessCatalogInfo(info('native'), config).ownLabel).toBeUndefined()
 })

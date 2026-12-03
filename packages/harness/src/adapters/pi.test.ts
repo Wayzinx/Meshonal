@@ -171,7 +171,7 @@ describe('Pi JSONL 协议', () => {
 
 describe('Pi CLI 接入', () => {
   it('注册能力与可用性探测，模型/provider/续聊/思考参数准确，prompt 经 stdin 原样传入', () => inTemp(async dir => {
-    const bin = join(dir, 'pi-fixture')
+    const bin = join(dir, 'pi-fixture.mjs')
     await writeFile(bin, `#!${process.execPath}
 import { writeFileSync } from 'node:fs';
 if (process.argv.includes('--version')) { console.log('1.0.0'); process.exit(0); }

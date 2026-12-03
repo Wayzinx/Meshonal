@@ -82,6 +82,14 @@ function FileEditor({ skill, path, onDirty, onSaved, onDelete }: { skill: string
     try {
       await ds.saveSkillFile(skill, path, { content: text, reason: reason.trim() })
       toast(`已保存 skills/${skill}/${path}`, { body: `原因：${reason.trim()}。新运行开始时整个技能文件夹同步给 Agent。` })
+      void ds.evalChangeEvents().then((events) => {
+        const latest = events[0]
+        if (latest && latest.targetKind === 'skill' && latest.targetId === skill && Date.now() - Date.parse(latest.at) < 15_000 && latest.matchedSuites.length) {
+          toast(`关联 ${latest.matchedSuites.length} 个回归套件`, {
+            body: `${latest.matchedSuites.map((s) => s.suiteTitle).join('、')}，请前往「评测 → 基准套件」查看或一键回归`,
+          })
+        }
+      }).catch(() => {})
       q.reload()
       onSaved()
     } catch (e) {

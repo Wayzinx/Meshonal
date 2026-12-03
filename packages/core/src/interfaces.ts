@@ -26,6 +26,7 @@ import type {
   EventPayloads,
   EventType,
   HarnessAdapter,
+  HarnessSelector,
   AgentProfile,
   KnowledgeBase,
   KnowledgeBinding,
@@ -162,6 +163,9 @@ export interface AttentionItem {
   assumedFor?: string
   /** 读模型补齐的上游 Agent 接力轨迹、卡点诊断与分组后的产物摘要（仅展示用，不落盘）。 */
   traceContext?: import('./api.js').AttentionTraceContext
+  /** 决策卡生命周期扩展（docs/design/41 §3.4）。 */
+  lifecycle?: 'pending' | 'answered' | 'superseded' | 'expired' | 'resolved_externally'
+  supersededBy?: string
 }
 
 export interface AttentionStore {
@@ -307,6 +311,8 @@ export interface EngineDeps {
   lessons?: LessonRecall
   /** 协议桥（docs/design/31 §3）；不传时协议对不上的 harness × provider 组合照旧报错。 */
   bridge?: ProviderBridge
+  /** 远端设备池适配器解析（docs/design/35 §3）：当 HarnessSelector.target 指向远端设备池时按需创建标准 HarnessAdapter。 */
+  resolveRemoteHarness?: (selector: HarnessSelector) => HarnessAdapter | undefined
 }
 
 export interface StartRunInput {
@@ -364,6 +370,24 @@ export interface SecretResolver {
   set(name: string, value: string): Promise<void>
   /** 只返回名字，不返回明文。 */
   list(): Promise<string[]>
+}
+
+/** 成员个人凭据统一抽象（docs/design/41 §3.1）：pat 首发，预留 oauth 授权与刷新扩展位。 */
+export interface ResolvedCredential {
+  kind: 'pat' | 'oauth'
+  token: string
+  accountLabel?: string
+  scopes?: string[]
+  expiresAt?: string
+}
+
+export interface CredentialProvider {
+  readonly kind: 'pat' | 'oauth'
+  resolve(ctx: { spaceId: string; memberId: string; connectionId: string }): Promise<ResolvedCredential | undefined>
+  probe(ctx: { spaceId: string; memberId: string; connectionId: string }): Promise<{ ok: boolean; accountLabel?: string; reason?: string }>
+  revoke(ctx: { spaceId: string; memberId: string; connectionId: string }): Promise<void>
+  beginAuthorize?(ctx: { spaceId: string; memberId: string; connectionId: string; redirectUri: string }): Promise<{ authorizeUrl: string; state: string }>
+  completeAuthorize?(ctx: { state: string; code: string }): Promise<{ accountLabel?: string }>
 }
 
 export interface KnowledgeKindContext {

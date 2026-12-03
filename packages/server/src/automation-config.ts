@@ -55,9 +55,14 @@ export function readAutomation(value: unknown, id: string): AutomationConfig {
     keys(action, ['kind', 'sinceHours'], 'action')
     if (action.sinceHours !== undefined && (typeof action.sinceHours !== 'number' || !Number.isFinite(action.sinceHours) || action.sinceHours <= 0)) invalid('action.sinceHours', '必须是正数')
   } else if (action.kind === 'notify') { keys(action, ['kind', 'text'], 'action'); string(action.text, 'action.text') }
-  else invalid('action.kind', '动作不存在')
+  else if (action.kind === 'dream') {
+    keys(action, ['kind', 'target', 'hygiene', 'maxBudgetBytes'], 'action')
+    if (action.target !== undefined && !['space', 'personal'].includes(String(action.target))) invalid('action.target', '只支持 space 或 personal')
+    if (action.hygiene !== undefined && typeof action.hygiene !== 'boolean') invalid('action.hygiene', '必须是 boolean')
+    if (action.maxBudgetBytes !== undefined && (typeof action.maxBudgetBytes !== 'number' || !Number.isFinite(action.maxBudgetBytes) || action.maxBudgetBytes < 1024)) invalid('action.maxBudgetBytes', '必须是不小于 1024 的数字')
+  } else invalid('action.kind', '动作不存在')
   if (a.notify !== undefined) { const notify = object(a.notify, 'notify'); keys(notify, ['channels'], 'notify'); strings(notify.channels, 'notify.channels') }
-  if (action.kind !== 'start_workflow' && !(a.notify as { channels?: string[] } | undefined)?.channels?.length) invalid('notify.channels', '至少选择一个渠道')
+  if (!['start_workflow', 'dream'].includes(String(action.kind)) && !(a.notify as { channels?: string[] } | undefined)?.channels?.length) invalid('notify.channels', '至少选择一个渠道')
   return a as unknown as AutomationConfig
 }
 export async function workflowIds(stores: ProjectStores): Promise<string[]> {

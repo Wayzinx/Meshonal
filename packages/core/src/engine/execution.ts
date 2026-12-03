@@ -1,9 +1,12 @@
-import { access, writeFile } from 'node:fs/promises'
+import { access, mkdir, writeFile } from 'node:fs/promises'
 import { dirname, join, relative } from 'node:path'
 import type { AgentNodeDef, EventPayloads, NodeContext, NodeState, SandboxProvider, SandboxMount, TaktConfig, SnapshotManifest, Actor } from '../types.js'
 import { BlockedError, type HarnessHost } from './harness.js'
 import { systemWrite, WriteGuard } from './guard.js'
 import { sha256 } from '../util/hash.js'
+import { assertNoSymlinks, readJsonFile, writeFileAtomic } from '../store/fs-utils.js'
+import { runDir } from '../store/paths.js'
+import { gateEditKey, scanGateEdits, summarizeGateEdits, type GateEditFinding } from './gate-edit.js'
 
 // 执行面由独立包提供；延迟加载避免 core 初始化时反向加载依赖 core 的适配器。
 interface ExecutionAdapters {
@@ -65,8 +68,9 @@ async function stackOn(host: HarnessHost, node: AgentNodeDef, ctx: NodeContext):
   return base ? { base, ...(merge.length ? { merge } : {}) } : {}
 }
 
-export async function saveWorktreeDiff(host: HarnessHost, nodeId: string, ns: NodeState, base?: string, actor?: Actor): Promise<void> {
-  if (!ns.worktree) return
+/** 存下节点 worktree 的累计改动，返回存下的 patch；没有 worktree 时返回 undefined。 */
+export async function saveWorktreeDiff(host: HarnessHost, nodeId: string, ns: NodeState, base?: string, actor?: Actor): Promise<string | undefined> {
+  if (!ns.worktree) return undefined
   const { stores, repos } = host.deps
   const diff = await repos!.diff(ns.worktree.path, base ?? ns.worktree.base)
   const patch = diff.patch.split(/(?=^diff --git )/m).filter((chunk) => !/^diff --git "?a\/\.(agents|claude)\/skills\//.test(chunk)).join('')
@@ -81,6 +85,25 @@ export async function saveWorktreeDiff(host: HarnessHost, nodeId: string, ns: No
     ns.outputs = actual.outputs
     await host.emit('artifact.written', { ref, kind: 'code-change', sha256: sha256(patch) }, nodeId, actor)
   })
+  return patch
+}
+
+/**
+ * 观察期的作弊式改动扫描（36 §3.4-1）：明细写进运行目录，时间线只记一条 warn 日志，不拦截、不算守卫违规。
+ * diff 是累计的，同一节点多次调用只报新出现的发现。
+ */
+export async function recordGateEdits(host: HarnessHost, nodeId: string, patch: string, actor?: Actor): Promise<void> {
+  const { taktDir } = host.deps.stores
+  const file = join(runDir(taktDir, host.state.runId), 'gate-edit', `${nodeId}.json`)
+  await assertNoSymlinks(taktDir, file)
+  const findings = scanGateEdits(patch)
+  const previous = new Set((await readJsonFile<{ findings: GateEditFinding[] }>(file))?.findings.map(gateEditKey))
+  const current = new Set(findings.map(gateEditKey))
+  if (current.size === previous.size && [...current].every((key) => previous.has(key))) return
+  await mkdir(dirname(file), { recursive: true })
+  await writeFileAtomic(file, JSON.stringify({ nodeId, mode: 'observe', at: host.timestamp(), findings }, null, 2))
+  const fresh = findings.filter((finding) => !previous.has(gateEditKey(finding)))
+  if (fresh.length) await host.emit('log', { level: 'warn', message: `改动扫描（观察，不拦截）：${summarizeGateEdits(fresh)}` }, nodeId, actor)
 }
 
 export async function sandboxCall(host: HarnessHost, cwd: string, harness: string, ctx: NodeContext, env: Record<string, string>, timeoutMs?: number, directories: string[] = [], snapshot?: SnapshotManifest) {

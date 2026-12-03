@@ -1,12 +1,17 @@
 import type {
+  AnnotationBatchSubmitRequest,
+  AnnotationBatchSubmitResponse,
   ArtifactComment,
   ArtifactContent,
+  ArtifactDiffResponse,
   ArtifactEditRequest,
   ArtifactEditResponse,
   ArtifactFinalRequest,
   ArtifactFinalResponse,
   ArtifactRecord,
   AttentionItem,
+  ReviewIssue,
+  TextAnchor,
   ChatPostRequest,
   CommandInfo,
   CommandRunRequest,
@@ -49,18 +54,26 @@ import type {
   DefectConfirmRequest,
   DefectDetail,
   DefectReportRequest,
+  EvalAnnotationItem,
+  EvalCalibrationSnapshot,
   EvalCase,
+  EvalChangeEvent,
   EvalCollectRequest,
   EvalRun,
   EvalRunRequest,
+  EvalSuiteBinding,
   EvalSuiteCase,
   EvalSuiteComparison,
   EvalSuiteKind,
+  EvalSuiteManifest,
   EvalSuiteRun,
   JudgeCalibrationReport,
   JudgeCalibrationSample,
   NodeScorecard,
+  SkillTriggerCase,
+  SkillTriggerReport,
   Viewer,
+  WorkflowBenchMetrics,
 } from '@meshonal/core'
 import type { CrudSource, KnowledgeSource, StewardSource } from './source-m4'
 import type { M5Source } from './source-m5'
@@ -110,13 +123,65 @@ export interface EvalOutputSnapshot {
   files: Array<{ path: string; content: string }>
 }
 
+/** 后台基准套件执行任务状态（docs/design/34 P3）。 */
+export interface EvalSuiteJob {
+  id: string
+  suiteId: string
+  suiteTitle: string
+  kind: EvalSuiteKind
+  status: 'running' | 'succeeded' | 'failed'
+  startedAt: string
+  endedAt?: string
+  progress: { completed: number; total: number; message?: string }
+  runId?: string
+  baselineRunId?: string
+  comparison?: EvalSuiteComparison
+  triggerReport?: SkillTriggerReport
+  workflowMetrics?: WorkflowBenchMetrics
+  gate?: { passed: boolean; warnings: string[] }
+  error?: string
+  triggeredBy?: string
+  changeEventId?: string
+}
+
+export interface EvalSuiteCasesResponse {
+  suiteId: string
+  manifest?: EvalSuiteManifest
+  cases: EvalSuiteCase[]
+  triggerCases: SkillTriggerCase[]
+}
+
+export interface EvalAnnotationsResponse {
+  items: EvalAnnotationItem[]
+  latestCalibration?: EvalCalibrationSnapshot
+}
+
+export interface StartEvalSuiteJobRequest {
+  targetLabel?: string
+  repeats?: number
+  concurrency?: number
+  mode?: 'with_vs_without' | 'version_compare'
+  skillName?: string
+  workflowId?: string
+  role?: string
+  targetId?: string
+  offline?: boolean
+  baselineRunId?: string
+  autoEnqueueAnnotations?: boolean
+}
+
 /** GET /api/eval/suites 单条套件摘要（docs/design/34）。 */
 export interface EvalSuiteOverview {
   suiteId: string
   suiteTitle: string
   kind: EvalSuiteKind
+  description?: string
   caseCount: number
+  triggerCaseCount?: number
   runCount: number
+  manifest?: EvalSuiteManifest
+  bindings?: EvalSuiteBinding[]
+  activeJob?: EvalSuiteJob
   latestRun?: EvalSuiteRun
   runs: EvalSuiteRun[]
 }
@@ -135,8 +200,13 @@ export interface DataSource extends CrudSource, StewardSource, KnowledgeSource, 
   artifact(id: string, path: string, version?: number): Promise<ArtifactContent>
   editArtifact(id: string, path: string, body: ArtifactEditRequest): Promise<ArtifactEditResponse>
   setArtifactFinal(id: string, path: string, body: ArtifactFinalRequest): Promise<ArtifactFinalResponse>
+  artifactDiff(id: string, path: string, fromVersion?: number, toVersion?: number): Promise<ArtifactDiffResponse>
   comments(id: string, path?: string): Promise<ArtifactComment[]>
-  addComment(id: string, body: { path: string; version: number; body: string }): Promise<ArtifactComment>
+  addComment(
+    id: string,
+    body: { path: string; version: number; body: string; kind?: ArtifactComment['kind']; anchor?: TextAnchor; replacement?: string; severity?: ReviewIssue['severity']; batchId?: string },
+  ): Promise<ArtifactComment>
+  submitAnnotationBatch(id: string, body: Omit<AnnotationBatchSubmitRequest, 'requirementId'>): Promise<AnnotationBatchSubmitResponse>
   trace(id: string): Promise<TraceGraph>
   metrics(id: string): Promise<RequirementMetrics>
   runs(requirementId?: string): Promise<RunSummary[]>
@@ -160,6 +230,12 @@ export interface DataSource extends CrudSource, StewardSource, KnowledgeSource, 
   postTeamMessage(body: import('./team').TeamPost, signal?: AbortSignal): Promise<import('./team').TeamSnapshot>
   devices(signal?: AbortSignal): Promise<import('./devices.js').SpaceDevices>
   createDeviceLink(body: import('./devices.js').DeviceLinkRequest, signal?: AbortSignal): Promise<import('./devices.js').DeviceLink>
+  createSshDevice(body: import('./devices.js').DeviceSshRequest, signal?: AbortSignal): Promise<import('./devices.js').SpaceDevice>
+  reconnectDevice(nodeId: string, signal?: AbortSignal): Promise<import('./devices.js').ReconnectDeviceResponse>
+  updateDevice?(nodeId: string, signal?: AbortSignal): Promise<import('./devices.js').UpdateDeviceResponse>
+  updateAllDevices?(signal?: AbortSignal): Promise<import('./devices.js').UpdateAllDevicesResponse>
+  runtimeQuota?(sync?: boolean, signal?: AbortSignal): Promise<import('@meshonal/core').QuotaSnapshot>
+  refreshRuntimeQuota?(signal?: AbortSignal): Promise<import('@meshonal/core').QuotaSnapshot>
   revokeDevice(nodeId: string, signal?: AbortSignal): Promise<void>
   /** 空间写操作都要原因（服务端校验非空，写进审计）：成员走 body `{ members, reason }`，仓库放在 body.reason。 */
   setMembers(members: SpaceMember[], reason: string): Promise<SpaceDetail>
@@ -218,11 +294,26 @@ export interface DataSource extends CrudSource, StewardSource, KnowledgeSource, 
   attributeDefect(requirementId: string, defectId: string): Promise<DefectDetail>
   confirmDefect(requirementId: string, defectId: string, body: DefectConfirmRequest): Promise<DefectDetail>
 
-  // ---- 统一基准套件、Trace 回流与评委校准（docs/design/34）
+  // ---- 统一基准套件、Trace 回流、人工标注队列与变更回归联动（docs/design/34 P0–P3）
   evalSuites(): Promise<EvalSuiteOverview[]>
+  createEvalSuite(body: { id: string; title: string; kind: EvalSuiteKind; description?: string; config?: EvalSuiteManifest['config']; bindings?: EvalSuiteBinding[]; cases?: EvalSuiteCase[] }): Promise<EvalSuiteManifest>
+  evalSuiteCases(suiteId: string): Promise<EvalSuiteCasesResponse>
+  saveEvalSuiteCases(suiteId: string, cases: EvalSuiteCase[]): Promise<{ suiteId: string; count: number; cases: EvalSuiteCase[] }>
+  updateEvalSuiteBindings(suiteId: string, bindings: EvalSuiteBinding[]): Promise<EvalSuiteManifest>
+  evalSuiteRun(suiteId: string, runId: string): Promise<EvalSuiteRun>
+  startEvalSuiteJob(suiteId: string, body?: StartEvalSuiteJobRequest): Promise<EvalSuiteJob>
+  evalSuiteJobs(suiteId?: string): Promise<EvalSuiteJob[]>
+  evalSuiteJob(jobId: string): Promise<EvalSuiteJob>
   compareEvalSuites(body: { suiteId: string; baselineRunId: string; candidateRunId: string }): Promise<EvalSuiteComparison>
   exportTraceToSuiteCase(body: { runId: string; suiteId?: string; caseId?: string; title?: string; note?: string }): Promise<{ suiteId: string; evalCase: EvalSuiteCase }>
   calibrateEvalJudge(body: { samples: JudgeCalibrationSample[]; judgeModel?: string }): Promise<JudgeCalibrationReport>
+  evalAnnotations(opts?: { status?: 'all' | 'pending' | 'labeled' | 'skipped'; suiteId?: string }): Promise<EvalAnnotationsResponse>
+  sampleEvalAnnotations(body: { suiteId?: string; runId?: string; limit?: number; split?: 'dev' | 'holdout'; caseId?: string; repeat?: number; manual?: boolean; title?: string; inputSummary?: string; outputSummary?: string; judgeOutcome?: 'pass' | 'fail' | 'insufficient' }): Promise<{ added: EvalAnnotationItem[]; total: number }>
+  labelEvalAnnotation(id: string, body: { humanOutcome?: 'pass' | 'fail'; split?: 'dev' | 'holdout'; humanNote?: string; status?: 'labeled' | 'skipped' | 'pending' }): Promise<EvalAnnotationItem>
+  deleteEvalAnnotation(id: string): Promise<{ removed: boolean }>
+  calibrateEvalAnnotations(body?: { suiteId?: string; judgeModel?: string }): Promise<{ report: JudgeCalibrationReport; sampleCount: number; calibratedAt: string }>
+  evalChangeEvents(): Promise<EvalChangeEvent[]>
+  triggerEvalChangeEvent(eventId: string, suiteId?: string): Promise<{ eventId: string; jobs: EvalSuiteJob[] }>
 
   // ---- workflow 协同编辑（docs/design/16），作用于当前空间
   workflows(): Promise<WorkflowSummary[]>

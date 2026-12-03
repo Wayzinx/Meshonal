@@ -1,4 +1,4 @@
-import { buildExecutionTrace, loadRunGraph, nodeChanges, nodeDiff, previewRewind, rewind, runTimeline, type InvocationStart } from '@meshonal/core'
+import { buildExecutionTrace, generateGuidedReview, loadRunGraph, nodeChanges, nodeDiff, previewRewind, rewind, runTimeline, type InvocationStart } from '@meshonal/core'
 import { actor, artifactPath, body, relativePath, text } from './http.js'
 import { nodeDetail, run, workflow } from './read-model.js'
 import type { Handler } from './routes.js'
@@ -35,6 +35,10 @@ export function runInsightRoutes(register: (method: string, path: string, handle
   }
   add('GET', `${node}/changes`, checked(({ stores, params }) => nodeChanges(stores, params.runId!, params.nodeId!)))
   add('GET', `${node}/diff`, checked(({ stores, params, url }) => nodeDiff(stores, params.runId!, params.nodeId!, url.searchParams.has('path') ? artifactPath(url.searchParams.get('path')) : undefined)))
+  add('POST', `${node}/guided-review`, checked(async ({ stores, params, request }) => {
+    const input = await body(request).catch(() => ({} as Record<string, unknown>))
+    return generateGuidedReview(stores, params.runId!, params.nodeId!, { force: input.force === true })
+  }))
   add('POST', `${node}/rewind/preview`, checked(({ stores, params }) => previewRewind(stores, params.runId!, params.nodeId!)))
   add('POST', `${node}/rewind`, checked(async ({ stores, params, request }) => {
     const input = await body(request)

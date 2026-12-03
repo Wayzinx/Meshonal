@@ -30,7 +30,9 @@ const HOSTS: Array<[RegExp, string]> = [
 
 export function harnessIconKey(h: { id: string; icon?: string; preset?: string }): string | undefined {
   if (h.icon === 'takt' || h.id === 'native') return 'takt'
-  return [h.icon, h.preset && HARNESS[h.preset], HARNESS[h.id], HARNESS[h.id.replace(/-(acp|cli)$/, '')]].find((k): k is string => Boolean(k && ICONS[k]))
+  // claude-code.max 这类账号变体跟着本体用同一个图标
+  const base = h.id.replace(/\.[^.]+$/, '')
+  return [h.icon, h.preset && HARNESS[h.preset], HARNESS[h.id], HARNESS[base], HARNESS[base.replace(/-(acp|cli)$/, '')]].find((k): k is string => Boolean(k && ICONS[k]))
 }
 
 export function providerIconKey(p: { id: string; preset?: string; baseURL?: string }): string | undefined {

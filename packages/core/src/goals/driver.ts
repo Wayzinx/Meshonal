@@ -3,6 +3,7 @@ import type { ProjectStores } from '../interfaces.js'
 import { isEnoent } from '../store/fs-utils.js'
 import { runLiveness } from '../engine/lease.js'
 import { harnessEnvFailure } from '../engine/harness-failure.js'
+import { formatResetAt, MAX_RESET_WAIT_MS, resetGraceMs } from '../engine/retry-at.js'
 import { hasPendingRequirementProposal } from '../steward/proposal-guard.js'
 import { goalsDir, listCheckpoints } from './store.js'
 import { goalDefinitionHash, readGoalView, resumeGoalDriveIfIncomplete } from './service.js'
@@ -448,6 +449,21 @@ export function createGoalDriver(options: GoalDriverOptions): GoalDriver {
         const count = same ? (previous?.count ?? 0) + 1 : 1
         const selector = lead.selectorIdentity?.()
         const selectorPatch = selector ? { selector } : {}
+        const resetAt = error instanceof LeadTurnError ? error.retryAt : undefined
+        if (resetAt !== undefined && resetAt > at) {
+          // 厂商给了恢复时间：直接熔断到那个时刻，不用连撞 3 次；到点半开探测一次，成功就续跑。
+          const retryAt = Math.min(at + MAX_RESET_WAIT_MS, resetAt + resetGraceMs(resetAt - at))
+          await saveState(id, {
+            phase: 'error',
+            reason: `${envKind}，预计 ${formatResetAt(resetAt)}；到点自动续跑，期间不调用 Lead`,
+            failures, nextWakeAt: iso(retryAt), lease: undefined,
+            circuit: { ...(same && previous ? previous : {}), fingerprint: envKind, kind: envKind, count,
+              lastFailureAt: iso(at), lastCause: cause.slice(0, 300), ...selectorPatch,
+              openedAt: iso(at), retryAt: iso(retryAt), cooldownMs: retryAt - at, probes: previous?.openedAt ? (previous.probes ?? 0) + 1 : 0 },
+          }, { controlVersion, enabled: true })
+          options.onError?.(id, error)
+          return
+        }
         if (previous?.openedAt && previous.retryAt) {
           // 半开探测仍失败：冷却翻倍，继续熔断；不重复调用，也不刷群消息。
           const cooldownMs = Math.min((previous.cooldownMs ?? circuitBaseMs) * 2, circuitMaxMs)

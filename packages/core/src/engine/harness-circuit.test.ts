@@ -6,7 +6,7 @@ import { agent, defineWorkflow, review, script } from '../dsl.js'
 import { initProject } from '../store/project.js'
 import type { AgentProfile, HarnessAdapter, HarnessResult } from '../types.js'
 import { WriteGuard } from './guard.js'
-import { listHarnessHealth, resetHarnessCircuit } from './harness-circuit.js'
+import { checkHarnessCircuit, listHarnessHealth, recordHarnessFailure, recordHarnessSuccess, resetHarnessCircuit } from './harness-circuit.js'
 import { harnessEnvFailure } from './harness-failure.js'
 import { createEngine } from './index.js'
 
@@ -103,4 +103,29 @@ it('review 节点声明 Markdown 评审报告时同步落盘，不再因缺少�
   const md = (await stores.workspaces.readArtifact({ workspace: requirementId, path: 'reports/report-review.md' }))?.toString()
   expect(md).toContain('状态：通过')
   expect(md).toContain('一致')
+})
+
+it('厂商给了恢复时间：首错即熔断到恢复时间加宽限，不受 60 分钟上限；成功后清掉', async () => {
+  const taktDir = await mkdtemp(join(tmpdir(), 'takt-circuit-reset-'))
+  roots.push(taktDir)
+  const target = { harness: 'codex' }
+  const now = Date.parse('2026-12-02T06:00:00Z')
+  const at = now + 3 * 3_600_000
+  const entry = await recordHarnessFailure(taktDir, target, '额度用完或被限流', 'try again in 3 hours', now, { at, source: 'message' })
+  expect(entry).toMatchObject({ state: 'open', consecutiveFailures: 1, resetAt: new Date(at).toISOString(), resetSource: 'message', openUntil: new Date(at + 60_000).toISOString() })
+  expect(await checkHarnessCircuit(taktDir, target, now + 3_600_000)).toMatchObject({ open: true, resetAt: at + 60_000 })
+  expect(await checkHarnessCircuit(taktDir, target, at + 60_001)).toMatchObject({ open: false })
+
+  await recordHarnessSuccess(taktDir, target, 10, at + 120_000)
+  expect((await listHarnessHealth(taktDir))[0]).not.toHaveProperty('resetAt')
+})
+
+it('恢复时间只对会自己恢复的失败生效：认证失败带了时间也按原策略', async () => {
+  const taktDir = await mkdtemp(join(tmpdir(), 'takt-circuit-reset-'))
+  roots.push(taktDir)
+  const now = Date.now()
+  const entry = await recordHarnessFailure(taktDir, { harness: 'claude-code' }, '登录或认证失败', 'expired', now, { at: now + 7_200_000, source: 'message' })
+  expect(entry.resetAt).toBeUndefined()
+  expect(entry.openUntil).toBe(new Date(now + 15 * 60_000).toISOString())
+  expect((await checkHarnessCircuit(taktDir, { harness: 'claude-code' }, now + 1)).resetAt).toBeUndefined()
 })

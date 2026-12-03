@@ -3,6 +3,7 @@ export function sqlTokens(input: string): string[] {
   const tokens: string[] = []
   for (let offset = 0; offset < input.length;) {
     const rest = input.slice(offset)
+    if (/^\/\*(?:!|M!)/i.test(rest)) throw new Error('不支持可执行的 SQL 注释')
     const ignored = /^(?:\s+|--[^\r\n]*|#[^\r\n]*|\/\*[\s\S]*?\*\/)/.exec(rest)
     if (ignored) {
       offset += ignored[0].length
@@ -48,9 +49,12 @@ export function checkTables(tokens: string[], config: Record<string, unknown>): 
       fromDepths.delete(depth)
     if (token !== 'from' && token !== 'join' && !(token === ',' && fromDepths.has(depth))) continue
     fromDepths.add(depth)
-    if (tokens[index + 1] === '(') continue
+    if (tokens[index + 1] === '(') {
+      if (tokens[index + 2]?.toLowerCase() !== 'select') throw new Error('表白名单无法校验此关系表达式，只支持明确表名或 SELECT 子查询')
+      continue
+    }
     const first = tokens[++index]
-    if (!first || !/^[A-Za-z_"`\[]/.test(first)) throw new Error('无法识别表名，请使用明确的表名')
+    if (!first || !/^[A-Za-z_"`\[]/.test(first) || /^(?:only|lateral|table|values)$/i.test(first)) throw new Error('无法识别表名，请使用明确的表名')
     let table = identifier(first)
     let schema: string | undefined
     if (tokens[index + 1] === '.') {

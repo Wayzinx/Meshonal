@@ -1,4 +1,4 @@
-import type { AcpHarnessConfig, HarnessRequest } from '@meshonal/core'
+import { evaluateShellCommand, type AcpHarnessConfig, type HarnessRequest } from '@meshonal/core'
 import { AcpEvents } from './events.js'
 import { AcpFiles } from './files.js'
 import { array, object, string, RpcError, type ObjectValue } from './protocol.js'
@@ -27,6 +27,12 @@ export function clientRequests(config: AcpHarnessConfig, req: HarnessRequest, fi
         if (tool.rawInput && typeof tool.rawInput === 'object') {
           const input = object(tool.rawInput)
           for (const key of ['path', 'file_path', 'source', 'destination']) if (typeof input[key] === 'string') paths.push(input[key])
+          // ACP 终端命令类权限请求先过统一事前破坏性命令守卫（docs/design/39 §3.1）
+          const shellCmd = typeof input.command === 'string' ? input.command : typeof input.cmd === 'string' ? input.cmd : undefined
+          if (shellCmd) {
+            const verdict = evaluateShellCommand(shellCmd, { cwd: req.cwd, context: 'headless' })
+            if (!verdict.allowed) allowed = false
+          }
         }
         if (!paths.length) allowed = false
         for (const path of paths) {

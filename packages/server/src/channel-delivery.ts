@@ -1,12 +1,18 @@
 import { createHmac } from 'node:crypto'
-import { resolveSecret, type AutomationConfig, type AutomationDelivery, type AutomationRunRecord, type ChannelConfig } from '@meshonal/core'
+import { resolveSecret, type AutomationConfig, type AutomationDelivery, type AutomationRunRecord, type ChannelConfig, type ProjectStores } from '@meshonal/core'
 import { createRedactor } from '@meshonal/harness'
+import { requireServiceConnection } from './connection-policy.js'
 
 export interface ChannelMessage { automation: Pick<AutomationConfig, 'id' | 'title'>; event?: AutomationRunRecord['event']; text: string; links: string[] }
-export interface DeliveryOptions { now?: () => Date; wait?: (ms: number) => Promise<void> }
+export interface DeliveryOptions { now?: () => Date; wait?: (ms: number) => Promise<void>; stores?: ProjectStores; memberId?: string }
 export async function sendToChannel(channel: ChannelConfig, message: ChannelMessage, fetcher: typeof fetch = fetch, options: DeliveryOptions = {}): Promise<AutomationDelivery> {
   const now = options.now ?? (() => new Date()), result: AutomationDelivery = { channel: channel.id, ok: false, at: now().toISOString() }
   const url = resolveSecret(channel.urlEnv), secret = channel.secretEnv ? resolveSecret(channel.secretEnv) : undefined
+  if (options.stores) {
+    try {
+      await requireServiceConnection(options.stores, { id: channel.id, kind: channel.kind, action: 'send_message', role: 'automation', responsibleUser: options.memberId ?? 'automation', resource: channel.id }, secret ?? url)
+    } catch (error) { return { ...result, error: (error as Error).message } }
+  }
   if (!url || channel.secretEnv && !secret) return { ...result, error: '渠道地址或签名密钥缺失，请配置环境变量或本机密钥库' }
   const redact = createRedactor([url, ...(secret ? [secret] : [])])
   const safeError = (value: string) => redact(value).replace(/https?:\/\/[^\s"'<>]+/g, '[REDACTED]')

@@ -12,11 +12,15 @@ import type { TeamReply } from './team-room-store.js'
 export interface FeishuMessage { type: 'text' | 'interactive'; content: Record<string, unknown> }
 export interface FeishuActionContext {
   bindingRevision: string
-  publicBaseUrl: string
+  publicBaseUrl?: string
   options: M3Callbacks
+  /** 标记为只读反馈群：仅允许只读讨论调研，严禁建需求、启动工作流或处理审批。 */
+  readOnlyFeedback?: boolean
   /** 可选：在取得回执锁后重新确认群、空间、绑定版本和成员映射。失效时抛出 403/409。 */
   assertCurrentBinding?: () => Promise<void>
 }
+
+const FEEDBACK_GUARD_PREFIX = '[群只读反馈 · 仅调研出建议，严禁未经确认直接执行或修改代码]\n'
 
 const text = (content: string): FeishuMessage => ({ type: 'text', content: { text: content } })
 const plain = (content: string) => ({ tag: 'plain_text', content })
@@ -37,7 +41,10 @@ function clip(value: string, max: number): string {
   return chars.length > max ? `${chars.slice(0, max - 1).join('')}…` : value
 }
 
-function links(base: string, id: string) {
+function links(base: string | undefined, id: string) {
+  if (!base) {
+    return { attention: undefined, room: undefined, requirement: () => undefined, run: () => undefined }
+  }
   const root = `${base.replace(/\/+$/, '')}/s/${encodeURIComponent(id)}`
   return { attention: `${root}/attention`, room: `${root}/team`,
     requirement: (req: string) => `${root}/req/${encodeURIComponent(req)}`,
@@ -45,8 +52,11 @@ function links(base: string, id: string) {
 }
 
 function resultMessage(reply: TeamReply, urls: ReturnType<typeof links>) {
-  return text([clip(reply.text, 3000), reply.requirementId && `需求：${urls.requirement(reply.requirementId)}`,
-    reply.runId && `运行：${urls.run(reply.runId)}`].filter(Boolean).join('\n'))
+  const reqUrl = reply.requirementId ? urls.requirement(reply.requirementId) : undefined
+  const runUrl = reply.runId ? urls.run(reply.runId) : undefined
+  return text([clip(reply.text, 3000),
+    reply.requirementId && (reqUrl ? `需求：${reqUrl}` : `需求：${reply.requirementId}`),
+    reply.runId && (runUrl ? `运行：${runUrl}` : `运行：${reply.runId}`)].filter(Boolean).join('\n'))
 }
 
 function draftIntent(message: string): { text: string; includeDiscussion: boolean } | undefined {
@@ -81,14 +91,20 @@ async function activeAttention(stores: ProjectStores, items: AttentionItem[], on
 
 async function attentionElements(stores: ProjectStores, scope: FeishuScope, urls: ReturnType<typeof links>, { item, revision }: ActiveAttention) {
   const description = div(`${item.requirementId} · ${item.nodeId}\n${clip(item.ask, 360)}`)
-  if (item.form !== 'approve') return [description, actions(link('去 Web 回答', urls.attention))]
+  if (item.form !== 'approve') {
+    return urls.attention ? [description, actions(link('去 Web 回答', urls.attention))] : [description, div('请在 Meshonal Web 控制台的「待办」页回答。')]
+  }
   const card = await feishuActionStore(stores.taktDir).approval(scope, item.requestId, revision)
-  return [description, actions(button('批准', card.id, card.decisions.approve, 'primary'),
-    button('拒绝', card.id, card.decisions.reject, 'danger'), link('查看运行', urls.run(item.runId)))]
+  const runUrl = urls.run(item.runId)
+  return [description, actions(
+    button('批准', card.id, card.decisions.approve, 'primary'),
+    button('拒绝', card.id, card.decisions.reject, 'danger'),
+    ...(runUrl ? [link('查看运行', runUrl)] : []),
+  )]
 }
 
 /** 调用方只向当前绑定的群发送；无有效工作流审批时返回 undefined。 */
-export async function feishuAttentionCard(stores: ProjectStores, bindingRevision: string, publicBaseUrl: string,
+export async function feishuAttentionCard(stores: ProjectStores, bindingRevision: string, publicBaseUrl: string | undefined,
   requestId: string, chatId?: string): Promise<FeishuMessage | undefined> {
   if (!bindingRevision) return
   const scope = { spaceId: spaceId(stores), revision: bindingRevision, chatId }
@@ -117,6 +133,7 @@ export async function handleFeishuEvent(stores: ProjectStores, memberId: string,
     const cards = feishuActionStore(stores.taktDir)
     const requestId = `feishu:${sha256(JSON.stringify([scope, event.id]))}`
     if (event.kind === 'action') {
+      if (ctx.readOnlyFeedback) return text('当前群为只读反馈群，不支持直接审批或启动工作流。')
       const { card: cardId, token } = event.value
       const card = cardId && token ? await cards.read(cardId, scope) : undefined
       if (!card) return text('此卡片无效或群绑定已变更，请在当前群重新请求。')
@@ -141,15 +158,21 @@ export async function handleFeishuEvent(stores: ProjectStores, memberId: string,
     const message = event.text.trim().replace(/^@管家(?:[\s：:]+|$)/, '').trim()
     if (!message) return text('请告诉我你想讨论什么，或发送「建需求 …」「待办」。')
     if (message.length > 32_000) return text('消息不能超过 32000 个字符。')
+    if (ctx.readOnlyFeedback) {
+      if (message === '待办' || draftIntent(message)) {
+        return text('当前群为只读反馈群，仅支持问题调研与建议，不支持建需求或审批。')
+      }
+      return resultMessage((await room.submit(by, { mode: 'chat', requestId, text: FEEDBACK_GUARD_PREFIX + message })).reply, urls)
+    }
     if (message === '待办') {
       const live = await currentStores()
       const pending = await activeAttention(live, await live.attention.list())
-      if (!pending.length) return text(`当前没有可处理的工作流待办。\n${urls.attention}`)
+      if (!pending.length) return text(urls.attention ? `当前没有可处理的工作流待办。\n${urls.attention}` : '当前没有可处理的工作流待办。')
       const elements = []
       for (const active of pending.slice(0, 5)) {
         elements.push(...await attentionElements(await currentStores(), scope, urls, active))
       }
-      return interactive(`工作流待办（${pending.length}）`, [...elements, actions(link('在 Web 查看全部', urls.attention))])
+      return interactive(`工作流待办（${pending.length}）`, [...elements, ...(urls.attention ? [actions(link('在 Web 查看全部', urls.attention))] : [])])
     }
     const draft = draftIntent(message)
     if (!draft) return resultMessage((await room.submit(by, { mode: 'chat', requestId, text: message })).reply, urls)
@@ -170,7 +193,7 @@ export async function handleFeishuEvent(stores: ProjectStores, memberId: string,
     return interactive('需求草稿 · 选择工作流以确认启动', [div(clip(card.text, 420)),
       ...(card.discussion ? [div(`带入的团队讨论（节选）：\n${clip(card.discussion, 480)}`)] : []),
       ...card.workflows.map(choice => actions(button(`启动：${clip(choice.title, 50)}`, id, choice.token, 'primary'))),
-      actions(link('打开团队会话', urls.room))])
+      ...(urls.room ? [actions(link('打开团队会话', urls.room))] : [])])
   } catch (error) {
     if (error instanceof HttpError && error.status < 500) return text(error.message)
     throw error
@@ -188,7 +211,7 @@ async function answerCard(card: Extract<FeishuCard, { kind: 'approval' }>, token
     if (items.some(item => item.requestId === card.requestId && item.answeredAt)) throw new HttpError(409, '此待办已处理，不会重复提交。')
     const [active] = await activeAttention(live, items, card.requestId)
     if (active?.item.form !== 'approve' || active.revision !== card.itemRevision) {
-      throw new HttpError(409, `待办状态或审批对象已变化，请在 Web 核对：${urls.attention}`)
+      throw new HttpError(409, urls.attention ? `待办状态或审批对象已变化，请在 Web 核对：${urls.attention}` : '待办状态或审批对象已变化，请在 Web 控制台核对。')
     }
     return active.item
   }
@@ -200,7 +223,7 @@ async function answerCard(card: Extract<FeishuCard, { kind: 'approval' }>, token
       const answered = async () => (await live.attention.list()).find(item => item.requestId === card.requestId && item.answeredAt)
       if (interrupted) {
         const item = await answered()
-        return item ? outcome(item) : { text: `上次审批提交未完成，请在 Web 核对并处理：${urls.attention}` }
+        return item ? outcome(item) : { text: urls.attention ? `上次审批提交未完成，请在 Web 核对并处理：${urls.attention}` : '上次审批提交未完成，请在 Web 控制台核对并处理。' }
       }
       try {
         await validated(live)

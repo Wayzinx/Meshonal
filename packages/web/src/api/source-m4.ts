@@ -1,4 +1,4 @@
-import type { Digest, KnowledgeBaseDetail, KnowledgeBaseSummary, KnowledgeBinding, KnowledgeBuild, KnowledgeCreateRequest, KnowledgeDoc, KnowledgeEvalCase, KnowledgeEvalRun, KnowledgeEvalRunRequest, KnowledgeEvalSet, KnowledgeKindInfo, KnowledgeMigration, KnowledgePublishRequest, KnowledgePublishResponse, KnowledgeQueryRequest, KnowledgeQueryResponse, KnowledgeTestResult, KnowledgeUpdateRequest, KnowledgeUploadRequest, ProductEvent, ProductMetric, Proposal, ProposalDecisionRequest, RequirementCreateRequest, RequirementCreateResponse, RequirementSummary, RequirementUpdateRequest, Risk, RiskStateRequest, RouteDecision, RoutePreviewDraftRequest, ServerInfo, SpaceCreateRequest, SpaceSummary, SpaceUpdateRequest, StewardFeedItem, StewardFindResult, StewardFindType, StewardMessage, StewardPick, StewardPostRequest, StewardPrefs, StewardRuntimeChoice, StewardStreamEvent, StewardThread, StewardThreadPatch, WorkflowConvertResult } from '@meshonal/core'
+import type { AgentTrace, Digest, EvalSuiteCase, KnowledgeBaseDetail, KnowledgeBaseSummary, KnowledgeBinding, KnowledgeBuild, KnowledgeCreateRequest, KnowledgeDoc, KnowledgeEvalCase, KnowledgeEvalRun, KnowledgeEvalRunRequest, KnowledgeEvalSet, KnowledgeKindInfo, KnowledgeMigration, KnowledgePublishRequest, KnowledgePublishResponse, KnowledgeQueryRequest, KnowledgeQueryResponse, KnowledgeTestResult, KnowledgeUpdateRequest, KnowledgeUploadRequest, OtelSpanRecord, ProductEvent, ProductMetric, Proposal, ProposalDecisionRequest, RequirementCreateRequest, RequirementCreateResponse, RequirementSummary, RequirementUpdateRequest, Risk, RiskStateRequest, RouteDecision, RoutePreviewDraftRequest, ServerInfo, SpaceCreateRequest, SpaceSummary, SpaceUpdateRequest, StewardFeedItem, StewardFindResult, StewardFindType, StewardMessage, StewardPick, StewardPostRequest, StewardPrefs, StewardRuntimeChoice, StewardStreamEvent, StewardThread, StewardThreadPatch, WorkflowConvertResult } from '@meshonal/core'
 
 /**
  * M4 新增接口（packages/core/src/api.ts 的三节：需求与空间增删改、管家、知识库）。
@@ -56,6 +56,9 @@ export interface StewardSource {
   /** 会话的 SSE（StewardStreamEvent）；返回取消订阅函数。 */
   subscribeSteward(threadId: string, on: (e: StewardStreamEvent) => void): () => void
   stewardFeedback(messageId: string, body: { rating: 'up' | 'down'; reason?: string }): Promise<StewardMessage>
+  stewardMessageTrace(messageId: string): Promise<AgentTrace>
+  stewardMessageOtelTrace(messageId: string): Promise<{ traceId: string; spans: OtelSpanRecord[] }>
+  exportStewardTraceCase(messageId: string, body?: { suiteId?: string; caseId?: string; title?: string; note?: string; spaceId?: string }): Promise<{ suiteId: string; evalCase: EvalSuiteCase }>
   proposals(status?: Proposal['status']): Promise<Proposal[]>
   /** hash 不一致或基线变了 409（状态 stale）。 */
   approveProposal(id: string, body: ProposalDecisionRequest): Promise<Proposal>

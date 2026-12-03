@@ -3,6 +3,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { assertNodeId, assertRunId, sha256, withLock, type RepoBinding, type RepoManager } from '@meshonal/core'
 import { collect, launch } from './runtime.js'
 import { bootstrapWorktree } from './bootstrap.js'
+import { releaseWorktreePorts, runWorktreeTeardown } from './checkpoints.js'
 
 /** git 退出码不符合预期；stderr 单独带着（可能含仓库地址），由调用方脱敏后给人看。 */
 export class GitCommandError extends Error {
@@ -145,8 +146,10 @@ export function createRepoManager(options: { projectDir: string; taktDir: string
     async removeWorktree(worktreePath) {
       const repo = await owner(worktreePath)
       await withLock(repo.key, async () => {
+        await runWorktreeTeardown(repo.repo, repo.path).catch(() => {})
         await git(repo.source, ['worktree', 'remove', '--force', repo.path])
         await git(repo.source, ['worktree', 'prune'])
+        releaseWorktreePorts(repo.repo.id, repo.path)
       })
     },
   }

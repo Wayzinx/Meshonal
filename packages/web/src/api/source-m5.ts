@@ -6,6 +6,7 @@ import type {
   DefectUpdateRequest,
   EvalCase,
   EvalSampleRequest,
+  GuidedReviewGuide,
   MissDecisionRequest,
   NodeChanges,
   RunDelivery,
@@ -47,6 +48,7 @@ export interface M5Source {
   runDelivery(runId: string): Promise<RunDelivery | null>
   /** 统一 diff；不给 path 为整个节点。 */
   nodeDiff(runId: string, nodeId: string, path?: string): Promise<{ patch: string }>
+  guidedReview(runId: string, nodeId: string, opts?: { force?: boolean }): Promise<GuidedReviewGuide>
   rewindPreview(runId: string, nodeId: string): Promise<RewindPreview>
   /** token 不符时抛 RewindConflictError。 */
   rewind(runId: string, nodeId: string, body: RewindRequest): Promise<RewindResult>

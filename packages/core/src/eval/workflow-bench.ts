@@ -6,7 +6,8 @@ import { createEngine } from '../engine/index.js'
 import { buildExecutionTrace } from '../insights/execution-trace.js'
 import { eventMetrics } from '../insights/event-metrics.js'
 import { initProject } from '../store/project.js'
-import { fileExists } from '../store/fs-utils.js'
+import { assertNoSymlinks, fileExists } from '../store/fs-utils.js'
+import { assertArtifactPath } from '../store/paths.js'
 import { loadRunGraph } from '../store/run-graph.js'
 import { canonicalJson, sha256 } from '../util/hash.js'
 import { fromWorkflowTrace } from './trace.js'
@@ -92,7 +93,8 @@ export async function runWorkflowBenchmark(options: WorkflowBenchOptions): Promi
           await cp(tc.input.fixtureDir, projectDir, { recursive: true })
         }
         for (const [relPath, content] of Object.entries(tc.input.fixtureFiles ?? {})) {
-          const full = join(projectDir, relPath)
+          const full = join(projectDir, assertArtifactPath(relPath))
+          await assertNoSymlinks(projectDir, full)
           await mkdir(dirname(full), { recursive: true })
           await writeFile(full, content, 'utf8')
         }
