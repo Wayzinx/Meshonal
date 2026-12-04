@@ -127,7 +127,7 @@
   background: transparent;
   font: inherit;
   font-size: var(--text-meta);
-  font-weight: 560;
+  font-weight: 500;
   white-space: nowrap;
   cursor: pointer;
   transition:
@@ -205,7 +205,7 @@
   padding: 1px 8px;
   border-radius: var(--radius-pill);
   font-size: var(--text-meta);
-  font-weight: 560;
+  font-weight: 500;
 }
 .pm-tag svg {
   width: 12px;

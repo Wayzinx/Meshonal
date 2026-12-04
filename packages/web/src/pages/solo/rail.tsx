@@ -45,7 +45,11 @@ export default function SoloRail({ collapsed }: { collapsed: boolean }) {
   }
   return (
     <div className="sb-solo">
-      {shared && !collapsed && <SpaceSwitcher fallbackName={project.data?.name} />}
+      {shared && !collapsed && (
+        <div className="sb-space">
+          <SpaceSwitcher fallbackName={project.data?.name} />
+        </div>
+      )}
       <button type="button" className="sb-new" onClick={fresh} title={collapsed ? '新对话' : undefined} aria-label="新对话">
         <MessageSquarePlus aria-hidden />
         <span className="sb-label">新对话</span>

@@ -34,11 +34,13 @@
   border-radius: 6px;
   background: var(--st-waiting);
   box-shadow: 0 0 0 1.5px var(--surface);
+  /* ux-audit: ok 节拍蜂角标图形符号 */
   font: 700 8.5px/1 var(--font-sans);
   color: var(--surface);
 }
 .amark-sign[data-sign='✕'] {
   background: var(--st-failed);
+  /* ux-audit: ok 节拍蜂角标图形符号 */
   font-size: 7px;
 }
 .amark-sign[data-sign='z'] {
@@ -51,6 +53,7 @@
   background: var(--surface-2);
   box-shadow: 0 0 0 1px var(--border-strong);
   color: var(--text-2);
+  /* ux-audit: ok 节拍蜂角标图形符号 */
   font-size: 9px;
   letter-spacing: -0.5px;
 }

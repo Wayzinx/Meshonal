@@ -12,10 +12,10 @@
   gap: 14px;
 }
 .st-cal.is-ok {
-  border-color: color-mix(in srgb, var(--st-succeeded) 40%, var(--border));
+  border-color: color-mix(in oklch, var(--st-succeeded) 40%, var(--border));
 }
 .st-cal.is-warn {
-  border-color: color-mix(in srgb, var(--st-waiting) 45%, var(--border));
+  border-color: color-mix(in oklch, var(--st-waiting) 45%, var(--border));
 }
 .st-sec-head {
   display: flex;
@@ -94,7 +94,7 @@
 }
 .st-axis-txt {
   fill: var(--text-3);
-  font-size: 10px;
+  font-size: var(--text-label);
   font-family: var(--font-mono);
 }
 .st-frontier-line {
@@ -116,7 +116,7 @@
 }
 .st-pt-lbl {
   fill: var(--text-2);
-  font-size: 10px;
+  font-size: var(--text-label);
 }
 .st-compare-pick {
   display: flex;
@@ -147,16 +147,16 @@
   font-size: 12px;
 }
 .st-diff.is-better {
-  border-color: color-mix(in srgb, var(--st-succeeded) 45%, var(--border));
+  border-color: color-mix(in oklch, var(--st-succeeded) 45%, var(--border));
 }
 .st-diff.is-worse {
-  border-color: color-mix(in srgb, var(--st-failed) 45%, var(--border));
+  border-color: color-mix(in oklch, var(--st-failed) 45%, var(--border));
 }
 .st-table tr.is-cand {
-  background: color-mix(in srgb, var(--st-succeeded) 6%, transparent);
+  background: color-mix(in oklch, var(--st-succeeded) 6%, transparent);
 }
 .st-table tr.is-base {
-  background: color-mix(in srgb, var(--text-3) 6%, transparent);
+  background: color-mix(in oklch, var(--text-3) 6%, transparent);
 }
 .st-warn-list {
   margin: 0;
@@ -196,13 +196,13 @@
   gap: 8px;
 }
 .st-job.is-running {
-  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+  border-color: color-mix(in oklch, var(--accent) 45%, var(--border));
 }
 .st-job.is-failed {
-  border-color: color-mix(in srgb, var(--st-failed) 45%, var(--border));
+  border-color: color-mix(in oklch, var(--st-failed) 45%, var(--border));
 }
 .st-job.is-succeeded {
-  border-color: color-mix(in srgb, var(--st-succeeded) 40%, var(--border));
+  border-color: color-mix(in oklch, var(--st-succeeded) 40%, var(--border));
 }
 .st-progress {
   height: 6px;
@@ -230,7 +230,7 @@
   padding: 12px 16px;
   display: grid;
   gap: 10px;
-  border-color: color-mix(in srgb, var(--st-waiting) 38%, var(--border));
+  border-color: color-mix(in oklch, var(--st-waiting) 38%, var(--border));
 }
 .st-chg-list {
   display: grid;
@@ -268,16 +268,16 @@
   background: var(--bg);
 }
 .st-chg-pill.is-passed {
-  border-color: color-mix(in srgb, var(--st-succeeded) 45%, var(--border));
+  border-color: color-mix(in oklch, var(--st-succeeded) 45%, var(--border));
   color: var(--st-succeeded);
 }
 .st-chg-pill.is-regressed,
 .st-chg-pill.is-failed {
-  border-color: color-mix(in srgb, var(--st-failed) 45%, var(--border));
+  border-color: color-mix(in oklch, var(--st-failed) 45%, var(--border));
   color: var(--st-failed);
 }
 .st-chg-pill.is-advised {
-  border-color: color-mix(in srgb, var(--st-waiting) 45%, var(--border));
+  border-color: color-mix(in oklch, var(--st-waiting) 45%, var(--border));
 }
 
 /* Trial Trace 下钻抽屉 */
@@ -296,7 +296,7 @@
   background: var(--bg-2);
 }
 .st-trial.is-fail {
-  border-color: color-mix(in srgb, var(--st-failed) 40%, var(--border));
+  border-color: color-mix(in oklch, var(--st-failed) 40%, var(--border));
 }
 .st-trial-head {
   display: flex;
@@ -366,7 +366,7 @@
 }
 .st-layer-tag,
 .st-span-kind {
-  font-size: 10px;
+  font-size: var(--text-label);
   padding: 1px 6px;
   border-radius: 4px;
   background: var(--bg);
@@ -448,11 +448,11 @@
   font-size: 12px;
 }
 .st-tag-pill.is-pos {
-  border-color: color-mix(in srgb, var(--st-succeeded) 40%, var(--border));
+  border-color: color-mix(in oklch, var(--st-succeeded) 40%, var(--border));
   color: var(--st-succeeded);
 }
 .st-tag-pill.is-neg {
-  border-color: color-mix(in srgb, var(--st-failed) 35%, var(--border));
+  border-color: color-mix(in oklch, var(--st-failed) 35%, var(--border));
   color: var(--st-failed);
 }
 .st-ann-list {
@@ -465,10 +465,10 @@
   gap: 8px;
 }
 .st-ann-card.is-fp {
-  border-color: color-mix(in srgb, var(--st-failed) 55%, var(--border));
+  border-color: color-mix(in oklch, var(--st-failed) 55%, var(--border));
 }
 .st-ann-card.is-mismatch {
-  border-color: color-mix(in srgb, var(--st-waiting) 50%, var(--border));
+  border-color: color-mix(in oklch, var(--st-waiting) 50%, var(--border));
 }
 .st-ann-io {
   display: grid;

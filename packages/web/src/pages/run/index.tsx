@@ -10,6 +10,7 @@ import { useCrumbs } from '../../components/layout'
 import { StageRail } from '../../components/stage-rail'
 import { CountUp, Dialog, ErrorState, Segmented, Skeleton, StatusBadge, SuggestionChips, toast, useStewardSuggestions } from '../../components/ui'
 import { fmtCost, fmtDate, fmtDuration, fmtTokens, totalTokens } from '../../lib/format'
+import { useLastDefined, usePresence } from '../../lib/motion'
 import { Link, setQuery, useLocation } from '../../lib/router'
 import { NODE_STATUS, RUN_STATUS, runStatusMeta } from '../../lib/status'
 import { useIsDark } from '../../lib/theme'
@@ -71,23 +72,8 @@ function ViewSwitch({ value }: { value: RunView }) {
   )
 }
 
-/** 抽屉收起动画的时长，与 run-motion.css 的 drawer-out 保持一致。 */
+/** 抽屉收起过渡时长，与 run-motion.css 的 .drawer[data-state='exit'] 一致。 */
 const DRAWER_EXIT_MS = 160
-
-/** 关抽屉时让它多留一会儿播完收起动画；切换节点则立即换内容。 */
-function useLinger(id: string | undefined, ms: number): { id?: string; closing: boolean } {
-  const [last, setLast] = useState(id)
-  useEffect(() => {
-    if (id) {
-      setLast(id)
-      return
-    }
-    const t = setTimeout(() => setLast(undefined), ms)
-    return () => clearTimeout(t)
-  }, [id, ms])
-  if (id) return { id, closing: false }
-  return { id: last, closing: last !== undefined }
-}
 
 function useNow(active: boolean) {
   const [now, setNow] = useState(Date.now())
@@ -170,7 +156,8 @@ export function RunPage({ runId }: { runId: string }) {
   const running = d?.run.status === 'running' && !d.interrupted
   const now = useNow(running)
   const stages = d?.stages ?? []
-  const drawer = useLinger(selected, DRAWER_EXIT_MS)
+  const drawerPresence = usePresence(Boolean(selected), DRAWER_EXIT_MS)
+  const drawerNodeId = useLastDefined(selected)
 
   if (q.error && !d) return <ErrorState error={q.error} onRetry={q.reload} />
 
@@ -205,8 +192,8 @@ export function RunPage({ runId }: { runId: string }) {
                 <label>耗时</label>
                 <span className="mono num">{fmtDuration((d.run.endedAt ? Date.parse(d.run.endedAt) : now) - Date.parse(d.run.startedAt))}</span>
               </span>
-              <span>
-                <label>已实例化节点</label>
+              <span title={`流程图共 ${d.graph.nodes.length} 个节点（含尚未实例化节点）；进度与需求运行列表一致`}>
+                <label>节点</label>
                 <span className="mono num">
                   {counts.progress ? <><CountUp value={counts.progress.done} />/{counts.progress.total}</> : '—'}
                   {!!counts.progress?.failed && <b style={{ color: 'var(--st-failed)' }}> · {counts.progress.failed} 失败</b>}
@@ -234,7 +221,6 @@ export function RunPage({ runId }: { runId: string }) {
         {d && (d.interrupted || d.run.status === 'failed') && (runs.data || runs.error) && <RecoveryBar detail={d} newer={newer} delivered={runs.data?.status === 'delivered'} historyUnknown={!!runs.error} onDone={q.reload} />}
         <div className="run-stage-row">
           {d ? <StageRail size="sm" stages={stages} empty="这个流程没有划分阶段" onStage={(id) => setQuery({ stage: id === stageFocus ? undefined : id })} activeId={stageFocus} /> : <Skeleton h={26} />}
-          {d && <span className="faint">阶段与画布：流程图共 {d.graph.nodes.length} 个节点（含尚未实例化节点）；进度与需求运行列表一致。</span>}
         </div>
         {d && suggestions.length > 0 && <SuggestionChips className="run-suggest" items={suggestions} context={[{ type: 'run', id: runId, label: runId }]} />}
       </header>
@@ -256,8 +242,8 @@ export function RunPage({ runId }: { runId: string }) {
             <RunCanvas detail={d} selected={selected} stageFocus={stageFocus} />
           </div>
         )}
-        {d && drawer.id && d.run.nodes[drawer.id] && (
-          <NodeDrawer closing={drawer.closing} runId={runId} requirementId={d.run.requirementId} nodeId={drawer.id} graphNode={d.graph.nodes.find((n) => n.id === drawer.id)} expansions={d.run.expansions} liveTick={liveTick} />
+        {d && drawerPresence.mounted && drawerNodeId && d.run.nodes[drawerNodeId] && (
+          <NodeDrawer presence={drawerPresence.state} runId={runId} requirementId={d.run.requirementId} nodeId={drawerNodeId} graphNode={d.graph.nodes.find((n) => n.id === drawerNodeId)} expansions={d.run.expansions} liveTick={liveTick} />
         )}
       </div>
       {d && <EventTicker runId={runId} live={live} liveTick={liveTick} onLocate={(node) => setQuery({ node, dtab: undefined })} />}
@@ -412,7 +398,7 @@ function RunCanvas({ detail, selected, stageFocus }: { detail: RunDetail; select
     const ids = stageId ? (layout.stageNodes.get(stageId) ?? []) : []
     void instance.fitView({
       nodes: [...ids, `__lane__/${stageId}`].map((id) => ({ id })),
-      padding: { top: `${PANEL_CLEARANCE}px`, bottom: '24px', left: '48px', right: drawerOpen ? '620px' : '48px' },
+      padding: { top: `${PANEL_CLEARANCE}px`, bottom: '56px', left: '48px', right: drawerOpen ? '620px' : '48px' },
       maxZoom: 1,
       minZoom: 0.45,
       duration: animate ? 400 : 0,
@@ -520,7 +506,7 @@ function RunCanvas({ detail, selected, stageFocus }: { detail: RunDetail; select
             <Crosshair />
             聚焦
           </button>
-          <button className="btn btn-sm" onClick={() => void rf.current?.fitView({ padding: { top: `${PANEL_CLEARANCE}px`, bottom: '24px', left: '24px', right: drawerOpen ? '600px' : '24px' }, duration: 400 })} title="适应视图">
+          <button className="btn btn-sm" onClick={() => void rf.current?.fitView({ padding: { top: `${PANEL_CLEARANCE}px`, bottom: '56px', left: '24px', right: drawerOpen ? '600px' : '24px' }, duration: 400 })} title="适应视图">
             <Maximize2 />
             全部
           </button>
@@ -535,12 +521,10 @@ function RunFootnote({ detail }: { detail: RunDetail }) {
   const exp = detail.run.expansions[0]
   return (
     <div className="run-footnote">
-      <span>
-        画布展示这次运行用的流程快照；要改流程去流水线编辑器
-      </span>
+      <span title="画布展示这次运行用的流程快照；要改流程去流水线编辑器">流程快照</span>
       {exp && (
         <span>
-          · planner <span className="mono">{exp.plannerId}</span> 展开 {exp.items.length} 个条目
+          · <span className="mono">{exp.plannerId}</span> 展开 {exp.items.length} 项
         </span>
       )}
       <Link to={`/req/${detail.run.requirementId}?tab=activity`} className="run-footnote-link">

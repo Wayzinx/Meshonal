@@ -79,39 +79,50 @@
   text-overflow: ellipsis;
 }
 
-/* 演示数据：说明数据来源，不是告警，所以只用中性描边 */
+/* 演示数据：说明数据来源，不是告警，所以只用中性描边；顶栏未滚动时横幅已在视野内，滚走后再在吸顶栏淡入 */
 .demo-badge {
   display: inline-flex;
   align-items: center;
   height: 24px;
   padding: 0 var(--sp-2);
   border-radius: var(--radius-sm);
-  border: 1px dashed var(--st-waiting);
-  background: var(--st-waiting-soft);
-  color: var(--st-waiting);
+  border: 1px dashed var(--border-strong);
+  background: var(--surface-2);
+  color: var(--text-2);
   font-size: var(--text-meta);
   font-weight: 500;
   white-space: nowrap;
   cursor: help;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--dur-fast) var(--ease);
 }
-/* 演示数据横幅：工作区最上方一整条，和顶栏的"演示数据"标记一起，确保不会被当成真实数据 */
+.topbar.is-scrolled .demo-badge {
+  opacity: 1;
+  pointer-events: auto;
+}
+/* 演示数据横幅：工作区最上方一整条中性信息条（不抢 waiting_human 琥珀告警色），滚出视野后由吸顶栏 .demo-badge 接力 */
 .demo-banner {
   flex: none;
   display: flex;
   align-items: center;
   gap: var(--sp-2);
-  padding: var(--sp-2) var(--sp-8);
-  background: var(--st-waiting-soft);
-  color: var(--text);
+  padding: 5px var(--sp-8);
+  background: var(--surface-2);
+  color: var(--text-2);
   font-size: var(--text-meta);
-  line-height: 1.5;
-  border-bottom: 1px solid var(--border);
+  line-height: 1.45;
+  border-bottom: 1px solid var(--divider);
+}
+.demo-banner strong {
+  color: var(--text);
+  font-weight: 600;
 }
 .demo-banner svg {
   flex: none;
-  width: 14px;
-  height: 14px;
-  color: var(--st-waiting);
+  width: 13px;
+  height: 13px;
+  color: var(--text-3);
 }
 .demo-banner-exit {
   margin-left: auto;

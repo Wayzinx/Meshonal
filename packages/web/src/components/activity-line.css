@@ -31,10 +31,10 @@
   flex: none;
   padding: 0 5px;
   border-radius: var(--radius-pill);
-  font-size: 10.5px;
+  font-size: var(--text-label);
   font-weight: 600;
   color: var(--st-waiting);
-  background: color-mix(in srgb, var(--st-waiting) 13%, transparent);
+  background: color-mix(in oklch, var(--st-waiting) 13%, transparent);
 }
 .act-dots {
   display: inline-flex;

@@ -38,10 +38,11 @@ function RunLink({ runId }: { runId?: string }) {
  * 预算条（D 组）：需求页顶部常驻，统计最近一次流水线运行。填充用 `.meter`（scaleX），ratio ≥ 0.8 变 warning 色，≥ 1 变 danger 色。
  * budget 为空表示还没有运行或运行没有预算；loading 时先占住一行高度，免得运行详情到了再把下面的内容挤下去。
  */
-export function BudgetBar({ budget, runId, loading }: { budget?: BudgetStatus; runId?: string; loading?: boolean }) {
+export function BudgetBar({ budget, runId, loading, embedded }: { budget?: BudgetStatus; runId?: string; loading?: boolean; embedded?: boolean }) {
+  const cls = embedded ? 'budget-bar is-embedded' : 'budget-bar'
   if (!budget)
     return loading ? (
-      <div className="budget-bar is-loading" aria-hidden>
+      <div className={`${cls} is-loading`} aria-hidden>
         <Skeleton w={280} h={12} />
       </div>
     ) : null
@@ -52,7 +53,7 @@ export function BudgetBar({ budget, runId, loading }: { budget?: BudgetStatus; r
   // 运行没有配预算（真实数据常见：budget 为 {}，ratio 为 0）：不画 0% 的进度条，只报已用量
   if (items.length === 0)
     return (
-      <div className="budget-bar is-unset" aria-label="运行预算">
+      <div className={`${cls} is-unset`} aria-label="运行预算">
         <span className="budget-label">
           <Gauge aria-hidden />
           最近运行预算
@@ -80,7 +81,7 @@ export function BudgetBar({ budget, runId, loading }: { budget?: BudgetStatus; r
       </div>
     )
   return (
-    <div className="budget-bar" data-tone={tone} aria-label="运行预算">
+    <div className={cls} data-tone={tone} aria-label="运行预算">
       <span className="budget-label">
         <Gauge aria-hidden />
         最近运行预算

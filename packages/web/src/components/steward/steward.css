@@ -431,6 +431,7 @@ button.stw-thinking:hover {
 
 /* ---------------------------------------------------------------- 输入框 */
 .stw-composer {
+  --composer-r: var(--r-md);
   position: relative;
   display: grid;
   /* 列宽跟着输入框走：默认的 auto 列会被工具栏（不换行的提示、模型名）撑宽，按钮跑到框外 */
@@ -439,14 +440,14 @@ button.stw-thinking:hover {
   gap: var(--sp-1);
   padding: var(--sp-2);
   border: 1px solid var(--border-strong);
-  border-radius: var(--r-md);
+  border-radius: var(--composer-r);
   background: var(--surface);
   box-shadow: var(--elev-1);
   transition: border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
 }
 .stw-composer:focus-within {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-soft);
+  border-color: color-mix(in oklch, var(--accent) 65%, var(--border-strong));
+  box-shadow: 0 0 0 3px var(--accent-soft), var(--elev-2);
 }
 .stw-composer[data-drag] {
   border-style: dashed;
@@ -526,7 +527,7 @@ button.stw-thinking:hover {
   y: 0.75px;
   width: calc(100% - 1.5px);
   height: calc(100% - 1.5px);
-  rx: calc(var(--r-md) - 0.25px);
+  rx: calc(var(--composer-r, var(--r-md)) - 0.25px);
   fill: none;
   stroke: var(--accent);
   stroke-width: 1.5px;
@@ -758,10 +759,10 @@ button.stw-thinking:hover {
 }
 .stw-delegation.st-uncertain,
 .stw-delegation.st-expired {
-  background: color-mix(in srgb, var(--st-waiting) 7%, var(--surface-2));
+  background: color-mix(in oklch, var(--st-waiting) 7%, var(--surface-2));
 }
 .stw-delegation.st-refused {
-  background: color-mix(in srgb, var(--st-failed) 6%, var(--surface-2));
+  background: color-mix(in oklch, var(--st-failed) 6%, var(--surface-2));
 }
 
 /* 管家的 harness × 模型选择器（docs/design/30 §2）：输入框工具栏里一个幽灵按钮，色点 = harness 色 */
@@ -770,7 +771,7 @@ button.stw-thinking:hover {
   min-width: 0;
   gap: 6px;
   color: var(--text-2);
-  font-weight: 450;
+  font-weight: 500;
 }
 .stw-runtime-dot {
   width: 7px;

@@ -524,7 +524,7 @@ function TraceInspector({
                   <button key={`${l.id}:${l.rel}`} type="button" className="trace-link-item" onClick={() => onSelect(l.id)}>
                     <span
                       className="trace-link-rel"
-                      style={{ color, background: `color-mix(in srgb, ${color} 14%, transparent)` }}
+                      style={{ color, background: `color-mix(in oklch, ${color} 14%, transparent)` }}
                     >
                       {REL_LABEL[l.rel]}
                     </span>
@@ -568,7 +568,7 @@ function TraceInspector({
                   <button key={`${l.id}:${l.rel}`} type="button" className="trace-link-item" onClick={() => onSelect(l.id)}>
                     <span
                       className="trace-link-rel"
-                      style={{ color, background: `color-mix(in srgb, ${color} 14%, transparent)` }}
+                      style={{ color, background: `color-mix(in oklch, ${color} 14%, transparent)` }}
                     >
                       {REL_LABEL[l.rel]}
                     </span>

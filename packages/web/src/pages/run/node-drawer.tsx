@@ -57,7 +57,7 @@ function useDrawerWidth(): [number, (e: ReactMouseEvent) => void] {
   return [w, start]
 }
 
-export function NodeDrawer({ runId, requirementId, nodeId, graphNode, expansions, liveTick, closing = false }: { runId: string; requirementId: string; nodeId: string; graphNode?: GraphNode; expansions: Expansion[]; liveTick: number; closing?: boolean }) {
+export function NodeDrawer({ runId, requirementId, nodeId, graphNode, expansions, liveTick, presence = 'open' }: { runId: string; requirementId: string; nodeId: string; graphNode?: GraphNode; expansions: Expansion[]; liveTick: number; presence?: 'enter' | 'open' | 'exit' }) {
   const { query } = useLocation()
   // 画布上的状态 / 尝试次数变了也重拉：运行收尾时最后几条事件可能先于状态落盘到达，只靠 liveTick 会停在旧状态
   const q = useAsync((ds) => ds.node(runId, nodeId), [runId, nodeId, liveTick, graphNode?.status, graphNode?.attempts])
@@ -95,7 +95,7 @@ export function NodeDrawer({ runId, requirementId, nodeId, graphNode, expansions
   const title = graphNode ? nodeLabel(graphNode, expansions).title : d?.title
 
   return (
-    <aside className={`drawer${closing ? ' closing' : ''}`} style={{ width } as CSSProperties} aria-label="节点详情" inert={closing || undefined}>
+    <aside className="drawer" data-state={presence} style={{ width } as CSSProperties} aria-label="节点详情" inert={presence === 'exit' || undefined}>
       <div className="drawer-resize" onMouseDown={startResize} title="拖动调整宽度" />
       <div className="drawer-head">
         {/* 换节点时标题与摘要交叉淡化（150ms），不是硬切 */}

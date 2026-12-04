@@ -24,8 +24,114 @@
 .overview {
   container: ov / inline-size;
 }
-.overview > .tiles {
+.overview > .page-header {
   margin-bottom: var(--sp-4);
+}
+.overview > .tiles {
+  margin-bottom: var(--sp-3);
+}
+/* 累计用量与质量校验双栏仪表条：承接不参与泳道筛选的全局遥测，避免 6 格挤爆截断 */
+.ov-telemetry {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-bottom: var(--sp-4);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  box-shadow: var(--elev-1);
+  overflow: hidden;
+}
+.ov-telemetry.is-sk {
+  display: block;
+  padding: 10px var(--sp-4);
+}
+.ov-tel-cell {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: 42px;
+  padding: 8px 16px;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: start;
+}
+.ov-tel-cell + .ov-tel-cell {
+  border-left: 1px solid var(--divider);
+}
+.ov-tel-click {
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease);
+}
+@media (hover: hover) and (pointer: fine) {
+  .ov-tel-click:hover {
+    background: var(--surface-hover);
+  }
+}
+.ov-tel-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  font-size: var(--text-meta);
+  color: var(--text-3);
+  white-space: nowrap;
+}
+.ov-tel-label svg {
+  width: 14px;
+  height: 14px;
+}
+.ov-tel-cell.toned .ov-tel-label svg,
+.ov-tel-cell.toned .ov-tel-val {
+  color: var(--tel-tone);
+}
+.ov-tel-val {
+  flex: none;
+  font-size: var(--text-body);
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+}
+.ov-tel-unit {
+  flex: none;
+  font-size: var(--text-meta);
+  color: var(--text-3);
+  white-space: nowrap;
+}
+.ov-tel-meta {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: var(--text-meta);
+  color: var(--text-3);
+}
+.ov-tel-meta b {
+  color: var(--text-2);
+  font-weight: 600;
+}
+.ov-tel-viz {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+}
+.ov-tel-viz .share-bar {
+  width: 68px;
+  margin-top: 0;
+}
+@container ov (max-width: 860px) {
+  .ov-telemetry {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ov-tel-cell + .ov-tel-cell {
+    border-left: 0;
+    border-top: 1px solid var(--divider);
+  }
+}
+@container ov (max-width: 520px) {
+  .ov-tel-viz {
+    display: none;
+  }
 }
 .ov-main {
   display: grid;
@@ -78,7 +184,9 @@
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  font-size: 9px;
+  gap: 2px;
+  font-size: var(--text-label);
+  line-height: 1.2;
   color: var(--text-3);
 }
 /* 等你决定下方：阻塞却没有待办的需求、全部风险（含与需求无关的），每条点到依据 */
@@ -261,7 +369,7 @@
   color: var(--text);
 }
 .th-sort-mark {
-  font-size: 10px;
+  font-size: var(--text-label);
   opacity: 0.45;
 }
 .th-sort[data-on] .th-sort-mark {
@@ -426,7 +534,7 @@
   color: var(--st-failed);
 }
 .risk-mark:hover {
-  background: color-mix(in oklab, currentColor 18%, transparent);
+  background: color-mix(in oklch, currentColor 18%, transparent);
 }
 .req-table tr.clickable:focus-visible {
   outline: none;
@@ -435,10 +543,10 @@
 
 /* ---------------------------------------------------------------- M4："自上次以来"横幅 */
 .since-banner {
-  margin-bottom: var(--sp-4);
-  padding: var(--sp-3) var(--sp-4);
+  margin-bottom: var(--sp-3);
+  padding: 10px var(--sp-4);
   background: var(--surface);
-  border-radius: var(--r-lg);
+  border-radius: var(--r-md);
   box-shadow: var(--elev-1);
   animation: since-in var(--dur-enter) var(--ease-out-soft) both;
 }

@@ -9,7 +9,7 @@
 }
 .act-verb {
   flex: none;
-  font-weight: 560;
+  font-weight: 500;
   color: var(--text);
 }
 .act-target {

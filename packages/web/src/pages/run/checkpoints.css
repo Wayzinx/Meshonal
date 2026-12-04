@@ -35,8 +35,8 @@
 }
 .cp-group-title {
   margin: 0 0 6px;
-  font-size: 11.5px;
-  font-weight: 620;
+  font-size: var(--text-label);
+  font-weight: 600;
   color: var(--text-3);
 }
 .cp-list {
@@ -97,13 +97,13 @@
   height: 10px;
 }
 .cp-st.cp-done {
-  background: color-mix(in srgb, var(--st-success) 16%, transparent);
+  background: color-mix(in oklch, var(--st-success) 16%, transparent);
 }
 .cp-st.cp-error {
-  background: color-mix(in srgb, var(--st-failed) 16%, transparent);
+  background: color-mix(in oklch, var(--st-failed) 16%, transparent);
 }
 .cp-st.cp-scheduled {
-  background: color-mix(in srgb, var(--st-running) 16%, transparent);
+  background: color-mix(in oklch, var(--st-running) 16%, transparent);
 }
 .cp-role-ic {
   flex: none;
@@ -121,7 +121,7 @@
 }
 .cp-verdict {
   flex: none;
-  font-size: 11.5px;
+  font-size: var(--text-label);
   color: var(--text-2);
 }
 .cp-verdict.v-approve {
@@ -139,7 +139,7 @@
   padding: 0 6px;
   border-radius: var(--radius-xs);
   font-size: 11px;
-  font-weight: 620;
+  font-weight: 600;
   line-height: 18px;
 }
 .cp-gate svg {
@@ -148,11 +148,11 @@
 }
 .cp-gate.g-pass {
   color: var(--st-success);
-  background: color-mix(in srgb, var(--st-success) 13%, transparent);
+  background: color-mix(in oklch, var(--st-success) 13%, transparent);
 }
 .cp-gate.g-fail {
   color: var(--st-failed);
-  background: color-mix(in srgb, var(--st-failed) 13%, transparent);
+  background: color-mix(in oklch, var(--st-failed) 13%, transparent);
 }
 /* 检查出错：流程问题，不是产物缺陷——虚线框、中性色，和"不通过"明显区分 */
 .cp-gate.g-error {
@@ -215,8 +215,8 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 11.5px;
-  font-weight: 620;
+  font-size: var(--text-label);
+  font-weight: 600;
   color: var(--text-2);
 }
 .cp-ro {
@@ -225,7 +225,7 @@
   gap: 3px;
   padding: 0 6px;
   border-radius: var(--radius-pill);
-  font-size: 10.5px;
+  font-size: var(--text-label);
   font-weight: 600;
   line-height: 17px;
 }
@@ -235,7 +235,7 @@
 }
 .cp-ro.ro-ok {
   color: var(--st-success);
-  background: color-mix(in srgb, var(--st-success) 13%, transparent);
+  background: color-mix(in oklch, var(--st-success) 13%, transparent);
 }
 .cp-ro.ro-mid {
   color: var(--text-2);
@@ -243,11 +243,11 @@
 }
 .cp-ro.ro-warn {
   color: var(--st-waiting);
-  background: color-mix(in srgb, var(--st-waiting) 14%, transparent);
+  background: color-mix(in oklch, var(--st-waiting) 14%, transparent);
 }
 .cp-ro-note {
   margin: 0;
-  font-size: 11.5px;
+  font-size: var(--text-label);
   color: var(--st-waiting);
 }
 .cp-files {
@@ -270,7 +270,7 @@
   padding: 5px 8px;
   border: 0;
   background: none;
-  font-size: 11.5px;
+  font-size: var(--text-label);
   text-align: left;
   cursor: pointer;
 }
@@ -286,12 +286,12 @@
   flex: none;
   padding: 0 5px;
   border-radius: var(--radius-xs);
-  font-size: 10.5px;
+  font-size: var(--text-label);
   line-height: 16px;
 }
 .cp-frole.r-target {
   color: var(--accent-text);
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  background: color-mix(in oklch, var(--accent) 12%, transparent);
 }
 .cp-frole.r-reference {
   color: var(--text-2);
@@ -310,7 +310,7 @@
 }
 .cp-file-view pre {
   margin: 0;
-  font-size: 11.5px;
+  font-size: var(--text-label);
   white-space: pre-wrap;
 }
 .cp-dir {
@@ -318,7 +318,7 @@
   align-items: center;
   gap: 5px;
   margin: 0;
-  font-size: 10.5px;
+  font-size: var(--text-label);
 }
 .cp-dir svg {
   width: 11px;
@@ -327,7 +327,7 @@
 .cp-layers {
   width: 100%;
   border-collapse: collapse;
-  font-size: 11.5px;
+  font-size: var(--text-label);
 }
 .cp-layers th,
 .cp-layers td {
@@ -337,7 +337,7 @@
   white-space: nowrap;
 }
 .cp-layers thead th {
-  font-size: 10.5px;
+  font-size: var(--text-label);
   color: var(--text-3);
 }
 .cp-layers tbody th {
@@ -383,7 +383,7 @@
   margin: 0;
   padding: 0;
   list-style: none;
-  font-size: 11.5px;
+  font-size: var(--text-label);
 }
 .cp-skills li {
   display: inline-flex;
@@ -397,7 +397,7 @@
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  font-size: 10.5px;
+  font-size: var(--text-label);
 }
 .cp-skill svg {
   width: 10px;
@@ -439,11 +439,11 @@
 }
 .k-ok .cp-check-ic {
   color: var(--st-success);
-  background: color-mix(in srgb, var(--st-success) 13%, transparent);
+  background: color-mix(in oklch, var(--st-success) 13%, transparent);
 }
 .k-issue .cp-check-ic {
   color: var(--st-waiting);
-  background: color-mix(in srgb, var(--st-waiting) 14%, transparent);
+  background: color-mix(in oklch, var(--st-waiting) 14%, transparent);
 }
 .k-na .cp-check-ic {
   color: var(--text-3);
@@ -467,7 +467,7 @@
 }
 .cp-id {
   margin: 0;
-  font-size: 10px;
+  font-size: var(--text-label);
   word-break: break-all;
 }
 .cp-foot {

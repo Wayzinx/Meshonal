@@ -33,24 +33,28 @@ const AVATAR_COLORS = [1, 2, 3, 4, 5, 6, 8]
 /** 头像只有四档（docs/design/30 §1）：16 行内、20 列表、24 卡片、32 详情；别的尺寸就近取。 */
 const AVATAR_SIZES = [16, 20, 24, 32] as const
 
-/** 按 id 生成头像：两种色板色的渐变，角度和高光位置也由 id 定，同一个人全站一样、改名不变。 */
+/** 按 id 生成头像底色：稳定取自数据色板，同一个人全站一致、改名不变。 */
 export function avatarLook(key: string): CSSProperties {
   const h = [...key].reduce((s, c) => Math.imul(s ^ c.charCodeAt(0), 16777619) >>> 0, 2166136261)
   const a = h % AVATAR_COLORS.length
-  const b = (a + 1 + ((h >>> 8) % (AVATAR_COLORS.length - 1))) % AVATAR_COLORS.length
   return {
     '--av': `var(--c-${AVATAR_COLORS[a]})`,
-    '--av2': `var(--c-${AVATAR_COLORS[b]})`,
-    '--av-angle': `${(h >>> 12) % 360}deg`,
-    '--av-x': `${20 + ((h >>> 20) % 60)}%`,
-    '--av-y': `${15 + ((h >>> 26) % 40)}%`,
   } as CSSProperties
 }
 
-/** 人：按 id 生成的渐变圆（没有 id 用名字）；名字在悬停提示和读屏里。agent 不用它，用 AgentMark。 */
+function avatarInitial(name: string): string {
+  const ch = name.trim().charAt(0)
+  return ch ? ch.toUpperCase() : ''
+}
+
+/** 人：按 id 生成的哑光实色圆（≥20px 显示首字母，16px 遵循 11px 下限只留色块，名字在 title / aria-label）。agent 不用它，用 AgentMark。 */
 export function Avatar({ name, id, size = 20, className }: { name: string; id?: string; size?: number; className?: string }) {
   const px = AVATAR_SIZES.reduce((a, b) => (Math.abs(b - size) < Math.abs(a - size) ? b : a))
-  return <span className={`avatar s${px}${className ? ` ${className}` : ''}`} title={name} role="img" aria-label={name} style={avatarLook(id ?? name)} />
+  return (
+    <span className={`avatar s${px}${className ? ` ${className}` : ''}`} title={name} role="img" aria-label={name} style={avatarLook(id ?? name)}>
+      {px >= 20 ? avatarInitial(name) : null}
+    </span>
+  )
 }
 
 export function AvatarStack({ names, max = 4, size = 20 }: { names: string[]; max?: number; size?: number }) {

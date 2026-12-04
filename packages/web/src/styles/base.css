@@ -187,7 +187,7 @@ p {
   height: 22px;
   padding: 0 7px;
   gap: 4px;
-  font-size: 11.5px;
+  font-size: var(--text-label);
 }
 .btn-xs svg {
   width: 12px;
@@ -345,20 +345,6 @@ a.chip:hover {
   animation: spin 1.1s linear infinite;
 }
 
-@keyframes shimmer {
-  0% {
-    background-position: -320px 0;
-  }
-  100% {
-    background-position: 320px 0;
-  }
-}
-.skeleton {
-  border-radius: var(--radius-sm);
-  background: linear-gradient(90deg, var(--bg-sunken) 0, var(--surface-hover) 40%, var(--bg-sunken) 80%) 0 0 / 640px 100%;
-  animation: shimmer 1.4s linear infinite;
-}
-
 @keyframes fade-in {
   from {
     opacity: 0;
@@ -371,28 +357,6 @@ a.chip:hover {
 }
 .fade-in {
   animation: fade-in var(--dur-slow) var(--ease) both;
-}
-
-@keyframes pulse-ring {
-  0% {
-    box-shadow: 0 0 0 0 var(--st-running-soft), var(--shadow-sm);
-  }
-  70% {
-    box-shadow: 0 0 0 7px transparent, var(--shadow-sm);
-  }
-  100% {
-    box-shadow: 0 0 0 0 transparent, var(--shadow-sm);
-  }
-}
-
-@keyframes pulse-dot {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.35;
-  }
 }
 
 /* 节拍：运行中的东西都按同一拍子跳，一拍 = --beat */
@@ -413,9 +377,8 @@ a.chip:hover {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  /* 转圈图标停在原位；骨架屏留静态底色 */
-  .spin,
-  .skeleton {
+  /* 转圈图标停在原位 */
+  .spin {
     animation: none;
   }
   .btn:active:not(:disabled),

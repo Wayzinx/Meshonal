@@ -4,7 +4,7 @@
   min-width: 0;
   gap: 6px;
   color: var(--text-2);
-  font-weight: 450;
+  font-weight: 500;
 }
 .hp-trigger-effort {
   flex: none;
@@ -115,7 +115,7 @@
 }
 .hp-h-title b,
 .hp-default b {
-  font-weight: 550;
+  font-weight: 500;
 }
 .hp-badge {
   flex: none;
@@ -251,7 +251,7 @@
 }
 .hp-model.is-on .hp-m-main > span:first-child {
   color: var(--accent);
-  font-weight: 550;
+  font-weight: 500;
 }
 .hp-m-main {
   display: grid;
@@ -301,7 +301,7 @@
   line-height: 16px;
 }
 .hp-effort .mono {
-  font-size: 10.5px;
+  font-size: var(--text-label);
   color: var(--text-3);
 }
 .hp-effort.is-on,

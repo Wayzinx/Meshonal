@@ -93,7 +93,7 @@ export function RequirementHeader({ id, detail: r, status, onChanged }: { id: st
         {r ? <InlineText label="标题" value={r.title} onSave={(title) => save('title', { title }, { title: r.title })} className="rh-title" /> : <Skeleton w={320} h={24} />}
       </h1>
       {status}
-      {r && (
+      {r && (r.description || (r.status !== 'delivered' && r.status !== 'archived')) && (
         <div className={`rh-desc${longDesc && !descOpen ? ' clamped' : ''}`}>
           <InlineText
             label="描述"

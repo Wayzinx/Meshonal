@@ -60,16 +60,22 @@
   clip-path: inset(0 calc((1 - var(--p-done)) * 100%) 0 0 round var(--radius-pill));
   transition: clip-path var(--fill-ms) var(--ease-out-soft);
 }
-/* 当前段：传送带接缝，运行中每拍前进一格 */
+/* 当前段：传送带接缝（纯合成层 ::after translateX，不触发 background-position 重绘） */
 .rail-live {
-  background: repeating-linear-gradient(90deg, var(--rail-tone) 0 7px, color-mix(in oklch, var(--rail-tone) 40%, transparent) 7px 10px);
+  overflow: hidden;
   clip-path: inset(0 calc((1 - var(--p-live)) * 100%) 0 calc(var(--p-done) * 100%) round var(--radius-pill));
   transition: clip-path var(--fill-ms) var(--ease-out-soft);
 }
-.rail[data-live='waiting_human'] .rail-live {
+.rail-live::after {
+  content: '';
+  position: absolute;
+  inset: 0 0 0 -10px;
+  background: repeating-linear-gradient(90deg, var(--rail-tone) 0 7px, color-mix(in oklch, var(--rail-tone) 40%, transparent) 7px 10px);
+}
+.rail[data-live='waiting_human'] .rail-live::after {
   background: repeating-linear-gradient(90deg, var(--rail-tone) 0 3px, transparent 3px 6px);
 }
-.rail[data-live='failed'] .rail-live {
+.rail[data-live='failed'] .rail-live::after {
   background: color-mix(in oklch, var(--rail-tone) 55%, transparent);
 }
 .rail-head {
@@ -212,10 +218,7 @@
   pointer-events: none;
 }
 .rail-idx {
-  font: 500 10px/1 var(--font-mono);
-}
-.rail[data-size='sm'] .rail-idx {
-  font-size: 9px;
+  font: 500 11px/1 var(--font-mono);
 }
 .rail-glyph {
   width: 12px;
@@ -346,10 +349,8 @@
   .rail-live {
     animation: rail-live-in 420ms var(--ease-out-soft) calc(var(--fill-ms) - 60ms) backwards;
   }
-  .rail[data-live='running'] .rail-live {
-    animation:
-      rail-live-in 420ms var(--ease-out-soft) calc(var(--fill-ms) - 60ms) backwards,
-      rail-belt var(--beat) var(--ease-in-out) var(--fill-ms) infinite;
+  .rail[data-live='running'] .rail-live::after {
+    animation: rail-belt var(--beat) var(--ease-in-out) var(--fill-ms) infinite;
   }
   .rail-head::before {
     animation: rail-head-in 260ms var(--ease-spring) calc(var(--fill-ms) + 200ms) backwards;
@@ -429,7 +430,7 @@
 }
 @keyframes rail-belt {
   to {
-    background-position: 10px 0;
+    transform: translateX(10px);
   }
 }
 @keyframes rail-head-in {

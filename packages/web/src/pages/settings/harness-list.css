@@ -105,7 +105,7 @@
   border-radius: var(--radius-xs);
   font-size: var(--text-label);
   color: var(--text-2);
-  background: color-mix(in srgb, var(--src) 10%, transparent);
+  background: color-mix(in oklch, var(--src) 10%, transparent);
 }
 .hx-sub {
   min-width: 0;
@@ -182,7 +182,7 @@
   align-items: center;
   gap: 4px;
   font-size: var(--text-meta);
-  font-weight: 560;
+  font-weight: 500;
   color: var(--st-failed);
   white-space: nowrap;
 }
@@ -230,7 +230,7 @@
   height: 13px;
 }
 .hx-caps-detail b {
-  font-weight: 560;
+  font-weight: 500;
   color: var(--text-2);
 }
 .hx-caps-detail li.on b {

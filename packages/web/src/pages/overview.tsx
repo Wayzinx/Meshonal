@@ -32,23 +32,17 @@ function TokenShare({ reqs }: { reqs: RequirementSummary[] }) {
   )
 }
 
-/** 读数：进行中 / 阻塞 / 风险 / 已交付可点（筛选下方泳道），Token 与质量只读。数字只在表达状态时着色。 */
-function tilesOf(p: ProjectOverview, risks: SpaceRisks, filter: Filter, onFilter: (f: Filter) => void, quality?: QualityStatus): Tile[] {
+/** 状态读数：未交付 / 阻塞 / 风险 / 已交付，四格均可点击筛选下方泳道。 */
+function statusTilesOf(p: ProjectOverview, risks: SpaceRisks, filter: Filter, onFilter: (f: Filter) => void): Tile[] {
   const running = p.requirements.filter((r) => r.stages.some((s) => s.status === 'running')).length
   const waiting = p.requirements.filter((r) => r.stages.some((s) => s.status === 'waiting_human')).length
   const stuck = p.requirements.filter(isStuck).length
-  const tokens = totalTokens(p.totals.usage)
-  const cost = costOf(p.totals.usage)
-  // 缓存读取 ÷（输入 + 缓存读取）：Claude 系的输入不含缓存读取，直接除以输入会超过 100%
-  const cached = p.totals.usage.cachedTokens ?? 0
-  const cacheRate = cached ? Math.round((cached / (p.totals.usage.inputTokens + cached)) * 100) : 0
   const toggle = (f: Filter) => () => onFilter(filter === f ? 'all' : f)
   // 14 天趋势：只在最近有过活动时画（全是 0 的平线没有信息）；每个点悬停写明哪天、几次运行、多少 Token
   const daily = p.totals.daily ?? []
   const active = daily.some((d) => d.runs > 0)
   const points = daily.map((d) => `${d.day.slice(5)} · ${d.runs} 次运行 · ${fmtTokens(d.tokens)} Token`)
   const runSpark = active ? <span className="ov-run-trend"><Sparkline values={daily.map((d) => d.runs)} points={points} label={`近 ${daily.length} 天每日运行次数（按运行开始日）`} /><span>近 {daily.length} 天运行</span></span> : undefined
-  const tokenSpark = active ? <Sparkline values={daily.map((d) => d.tokens)} points={points} label={`近 ${daily.length} 天每日 Token（按运行开始日）`} /> : undefined
   const riskCount = risks.all.length
   return [
     // 未交付 = 已开始但还没交付的需求（不一定有节点在跑）；与顶栏"流水线空闲 / N 在跑"区分开
@@ -67,39 +61,74 @@ function tilesOf(p: ProjectOverview, risks: SpaceRisks, filter: Filter, onFilter
       title: '只看有风险的需求；全部风险（含与需求无关的）列在右侧，点开看依据',
     },
     { key: 'delivered', label: '已交付', icon: <CircleCheckBig />, value: <CountUp value={p.totals.delivered} from0 />, hint: <>共 <b>{p.totals.requirements}</b> 个 · <b>{p.totals.runs}</b> 次运行</>, spark: runSpark, onClick: toggle('delivered'), active: filter === 'delivered', title: '只看已交付的需求' },
-    {
-      key: 'tokens',
-      label: '累计 Token',
-      icon: <Coins />,
-      value: <CountUp value={tokens} from0 format={(v) => fmtTokens(Math.round(v))} />,
-      // 成本未上报不当 $0；只覆盖部分调用时写 ≥ 并给出覆盖率
-      unit: cost.usd === undefined ? (tokens ? <span title={cost.title}>成本未上报</span> : undefined) : <span title={cost.title}><CountUp value={cost.usd} from0 format={(v) => `${cost.coverage === undefined ? '' : '≥'}${fmtCost(v)}`} /></span>,
-      // 成本只覆盖部分 Token 时覆盖率放在前面（格子窄时后面的会被截断）
-      hint: (
-        <>
-          {cost.coverage !== undefined && <span title={cost.title}>成本只覆盖 <b>{fmtShare(cost.coverage)}</b> · </span>}
-          <span title="缓存读取 ÷（输入 + 缓存读取）">缓存命中 <b>{cacheRate}%</b></span>
-        </>
-      ),
-      spark: tokenSpark,
-      children: <TokenShare reqs={p.requirements} />,
-      title: '色段为各需求占比',
-    },
-    qualityTile(p.totals, p.requirements, quality),
   ]
+}
+
+/** 累计用量与质量校验条：把不用于筛选泳道的全局遥测指标收成一条双栏仪表条，避免 6 格挤爆截断。 */
+function OverviewTelemetry({ p, quality }: { p: ProjectOverview; quality?: QualityStatus }) {
+  const tokens = totalTokens(p.totals.usage)
+  const cost = costOf(p.totals.usage)
+  // 缓存读取 ÷（输入 + 缓存读取）：Claude 系的输入不含缓存读取，直接除以输入会超过 100%
+  const cached = p.totals.usage.cachedTokens ?? 0
+  const cacheRate = cached ? Math.round((cached / (p.totals.usage.inputTokens + cached)) * 100) : 0
+  const daily = p.totals.daily ?? []
+  const active = daily.some((d) => d.runs > 0)
+  const points = daily.map((d) => `${d.day.slice(5)} · ${d.runs} 次运行 · ${fmtTokens(d.tokens)} Token`)
+  const qt = qualityTile(p.totals, p.requirements, quality)
+  return (
+    <section className="ov-telemetry" aria-label="用量与质量遥测">
+      <div className="ov-tel-cell" title="色段为各需求 Token 占比">
+        <span className="ov-tel-label">
+          <Coins aria-hidden />
+          累计 Token
+        </span>
+        <span className="ov-tel-val mono num">
+          <CountUp value={tokens} from0 format={(v) => fmtTokens(Math.round(v))} />
+        </span>
+        {cost.usd === undefined ? (
+          tokens > 0 && <span className="ov-tel-unit" title={cost.title}>成本未上报</span>
+        ) : (
+          <span className="ov-tel-unit mono num" title={cost.title}>
+            <CountUp value={cost.usd} from0 format={(v) => `${cost.coverage === undefined ? '' : '≥'}${fmtCost(v)}`} />
+          </span>
+        )}
+        <span className="ov-tel-meta truncate">
+          {cost.coverage !== undefined && <span title={cost.title}>覆盖 <b>{fmtShare(cost.coverage)}</b> · </span>}
+          <span title="缓存读取 ÷（输入 + 缓存读取）">缓存命中 <b>{cacheRate}%</b></span>
+        </span>
+        <span className="ov-tel-viz">
+          <TokenShare reqs={p.requirements} />
+          {active && <Sparkline width={54} height={18} values={daily.map((d) => d.tokens)} points={points} label={`近 ${daily.length} 天每日 Token（按运行开始日）`} />}
+        </span>
+      </div>
+      <button type="button" className={`ov-tel-cell ov-tel-click pressable${qt.tone ? ' toned' : ''}`} style={qt.tone ? ({ '--tel-tone': `var(--st-${qt.tone === 'waiting' ? 'waiting' : qt.tone})` } as CSSProperties) : undefined} onClick={qt.onClick} title={qt.title}>
+        <span className="ov-tel-label">
+          {qt.icon}
+          {qt.label}
+        </span>
+        <span className="ov-tel-val mono num">{qt.value}</span>
+        {qt.unit && <span className="ov-tel-unit">{qt.unit}</span>}
+        {qt.hint && <span className="ov-tel-meta truncate">{qt.hint}</span>}
+        {qt.children && <span className="ov-tel-viz">{qt.children}</span>}
+      </button>
+    </section>
+  )
 }
 
 function OverviewSkeleton() {
   return (
     <>
       <div className="tiles">
-        {[0, 1, 2, 3, 4, 5].map((i) => (
-          <div key={i} className="tile" style={{ '--n': 6 } as CSSProperties}>
+        {[0, 1, 2, 3].map((i) => (
+          <div key={i} className="tile" style={{ '--n': 4 } as CSSProperties}>
             <Skeleton w={72} h={11} />
             <Skeleton w={56} h={26} />
             <Skeleton w={120} h={10} />
           </div>
         ))}
+      </div>
+      <div className="ov-telemetry is-sk">
+        <Skeleton w="100%" h={20} />
       </div>
       <div className="ov-main">
         <div className="card">
@@ -132,7 +161,6 @@ export function OverviewPage() {
   return (
     <div className="page overview">
       <PageHeader
-        eyebrow="总览"
         title={p?.name ?? <Skeleton w={160} h={20} />}
         description={said ?? <Skeleton w={200} h={12} style={{ marginTop: 6 }} />}
         actions={<NewRequirementButton />}
@@ -154,7 +182,8 @@ export function OverviewPage() {
       ) : (
         <>
           <SinceBanner />
-          <StatTiles label="项目读数" tiles={tilesOf(p, risks, filter, setFilter, quality.data)} />
+          <StatTiles label="交付状态" tiles={statusTilesOf(p, risks, filter, setFilter)} />
+          <OverviewTelemetry p={p} quality={quality.data} />
           <div className="ov-main">
             <section className="card ov-lanes">
               <div className="card-head">

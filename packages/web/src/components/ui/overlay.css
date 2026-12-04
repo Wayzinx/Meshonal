@@ -129,7 +129,7 @@
   min-width: 180px;
   max-height: min(360px, 60vh);
   overflow-y: auto;
-  padding: 4px;
+  padding: 6px;
   outline: none;
 }
 .ov-mi {
@@ -139,7 +139,7 @@
   gap: 8px;
   height: 30px;
   padding: 0 8px;
-  border-radius: var(--radius-sm);
+  border-radius: calc(var(--r-md) - 6px);
   font-size: var(--text-ui);
   color: var(--text-2);
   cursor: pointer;

@@ -61,10 +61,10 @@
 }
 .stw-hero {
   display: grid;
-  gap: var(--sp-5);
+  gap: var(--sp-4);
   width: min(800px, calc(100% - 48px));
   margin: 0 auto;
-  padding: 7vh 0 64px;
+  padding: 4vh 0 48px;
 }
 .solo-hello {
   display: grid;
@@ -85,8 +85,9 @@
   margin: 0;
 }
 .stw-hero > .stw-composer {
+  --composer-r: var(--r-lg);
   padding: var(--sp-3) var(--sp-3) var(--sp-2);
-  border-radius: var(--r-lg);
+  border-radius: var(--composer-r);
   box-shadow: var(--elev-2);
 }
 .stw-hero > .stw-composer .stw-input {
@@ -95,7 +96,7 @@
 }
 .solo-home {
   display: grid;
-  gap: var(--sp-8);
+  gap: var(--sp-6);
 }
 .solo-chips {
   justify-content: center;
@@ -120,10 +121,71 @@
   font-size: var(--text-meta);
   font-weight: 400;
 }
+.solo-picks-stack {
+  display: grid;
+  gap: var(--sp-3);
+}
+.solo-pick-lead {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--sp-4);
+  padding: 14px 16px;
+  background: var(--surface);
+  box-shadow: var(--elev-1);
+}
+.solo-lead-main {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+.solo-lead-main .ent-title {
+  font-size: var(--text-body);
+}
+.solo-lead-side {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  flex: none;
+}
+.solo-lead-side .lane-track {
+  width: 156px;
+}
+.solo-lead-go {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: var(--text-meta);
+  font-weight: 500;
+  color: var(--text-2);
+  white-space: nowrap;
+  transition: color var(--dur-fast) var(--ease);
+}
+.solo-lead-go svg {
+  width: 13px;
+  height: 13px;
+}
+.solo-pick-lead:hover .solo-lead-go {
+  color: var(--accent-text);
+}
+@media (max-width: 640px) {
+  .solo-pick-lead {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--sp-2);
+  }
+  .solo-lead-side {
+    justify-content: space-between;
+  }
+}
 .solo-picks {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--sp-3);
+}
+@media (max-width: 620px) {
+  .solo-picks {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 /* 整页管家的首页是居中的窄栏（margin: 0 auto 会让网格项缩到内容宽）；这里跟着 Solo 的栏宽铺满 */
 .solo-sec .stwp-home {

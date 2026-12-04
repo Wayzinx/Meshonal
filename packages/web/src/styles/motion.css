@@ -199,7 +199,7 @@
 @keyframes route-in {
   from {
     opacity: 0;
-    transform: translateY(6px);
+    transform: translateY(4px);
   }
 }
 @keyframes fade-only-in {
@@ -281,42 +281,45 @@
   }
 }
 
-/* ---------------------------------------------------------------- 页面首屏分层入场：页面（.page）与 .cascade 的直接子块依次上移淡入，45ms 一层
- * :where() 让特异度为 0：子块自己有动画（.stagger-item、.fade-in…）时以它为准；Tab 内容有自己的入场，不参与。
- * 只在挂载时播一次；轮询刷新、换查询参数不重播。 */
+/* ---------------------------------------------------------------- 页面首屏分层入场：克制短促（180ms、28ms 步进、最多 4 层），不与路由转场叠加出拖沓感 */
 @media (prefers-reduced-motion: no-preference) {
   :where(.page, .cascade) > :where(:not(.tab-panel)) {
-    animation: item-in 260ms var(--ease-out-soft) backwards;
+    animation: item-in 180ms var(--ease-out-soft) backwards;
   }
   :where(.page, .cascade) > :where(:nth-child(2)) {
-    animation-delay: 45ms;
+    animation-delay: 28ms;
   }
   :where(.page, .cascade) > :where(:nth-child(3)) {
-    animation-delay: 90ms;
+    animation-delay: 56ms;
   }
-  :where(.page, .cascade) > :where(:nth-child(4)) {
-    animation-delay: 135ms;
-  }
-  :where(.page, .cascade) > :where(:nth-child(5)) {
-    animation-delay: 180ms;
-  }
-  :where(.page, .cascade) > :where(:nth-child(n + 6)) {
-    animation-delay: 225ms;
+  :where(.page, .cascade) > :where(:nth-child(n + 4)) {
+    animation-delay: 84ms;
   }
 }
 
-/* ---------------------------------------------------------------- 运行中：按 --beat 呼吸的外环（.live-ring 放在有圆角的元素上） */
+/* ---------------------------------------------------------------- 运行中：纯 GPU 合成层呼吸外环（伪元素 transform + opacity，不触发 box-shadow 重绘） */
 @keyframes live-ring {
-  0%,
-  100% {
-    box-shadow: 0 0 0 0 color-mix(in oklch, var(--live-color, var(--st-running)) 38%, transparent);
+  0% {
+    opacity: 0.75;
+    transform: scale(0.99);
   }
-  50% {
-    box-shadow: 0 0 0 4px color-mix(in oklch, var(--live-color, var(--st-running)) 0%, transparent);
+  75%,
+  100% {
+    opacity: 0;
+    transform: scale(1.16);
   }
 }
 .live-ring {
-  animation: live-ring calc(var(--beat) * 2) var(--ease-in-out) infinite;
+  position: relative;
+}
+.live-ring::after {
+  content: '';
+  position: absolute;
+  inset: -2px;
+  border-radius: inherit;
+  border: 1.5px solid color-mix(in oklch, var(--live-color, var(--st-running)) 50%, transparent);
+  pointer-events: none;
+  animation: live-ring calc(var(--beat) * 2) var(--ease-out-soft) infinite;
 }
 
 /* ---------------------------------------------------------------- 流式文本末尾光标：按半拍闪 */
@@ -357,25 +360,31 @@
   overflow: hidden;
 }
 
-/* ---------------------------------------------------------------- 骨架扫光（Skeleton）：加载超过 120ms 才淡入 */
+/* ---------------------------------------------------------------- 骨架扫光（Skeleton）：纯合成层 translateX 扫光，加载超过 120ms 才淡入 */
 @keyframes skeleton-sweep {
   from {
-    background-position: 100% 0;
+    transform: translateX(-100%);
   }
   to {
-    background-position: 0 0;
+    transform: translateX(100%);
   }
 }
 .sk {
+  position: relative;
   display: block;
+  overflow: hidden;
   border-radius: var(--r-sm);
-  background: linear-gradient(100deg, var(--bg-sunken) 40%, var(--surface-hover) 50%, var(--bg-sunken) 60%) 0 0 / 300% 100%;
-  animation: skeleton-sweep 1.6s linear infinite;
+  background: var(--bg-sunken);
+}
+.sk::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 20%, var(--surface-hover) 50%, transparent 80%);
+  animation: skeleton-sweep 1.5s var(--ease-in-out) infinite;
 }
 .sk-delay {
-  animation:
-    fade-only-in 160ms var(--ease-out-soft) var(--skeleton-delay) both,
-    skeleton-sweep 1.6s linear infinite;
+  animation: fade-only-in 160ms var(--ease-out-soft) var(--skeleton-delay) both;
 }
 
 /* 隐藏即停（docs/design/25 §5）：标签页在后台时所有动画暂停，回来接着走 */
@@ -409,9 +418,10 @@
   .flash-row {
     animation-duration: var(--dur-flash) !important;
   }
-  .live-ring {
+  .live-ring::after {
     animation: none !important;
-    box-shadow: 0 0 0 2px color-mix(in oklch, var(--live-color, var(--st-running)) 30%, transparent);
+    opacity: 0.5;
+    transform: none;
   }
   .stream-caret::after {
     animation: none !important;
@@ -420,10 +430,12 @@
   .expand {
     transition: none;
   }
-  .sk,
+  .sk::after,
   .sk-delay {
     animation: none !important;
-    background: var(--bg-sunken);
+  }
+  .sk::after {
+    opacity: 0;
   }
 }
 

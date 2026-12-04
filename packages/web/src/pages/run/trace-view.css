@@ -114,13 +114,13 @@
   text-align: left;
 }
 .tr-b-btn.is-critical {
-  border-color: color-mix(in srgb, var(--st-failed) 40%, transparent);
-  background: color-mix(in srgb, var(--st-failed) 10%, var(--surface));
+  border-color: color-mix(in oklch, var(--st-failed) 40%, transparent);
+  background: color-mix(in oklch, var(--st-failed) 10%, var(--surface));
   color: var(--st-failed);
 }
 .tr-b-btn.is-warn {
-  border-color: color-mix(in srgb, var(--st-waiting) 40%, transparent);
-  background: color-mix(in srgb, var(--st-waiting) 10%, var(--surface));
+  border-color: color-mix(in oklch, var(--st-waiting) 40%, transparent);
+  background: color-mix(in oklch, var(--st-waiting) 10%, var(--surface));
   color: var(--st-waiting);
 }
 .tr-b-btn.is-info {
@@ -160,7 +160,7 @@
 }
 .tr-hop-node.is-open {
   border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+  background: color-mix(in oklch, var(--accent) 10%, var(--surface));
 }
 .tr-hop-node.is-crit {
   border-color: var(--st-failed);
@@ -177,7 +177,7 @@
   border-radius: 4px;
   background: var(--surface);
   color: var(--text-2);
-  font-size: 10px;
+  font-size: var(--text-label);
 }
 .tr-tree {
   display: grid;
@@ -193,7 +193,7 @@
   border-color: var(--accent);
 }
 .tr-node-card.is-crit {
-  border-color: color-mix(in srgb, var(--st-failed) 45%, var(--border));
+  border-color: color-mix(in oklch, var(--st-failed) 45%, var(--border));
 }
 .tr-node-head {
   display: flex;
@@ -297,11 +297,11 @@
   flex: none;
 }
 .tr-b-chip.is-critical {
-  background: color-mix(in srgb, var(--st-failed) 12%, transparent);
+  background: color-mix(in oklch, var(--st-failed) 12%, transparent);
   color: var(--st-failed);
 }
 .tr-b-chip.is-warn {
-  background: color-mix(in srgb, var(--st-waiting) 12%, transparent);
+  background: color-mix(in oklch, var(--st-waiting) 12%, transparent);
   color: var(--st-waiting);
 }
 .tr-b-chip.is-info {
@@ -338,10 +338,10 @@
   overflow: hidden;
 }
 .tr-inv.is-fail {
-  border-color: color-mix(in srgb, var(--st-failed) 45%, var(--border));
+  border-color: color-mix(in oklch, var(--st-failed) 45%, var(--border));
 }
 .tr-inv.is-fallback {
-  border-color: color-mix(in srgb, var(--st-waiting) 45%, var(--border));
+  border-color: color-mix(in oklch, var(--st-waiting) 45%, var(--border));
 }
 .tr-inv-head {
   width: 100%;
@@ -392,15 +392,15 @@
   font-weight: 500;
 }
 .tr-pill.ok {
-  background: color-mix(in srgb, var(--st-success) 14%, transparent);
+  background: color-mix(in oklch, var(--st-success) 14%, transparent);
   color: var(--st-success);
 }
 .tr-pill.warn {
-  background: color-mix(in srgb, var(--st-waiting) 15%, transparent);
+  background: color-mix(in oklch, var(--st-waiting) 15%, transparent);
   color: var(--st-waiting);
 }
 .tr-pill.fail {
-  background: color-mix(in srgb, var(--st-failed) 14%, transparent);
+  background: color-mix(in oklch, var(--st-failed) 14%, transparent);
   color: var(--st-failed);
 }
 .tr-prompt-chip,
@@ -479,10 +479,10 @@
   overflow: hidden;
 }
 .tr-span.is-fail {
-  border-color: color-mix(in srgb, var(--st-failed) 45%, var(--border));
+  border-color: color-mix(in oklch, var(--st-failed) 45%, var(--border));
 }
 .tr-span.is-long {
-  border-color: color-mix(in srgb, var(--st-waiting) 45%, var(--border));
+  border-color: color-mix(in oklch, var(--st-waiting) 45%, var(--border));
 }
 .tr-span-row {
   width: 100%;
@@ -573,7 +573,7 @@
 .tr-err-box {
   padding: 8px 10px;
   border-radius: 6px;
-  background: color-mix(in srgb, var(--st-failed) 10%, transparent);
+  background: color-mix(in oklch, var(--st-failed) 10%, transparent);
   color: var(--st-failed);
   font-size: 11px;
   white-space: pre-wrap;

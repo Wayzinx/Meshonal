@@ -379,8 +379,8 @@
   border-radius: var(--radius-sm);
   font-size: var(--text-ui);
   line-height: 1.55;
-  background: color-mix(in srgb, var(--accent) 7%, transparent);
-  border: 1px dashed color-mix(in srgb, var(--accent) 38%, transparent);
+  background: color-mix(in oklch, var(--accent) 7%, transparent);
+  border: 1px dashed color-mix(in oklch, var(--accent) 38%, transparent);
 }
 .att-assume svg {
   flex: none;
@@ -526,14 +526,14 @@
   line-height: 1.4;
 }
 .att-bottleneck.is-critical {
-  background: color-mix(in srgb, var(--st-failed) 12%, transparent);
+  background: color-mix(in oklch, var(--st-failed) 12%, transparent);
   color: var(--st-failed);
-  border: 1px solid color-mix(in srgb, var(--st-failed) 28%, transparent);
+  border: 1px solid color-mix(in oklch, var(--st-failed) 28%, transparent);
 }
 .att-bottleneck.is-warn {
-  background: color-mix(in srgb, var(--st-waiting) 12%, transparent);
+  background: color-mix(in oklch, var(--st-waiting) 12%, transparent);
   color: var(--st-waiting);
-  border: 1px solid color-mix(in srgb, var(--st-waiting) 28%, transparent);
+  border: 1px solid color-mix(in oklch, var(--st-waiting) 28%, transparent);
 }
 .att-bottleneck.is-info {
   background: var(--surface);
@@ -585,14 +585,14 @@
 }
 .att-step.is-current {
   border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+  background: color-mix(in oklch, var(--accent) 10%, var(--surface));
   font-weight: 600;
 }
 .att-step.is-picked {
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 30%, transparent);
+  box-shadow: 0 0 0 2px color-mix(in oklch, var(--accent) 30%, transparent);
 }
 .att-step.has-issue {
-  border-color: color-mix(in srgb, var(--st-waiting) 55%, var(--border));
+  border-color: color-mix(in oklch, var(--st-waiting) 55%, var(--border));
 }
 .att-step-dot {
   width: 7px;
@@ -609,10 +609,10 @@
   border-radius: 4px;
   background: var(--surface-2);
   color: var(--text-2);
-  font-size: 10px;
+  font-size: var(--text-label);
 }
 .att-step-tag.is-warn {
-  background: color-mix(in srgb, var(--st-waiting) 15%, transparent);
+  background: color-mix(in oklch, var(--st-waiting) 15%, transparent);
   color: var(--st-waiting);
 }
 .att-next-pill {

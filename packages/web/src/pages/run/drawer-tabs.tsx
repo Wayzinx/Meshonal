@@ -130,7 +130,7 @@ export function OverviewTab({ d, runId, requirementId }: { d: NodeDetail; runId:
             </div>
           </div>
           <div className="usage-bar" title="输入（含缓存） / 输出">
-            <span style={{ flex: u.cachedTokens ?? 0, background: 'color-mix(in srgb, var(--c-1) 45%, transparent)' }} />
+            <span style={{ flex: u.cachedTokens ?? 0, background: 'color-mix(in oklch, var(--c-1) 45%, transparent)' }} />
             <span style={{ flex: u.inputTokens - (u.cachedTokens ?? 0), background: 'var(--c-1)' }} />
             <span style={{ flex: u.outputTokens, background: 'var(--c-3)' }} />
           </div>

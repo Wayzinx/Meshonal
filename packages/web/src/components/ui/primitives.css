@@ -303,7 +303,7 @@
   border-radius: 50%;
   background: var(--surface);
   box-shadow: var(--elev-1);
-  transition: transform var(--dur-fast) var(--ease-out-soft);
+  transition: transform 240ms var(--ease-spring);
 }
 .ui-switch[aria-checked='true'] .ui-switch-knob {
   transform: translateX(14px);

@@ -89,7 +89,7 @@ export function HarnessRow({ h, actions, below, setup, status }: { h: HarnessInf
             </span>
             {!h.available && !disabled && (setup === 'missing' || setup === 'installing') ? (
               <span className="hx-sub truncate" title={h.reason}>
-                {setup === 'installing' ? '正在装到这台电脑上…' : '这台电脑上还没装；装好后登录或填 Key 就能用'}
+                {setup === 'installing' ? '安装进行中，完成后可登录或填写 Key' : '这台电脑上还没装；装好后登录或填 Key 就能用'}
               </span>
             ) : !h.available && !disabled ? (
               <span className="hx-sub hx-reason truncate" title={h.reason}>

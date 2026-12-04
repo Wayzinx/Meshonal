@@ -25,7 +25,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 14px;
-  font-size: 11.5px;
+  font-size: var(--text-label);
   color: var(--text-2);
 }
 .tv-legend > span {
@@ -76,9 +76,9 @@
 
 .tv,
 .tv-legend {
-  --tv-run: color-mix(in srgb, var(--st-running) 42%, var(--surface));
-  --tv-run-edge: color-mix(in srgb, var(--st-running) 68%, var(--surface));
-  --tv-wait-fill: repeating-linear-gradient(-45deg, color-mix(in srgb, var(--st-waiting) 42%, transparent) 0 4px, color-mix(in srgb, var(--st-waiting) 18%, transparent) 4px 8px);
+  --tv-run: color-mix(in oklch, var(--st-running) 42%, var(--surface));
+  --tv-run-edge: color-mix(in oklch, var(--st-running) 68%, var(--surface));
+  --tv-wait-fill: repeating-linear-gradient(-45deg, color-mix(in oklch, var(--st-waiting) 42%, transparent) 0 4px, color-mix(in oklch, var(--st-waiting) 18%, transparent) 4px 8px);
   --tv-tool: color-mix(in oklch, var(--text) 62%, var(--surface));
 }
 
@@ -103,7 +103,7 @@
   display: flex;
   align-items: center;
   padding: 0 12px;
-  font-size: 11.5px;
+  font-size: var(--text-label);
   border-right: 1px solid var(--border);
 }
 .tv-axis-track {
@@ -115,7 +115,7 @@
   position: absolute;
   bottom: 6px;
   translate: -50% 0;
-  font-size: 10.5px;
+  font-size: var(--text-label);
   color: var(--text-3);
   white-space: nowrap;
 }
@@ -127,8 +127,8 @@
   white-space: nowrap;
   padding: 0 5px;
   border-radius: var(--radius-pill);
-  font-size: 10px;
-  font-weight: 650;
+  font-size: var(--text-label);
+  font-weight: 600;
   line-height: 15px;
   color: var(--surface);
   background: var(--accent);
@@ -174,7 +174,7 @@
   bottom: 0;
   z-index: 4;
   border-inline: 1px solid var(--accent);
-  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  background: color-mix(in oklch, var(--accent) 10%, transparent);
 }
 .tv-row {
   position: absolute;
@@ -207,15 +207,15 @@
 }
 .tv-lane.is-hover .tv-track,
 .tv-lane.is-selected .tv-track {
-  background: color-mix(in srgb, var(--accent) 5%, transparent);
+  background: color-mix(in oklch, var(--accent) 5%, transparent);
 }
 .tv-lane.is-selected .tv-label {
   box-shadow: inset 2px 0 0 var(--accent);
 }
 .tv-stage .tv-label {
   gap: 8px;
-  font-weight: 620;
-  font-size: 11.5px;
+  font-weight: 600;
+  font-size: var(--text-label);
   color: var(--text-2);
   background: var(--surface-2);
 }
@@ -223,7 +223,7 @@
   border-top: 1px solid var(--border);
 }
 .tv-stage-idx {
-  font-size: 10.5px;
+  font-size: var(--text-label);
   color: var(--text-3);
 }
 .tv-stage-span {
@@ -281,14 +281,14 @@
   flex: none;
   padding: 0 5px;
   border-radius: var(--radius-pill);
-  font-size: 10.5px;
+  font-size: var(--text-label);
   font-weight: 600;
   color: var(--st-waiting);
-  background: color-mix(in srgb, var(--st-waiting) 13%, transparent);
+  background: color-mix(in oklch, var(--st-waiting) 13%, transparent);
 }
 .tv-calls {
   flex: none;
-  font-size: 10.5px;
+  font-size: var(--text-label);
   color: var(--text-3);
 }
 .tv-lane.is-inv .tv-label {
@@ -323,19 +323,19 @@
   box-shadow: inset 0 0 0 1px var(--tv-run-edge);
 }
 .tv-run.is-failed {
-  background: color-mix(in srgb, var(--st-failed) 40%, var(--surface));
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--st-failed) 70%, var(--surface));
+  background: color-mix(in oklch, var(--st-failed) 40%, var(--surface));
+  box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--st-failed) 70%, var(--surface));
 }
 .tv-run.is-live {
   background:
-    repeating-linear-gradient(-60deg, transparent 0 6px, color-mix(in srgb, var(--surface) 30%, transparent) 6px 12px),
+    repeating-linear-gradient(-60deg, transparent 0 6px, color-mix(in oklch, var(--surface) 30%, transparent) 6px 12px),
     var(--st-running);
   background-size: 13.86px 100%, auto;
   box-shadow: none;
 }
 .tv-wait {
   background: var(--tv-wait-fill);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--st-waiting) 55%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--st-waiting) 55%, transparent);
 }
 .tv-queue {
   top: 13px;
@@ -396,7 +396,7 @@
   left: 3px;
   padding: 0 4px;
   border-radius: 3px;
-  font-size: 9.5px;
+  font-size: var(--text-label);
   font-weight: 600;
   line-height: 13px;
   color: var(--st-waiting);
@@ -418,7 +418,7 @@
   pointer-events: none;
 }
 .tv-tip-title {
-  font-weight: 620;
+  font-weight: 600;
 }
 .tv-tip-line {
   margin-top: 3px;
@@ -462,7 +462,7 @@
   position: absolute;
   right: 8px;
   translate: 0 -50%;
-  font-size: 10px;
+  font-size: var(--text-label);
   color: var(--text-3);
 }
 .tv-ctx-track {
@@ -484,7 +484,7 @@
   position: absolute;
   left: 6px;
   bottom: 4px;
-  font-size: 10.5px;
+  font-size: var(--text-label);
   pointer-events: none;
 }
 .tv-ctx-unknown {
@@ -492,7 +492,7 @@
   color: var(--text-2);
 }
 .tv-win-band {
-  fill: color-mix(in srgb, var(--st-waiting) 9%, transparent);
+  fill: color-mix(in oklch, var(--st-waiting) 9%, transparent);
 }
 .tv-win-line {
   stroke: color-mix(in oklch, var(--text-3) 80%, transparent);
@@ -500,7 +500,7 @@
   stroke-dasharray: 4 3;
 }
 .tv-win-text {
-  font: 500 10px var(--font-sans);
+  font: 500 11px var(--font-sans);
   fill: var(--text-3);
 }
 .tv-ctx-line {
@@ -615,10 +615,10 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 10px;
+  font-size: var(--text-label);
   color: var(--st-waiting);
-  background: color-mix(in srgb, var(--st-waiting) 12%, var(--surface));
-  border: 1px dashed color-mix(in srgb, var(--st-waiting) 40%, transparent);
+  background: color-mix(in oklch, var(--st-waiting) 12%, var(--surface));
+  border: 1px dashed color-mix(in oklch, var(--st-waiting) 40%, transparent);
   border-radius: 4px;
   overflow: hidden;
   white-space: nowrap;
@@ -631,11 +631,11 @@
   pointer-events: none;
   background: repeating-linear-gradient(
     -45deg,
-    color-mix(in srgb, var(--st-waiting) 8%, transparent),
-    color-mix(in srgb, var(--st-waiting) 8%, transparent) 4px,
+    color-mix(in oklch, var(--st-waiting) 8%, transparent),
+    color-mix(in oklch, var(--st-waiting) 8%, transparent) 4px,
     transparent 4px,
     transparent 9px
   );
-  border-left: 1px dashed color-mix(in srgb, var(--st-waiting) 32%, transparent);
-  border-right: 1px dashed color-mix(in srgb, var(--st-waiting) 32%, transparent);
+  border-left: 1px dashed color-mix(in oklch, var(--st-waiting) 32%, transparent);
+  border-right: 1px dashed color-mix(in oklch, var(--st-waiting) 32%, transparent);
 }

@@ -275,14 +275,14 @@
     clip-path: inset(0 100% 0 0 round 3px);
   }
 }
-/* 读数在条形长到大半之后再淡入 */
+/* 读数立即可读：不隐藏 360ms 等条形长完，控制台优先保证数字扫视速度 */
 .bar-value {
   font-size: var(--text-meta);
   color: var(--text-2);
   text-align: end;
   white-space: nowrap;
-  animation: fade-only-in 160ms var(--ease-out-soft) backwards;
-  animation-delay: calc(min(var(--i), 12) * 40ms + 360ms);
+  animation: fade-only-in var(--dur-item) var(--ease-out-soft) backwards;
+  animation-delay: calc(min(var(--i), 10) * 18ms);
 }
 @container bars (max-width: 300px) {
   .bar-row {

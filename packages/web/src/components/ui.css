@@ -60,12 +60,12 @@
 }
 .kind-icon.kind-judge {
   color: var(--c-5);
-  background: color-mix(in srgb, var(--c-5) 12%, transparent);
+  background: color-mix(in oklch, var(--c-5) 12%, transparent);
   border-color: transparent;
 }
 .kind-icon.kind-gate {
   color: var(--c-2);
-  background: color-mix(in srgb, var(--c-2) 12%, transparent);
+  background: color-mix(in oklch, var(--c-2) 12%, transparent);
   border-color: transparent;
 }
 .kind-icon.kind-human {
@@ -75,12 +75,12 @@
 }
 .kind-icon.kind-planner {
   color: var(--c-6);
-  background: color-mix(in srgb, var(--c-6) 12%, transparent);
+  background: color-mix(in oklch, var(--c-6) 12%, transparent);
   border-color: transparent;
 }
 .kind-icon.kind-loop {
   color: var(--c-3);
-  background: color-mix(in srgb, var(--c-3) 12%, transparent);
+  background: color-mix(in oklch, var(--c-3) 12%, transparent);
   border-color: transparent;
 }
 
@@ -91,30 +91,29 @@
   width: 20px;
   height: 20px;
   border-radius: 50%;
-  font: 600 10px/1 var(--font-sans);
+  font: 600 11px/1 var(--font-sans);
   letter-spacing: 0;
-  color: light-dark(#fff, oklch(0.18 0.01 80));
-  /* 生成头像（ui.tsx avatarLook）：一层柔光高光叠在两色渐变上 */
-  background:
-    radial-gradient(circle at var(--av-x, 30%) var(--av-y, 25%), color-mix(in oklch, white 55%, transparent), transparent 58%),
-    linear-gradient(var(--av-angle, 135deg), var(--av, var(--c-7)), var(--av2, var(--av, var(--c-7))));
-  /* 一圈底色描边：叠放 / 压在别的元素上时分得开 */
-  box-shadow: 0 0 0 1.5px var(--surface);
+  color: light-dark(#fff, oklch(0.16 0.008 75));
+  background: var(--av, var(--c-7));
+  /* 1px 内描边定轮廓 + 外圈底色分隔叠放头像，契合哑光精密仪器气质 */
+  box-shadow:
+    inset 0 0 0 1px light-dark(oklch(0 0 0 / 0.1), oklch(1 0 0 / 0.14)),
+    0 0 0 1.5px var(--surface);
+  user-select: none;
 }
 .avatar.s16 {
   width: 16px;
   height: 16px;
-  font-size: 9px;
 }
 .avatar.s24 {
   width: 24px;
   height: 24px;
-  font-size: 10.5px;
+  font-size: var(--text-label);
 }
 .avatar.s32 {
   width: 32px;
   height: 32px;
-  font-size: 13px;
+  font-size: var(--text-ui);
 }
 .avatar-stack {
   display: inline-flex;

@@ -38,7 +38,7 @@
 .ql-hero.is-behind {
   --tone: var(--st-waiting);
   --tone-soft: var(--st-waiting-soft);
-  border-color: color-mix(in srgb, var(--st-waiting) 45%, var(--border));
+  border-color: color-mix(in oklch, var(--st-waiting) 45%, var(--border));
 }
 .ql-hero.is-broken {
   --tone: var(--st-failed);
@@ -218,7 +218,7 @@
 }
 @keyframes ql-alert {
   50% {
-    box-shadow: 0 0 0 6px color-mix(in srgb, var(--st-failed) 18%, transparent);
+    box-shadow: 0 0 0 6px color-mix(in oklch, var(--st-failed) 18%, transparent);
   }
 }
 @keyframes ql-row-in {

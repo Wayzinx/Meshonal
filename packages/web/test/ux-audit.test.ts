@@ -19,4 +19,7 @@ describe('ux-audit', () => {
   it('honours placeholders, nearby buttons and ux-audit: ok', () => {
     expect(of('ok.tsx')).toEqual([])
   })
+  it('reports sub-floor fonts, nonstandard weights, and srgb color-mix in CSS while honouring ux-audit: ok', () => {
+    expect(of('css-rules.css')).toEqual(['nonstandard-weight', 'srgb-color-mix', 'sub-floor-font'])
+  })
 })

@@ -62,22 +62,16 @@ export function SinceBanner() {
     writeSeen(space, d.id)
     setSeen((cur) => ({ ...cur, [space]: d.id }))
   }
-  const high = d.risks.filter((r) => r.level === 'high').length
   return (
     <section className="since-banner" aria-label="自上次以来">
       <div className="since-head">
-        <StewardMark size={32} className="since-icon" />
+        <StewardMark size={28} className="since-icon" />
         <div className="since-main">
           <div className="since-title">
             自上次以来
             {d.since && <span className="since-when">{fmtRelative(d.since)}</span>}
           </div>
           <p className="since-summary">{d.summary}</p>
-        </div>
-        <div className="since-counts">
-          {d.attention.length > 0 && <span className="since-count waiting"><b className="num">{d.attention.length}</b> 件等你处理</span>}
-          {d.risks.length > 0 && <span className={`since-count${high ? ' risk' : ''}`}><b className="num">{d.risks.length}</b> 条新风险</span>}
-          {d.progress.length > 0 && <span className="since-count"><b className="num">{d.progress.length}</b> 项进展</span>}
         </div>
         <div className="since-actions">
           <button type="button" className="btn btn-sm btn-ghost" aria-expanded={open} onClick={() => (setOpen((v) => !v), click('expand'), markDigestSeen(ds, d.id, space))}>

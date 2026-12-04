@@ -14,6 +14,9 @@
  *   adhoc-empty    违规：components/ui 以外的文件自己写 empty-state / empty-icon 类名拼空态；请用 <EmptyState> / <ErrorState>。
  *   raw-color      违规：CSS 里写有彩色的裸色值（#3b82f6、oklch(0.6 0.2 250)、rgb(59 130 246) 这类）；颜色只来自
  *                  styles/tokens.css 的变量。黑 / 白 / 中性灰（含透明度，做遮罩、阴影、高光用）不算；节拍蜂的画法（mascot/）除外。
+ *   sub-floor-font 违规：CSS 字号小于 11px（违背 DESIGN.md 11px 下限规则）。
+ *   nonstandard-weight 违规：CSS 字重不是整百档（IBM Plex 只加载静态 400 / 500 / 600，中间档会导致跨端抖动或伪粗体）。
+ *   srgb-color-mix 违规：color-mix 使用 srgb / oklab，请统一用 oklch 保持深浅主题插值一致。
  *
  * 豁免：在该行或上一行写注释 `ux-audit: ok <原因>`（CSS 用 /* ux-audit: ok <原因> *\/）。
  * 用法：node scripts/ux-audit.mjs [--json] [目录…]；有违规时退出码 1，只有警告时退出码 0。
@@ -141,6 +144,17 @@ function checkCss(file, src) {
     for (const m of text.matchAll(/#[0-9a-fA-F]{3,8}\b|(?:oklch|rgba?|hsla?)\([^()]*\)/g)) {
       if (neutral(m[0])) continue
       findings.push({ file: rel, line: idx + 1, rule: 'raw-color', level: 'error', message: `裸色值 ${m[0]}：颜色只用 tokens.css 的变量（--c-*、--st-*、--accent…），确需新颜色先加 token`, text: text.trim().slice(0, 80) })
+    }
+    const fm = /\bfont-size\s*:\s*([\d.]+)px\b/.exec(text) ?? /\bfont\s*:\s*(?:[a-z]+\s+)*\d+\s+([\d.]+)px\b/.exec(text)
+    if (fm && Number(fm[1]) > 0 && Number(fm[1]) < 11) {
+      findings.push({ file: rel, line: idx + 1, rule: 'sub-floor-font', level: 'error', message: `字号 ${fm[1]}px 小于 11px 下限（DESIGN.md 11px Floor Rule），请用 var(--text-label) 或改用非文字表达`, text: text.trim().slice(0, 80) })
+    }
+    const wm = /\bfont-weight\s*:\s*(\d+)\b/.exec(text)
+    if (wm && Number(wm[1]) % 100 !== 0) {
+      findings.push({ file: rel, line: idx + 1, rule: 'nonstandard-weight', level: 'error', message: `非整百字重 ${wm[1]}：IBM Plex 仅加载 400 / 500 / 600，请落到最接近的标准字重`, text: text.trim().slice(0, 80) })
+    }
+    if (/color-mix\(\s*in\s+(?:srgb|oklab)\b/i.test(text)) {
+      findings.push({ file: rel, line: idx + 1, rule: 'srgb-color-mix', level: 'error', message: 'color-mix 请统一用 in oklch，避免深色模式下 srgb/oklab 混色发灰', text: text.trim().slice(0, 80) })
     }
   })
 }

@@ -135,6 +135,12 @@ export function RequirementPage({ id }: { id: string }) {
   const [switchingPrimary, setSwitchingPrimary] = useState(false)
   useCrumbs([{ label: '需求', to: '/requirements' }, { label: <span className="mono">{id}</span> }], [id])
   const suggestions = useStewardSuggestions('requirement', id)
+  const contextSuggestions =
+    r?.status === 'delivered'
+      ? suggestions.some((s) => /卡在哪|什么时候交付/.test(s))
+        ? ['总结本次交付', '查看变更影响面', '还有遗留风险吗？']
+        : suggestions
+      : suggestions
 
   if (q.error && !r) return <ErrorState error={q.error} onRetry={q.reload} />
 
@@ -174,10 +180,10 @@ export function RequirementPage({ id }: { id: string }) {
     <div className="page req-page">
       <header className="req-header cascade">
         <RequirementHeader id={id} detail={r} status={r ? <StatusLine r={r} run={primaryRun.data} /> : <Skeleton w={280} h={14} style={{ marginTop: 10 }} />} onChanged={q.reload} />
-        {suggestions.length > 0 && <SuggestionChips className="req-suggest" items={suggestions} context={[{ type: 'requirement', id, label: id }]} />}
+        {contextSuggestions.length > 0 && <SuggestionChips className="req-suggest" items={contextSuggestions} context={[{ type: 'requirement', id, label: id }]} />}
         <div className="card req-stage-card">
           <div className="req-stage-head">
-            <span className="req-primary-badge">
+            <span className="req-primary-badge" title="主流程完成即需求结束">
               <Workflow aria-hidden />
               主流程
             </span>
@@ -202,7 +208,6 @@ export function RequirementPage({ id }: { id: string }) {
             ) : (
               <span className="req-primary-title truncate">{primaryWorkflowTitle ?? '尚未绑定主流程'}</span>
             )}
-            <span className="req-primary-rule faint">主流程完成即需求结束</span>
             <span style={{ flex: 1 }} />
             <div className="req-stage-side">
               {(subflowCount > 0 || btwCount > 0) && (
@@ -240,9 +245,9 @@ export function RequirementPage({ id }: { id: string }) {
           ) : (
             <Skeleton h={28} />
           )}
+          <BudgetBar embedded budget={primaryRun.data?.budget} runId={mainRunId} loading={(!r && q.loading) || (!!mainRunId && !primaryRun.data && !primaryRun.error)} />
         </div>
         <Decisions requirementId={id} detail={r} run={primaryRun.data} budget={primaryRun.data?.budget} />
-        <BudgetBar budget={primaryRun.data?.budget} runId={mainRunId} loading={!r && q.loading || !!mainRunId && !primaryRun.data && !primaryRun.error} />
       </header>
 
       <Tabs

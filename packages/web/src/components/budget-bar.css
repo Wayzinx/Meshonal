@@ -9,9 +9,19 @@
   min-height: 40px;
   border-radius: var(--radius);
   background: var(--surface);
-  box-shadow: var(--shadow-sm);
+  box-shadow: var(--elev-1);
   font-size: var(--text-meta);
   color: var(--text-2);
+}
+/* 嵌在主流程阶段卡底部：去掉重复卡片阴影与外边距，合并成一张主流程仪表卡 */
+.budget-bar.is-embedded {
+  margin-top: 12px;
+  padding: 10px 0 0;
+  min-height: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  border-top: 1px solid var(--divider);
 }
 .budget-label {
   display: inline-flex;

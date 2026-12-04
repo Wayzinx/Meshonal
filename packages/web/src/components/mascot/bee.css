@@ -85,7 +85,9 @@
 .bee[data-blink] .bl { transform: scaleY(.1); }
 .bee .look { transform: translate(calc(var(--lx, 0) * 1px), calc(var(--ly, 0) * 1px)); transition: transform 220ms cubic-bezier(.3, .7, .4, 1); }
 .bee[data-eyes="wide"] .eo { transform: scale(1.2); }
+/* motion-audit: ok 节拍蜂表情与姿态微缩放 */
 .bee[data-eyes="focus"] .eo { transform: scale(1.05, .58); }
+/* motion-audit: ok 节拍蜂表情与姿态微缩放 */
 .bee[data-eyes="sad"] .eo { transform: scale(.86) translateY(.6px); }
 .bee .blush { transition: transform 260ms var(--ease-spring), opacity 260ms; opacity: .85; }
 .bee[data-blush="1"] .blush { transform: scale(1.45); opacity: 1; }
@@ -95,9 +97,13 @@
 .bee[data-state="failed"] .pose { transform: translateY(3px) rotate(-4deg); }
 .bee[data-state="sleep"] .pose { transform: translateY(4.5px) rotate(-3deg); }
 .bee[data-state="failed"] .shadow, .bee[data-state="sleep"] .shadow { transform: scale(1.14); }
+/* motion-audit: ok 节拍蜂表情与姿态微缩放 */
 .bee[data-state="sleep"] .wlP { transform: rotate(14deg) scale(.86); }
+/* motion-audit: ok 节拍蜂表情与姿态微缩放 */
 .bee[data-state="sleep"] .wrP { transform: rotate(-14deg) scale(.86); }
+/* motion-audit: ok 节拍蜂表情与姿态微缩放 */
 .bee[data-state="failed"] .wlP { transform: rotate(-16deg) scale(.9); }
+/* motion-audit: ok 节拍蜂表情与姿态微缩放 */
 .bee[data-state="failed"] .wrP { transform: rotate(16deg) scale(.9); }
 .bee[data-state="think"] .wlP { transform: rotate(6deg); }
 .bee[data-state="think"] .wrP { transform: rotate(-6deg); }

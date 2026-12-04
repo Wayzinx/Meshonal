@@ -232,7 +232,7 @@
 
 .device-chip-proto {
   font-family: var(--font-mono, monospace);
-  font-size: 10px;
+  font-size: var(--text-label);
   color: var(--text-2);
 }
 

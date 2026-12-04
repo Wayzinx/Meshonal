@@ -30,7 +30,7 @@
   color: var(--st-waiting);
 }
 .er-tone-pending {
-  background: color-mix(in srgb, var(--st-pending) 14%, transparent);
+  background: color-mix(in oklch, var(--st-pending) 14%, transparent);
   color: var(--st-pending);
 }
 .er-tone-skipped {
@@ -233,8 +233,8 @@
   width: calc((var(--hi) - var(--lo)) * 100%);
   min-width: 2px;
   border-radius: 5px;
-  background: color-mix(in srgb, var(--c) 26%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 45%, transparent);
+  background: color-mix(in oklch, var(--c) 26%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--c) 45%, transparent);
   transform-origin: left;
 }
 .er-ci-dot {
@@ -360,7 +360,7 @@
 .er-d-insufficient {
   background: transparent;
   box-shadow: inset 0 0 0 1.5px var(--st-pending);
-  background-image: repeating-linear-gradient(135deg, transparent 0 2px, color-mix(in srgb, var(--st-pending) 55%, transparent) 2px 3px);
+  background-image: repeating-linear-gradient(135deg, transparent 0 2px, color-mix(in oklch, var(--st-pending) 55%, transparent) 2px 3px);
 }
 .er-dot.is-fp {
   width: 11px;
@@ -440,7 +440,7 @@
   padding: var(--sp-4) var(--sp-5);
   display: grid;
   gap: var(--sp-4);
-  border-color: color-mix(in srgb, var(--st-waiting) 55%, var(--border));
+  border-color: color-mix(in oklch, var(--st-waiting) 55%, var(--border));
   background: linear-gradient(180deg, var(--st-waiting-soft), transparent 70%), var(--surface);
 }
 .er-refused-head {

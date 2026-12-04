@@ -6,8 +6,8 @@
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-xs);
   background: var(--surface-2);
-  font-size: 10.5px;
-  font-weight: 650;
+  font-size: var(--text-label);
+  font-weight: 600;
   line-height: 17px;
   color: var(--text);
 }
@@ -101,7 +101,7 @@ button.iss-key:hover {
   margin: 0;
   padding: 2px 12px 10px 34px;
   list-style: none;
-  font-size: 11.5px;
+  font-size: var(--text-label);
 }
 .iss-hist::before {
   content: '';
@@ -190,8 +190,8 @@ button.iss-key:hover {
 }
 .rv-prev-title {
   margin-bottom: 4px;
-  font-size: 11.5px;
-  font-weight: 620;
+  font-size: var(--text-label);
+  font-weight: 600;
   color: var(--text-2);
 }
 .rv-prev ul {

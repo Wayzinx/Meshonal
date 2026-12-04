@@ -1,6 +1,6 @@
 :root {
-  /* 依赖边与小地图遮罩：从文字色 / 底色调出来，深浅主题自动跟随 */
-  --edge: color-mix(in oklch, var(--text) 24%, transparent);
+  /* 依赖边与小地图遮罩：深色模式略提亮依赖边，保证石墨底上路径清晰 */
+  --edge: light-dark(color-mix(in oklch, var(--text) 26%, transparent), color-mix(in oklch, var(--text) 36%, transparent));
   --mm-mask: color-mix(in oklch, var(--bg) 60%, transparent);
 }
 
@@ -14,7 +14,7 @@
 }
 .run-header {
   flex: none;
-  padding: 14px 24px 14px;
+  padding: 10px 24px 10px;
   border-bottom: 1px solid var(--border);
   background: var(--bg);
 }
@@ -36,7 +36,7 @@
   border-radius: var(--radius-sm);
   color: var(--text);
   background: var(--tone-soft);
-  border: 1px solid color-mix(in srgb, var(--tone) 28%, transparent);
+  border: 1px solid color-mix(in oklch, var(--tone) 28%, transparent);
   font-size: var(--text-ui);
 }
 .run-recover[data-mode='failed'] {
@@ -70,7 +70,7 @@
 }
 .run-title {
   font-size: 17px;
-  font-weight: 650;
+  font-weight: 600;
   letter-spacing: -0.015em;
   white-space: nowrap;
 }
@@ -105,20 +105,24 @@
   padding: 0 8px;
   border-radius: var(--radius-pill);
   font-size: var(--text-meta);
-  font-weight: 560;
-  color: var(--st-success);
-  background: var(--st-success-soft);
+  font-weight: 500;
+  color: var(--text-2);
+  background: var(--surface-hover);
 }
 .audit-pill svg {
   width: 12px;
   height: 12px;
+  color: var(--st-success);
 }
 .audit-pill.broken {
   color: var(--st-failed);
   background: var(--st-failed-soft);
 }
+.audit-pill.broken svg {
+  color: var(--st-failed);
+}
 .run-stage-row {
-  margin-top: 12px;
+  margin-top: 8px;
 }
 .run-body {
   position: relative;
@@ -232,7 +236,7 @@
   border-radius: 8px;
   font-size: var(--text-meta);
   color: var(--text-2);
-  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  background: color-mix(in oklch, var(--surface) 88%, transparent);
   border: 1px solid var(--border);
   box-shadow: var(--shadow-sm);
   backdrop-filter: blur(8px);
@@ -265,16 +269,26 @@
   position: absolute;
   right: 16px;
   bottom: 12px;
+  z-index: 5;
   display: flex;
-  gap: 6px;
+  gap: 8px;
   align-items: center;
-  font-size: 11px;
+  padding: 4px 10px;
+  border-radius: var(--r-sm);
+  background: color-mix(in oklch, var(--surface) 88%, transparent);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-sm);
+  backdrop-filter: blur(8px);
+  font-size: var(--text-label);
   color: var(--text-3);
   pointer-events: auto;
 }
 .run-footnote-link {
-  margin-left: 8px;
+  padding-left: 8px;
+  border-left: 1px solid var(--divider);
   color: var(--text-2);
+  font-weight: 500;
+  white-space: nowrap;
 }
 .run-footnote-link:hover {
   color: var(--accent-text);
@@ -289,15 +303,16 @@
   width: 220px;
   height: 66px;
   padding: 9px 10px 8px 11px;
-  border-radius: 10px;
+  border-radius: calc(var(--r-sm) + 4px);
   background: var(--surface);
   border: 1px solid var(--border-strong);
-  box-shadow: var(--shadow-sm);
+  /* 去掉 --shadow-sm 里重复的 1px 外圈，避免与 border 叠成双描边 */
+  box-shadow: inset 0 1px 0 var(--edge-light), 0 1px 2px var(--shadow-color);
   transition: border-color 300ms var(--ease), box-shadow 300ms var(--ease), background 300ms var(--ease), transform var(--dur) var(--ease);
   overflow: visible;
 }
 .dag-node:hover {
-  border-color: color-mix(in srgb, var(--tone) 55%, var(--border-strong));
+  border-color: color-mix(in oklch, var(--tone) 55%, var(--border-strong));
   box-shadow: var(--shadow-md);
 }
 .dag-row {
@@ -309,10 +324,11 @@
 .dag-title {
   flex: 1;
   font-size: 13px;
-  font-weight: 580;
+  font-weight: 600;
   letter-spacing: -0.005em;
 }
 .dag-status {
+  position: relative;
   display: grid;
   place-items: center;
   width: 18px;
@@ -359,26 +375,26 @@
 }
 .dag-badge.warn {
   color: var(--st-waiting);
-  border-color: color-mix(in srgb, var(--st-waiting) 40%, transparent);
+  border-color: color-mix(in oklch, var(--st-waiting) 40%, transparent);
 }
 .dag-node.st-succeeded {
-  border-color: color-mix(in srgb, var(--st-success) 34%, var(--border-strong));
+  border-color: color-mix(in oklch, var(--st-success) 34%, var(--border-strong));
 }
 .dag-node.st-running {
-  border-color: color-mix(in srgb, var(--st-running) 55%, transparent);
+  border-color: color-mix(in oklch, var(--st-running) 55%, transparent);
 }
 .dag-node.st-waiting_human {
-  border-color: color-mix(in srgb, var(--st-waiting) 60%, transparent);
+  border-color: color-mix(in oklch, var(--st-waiting) 60%, transparent);
   background: linear-gradient(180deg, var(--st-waiting-soft), transparent 70%), var(--surface);
 }
 .dag-node.st-failed,
 .dag-node.st-blocked {
-  border-color: color-mix(in srgb, var(--st-failed) 60%, transparent);
+  border-color: color-mix(in oklch, var(--st-failed) 60%, transparent);
   background: linear-gradient(180deg, var(--st-failed-soft), transparent 70%), var(--surface);
 }
 .dag-node.st-stale {
   border-style: dashed;
-  border-color: color-mix(in srgb, var(--st-stale) 70%, transparent);
+  border-color: color-mix(in oklch, var(--st-stale) 70%, transparent);
 }
 /* 没执行的节点靠虚线框和次级标题色区分，不降整体不透明度：11px 的副标题、token、徽标降透明后对比度不到 4.5:1 */
 .dag-node.st-skipped,
@@ -408,20 +424,20 @@
   height: 100%;
   border-radius: 14px;
   border: 1px solid var(--border-strong);
-  background: color-mix(in srgb, var(--surface) 55%, transparent);
-  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--surface) 80%, transparent);
+  background: color-mix(in oklch, var(--surface) 55%, transparent);
+  box-shadow: inset 0 1px 0 color-mix(in oklch, var(--surface) 80%, transparent);
   transition: border-color 300ms var(--ease), box-shadow 300ms var(--ease);
 }
 .dag-group.v-loop {
-  border-color: color-mix(in srgb, var(--c-3) 38%, var(--border));
-  background: linear-gradient(180deg, color-mix(in srgb, var(--c-3) 7%, transparent) 0, transparent 46px), color-mix(in srgb, var(--surface) 50%, transparent);
+  border-color: color-mix(in oklch, var(--c-3) 38%, var(--border));
+  background: linear-gradient(180deg, color-mix(in oklch, var(--c-3) 7%, transparent) 0, transparent 46px), color-mix(in oklch, var(--surface) 50%, transparent);
 }
 .dag-group.v-loop.st-running {
-  border-color: color-mix(in srgb, var(--st-running) 50%, transparent);
+  border-color: color-mix(in oklch, var(--st-running) 50%, transparent);
 }
 .dag-group.v-expand {
-  border: 1.5px dashed color-mix(in srgb, var(--c-6) 45%, var(--border));
-  background: linear-gradient(180deg, color-mix(in srgb, var(--c-6) 6%, transparent) 0, transparent 46px), color-mix(in srgb, var(--surface) 40%, transparent);
+  border: 1.5px dashed color-mix(in oklch, var(--c-6) 45%, var(--border));
+  background: linear-gradient(180deg, color-mix(in oklch, var(--c-6) 6%, transparent) 0, transparent 46px), color-mix(in oklch, var(--surface) 40%, transparent);
 }
 .dag-group.selected {
   border-color: var(--accent);
@@ -436,7 +452,7 @@
 }
 .dag-group-title {
   font-size: 13px;
-  font-weight: 620;
+  font-weight: 600;
   white-space: nowrap;
 }
 .dag-group-status {
@@ -445,7 +461,7 @@
   align-items: center;
   gap: 4px;
   font-size: var(--text-meta);
-  font-weight: 560;
+  font-weight: 500;
   color: var(--tone);
 }
 .dag-group-status svg {
@@ -461,9 +477,9 @@
 .dag-lane {
   width: 100%;
   height: 100%;
-  border-radius: 16px;
-  background: color-mix(in srgb, var(--surface) 38%, transparent);
-  border: 1px solid var(--divider);
+  border-radius: var(--r-lg);
+  background: light-dark(color-mix(in oklch, var(--surface) 44%, transparent), color-mix(in oklch, var(--surface) 58%, transparent));
+  border: 1px solid var(--border);
 }
 .dag-lane-head {
   display: flex;
@@ -479,7 +495,7 @@
 }
 .dag-lane-title {
   font-size: var(--text-ui);
-  font-weight: 620;
+  font-weight: 600;
   color: var(--text);
 }
 .dag-lane-status {
@@ -519,7 +535,7 @@ body.resizing * {
 
 /* M4：运行页的管家建议，放在阶段条下面 */
 .run-suggest {
-  margin-top: var(--sp-3);
+  margin-top: var(--sp-2);
 }
 
 /* 画布 / 时间两个视图：同一位置切换，交叉淡入（docs/design/26 §2） */

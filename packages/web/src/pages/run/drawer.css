@@ -62,7 +62,7 @@
 }
 .drawer-title {
   font-size: var(--text-title);
-  font-weight: 640;
+  font-weight: 600;
   letter-spacing: -0.01em;
 }
 .drawer-sub {
@@ -103,7 +103,7 @@
   gap: 6px;
   margin-bottom: 8px;
   font-size: 12px;
-  font-weight: 620;
+  font-weight: 600;
   color: var(--text-2);
 }
 .d-section-hint {
@@ -138,7 +138,7 @@
 .d-callout.failed {
   color: var(--st-failed);
   background: var(--st-failed-soft);
-  border: 1px solid color-mix(in srgb, var(--st-failed) 22%, transparent);
+  border: 1px solid color-mix(in oklch, var(--st-failed) 22%, transparent);
 }
 .d-callout > div {
   flex: 1;
@@ -199,7 +199,7 @@
 }
 .usage-tiles b {
   font-size: var(--text-title);
-  font-weight: 620;
+  font-weight: 600;
 }
 .usage-bar {
   display: flex;
@@ -363,7 +363,7 @@
 }
 .snap-tab .num {
   font-size: 13px;
-  font-weight: 620;
+  font-weight: 600;
 }
 .snap-tab .faint {
   font-size: 11px;
@@ -382,7 +382,7 @@
   background: var(--surface-2);
 }
 .ctx-summary.over {
-  border-color: color-mix(in srgb, var(--st-failed) 35%, transparent);
+  border-color: color-mix(in oklch, var(--st-failed) 35%, transparent);
   background: linear-gradient(180deg, var(--st-failed-soft), transparent 80%), var(--surface-2);
 }
 .ctx-total {
@@ -393,7 +393,7 @@
 }
 .ctx-total b {
   font-size: var(--text-headline);
-  font-weight: 650;
+  font-weight: 600;
   letter-spacing: -0.01em;
 }
 .ctx-flag {
@@ -411,7 +411,7 @@
 .ctx-ok {
   margin-left: auto;
   color: var(--st-success);
-  font-weight: 560;
+  font-weight: 500;
 }
 .ctx-bar {
   position: relative;
@@ -449,7 +449,7 @@
   bottom: -3px;
   border-radius: 3px;
   border: 1.5px solid var(--st-failed);
-  background: repeating-linear-gradient(-45deg, color-mix(in srgb, var(--st-failed) 30%, transparent) 0 4px, transparent 4px 8px);
+  background: repeating-linear-gradient(-45deg, color-mix(in oklch, var(--st-failed) 30%, transparent) 0 4px, transparent 4px 8px);
   pointer-events: none;
 }
 .ctx-budget {
@@ -488,7 +488,7 @@
   border-radius: 2px;
 }
 .ctx-legend b {
-  font-weight: 560;
+  font-weight: 500;
   color: var(--text);
 }
 .plan-actual {
@@ -509,7 +509,7 @@
 }
 .plan-actual b {
   font-size: var(--text-title);
-  font-weight: 640;
+  font-weight: 600;
   margin-right: 4px;
 }
 .ctx-table {
@@ -584,7 +584,7 @@
   color: var(--st-stale);
 }
 .compaction-drop {
-  font-weight: 650;
+  font-weight: 600;
   color: var(--st-success);
 }
 .cmp-bars {
@@ -656,7 +656,7 @@
 }
 .verdict-subject {
   font-size: var(--text-ui);
-  font-weight: 650;
+  font-weight: 600;
 }
 .verdict-cat {
   display: inline-flex;
@@ -668,7 +668,7 @@
   font-size: var(--text-meta);
   font-weight: 600;
   color: var(--v);
-  background: color-mix(in srgb, var(--v) 12%, transparent);
+  background: color-mix(in oklch, var(--v) 12%, transparent);
 }
 .verdict-cat .mono {
   font-size: 11px;
@@ -728,7 +728,7 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-weight: 560;
+  font-weight: 500;
 }
 .verdict-route svg {
   width: 13px;
@@ -813,7 +813,7 @@
   gap: 8px;
   min-height: 20px;
   font-size: var(--text-ui);
-  font-weight: 560;
+  font-weight: 500;
 }
 .gate-kind {
   flex: none;
@@ -821,10 +821,10 @@
   padding: 0 6px;
   border-radius: var(--radius-xs);
   font-size: 11px;
-  font-weight: 560;
+  font-weight: 500;
   line-height: 18px;
   color: var(--c-2);
-  background: color-mix(in srgb, var(--c-2) 12%, transparent);
+  background: color-mix(in oklch, var(--c-2) 12%, transparent);
 }
 .gate-check-id {
   margin-top: 1px;
@@ -850,7 +850,7 @@
 }
 .gate-score-nums b {
   font-size: 20px;
-  font-weight: 650;
+  font-weight: 600;
   letter-spacing: -0.02em;
   color: var(--score-tone);
 }
@@ -861,7 +861,7 @@
   font-size: 11px;
   font-weight: 600;
   color: var(--score-tone);
-  background: color-mix(in srgb, var(--score-tone) 12%, transparent);
+  background: color-mix(in oklch, var(--score-tone) 12%, transparent);
 }
 .gate-score-track {
   position: relative;
@@ -877,13 +877,13 @@
   bottom: 0;
   right: 0;
   border-radius: 0 var(--radius-xs) var(--radius-xs) 0;
-  background: color-mix(in srgb, var(--st-success) 16%, transparent);
+  background: color-mix(in oklch, var(--st-success) 16%, transparent);
 }
 .gate-score-fill {
   position: absolute;
   inset: 0;
   border-radius: var(--radius-xs);
-  background: linear-gradient(90deg, color-mix(in srgb, var(--score-tone) 55%, transparent), var(--score-tone));
+  background: linear-gradient(90deg, color-mix(in oklch, var(--score-tone) 55%, transparent), var(--score-tone));
   transform-origin: left center;
   transition: transform 180ms var(--ease);
 }
@@ -949,7 +949,7 @@
 }
 .prompt-h {
   color: var(--accent-text);
-  font-weight: 650;
+  font-weight: 600;
 }
 .prompt-li {
   color: var(--text-2);

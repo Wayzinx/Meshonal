@@ -38,13 +38,13 @@
   width: 100%;
   border-radius: var(--radius-lg);
   border: 1px solid var(--divider);
-  background: color-mix(in srgb, var(--surface) 42%, transparent);
+  background: color-mix(in oklch, var(--surface) 42%, transparent);
   transition: background var(--dur) var(--ease), border-color var(--dur) var(--ease);
 }
 .wf-lane.is-drop {
   border-color: var(--accent);
   border-style: dashed;
-  background: color-mix(in srgb, var(--accent-soft) 60%, transparent);
+  background: color-mix(in oklch, var(--accent-soft) 60%, transparent);
 }
 .wf-lane-head {
   display: flex;
@@ -92,7 +92,7 @@
   box-shadow: 0 0 0 3px var(--accent-ring), var(--shadow-md);
 }
 .wf-node.has-diag .wf-node-card {
-  border-color: color-mix(in srgb, var(--st-waiting) 60%, transparent);
+  border-color: color-mix(in oklch, var(--st-waiting) 60%, transparent);
 }
 .wf-node.has-error .wf-node-card {
   border-color: var(--st-failed);
@@ -138,7 +138,7 @@
   height: 30px;
   margin: -6px 8px 0;
   padding: 10px 10px 0;
-  border: 1.5px dashed color-mix(in srgb, var(--c-6) 50%, var(--border));
+  border: 1.5px dashed color-mix(in oklch, var(--c-6) 50%, var(--border));
   border-top: none;
   border-radius: 0 0 var(--radius) var(--radius);
   font-size: var(--text-label);
@@ -172,15 +172,15 @@
 }
 .wf-badge-error {
   color: var(--st-failed);
-  border-color: color-mix(in srgb, var(--st-failed) 45%, transparent);
+  border-color: color-mix(in oklch, var(--st-failed) 45%, transparent);
 }
 .wf-badge-warning {
   color: var(--st-waiting);
-  border-color: color-mix(in srgb, var(--st-waiting) 45%, transparent);
+  border-color: color-mix(in oklch, var(--st-waiting) 45%, transparent);
 }
 .wf-badge-changed {
   color: var(--accent-text);
-  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  border-color: color-mix(in oklch, var(--accent) 45%, transparent);
 }
 .wf-handle-hidden {
   opacity: 0;
@@ -206,8 +206,8 @@
 .wf-loop {
   position: relative;
   border-radius: 14px;
-  border: 1px solid color-mix(in srgb, var(--c-3) 40%, var(--border));
-  background: linear-gradient(180deg, color-mix(in srgb, var(--c-3) 8%, transparent) 0, transparent 44px), color-mix(in srgb, var(--surface) 50%, transparent);
+  border: 1px solid color-mix(in oklch, var(--c-3) 40%, var(--border));
+  background: linear-gradient(180deg, color-mix(in oklch, var(--c-3) 8%, transparent) 0, transparent 44px), color-mix(in oklch, var(--surface) 50%, transparent);
   cursor: grab;
   transition: border-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
 }
@@ -241,7 +241,7 @@
 
 /* ---------------------------------------------------------------- 边 */
 .wf-edge.e-need {
-  stroke: color-mix(in srgb, var(--text-3) 70%, transparent);
+  stroke: color-mix(in oklch, var(--text-3) 70%, transparent);
   stroke-width: 1.5;
 }
 .react-flow__edge.is-hot .wf-edge.e-need,

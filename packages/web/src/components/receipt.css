@@ -7,7 +7,7 @@
   margin: 0;
   padding: 0;
   list-style: none;
-  font-size: 11.5px;
+  font-size: var(--text-label);
   color: var(--text-3);
 }
 .rcpt-st,
@@ -70,7 +70,7 @@
 }
 .rcpt-st.st-cur .rcpt-dot {
   border-color: var(--st-running);
-  background: color-mix(in srgb, var(--st-running) 30%, var(--surface));
+  background: color-mix(in oklch, var(--st-running) 30%, var(--surface));
 }
 .rcpt-st.st-unsure {
   color: var(--st-waiting);
@@ -112,7 +112,7 @@
   display: flex;
   align-items: flex-start;
   gap: 6px;
-  font-size: 11.5px;
+  font-size: var(--text-label);
   color: var(--text-2);
 }
 .rcpt-chain > svg {
@@ -132,7 +132,7 @@
 }
 .rcpt-chain.is-refused .rcpt-chain-hops {
   color: var(--st-failed);
-  background: color-mix(in srgb, var(--st-failed) 12%, transparent);
+  background: color-mix(in oklch, var(--st-failed) 12%, transparent);
 }
 .rcpt-chain-list {
   display: flex;

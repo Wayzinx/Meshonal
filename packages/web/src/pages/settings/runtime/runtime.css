@@ -374,7 +374,7 @@
 }
 .rt-pm-toggle b {
   color: var(--text);
-  font-weight: 550;
+  font-weight: 500;
 }
 .rt-pm-toggle svg {
   width: 12px;
@@ -406,7 +406,7 @@
   background: var(--surface-2);
   box-shadow: inset 0 0 0 1px var(--border);
   color: var(--text-2);
-  font-size: 11.5px;
+  font-size: var(--text-label);
 }
 .rt-pm-list li.is-alias {
   color: var(--accent);

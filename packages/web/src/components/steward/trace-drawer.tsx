@@ -21,6 +21,7 @@ export function StewardTraceDrawer({
     [messageId],
   )
   const [spaceId, setSpaceId] = useState('')
+  // ux-audit: ok 目标空间下拉选项，无数据时只留默认占位项
   const spaces = useAsync(s => messageId ? s.spaces() : Promise.resolve([]), [messageId])
   const destination = spaces.data?.find(space => space.id === spaceId)?.id
   const [exporting, setExporting] = useState(false)

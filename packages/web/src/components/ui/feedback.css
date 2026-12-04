@@ -219,7 +219,7 @@
   display: inline-flex;
   padding: 2px;
   gap: 2px;
-  border-radius: var(--r-sm);
+  border-radius: calc(var(--r-sm) + 2px);
   background: var(--bg-sunken);
   box-shadow: inset 0 0 0 1px var(--border);
 }
@@ -228,7 +228,7 @@
   top: 2px;
   bottom: 2px;
   left: 0;
-  border-radius: 5px;
+  border-radius: var(--r-sm);
   background: var(--surface);
   box-shadow: var(--elev-1);
   /* 只平移（宽度由 JS 直接设定、不过渡）：scaleX 会把阴影描边一起拉宽 */
@@ -244,7 +244,7 @@
   height: 24px;
   padding: 0 10px;
   border: none;
-  border-radius: 5px;
+  border-radius: var(--r-sm);
   background: transparent;
   color: var(--text-2);
   font-size: var(--text-meta);

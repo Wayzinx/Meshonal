@@ -437,7 +437,7 @@ export function ArtifactPreview({ reqId, record, version: chosen, onVersion, onO
         <div className="art-head-main">
           <div className="art-head-title">
             <span className="truncate">{record.title ?? record.path}</span>
-            <span className="chip">{ARTIFACT_KIND[record.kind]}</span>
+            {ARTIFACT_KIND[record.kind] !== (record.title ?? record.path) && <span className="chip">{ARTIFACT_KIND[record.kind]}</span>}
             {isViewingFinal && (
               <span
                 className="chip art-final-badge"
@@ -628,9 +628,9 @@ export function ArtifactPreview({ reqId, record, version: chosen, onVersion, onO
                     style={{
                       background:
                         line.kind === 'add'
-                          ? 'color-mix(in oklab, var(--ok, #16a34a) 14%, transparent)'
+                          ? 'color-mix(in oklch, var(--ok, #16a34a) 14%, transparent)'
                           : line.kind === 'del'
-                            ? 'color-mix(in oklab, var(--danger, #dc2626) 14%, transparent)'
+                            ? 'color-mix(in oklch, var(--danger, #dc2626) 14%, transparent)'
                             : undefined,
                       padding: '0 6px',
                     }}

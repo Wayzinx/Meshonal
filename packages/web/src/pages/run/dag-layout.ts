@@ -304,7 +304,7 @@ export function layoutRun(graph: { nodes: GraphNode[]; edges: GraphEdge[] }, sta
       targetHandle,
       label: e.kind === 'route' ? (VERDICT[e.label as keyof typeof VERDICT]?.label ?? e.label) : undefined,
       labelStyle: { fontSize: 11, fontWeight: 600, fill: color },
-      labelBgStyle: { fill: 'var(--surface)', stroke: color, strokeOpacity: 0.35 },
+      labelBgStyle: { fill: 'var(--surface-overlay)', stroke: color, strokeOpacity: 0.45, strokeWidth: 1 },
       labelBgPadding: [6, 3] as [number, number],
       labelBgBorderRadius: 4,
       markerEnd: e.kind === 'expand' ? undefined : { type: MarkerType.ArrowClosed, width: 14, height: 14, color },

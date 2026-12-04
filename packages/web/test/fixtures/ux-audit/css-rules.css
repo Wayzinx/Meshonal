@@ -1,0 +1,11 @@
+.bad-css {
+  font-size: 9px;
+  font-weight: 560;
+  background: color-mix(in srgb, var(--accent) 20%, transparent);
+}
+.ok-css {
+  /* ux-audit: ok 图标微符号 */
+  font-size: 9px;
+  font-weight: 600;
+  background: color-mix(in oklch, var(--accent) 20%, transparent);
+}
