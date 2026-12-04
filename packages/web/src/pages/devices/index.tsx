@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { Laptop, Plus, RotateCw } from 'lucide-react'
+import { ChevronRight, ExternalLink, Laptop, Plus, RotateCw } from 'lucide-react'
 import { useAsync, useSource, type DeviceSshRequest, type SpaceDevice } from '../../api/index.js'
 import type { ComputerDetails } from '../../api/devices.js'
 import { useCrumbs } from '../../components/layout.js'
@@ -8,6 +8,7 @@ import { actingUserHeader, setActingUser, subscribeActingUser } from '../../lib/
 import { Link, useLocation } from '../../lib/router.js'
 import { splitSpace } from '../../lib/space.js'
 import { ConnectDialog, DeviceTime, type Pairing } from './connect-dialog.js'
+import { DeviceAgentsPanel, ProbeDeviceButton } from './device-agents.js'
 import { authDenied, canManageDevices, deviceError, DEVICE_ID, hubAddress, LINK_HARNESS_LABELS, LINK_HARNESS_SET, PLATFORM_LABEL, ROLE_LABELS, SSH_STATE_LABELS } from './model.js'
 import { REQUEST_MS, useDevices } from './use-devices.js'
 import './devices.css'
@@ -134,6 +135,16 @@ function DevicesSession({ spaceId, user }: { spaceId?: string; user?: string }) 
   })
   const refreshPage = () => { void refresh(); viewer.reload() }
 
+  const accessBanner = source.mock ? <p>演示数据只读；连上真实 Hub 后可管理设备。</p>
+    : viewer.error ? <p role="alert">无法确认空间身份，请刷新后重试。</p>
+    : me && !isOwner ? <p>连接和撤销设备仅限空间 Owner。如果需要接入设备，请联系此空间的所有者。</p>
+    : isOwner && !canManage ? <>
+      <p>管理配对需要 Hub 确认 Owner 身份。本机开发模式可在这里选择。</p>
+      {me.id === 'web' ? <Link to="/settings?tab=members" className="btn btn-sm">前往空间设置登记 Owner</Link>
+        : !user && /^[\x21-\x7e]+$/.test(me.id) ? <button type="button" className="btn btn-sm" onClick={() => setActingUser(me.id)}>确认以 {me.name} 身份管理</button>
+          : <Link to="/attention" className="btn btn-sm">前往待办选择「我是」</Link>}
+    </> : null
+
   return (
     <div className="page devices-page">
       <PageHeader title={TITLE} description="管理空间可调度的电脑与 Agent。" actions={<>
@@ -148,23 +159,7 @@ function DevicesSession({ spaceId, user }: { spaceId?: string; user?: string }) 
         <div><dt>当前身份</dt><dd>{viewer.error ? '无法确认' : me ? <>{me.name} <span className="device-meta">{me.member ? ROLE_LABELS[me.member.role] : '非空间成员'}</span></> : <span role="status" aria-label="正在确认身份"><Skeleton w={100} /></span>}</dd></div>
       </dl>
 
-      <div className="device-access">
-        {source.mock ? <p>演示数据只读；连上真实 Hub 后可管理设备。</p>
-          : viewer.error ? <p role="alert">无法确认空间身份，请刷新后重试。</p>
-          : me && !isOwner ? <p>连接和撤销设备仅限空间 Owner。如果需要接入设备，请联系此空间的所有者。</p>
-          : isOwner && !canManage && <>
-            <p>管理配对需要 Hub 确认 Owner 身份。本机开发模式可在这里选择。</p>
-            {me.id === 'web' ? <Link to="/settings?tab=members" className="btn btn-sm">前往空间设置登记 Owner</Link>
-              : !user && /^[\x21-\x7e]+$/.test(me.id) ? <button type="button" className="btn btn-sm" onClick={() => setActingUser(me.id)}>确认以 {me.name} 身份管理</button>
-                : <Link to="/attention" className="btn btn-sm">前往待办选择「我是」</Link>}
-          </>}
-      </div>
-
-      <details className="card device-protocol">
-        <summary>接入自有 Agent</summary>
-        <p>已有 Agent 服务可以实现 Worker 协议，由 Hub 管理员通过 <code>MESHONAL_TEAM_NODES</code> 登记空间、节点和 harness。接入后会显示在下方，可在空间管家的「直接开发」中选择。</p>
-        <a href="https://github.com/Wayzinx/Meshonal/blob/main/examples/team-delivery/README.md#接入已有的-agent-进程" target="_blank" rel="noreferrer">查看 Worker 协议和接入步骤</a>
-      </details>
+      {accessBanner && <div className="device-access">{accessBanner}</div>}
 
       <section className="card devices-inventory" aria-labelledby="device-inventory-title">
         <header className="device-inventory-head"><h2 id="device-inventory-title">执行设备</h2>{data && !error && <span className="device-meta">{data.devices.length} 台设备</span>}</header>
@@ -186,16 +181,7 @@ function DevicesSession({ spaceId, user }: { spaceId?: string; user?: string }) 
               </span>
             )}
             {device.sshError && device.status !== 'online' && <span className="device-error" role="alert">{device.sshError}</span>}
-            {device.agents && device.agents.length > 0 && (
-              <div className="device-chips" aria-label="已发现的 Agent">
-                {device.agents.map((agent) => (
-                  <span key={agent.harness} className="device-chip" data-available={agent.available}>
-                    {agent.displayName ?? LINK_HARNESS_LABELS[agent.harness] ?? agent.harness}
-                    {agent.transport ? <span className="device-chip-proto">{agent.transport.toUpperCase()}</span> : null}
-                  </span>
-                ))}
-              </div>
-            )}
+            <DeviceAgentsPanel device={device} source={source} canManage={canManage} onChanged={() => void refresh(true)} />
             {device.tags && device.tags.length > 0 && (
               <div className="device-chips" aria-label="设备标签">
                 {device.tags.map((tag) => <span key={tag} className="device-tag">#{tag}</span>)}
@@ -216,6 +202,7 @@ function DevicesSession({ spaceId, user }: { spaceId?: string; user?: string }) 
           </div>
           <div className="device-row-actions">
             <span className="device-status" data-status={device.status}>{STATUS[device.status]}</span>
+            {canManage && <ProbeDeviceButton device={device} source={source} disabled={busy} onStarted={() => void refresh(true)} />}
             {canManage && device.updateAvailable && device.canSelfUpdate !== false && <button type="button" className="btn btn-sm" disabled={busy || device.updateState === 'pending'} onClick={() => updateNode(device)}>{device.updateState === 'pending' ? '排空升级中' : '升级 Link'}</button>}
             {canManage && device.source === 'ssh' && <button type="button" className="btn btn-sm" disabled={busy} onClick={() => reconnect(device)}>重连</button>}
             {canManage && (device.source === 'link' || device.source === 'ssh') && <button type="button" className="btn btn-sm" aria-label={`撤销设备 ${device.displayName ?? device.nodeId} 的连接`} onClick={() => setDialog(device)}>{device.source === 'ssh' ? '断开并移除' : '撤销连接'}</button>}
@@ -224,6 +211,17 @@ function DevicesSession({ spaceId, user }: { spaceId?: string; user?: string }) 
           : !error && (data ? <EmptyState compact title="还没有连接设备" body={canManage ? '点击「添加电脑」，通过 SSH 一键直连云机/Devbox 或配对 NAT 后的电脑。' : '设备接入后会出现在这里。'} />
             : loading && <div className="device-loading" role="status" aria-label="正在读取设备"><SkeletonRows rows={3} /></div>)}
       </section>
+
+      <details className="card device-protocol">
+        <summary><ChevronRight aria-hidden className="device-protocol-chev" /> 接入自有 Agent</summary>
+        <div className="device-protocol-body">
+          <p>已有 Agent 服务可以实现 Worker 协议，由 Hub 管理员通过 <code>MESHONAL_TEAM_NODES</code> 登记空间、节点和 harness。接入后会显示在上方执行设备列表中，可在空间管家的「直接开发」中选择。</p>
+          <a className="device-protocol-link" href="https://github.com/Wayzinx/Meshonal/blob/main/examples/team-delivery/README.md#接入已有的-agent-进程" target="_blank" rel="noreferrer">
+            查看 Worker 协议和接入步骤 <ExternalLink aria-hidden />
+          </a>
+        </div>
+      </details>
+
       <p className="device-note"><Laptop aria-hidden /> 环境变量管理的设备须由 Hub 管理员修改服务配置，不能在本页撤销。</p>
 
       <ConnectDialog open={canManage && dialog === 'link'} connected={connected} pairing={pairing} sshResult={sshResult} expired={expired} error={writeError} busy={busy} onClose={closing} onLink={link} onSsh={connectSsh} />

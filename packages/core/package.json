@@ -7,6 +7,7 @@
   "types": "./dist/index.d.ts",
   "exports": {
     "./glob": { "types": "./dist/util/glob.d.ts", "import": "./dist/util/glob.js" },
+    "./agent-setup": { "types": "./dist/agent-setup-spec.d.ts", "import": "./dist/agent-setup-spec.js" },
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"

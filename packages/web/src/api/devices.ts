@@ -1,4 +1,6 @@
-import type { AgentQuota, DeviceAgentCapability } from '@meshonal/core'
+import type { AgentQuota, DeviceAgentCapability, DeviceSetupTaskView } from '@meshonal/core'
+
+export type { DeviceSetupTaskView }
 
 export type LinkHarnessId = 'auto' | 'codex' | 'claude-code' | 'pi' | 'opencode' | 'gemini-cli' | 'antigravity'
 
@@ -46,6 +48,7 @@ export interface SpaceDevice extends Partial<Pick<ComputerDetails, 'displayName'
   updateState?: 'idle' | 'pending' | 'failed'
   updateError?: string
   quota?: AgentQuota[]
+  setupTasks?: DeviceSetupTaskView[]
 }
 
 export interface SpaceDevices {

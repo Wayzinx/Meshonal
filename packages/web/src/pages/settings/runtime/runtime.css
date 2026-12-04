@@ -93,6 +93,52 @@
   text-overflow: ellipsis;
 }
 
+/* 运行机器总览条：把本机 Hub 与远端设备池（/devices）串联起来 */
+.rt-fleet {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  padding: var(--sp-3) var(--sp-4);
+}
+.rt-fleet-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-3) var(--sp-6);
+  min-width: 0;
+  flex: 1 1 360px;
+}
+.rt-fleet-node {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+.rt-fleet-node > svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--text-2);
+}
+.rt-fleet-node.is-hub > svg {
+  color: var(--accent-text);
+}
+.rt-fleet-node > div {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.rt-fleet-node strong {
+  font-size: var(--text-ui);
+  font-weight: 500;
+  color: var(--text);
+}
+.rt-fleet-node .faint {
+  font-size: var(--text-meta);
+}
+
 /* harness · 模型 · effort · 备选 */
 .rt-selchips {
   display: flex;

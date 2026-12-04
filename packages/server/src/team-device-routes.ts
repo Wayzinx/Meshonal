@@ -1,9 +1,9 @@
-import { openProject } from '@meshonal/core'
+import { AGENT_SETUP, openProject } from '@meshonal/core'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
-import { body, HttpError, requestUser, requires, roleDenied, text } from './http.js'
+import { actor, body, HttpError, requestUser, requires, roleDenied, text } from './http.js'
 import type { Handler, RequestContext } from './routes.js'
-import { spaceId } from './space.js'
+import { auditSpace, spaceId } from './space.js'
 import {
   computerDetails,
   isLinkHarness,
@@ -15,6 +15,7 @@ import {
 } from './team-admissions.js'
 import type { LinkBundleProvider } from './link-bundle.js'
 import { forgetTeamDevice, requestAllTeamNodeUpdates, requestTeamNodeUpdate, teamId, teamPresence } from './team-hub.js'
+import { enqueueDeviceSetup, getDeviceSetupTask, listDeviceSetupTasks } from './team-setup.js'
 import type { SshDeviceManager } from './team-ssh.js'
 import { storagePath, teamFileLock } from './team-storage.js'
 
@@ -64,6 +65,7 @@ export async function listSpaceDevices(
     const platform = configured?.platform ?? seen?.platform
     const sshStatus = source === 'ssh' ? sshManager?.status(space, nodeId) : undefined
     const updateAvailable = Boolean(hubAsset && seen?.online && seen.linkVersion && seen.linkVersion !== hubAsset.buildId)
+    const setupTasks = listDeviceSetupTasks(stores, nodeId)
     return {
       nodeId,
       harness,
@@ -86,6 +88,7 @@ export async function listSpaceDevices(
       ...(seen?.updateState && seen.updateState !== 'idle' ? { updateState: seen.updateState } : {}),
       ...(seen?.updateError ? { updateError: seen.updateError } : {}),
       ...(seen?.quota?.length ? { quota: seen.quota } : {}),
+      ...(setupTasks.length ? { setupTasks } : {}),
     }
   }
   for (const entry of env?.values() ?? []) {
@@ -204,6 +207,93 @@ export function teamDeviceRoutes(
     const by = requestUser(context.request) ?? 'owner'
     return requestTeamNodeUpdate(context.stores, nodeId, asset.buildId, by)
   }))
+  // 远端设备上的 Agent 安装、密钥下发、设备码登录与实时探测/列模型（docs/design/42 §6）
+  async function assertDeviceSetupAccess(context: RequestContext, nodeId: string, requireOnline = true) {
+    member(context, true)
+    const space = spaceId(context.stores)
+    const links = await admissions.read(space)
+    const env = admissions.env.get(space)
+    if (!links?.has(nodeId) && !env?.has(nodeId)) throw new HttpError(404, '设备不存在')
+    if (requireOnline) {
+      const presence = await teamPresence(context.stores)
+      const seen = presence.get(nodeId)
+      if (!seen?.online) throw new HttpError(409, '设备当前离线，请待设备上线后再操作')
+    }
+  }
+
+  add('POST', `${path}/:nodeId/agents/:harness/install`, requires('owner', what, async context => {
+    context.response.setHeader('cache-control', 'no-store')
+    const nodeId = teamId(context.params.nodeId!)
+    const harness = teamId(context.params.harness!)
+    await assertDeviceSetupAccess(context, nodeId)
+    if (!Object.hasOwn(AGENT_SETUP, harness)) throw new HttpError(404, `${harness} 没有内置安装配方`)
+    const input = await body(context.request, true, 4096)
+    const reason = text(input.reason, 'reason（安装原因）')
+    await auditSpace(context.stores, actor(context.request, context.stores), reason, JSON.stringify({ action: 'device-install-agent', nodeId, harness }))
+    return enqueueDeviceSetup(context.stores, { nodeId, kind: 'install', agent: harness })
+  }))
+
+  for (const method of ['PUT', 'DELETE'] as const) {
+    add(method, `${path}/:nodeId/agents/:harness/keys/:env`, requires('owner', what, async context => {
+      context.response.setHeader('cache-control', 'no-store')
+      const nodeId = teamId(context.params.nodeId!)
+      const harness = teamId(context.params.harness!)
+      const envName = context.params.env!
+      await assertDeviceSetupAccess(context, nodeId)
+      const spec = Object.hasOwn(AGENT_SETUP, harness) ? AGENT_SETUP[harness] : undefined
+      if (!spec?.keys?.some(key => key.env === envName)) throw new HttpError(404, `${harness} 不接受密钥 ${envName}`)
+      const input = await body(context.request, true, 8192)
+      const reason = text(input.reason, 'reason（修改原因）')
+      const value = method === 'PUT' ? text(input.value, 'value') : undefined
+      // 审计只记操作和变量名，绝不记密钥明文
+      await auditSpace(context.stores, actor(context.request, context.stores), reason, JSON.stringify({ action: method === 'PUT' ? 'device-set-key' : 'device-delete-key', nodeId, harness, env: envName }))
+      return enqueueDeviceSetup(context.stores, {
+        nodeId,
+        kind: method === 'PUT' ? 'set-key' : 'delete-key',
+        agent: harness,
+        env: envName,
+        ...(value !== undefined ? { value } : {}),
+      })
+    }))
+  }
+
+  add('POST', `${path}/:nodeId/agents/:harness/login`, requires('owner', what, async context => {
+    context.response.setHeader('cache-control', 'no-store')
+    const nodeId = teamId(context.params.nodeId!)
+    const harness = teamId(context.params.harness!)
+    await assertDeviceSetupAccess(context, nodeId)
+    const spec = Object.hasOwn(AGENT_SETUP, harness) ? AGENT_SETUP[harness] : undefined
+    if (!spec?.login) throw new HttpError(404, `${harness} 没有内置登录流程`)
+    const input = await body(context.request, true, 4096)
+    const reason = text(input.reason, 'reason（登录原因）')
+    await auditSpace(context.stores, actor(context.request, context.stores), reason, JSON.stringify({ action: 'device-login-agent', nodeId, harness }))
+    return enqueueDeviceSetup(context.stores, { nodeId, kind: 'login', agent: harness })
+  }))
+
+  add('POST', `${path}/:nodeId/agents/:harness/probe`, requires('owner', what, async context => {
+    context.response.setHeader('cache-control', 'no-store')
+    const nodeId = teamId(context.params.nodeId!)
+    const harness = teamId(context.params.harness!)
+    await assertDeviceSetupAccess(context, nodeId)
+    const input = await body(context.request, false, 4096)
+    const listModels = input.listModels === true
+    return enqueueDeviceSetup(context.stores, {
+      nodeId,
+      kind: listModels ? 'list-models' : 'probe',
+      agent: harness,
+    })
+  }))
+
+  add('GET', `${path}/:nodeId/setup-tasks/:taskId`, async context => {
+    context.response.setHeader('cache-control', 'private, no-store')
+    member(context)
+    const nodeId = teamId(context.params.nodeId!)
+    const taskId = teamId(context.params.taskId!)
+    const task = getDeviceSetupTask(context.stores, nodeId, taskId)
+    if (!task) throw new HttpError(404, '配置任务不存在（Hub 重启后记录会清空）')
+    return task
+  })
+
   add('DELETE', `${path}/:nodeId`, requires('owner', what, async (context: RequestContext) => {
     context.response.setHeader('cache-control', 'no-store')
     member(context, true)

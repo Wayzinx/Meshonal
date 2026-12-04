@@ -7,6 +7,7 @@
  *   page-x     页面出现横向滚动条
  *   spill      文字溢出自己的盒子又没有省略号（overflow 可见、scrollWidth 比宽度大）
  *   overlap    两段不相干的文字压在一起
+ *   card-kiss  同一容器内相邻的两张 .card 间距为 0（边框与阴影粘连）
  *   field-cut  窄输入框 / 下拉框（200px 以内）里的值显示不全
  * 每个页面在亮色、暗色两种主题，宽屏 1440 和窄屏 1100 两种宽度下各查一遍，截图存到 --out，问题位置画红框。
  *
@@ -40,6 +41,7 @@ const PAGES = [
   { name: '总览', path: `${S}/` },
   { name: '需求列表', path: `${S}/requirements` },
   { name: '设备与 Agent', path: `${S}/devices`, mobile: true },
+  { name: '设备与 Agent（展开协议）', path: `${S}/devices`, click: ['.device-protocol > summary'] },
   req && { name: '需求详情', path: `${S}/req/${req.id}` },
   req?.latestRunId && { name: '运行页', path: `${S}/run/${req.latestRunId}` },
   { name: '待办', path: `${S}/attention` },
@@ -181,6 +183,22 @@ function probe() {
       if (w > 3 && h > Math.min(a.r.height, b.r.height) * 0.4) {
         issues.push({ rule: 'overlap', what: label(a.el), detail: `和 ${label(b.el)} 压在一起`, box: box(a.r) })
       }
+    }
+  }
+
+  // card-kiss：同一父容器内相邻的两张独立 .card 间距为 0，边框与阴影会直接贴死粘连
+  const cards = [...scope.querySelectorAll('.card')].filter((el) => visible(el) && !el.closest('.card > * .card'))
+  for (let i = 0; i < cards.length; i++) {
+    const a = cards[i]
+    const b = a.nextElementSibling
+    if (!b || !b.classList.contains('card') || !visible(b)) continue
+    const ra = a.getBoundingClientRect()
+    const rb = b.getBoundingClientRect()
+    // 同列纵向堆叠的两张卡片，底边与顶边差距 < 2px 视为粘连
+    const sameColumn = Math.min(ra.right, rb.right) - Math.max(ra.left, rb.left) > Math.min(ra.width, rb.width) * 0.5
+    const vGap = rb.top - ra.bottom
+    if (sameColumn && vGap < 2 && vGap > -8) {
+      issues.push({ rule: 'card-kiss', what: label(a), detail: `与下方卡片 ${label(b)} 间距仅 ${Math.round(vGap)}px（卡片贴死）`, box: box({ left: ra.left, top: ra.bottom - 2, width: ra.width, height: 4 }) })
     }
   }
   return issues

@@ -8,7 +8,7 @@ export type { CrudSource, DataSource, EvalAnnotationsResponse, EvalOutputSnapsho
 export { RevisionConflictError, RewindConflictError, RoleConflictError, RuntimeConflictError, WorkflowConflictError } from './source'
 export { DEMO_READONLY_MESSAGE, demoMode, type DemoMode } from './demo'
 export type { FeishuBinding, FeishuBindingStatus, FeishuBindingUpdate, FeishuMemberMapping } from './feishu.js'
-export type { DeviceLink, DeviceLinkRequest, DeviceSshRequest, ReconnectDeviceResponse, SpaceDevice, SpaceDevices, SshDeviceConfig } from './devices.js'
+export type { DeviceLink, DeviceLinkRequest, DeviceSetupTaskView, DeviceSshRequest, ReconnectDeviceResponse, SpaceDevice, SpaceDevices, SshDeviceConfig } from './devices.js'
 
 const SourceContext = createContext<DataSource | null>(null)
 

@@ -1,6 +1,6 @@
 # 42. Harness 即装即登、模型发现修正与多账号
 
-> 状态：第一期已实现（Hub 本机的安装 / 登录 / 填 Key、cca 多账号、模型发现修正、native 退役）；第二期（在绑定的远端设备上安装与登录）待做，协议见 §6。
+> 状态：第一期（Hub 本机）与第二期（远端绑定设备挂起安装 / 密钥下发 / 设备码与 BROWSER 截获登录 / 按设备探测与列模型）均已实现。
 > 来源：2026-12 用户反馈。TRAE CLI 只能选默认、Antigravity 没有模型可选、DeepSeek Harness 用不了、Claude Code 没走 cca pro / max；"直连 API（内置）"不需要；没装的 harness 不该只写"不可用"，而应能直接在绑定的机器上装好，用户只需登录或填 Key。
 > 调研：multica、persona、collie、magpie 的 agent 接入方式（§8）。
 

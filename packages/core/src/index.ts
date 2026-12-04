@@ -135,3 +135,4 @@ export { authorizeConnectionAction, listActionRules, saveActionRule, revokeActio
 export { reserveScopedBudget, settleScopedBudget, scopedBudgetStatus, policyMatchesScope, type ScopedBudgetCheckResult } from './engine/scoped-budget.js'
 export { ingestTrigger, readSpillPayload, listThreadSubscriptions, subscribeThread, unsubscribeThread, formatGoalAncestry, checkoutRequirementLease, releaseRequirementLease, CheckoutConflictError } from './inbox/triggers.js'
 export { exportSpacePack, importSpacePack, type SpacePackBundle } from './space/portability.js'
+export * from './agent-setup-spec.js'

@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 import { parsePositiveInt, UsageError, type ParsedCli } from './args.js'
-import { localCodex, workerDirectories, type WorkerOutcome } from './worker-harness.js'
-import { detectLocalAgents, parseCustomAgents, type AgentRunOutcome, type CustomAgentSpec } from './worker-agents.js'
+import { inside, localCodex, workerDirectories, type WorkerOutcome } from './worker-harness.js'
+import { detectLocalAgents, locateAgentBinary, parseCustomAgents, type AgentRunOutcome, type CustomAgentSpec } from './worker-agents.js'
 import type { WorkerHarnessEvent } from './worker-acp.js'
+import { executeDeviceSetupDirective, parseSetupDirective, resolveTrustedPathDirs } from './worker-setup.js'
 import { isGitRepo, prepareJobWorkspace, type JobFile } from './worker-workspace.js'
 import { postTeamBytes, postTeamJson, record, RemoteError, REQUEST_MS, teamEndpoint, teamId, validToken, type TeamDestination } from './team-transport.js'
 import { applyLinkSelfUpdate, canSelfUpdateScript, currentLinkBuildId, isManagedLinkService, parseLinkUpdateDirective, restartLinkProcess, type LinkUpdateDirective } from './link-update.js'
@@ -39,7 +40,7 @@ interface Job {
   timeoutMs?: number
 }
 
-type Call = (action: 'poll' | 'heartbeat' | 'events' | 'finish' | 'update-ack', payload: object, signal?: AbortSignal, timeout?: number) => Promise<unknown>
+type Call = (action: 'poll' | 'heartbeat' | 'events' | 'finish' | 'update-ack' | 'setup-report', payload: object, signal?: AbortSignal, timeout?: number) => Promise<unknown>
 type Report = (message: string) => void
 const POLL_MS = 2000
 const HEARTBEAT_MS = 5000
@@ -316,6 +317,47 @@ export async function runTeamWorker(options: WorkerOptions, stop: AbortSignal, r
     }
   }
 
+  const cachedModels = new Map<string, string[]>()
+  const activeSetups = new Set<string>()
+  const setupPromises = new Set<Promise<void>>()
+
+  const dispatchSetup = (rawSetup: unknown, onAgentsUpdated?: (next: Awaited<ReturnType<typeof detectLocalAgents>>) => void) => {
+    const directive = parseSetupDirective(rawSetup)
+    if (!directive || activeSetups.has(directive.id)) return
+    activeSetups.add(directive.id)
+    const run = (async () => {
+      const trustedDirs = await resolveTrustedPathDirs(cwd, inside)
+      await executeDeviceSetupDirective({
+        directive,
+        cwd,
+        home,
+        trustedDirs,
+        locateAgentBin: async (harness) => {
+          const located = await locateAgentBinary(cwd, harness, customSpecs)
+          return { bin: located.bin, acpCommand: located.acpCommand }
+        },
+        onModelsDiscovered: (harness, models) => {
+          cachedModels.set(harness, models)
+        },
+        onRefreshAgents: async () => {
+          const next = await detectLocalAgents(cwd, customSpecs, options.harness, { cachedModels })
+          onAgentsUpdated?.(next)
+          return next.capabilities
+        },
+        onReport: async (progress, agents) => {
+          await call('setup-report', { ...progress, ...(agents ? { agents } : {}) }, stop, REQUEST_MS)
+        },
+        signal: stop,
+      })
+    })().catch((error: unknown) => {
+      report(`设备配置指令执行异常：${error instanceof Error ? error.message : String(error)}`)
+    }).finally(() => {
+      activeSetups.delete(directive.id)
+      setupPromises.delete(run)
+    })
+    setupPromises.add(run)
+  }
+
   // 单槽位 Codex 保留经典任务格式；带约束的作业走支持完整请求的执行器。
   if (isLegacyCodex) {
     const run = await localCodex(cwd)
@@ -338,14 +380,16 @@ export async function runTeamWorker(options: WorkerOptions, stop: AbortSignal, r
       }
       disconnected = false
       poll++
+      if (record(reply) && reply.setup) dispatchSetup(reply.setup)
       const update = record(reply) ? parseLinkUpdateDirective(reply.update) : undefined
-      if (update && await handleUpdateDirective(update, async () => {})) return
+      if (update && await handleUpdateDirective(update, async () => { await Promise.allSettled([...setupPromises]) })) return
       if (job) {
         if (job.readOnly || job.workspace || job.inputs?.length || job.expectedOutputs?.length || job.model || job.effort || job.sessionId || job.systemAppend || job.timeoutMs || job.baseCommit) {
           await runMultiAgentJob({ call, job, nodeId: options.node, projectDir: cwd, home, defaultHarness: 'codex', customSpecs, stop, report })
         } else await runLegacyCodexJob(call, job, run, stop, report)
       } else await delay(POLL_MS, undefined, { signal: stop }).catch(() => {})
     }
+    await Promise.allSettled([...setupPromises])
     return
   }
 
@@ -354,7 +398,7 @@ export async function runTeamWorker(options: WorkerOptions, stop: AbortSignal, r
   const maxConcurrency = Math.max(1, Math.min(16, options.concurrency ?? (options.harness === 'auto' ? 2 : 1)))
   const gitCapable = await isGitRepo(cwd)
   const workspaceModes: Array<'shared' | 'worktree'> = gitCapable ? ['shared', 'worktree'] : ['shared']
-  let detected = await detectLocalAgents(cwd, customSpecs, options.harness)
+  let detected = await detectLocalAgents(cwd, customSpecs, options.harness, { cachedModels })
   if (options.harness !== 'auto' && !detected.runners.has(options.harness)) {
     const reason = detected.capabilities.find(c => c.harness === options.harness)?.reason
     throw new UsageError(reason ?? `找不到可执行的 ${options.harness}；请先安装并加入安全 PATH`)
@@ -368,7 +412,7 @@ export async function runTeamWorker(options: WorkerOptions, stop: AbortSignal, r
   try {
     while (!stop.aborted && !fatalError) {
       if (Date.now() - refreshedAt >= REFRESH_AGENTS_MS) {
-        detected = await detectLocalAgents(cwd, customSpecs, options.harness)
+        detected = await detectLocalAgents(cwd, customSpecs, options.harness, { cachedModels })
         refreshedAt = Date.now()
       }
       const pollPayload = {
@@ -395,8 +439,11 @@ export async function runTeamWorker(options: WorkerOptions, stop: AbortSignal, r
       }
       disconnected = false
       poll++
+      if (record(reply) && reply.setup) {
+        dispatchSetup(reply.setup, (next) => { detected = next; refreshedAt = Date.now() })
+      }
       const update = record(reply) ? parseLinkUpdateDirective(reply.update) : undefined
-      if (update && await handleUpdateDirective(update, async () => { await Promise.allSettled([...active]) })) {
+      if (update && await handleUpdateDirective(update, async () => { await Promise.allSettled([...active, ...setupPromises]) })) {
         return
       }
       if (job) {
@@ -425,7 +472,7 @@ export async function runTeamWorker(options: WorkerOptions, stop: AbortSignal, r
       }
     }
   } finally {
-    await Promise.allSettled([...active])
+    await Promise.allSettled([...active, ...setupPromises])
   }
   if (fatalError && !stop.aborted) throw fatalError
 }

@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { isAbsolute, normalize } from 'node:path'
-import type { AgentQuota, DeviceAgentCapability, HarnessEvent, ProjectStores, Usage } from '@meshonal/core'
+import type { AgentQuota, AgentSetupState, DeviceAgentCapability, DeviceAgentKeyStatus, DeviceSetupStatus, HarnessEvent, ProjectStores, Usage } from '@meshonal/core'
 import { body, HttpError, json, text } from './http.js'
 import type { LinkBundleProvider } from './link-bundle.js'
 import { admissionAllowsHarness, isLinkHarness, validateDeviceTags, WORKER_TOKEN, type TeamAdmissions } from './team-admissions.js'
@@ -15,16 +15,22 @@ import {
   TEAM_RESULT_BYTES,
   teamId,
   updateTeamClaim,
+  updateTeamNodeAgents,
   type PollMetadata,
   type TeamJobFile,
   type TeamJobOutcome,
 } from './team-hub.js'
+import { reportDeviceSetupProgress } from './team-setup.js'
 
 export const TEAM_WORKER_PATH = '/api/team-worker/'
 
 function loopback(address: string | undefined): boolean {
   return address === '127.0.0.1' || address === '::1' || address === '::ffff:127.0.0.1'
 }
+
+const VALID_SETUP_STATES = new Set<AgentSetupState>(['ready', 'auth_unknown', 'missing', 'needs_login', 'installing', 'error'])
+const VALID_INSTALLABLES = new Set(['npm', 'script', 'uv'])
+const VALID_SETUP_STATUSES = new Set<DeviceSetupStatus>(['queued', 'running', 'waiting_auth', 'succeeded', 'failed'])
 
 function parseAgents(value: unknown): DeviceAgentCapability[] | undefined {
   if (value === undefined) return undefined
@@ -46,6 +52,37 @@ function parseAgents(value: unknown): DeviceAgentCapability[] | undefined {
       : Array.isArray(item.models) && item.models.length <= 64 && item.models.every(m => typeof m === 'string' && m.length <= 128)
         ? (item.models as string[])
         : (() => { throw new HttpError(400, 'agents[].models 格式不合法') })()
+    const state = item.state === undefined ? undefined
+      : typeof item.state === 'string' && VALID_SETUP_STATES.has(item.state as AgentSetupState)
+        ? (item.state as AgentSetupState)
+        : (() => { throw new HttpError(400, 'agents[].state 不合法') })()
+    const installable = item.installable === undefined ? undefined
+      : typeof item.installable === 'string' && VALID_INSTALLABLES.has(item.installable)
+        ? (item.installable as 'npm' | 'script' | 'uv')
+        : (() => { throw new HttpError(400, 'agents[].installable 不合法') })()
+    let keys: DeviceAgentKeyStatus[] | undefined
+    if (item.keys !== undefined) {
+      if (!Array.isArray(item.keys) || item.keys.length > 16) throw new HttpError(400, 'agents[].keys 格式不合法')
+      keys = item.keys.map((rawKey) => {
+        if (!rawKey || typeof rawKey !== 'object' || Array.isArray(rawKey)) throw new HttpError(400, 'agents[].keys 条目不合法')
+        const k = rawKey as Record<string, unknown>
+        if (typeof k.env !== 'string' || !/^[A-Z_][A-Z0-9_]{0,63}$/.test(k.env) || typeof k.label !== 'string' || typeof k.present !== 'boolean') {
+          throw new HttpError(400, 'agents[].keys 条目字段不合法')
+        }
+        return { env: k.env, label: k.label.slice(0, 160), present: k.present }
+      })
+    }
+    let login: DeviceAgentCapability['login']
+    if (item.login !== undefined) {
+      if (!item.login || typeof item.login !== 'object' || Array.isArray(item.login)) throw new HttpError(400, 'agents[].login 格式不合法')
+      const l = item.login as Record<string, unknown>
+      if (typeof l.command !== 'string' || typeof l.hint !== 'string') throw new HttpError(400, 'agents[].login 字段不合法')
+      login = {
+        command: l.command.slice(0, 300),
+        hint: l.hint.slice(0, 240),
+        ...(l.supportsDeviceLogin === true ? { supportsDeviceLogin: true } : {}),
+      }
+    }
     result.push({
       harness,
       available: item.available,
@@ -54,6 +91,12 @@ function parseAgents(value: unknown): DeviceAgentCapability[] | undefined {
       ...(typeof item.reason === 'string' ? { reason: item.reason.slice(0, 200) } : {}),
       ...(typeof item.version === 'string' ? { version: item.version.slice(0, 64) } : {}),
       ...(models?.length ? { models } : {}),
+      ...(state ? { state } : {}),
+      ...(installable ? { installable } : {}),
+      ...(typeof item.installCommand === 'string' ? { installCommand: item.installCommand.slice(0, 300) } : {}),
+      ...(typeof item.manual === 'string' ? { manual: item.manual.slice(0, 300) } : {}),
+      ...(keys?.length ? { keys } : {}),
+      ...(login ? { login } : {}),
     })
   }
   return result
@@ -155,12 +198,12 @@ export function teamWorkerApi(
 ) {
   return async (request: IncomingMessage, response: ServerResponse, url: URL): Promise<void> => {
     response.setHeader('cache-control', 'no-store')
-    const route = /^\/api\/team-worker\/v1\/([A-Za-z0-9][A-Za-z0-9._-]{0,127})\/([A-Za-z0-9][A-Za-z0-9._-]{0,127})\/(link|poll|heartbeat|events|finish|link-bundle|update-ack)$/.exec(url.pathname)
+    const route = /^\/api\/team-worker\/v1\/([A-Za-z0-9][A-Za-z0-9._-]{0,127})\/([A-Za-z0-9][A-Za-z0-9._-]{0,127})\/(link|poll|heartbeat|events|finish|link-bundle|update-ack|setup-report)$/.exec(url.pathname)
     if (!route || request.method !== 'POST') throw new HttpError(404, 'Worker API 不存在')
     if (!loopback(request.socket.remoteAddress) || request.headers.origin !== undefined) throw new HttpError(403, 'Worker API 只接受本机、TLS 反代或隧道连接')
     const space = route[1]!, node = route[2]!, action = route[3]
     if (request.headers['content-type']?.split(';')[0]?.trim().toLowerCase() !== 'application/json') throw new HttpError(415, 'Worker 请求必须使用 application/json')
-    const maxBody = action === 'finish' ? 1024 * 1024 : action === 'events' ? 128 * 1024 : action === 'poll' ? 64 * 1024 : 4096
+    const maxBody = action === 'finish' ? 1024 * 1024 : action === 'events' || action === 'setup-report' ? 128 * 1024 : action === 'poll' ? 64 * 1024 : 4096
     const input = await body(request, false, maxBody)
     if (action === 'link') {
       if (!isLinkHarness(input.harness)) throw new HttpError(400, 'Team Link 不支持该 harness')
@@ -194,6 +237,39 @@ export function teamWorkerApi(
         if (typeof input.ok !== 'boolean') throw new HttpError(400, 'ok 必须是布尔值')
         const error = typeof input.error === 'string' ? input.error : undefined
         json(response, await ackTeamNodeUpdate(stores, worker, buildId, input.ok, error))
+        return
+      }
+      if (action === 'setup-report') {
+        const id = teamId(text(input.id, 'id'))
+        if (typeof input.status !== 'string' || !VALID_SETUP_STATUSES.has(input.status as DeviceSetupStatus)) {
+          throw new HttpError(400, 'setup-report status 不合法')
+        }
+        const log = input.log === undefined ? undefined
+          : Array.isArray(input.log) && input.log.length <= 200 && input.log.every(line => typeof line === 'string')
+            ? (input.log as string[])
+            : (() => { throw new HttpError(400, 'setup-report log 格式不合法') })()
+        const models = input.models === undefined ? undefined
+          : Array.isArray(input.models) && input.models.length <= 64 && input.models.every(m => typeof m === 'string' && m.length <= 128)
+            ? (input.models as string[])
+            : (() => { throw new HttpError(400, 'setup-report models 格式不合法') })()
+        const authUrl = input.authUrl === undefined ? undefined
+          : typeof input.authUrl === 'string' && /^https:\/\/\S{1,1020}$/.test(input.authUrl)
+            ? input.authUrl
+            : (() => { throw new HttpError(400, 'setup-report authUrl 必须是 https 链接') })()
+        const reportedAgents = parseAgents(input.agents)
+        if (reportedAgents) await updateTeamNodeAgents(stores, worker, reportedAgents)
+        reportDeviceSetupProgress(stores, node, {
+          id,
+          status: input.status as DeviceSetupStatus,
+          ...(typeof input.command === 'string' ? { command: input.command } : {}),
+          ...(log ? { log } : {}),
+          ...(typeof input.version === 'string' ? { version: input.version } : {}),
+          ...(models ? { models } : {}),
+          ...(authUrl ? { authUrl } : {}),
+          ...(typeof input.deviceCode === 'string' ? { deviceCode: input.deviceCode } : {}),
+          ...(typeof input.error === 'string' ? { error: input.error } : {}),
+        })
+        json(response, { ok: true })
         return
       }
       if (action === 'poll') {

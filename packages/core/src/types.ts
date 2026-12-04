@@ -223,7 +223,7 @@ export interface OutputSpec {
   finalize?: boolean | string
 }
 
-/** 单台远端设备上报的一个已安装 Agent 能力（docs/design/35）。 */
+/** 单台远端设备上报的一个 Agent 能力与安装/登录状态（docs/design/35、42 §6）。 */
 export interface DeviceAgentCapability {
   harness: string
   displayName?: string
@@ -232,6 +232,12 @@ export interface DeviceAgentCapability {
   reason?: string
   version?: string
   models?: string[]
+  state?: import('./agent-setup-spec.js').AgentSetupState
+  installable?: 'npm' | 'script' | 'uv'
+  installCommand?: string
+  manual?: string
+  keys?: import('./agent-setup-spec.js').DeviceAgentKeyStatus[]
+  login?: { command: string; hint: string; supportsDeviceLogin?: boolean }
 }
 
 /** Harness 远端执行定位与亲和性约束（docs/design/35）。 */

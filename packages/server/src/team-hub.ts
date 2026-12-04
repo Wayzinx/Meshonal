@@ -2,9 +2,10 @@ import { randomUUID } from 'node:crypto'
 import { dirname, join } from 'node:path'
 import { constants } from 'node:fs'
 import { mkdir, open } from 'node:fs/promises'
-import type { AgentQuota, DeviceAgentCapability, Effort, HarnessEvent, ProjectStores, Usage } from '@meshonal/core'
+import type { AgentQuota, DeviceAgentCapability, DeviceSetupDirective, Effort, HarnessEvent, ProjectStores, Usage } from '@meshonal/core'
 import { HttpError, safeId } from './http.js'
 import type { LinkBundleMeta } from './link-bundle.js'
+import { clearDeviceSetup, takePendingSetupDirective } from './team-setup.js'
 import { checkTeamPath, missingFile, storagePath, teamFileLock, writeTeamJson } from './team-storage.js'
 
 export const TEAM_LEASE_MS = 30_000
@@ -325,11 +326,26 @@ function retireJobs(state: State, nodeId: string, keep?: AdmissionIdentity): boo
 }
 
 export async function forgetTeamDevice(stores: ProjectStores, nodeId: string): Promise<void> {
+  clearDeviceSetup(stores, nodeId)
   await access(stores, false, state => {
     const index = state.nodes.findIndex(node => node.id === nodeId)
     if (index !== -1) state.nodes.splice(index, 1)
     return retireJobs(state, nodeId) || index !== -1
   }, changed => changed)
+}
+
+/** 设备上报 setup-report 带回最新能力快照时，立即刷新节点 agents 列表。 */
+export function updateTeamNodeAgents(
+  stores: ProjectStores,
+  worker: WorkerIdentity,
+  agents: DeviceAgentCapability[],
+): Promise<void> {
+  return access(stores, true, (state, now) => {
+    const node = state.nodes.find(item => item.id === worker.id && sameAdmission(item, worker))
+    if (!node) return
+    node.seenAt = now
+    node.agents = agents
+  })
 }
 
 export function teamNodes(stores: ProjectStores): Promise<TeamNodeView[]> {
@@ -567,7 +583,7 @@ export function pollTeamJob(
   poll: number,
   meta?: PollMetadata,
   bundleMeta?: LinkBundleMeta,
-): Promise<{ job: Assignment | null; update?: LinkUpdateDirective }> {
+): Promise<{ job: Assignment | null; update?: LinkUpdateDirective; setup?: DeviceSetupDirective }> {
   return access(stores, true, (state, now) => {
     const node = state.nodes.find((node) => node.id === worker.id)
     const admitted = node && sameAdmission(node, worker) ? node : undefined
@@ -630,11 +646,21 @@ export function pollTeamJob(
     if (job) updated.activeJobIds = [...(updated.activeJobIds ?? []), job.id]
     if (node) Object.assign(node, updated)
     else state.nodes.push(updated)
-    if (!job) return updateDirective ? { job: null, update: updateDirective } : { job: null }
+    const setupDirective = takePendingSetupDirective(stores, worker.id)
+    if (!job) {
+      return {
+        job: null,
+        ...(updateDirective ? { update: updateDirective } : {}),
+        ...(setupDirective ? { setup: setupDirective } : {}),
+      }
+    }
     const claimId = randomUUID()
     job.status = 'running'
     job.claim = { id: claimId, session: worker.session, expiresAt: now + TEAM_LEASE_MS }
-    return { job: jobToAssignment(job, worker) }
+    return {
+      job: jobToAssignment(job, worker),
+      ...(setupDirective ? { setup: setupDirective } : {}),
+    }
   })
 }
 

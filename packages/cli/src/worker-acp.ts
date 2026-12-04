@@ -294,3 +294,91 @@ export async function runAcpAgent(req: AcpRunRequest): Promise<AcpRunOutcome> {
     })()
   })
 }
+
+/** 轻量 ACP 握手：开临时空会话读取可用模型列表，随后立即关闭进程（docs/design/42 §5 & §6）。 */
+export async function listAcpModels(command: string[], cwd: string, env: NodeJS.ProcessEnv, timeoutMs = 15_000): Promise<string[]> {
+  const [bin, ...args] = command
+  if (!bin) return []
+  const root = await realpath(cwd).catch(() => cwd)
+  return new Promise<string[]>((resolveList) => {
+    const child = spawn(bin, args, { cwd: root, env, shell: false, detached: true, stdio: ['pipe', 'pipe', 'pipe'] })
+    let nextId = 1
+    let settled = false
+    const pending = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void }>()
+
+    const done = (models: string[]) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      for (const item of pending.values()) item.reject(new Error('closed'))
+      pending.clear()
+      try { child.stdin.end() } catch {}
+      if (child.pid && child.exitCode === null) {
+        try { process.kill(-child.pid, 'SIGTERM') } catch { try { child.kill('SIGTERM') } catch {} }
+      }
+      resolveList([...new Set(models.filter(Boolean))].slice(0, 64))
+    }
+
+    const timer = setTimeout(() => done([]), timeoutMs)
+    const send = (payload: object) => {
+      if (child.stdin.destroyed || !child.stdin.writable) return
+      try { child.stdin.write(`${JSON.stringify(payload)}\n`) } catch {}
+    }
+    const call = (method: string, params: object) => new Promise<unknown>((resolve, reject) => {
+      const id = nextId++
+      pending.set(id, { resolve, reject })
+      send({ jsonrpc: '2.0', id, method, params })
+    })
+
+    const rl = createInterface({ input: child.stdout, crlfDelay: Infinity })
+    rl.on('line', (line) => {
+      const trimmed = line.trim()
+      if (!trimmed.startsWith('{')) return
+      let msg: Record<string, unknown>
+      try { msg = rec(JSON.parse(trimmed)) } catch { return }
+      if (typeof msg.id === 'number' && !msg.method) {
+        const entry = pending.get(msg.id)
+        if (!entry) return
+        pending.delete(msg.id)
+        if (msg.error) entry.reject(new Error(str(rec(msg.error).message) ?? 'ACP error'))
+        else entry.resolve(msg.result)
+      }
+    })
+    child.on('error', () => done([]))
+    child.on('close', () => done([]))
+
+    ;(async () => {
+      try {
+        const init = rec(await call('initialize', { protocolVersion: 1, clientCapabilities: {}, clientInfo: { name: 'meshonal-link', version: '1.0.0' } }))
+        const created = rec(await call('session/new', { cwd: root, mcpServers: [] }))
+        const models: string[] = []
+        const configOptions = Array.isArray(created.configOptions) ? created.configOptions : []
+        for (const raw of configOptions) {
+          const opt = rec(raw)
+          if (opt.category !== 'model' || !Array.isArray(opt.options)) continue
+          for (const item of opt.options) {
+            const val = str(rec(item).value) ?? str(rec(item).id)
+            if (val) models.push(val)
+          }
+        }
+        if (!models.length) {
+          const legacy = rec(created.models).availableModels
+          if (Array.isArray(legacy)) {
+            for (const item of legacy) {
+              const val = typeof item === 'string' ? item : str(rec(item).modelId) ?? str(rec(item).id)
+              if (val) models.push(val)
+            }
+          }
+        }
+        const sessionId = str(created.sessionId)
+        const caps = rec(init.agentCapabilities)
+        if (sessionId && rec(caps.sessionCapabilities).close) {
+          await call('session/close', { sessionId }).catch(() => {})
+        }
+        done(models)
+      } catch {
+        done([])
+      }
+    })()
+  })
+}

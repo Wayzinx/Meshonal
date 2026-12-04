@@ -4,6 +4,8 @@ import { access, realpath, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { delimiter, isAbsolute, join, relative, sep } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
+import { managedAgentsDir } from '@meshonal/core/agent-setup'
+import { deviceAgentSecretEnv } from './worker-setup.js'
 
 const OUTPUT_BYTES = 16 * 1024
 const MAX_RUN_MS = 30 * 60 * 1000
@@ -25,8 +27,10 @@ export function inside(root: string, path: string): boolean {
 }
 
 async function locate(cwd: string) {
-  const dirs = await Promise.all((process.env.PATH ?? '').split(delimiter).filter(isAbsolute).map((path) => realpath(path).catch(() => undefined)))
-  const trusted = dirs.filter((path): path is string => path !== undefined && !inside(cwd, path))
+  const home = homedir()
+  const extra = [join(managedAgentsDir(), 'bin'), join(home, '.local', 'bin'), join(home, '.npm-global', 'bin'), join(home, '.bun', 'bin')]
+  const dirs = await Promise.all([...(process.env.PATH ?? '').split(delimiter).filter(isAbsolute), ...extra].map((path) => realpath(path).catch(() => undefined)))
+  const trusted = [...new Set(dirs.filter((path): path is string => path !== undefined && !inside(cwd, path)))]
   for (const dir of trusted) {
     const file = await realpath(join(dir, 'codex')).catch(() => undefined)
     if (!file || inside(cwd, file) || !(await stat(file)).isFile()) continue
@@ -55,7 +59,7 @@ export async function workerDirectories(project: string) {
 export async function localCodex(project: string, options: { readOnly?: boolean; model?: string; timeoutMs?: number } = {}): Promise<(prompt: string, signal: AbortSignal) => Promise<WorkerOutcome>> {
   const { cwd, home, codexHome, operatorConfig } = await workerDirectories(project)
   const { file, path } = await locate(cwd)
-  const env = { PATH: path, HOME: home, CODEX_HOME: codexHome, LANG: process.env.LANG, LC_ALL: process.env.LC_ALL }
+  const env = { PATH: path, HOME: home, CODEX_HOME: codexHome, LANG: process.env.LANG, LC_ALL: process.env.LC_ALL, ...deviceAgentSecretEnv('codex') }
   const args = ARGS.filter(arg => arg !== '--ignore-user-config' || !operatorConfig || options.readOnly).map(arg => options.readOnly && arg === 'workspace-write' ? 'read-only' : arg)
   if (options.model) args.splice(args.length - 1, 0, '--model', options.model)
   return (prompt, signal) => execute(file, args, cwd, env, prompt, signal, Math.min(options.timeoutMs ?? MAX_RUN_MS, MAX_RUN_MS))

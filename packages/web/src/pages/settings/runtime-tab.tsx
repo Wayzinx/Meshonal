@@ -1,9 +1,11 @@
 import { useRef, useState } from 'react'
-import { Boxes, Cpu, Eye, EyeOff, KeyRound, MoreHorizontal, Pencil, Plus, Route, ServerOff, Settings2, Trash2 } from 'lucide-react'
+import { ArrowUpRight, Boxes, Cpu, Eye, EyeOff, KeyRound, Laptop, MoreHorizontal, Pencil, Plus, Route, Server, ServerOff, Settings2, Trash2 } from 'lucide-react'
 import type { HarnessInfo, ModelInfo, RuntimeConfig, RuntimeTestResult } from '@meshonal/core'
 import { useAsync } from '../../api'
 import { StatCard, StatStrip } from '../../components/stat-card'
 import { CountUp, EmptyState, ErrorState, Menu, ReasonDialog, Segmented, Skeleton, toast, useFlashRows, useStagger } from '../../components/ui'
+import { Link, useLocation } from '../../lib/router'
+import { actingUserHeader } from '../../lib/acting-user'
 import { StewardEditNote } from './ask-steward'
 import { DownGroup, HarnessListHead, HarnessRow } from './harness-list'
 import { AgentSetupActions, InstallProgress, useAgentSetup } from './agent-setup'
@@ -183,9 +185,12 @@ function HarnessActions({ h, rt, onResult, onSettings, onEdit, onRemove }: { h: 
 }
 
 export function RuntimeTab() {
+  const { spaceId } = useLocation()
   const access = useAccess('owner', '改模型、Harness 和路由，以及测试连通性')
   const hq = useAsync((ds) => ds.harnesses(), [])
   const mq = useAsync((ds) => ds.models(), [])
+  const canReadDevices = Boolean(actingUserHeader(false, spaceId)['x-meshonal-user'])
+  const dq = useAsync((ds) => (canReadDevices ? ds.devices().catch(() => undefined) : Promise.resolve(undefined)), [canReadDevices, spaceId])
   const rt = useRuntime()
   const [filter, setFilter] = useState<Filter>('all')
   const [results, setResults] = useState<Record<string, RuntimeTestResult | undefined>>({})
@@ -252,10 +257,42 @@ export function RuntimeTab() {
     )
   }
 
+  const remoteDevices = dq.data?.devices ?? []
+  const onlineRemotes = remoteDevices.filter((d) => d.status === 'online')
+
   return (
     <>
       <ReadOnlyNote why={access.why} block />
       <Stats harnesses={hs} models={mq.data} cfg={rt.cfg} failed={{ harnesses: !!hq.error, models: !!mq.error }} />
+      <section className="settings-section">
+        <div className="card rt-fleet">
+          <div className="rt-fleet-main">
+            <div className="rt-fleet-node is-hub">
+              <Server aria-hidden />
+              <div>
+                <strong>本机 Hub{setup.view ? `（${setup.view.machine.name}）` : ''}</strong>
+                <span className="faint">
+                  {hs ? `${hs.filter((h) => h.available && !h.override?.disabled).length} 个可用 Harness · 下方支持一键安装、登录与填 Key` : '正在探测本机 Harness'}
+                </span>
+              </div>
+            </div>
+            <div className="rt-fleet-node">
+              <Laptop aria-hidden />
+              <div>
+                <strong>远端设备池（{onlineRemotes.length}/{remoteDevices.length} 在线）</strong>
+                <span className="faint">
+                  {remoteDevices.length
+                    ? remoteDevices.slice(0, 3).map((d) => `${d.displayName ?? d.nodeId}（${(d.agents ?? []).filter((a) => a.available).length} 可用）`).join(' · ')
+                    : '通过 SSH 一键直连或 Link 配对接入 Mac / Linux 机器，支持远端安装、设备码登录与 Worktree 隔离'}
+                </span>
+              </div>
+            </div>
+          </div>
+          <Link to="/devices" className="btn btn-sm">
+            管理机器与远端 Agent <ArrowUpRight aria-hidden />
+          </Link>
+        </div>
+      </section>
       <section className="settings-section">
         <div className="section-head">
           <h2 className="section-title">Harness</h2>

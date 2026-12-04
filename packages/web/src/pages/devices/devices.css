@@ -1,6 +1,13 @@
 .devices-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
   min-width: 0;
   overflow-wrap: anywhere;
+}
+
+.devices-page > .page-header {
+  margin-bottom: 0;
 }
 
 .device-context {
@@ -26,7 +33,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--sp-2) var(--sp-3);
-  margin-block: var(--sp-3) var(--sp-4);
+  margin: 0;
   color: var(--text-2);
 }
 
@@ -102,7 +109,7 @@
   display: flex;
   align-items: flex-start;
   gap: var(--sp-2);
-  margin: var(--sp-3) 0 0;
+  margin: 0;
 }
 
 .device-note svg { flex: 0 0 15px; height: 15px; margin-top: 2px; }
@@ -149,9 +156,63 @@
   .device-dialog button { min-height: 44px; }
 }
 
-.device-protocol { padding: var(--s-4, 16px); }
-.device-protocol > summary { cursor: pointer; font-weight: 600; }
-.device-protocol > p { margin: 12px 0; }
+.device-protocol {
+  padding: var(--sp-3) var(--sp-4);
+}
+.device-protocol > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  list-style: none;
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--text);
+  padding: 2px 4px;
+  margin: -2px -4px;
+  border-radius: var(--r-sm);
+}
+.device-protocol > summary::-webkit-details-marker {
+  display: none;
+}
+.device-protocol > summary:focus:not(:focus-visible) {
+  outline: none;
+}
+.device-protocol-chev {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  color: var(--text-2);
+  transition: transform var(--dur-fast) var(--ease);
+}
+.device-protocol[open] .device-protocol-chev {
+  transform: rotate(90deg);
+}
+.device-protocol-body {
+  display: grid;
+  gap: var(--sp-2);
+  padding: var(--sp-3) 0 2px 23px;
+}
+.device-protocol-body > p {
+  margin: 0;
+  color: var(--text-2);
+  line-height: 1.6;
+}
+.device-protocol-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  width: fit-content;
+  color: var(--accent-text);
+  font-size: var(--text-meta);
+  font-weight: 500;
+}
+.device-protocol-link:hover {
+  text-decoration: underline;
+}
+.device-protocol-link > svg {
+  width: 13px;
+  height: 13px;
+}
 
 .device-platforms,
 .device-location {
@@ -294,3 +355,195 @@
   padding-bottom: 8px;
 }
 .device-check input { width: auto; }
+
+/* 远端设备 Agent 矩阵与挂起配置任务（docs/design/42 §6） */
+.dev-agents {
+  display: grid;
+  gap: var(--sp-2);
+  margin-top: var(--sp-2);
+}
+
+.dev-agent-grid {
+  display: grid;
+  gap: 6px;
+}
+
+.dev-agent-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px var(--sp-3);
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+}
+
+.dev-agent-info {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.dev-agent-name {
+  font-size: var(--text-ui);
+  font-weight: 500;
+  color: var(--text);
+}
+
+.dev-agent-ver {
+  font-size: var(--text-label);
+  color: var(--text-2);
+}
+
+.dev-agent-state {
+  font-size: var(--text-label);
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--text-2);
+}
+
+.dev-agent-state[data-state='ready'] {
+  color: var(--st-success);
+  border-color: color-mix(in oklch, var(--st-success) 35%, var(--border));
+}
+
+.dev-agent-state[data-state='needs_login'],
+.dev-agent-state[data-state='installing'] {
+  color: var(--st-waiting);
+  border-color: color-mix(in oklch, var(--st-waiting) 35%, var(--border));
+}
+
+.dev-agent-state[data-state='error'] {
+  color: var(--st-failed);
+  border-color: color-mix(in oklch, var(--st-failed) 35%, var(--border));
+}
+
+.dev-agent-reason {
+  grid-column: 1 / -1;
+  font-size: var(--text-meta);
+  color: var(--text-2);
+}
+
+.dev-agent-acts {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.dev-models-btn {
+  padding-inline: 6px;
+  height: 22px;
+  font-size: var(--text-label);
+}
+
+.dev-model-chips {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding-top: 4px;
+}
+
+.dev-missing {
+  border: 1px dashed var(--border);
+  border-radius: var(--r-sm);
+  padding: 6px 10px;
+}
+
+.dev-missing > summary {
+  cursor: pointer;
+  font-size: var(--text-meta);
+  color: var(--text-2);
+}
+
+.dev-missing-list {
+  display: grid;
+  gap: 6px;
+  margin-top: var(--sp-2);
+}
+
+.dev-missing-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  padding-top: 6px;
+  border-top: 1px solid var(--divider);
+}
+
+.dev-tasks {
+  display: grid;
+  gap: 6px;
+}
+
+.dev-task {
+  display: grid;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  font-size: var(--text-meta);
+}
+
+.dev-task.is-waiting_auth {
+  border-color: color-mix(in oklch, var(--st-waiting) 45%, var(--border));
+}
+
+.dev-task.is-succeeded {
+  border-color: color-mix(in oklch, var(--st-success) 38%, var(--border));
+}
+
+.dev-task.is-failed {
+  border-color: color-mix(in oklch, var(--st-failed) 45%, var(--border));
+}
+
+.dev-task-head,
+.dev-task-title,
+.dev-task-auth-row,
+.dev-task-code,
+.dev-login-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.dev-login-head {
+  justify-content: space-between;
+}
+
+.dev-login-box {
+  display: grid;
+  gap: 6px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+}
+
+.dev-login-box p {
+  margin: 0;
+}
+
+.dev-task-auth {
+  display: grid;
+  gap: 6px;
+}
+
+.dev-code-val {
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  padding: 2px 8px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+}

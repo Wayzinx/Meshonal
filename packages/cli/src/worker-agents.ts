@@ -5,8 +5,22 @@ import { homedir } from 'node:os'
 import { delimiter, isAbsolute, join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { setTimeout as delay } from 'node:timers/promises'
+import {
+  AGENT_SETUP,
+  describeInstall,
+  formatLoginCommand,
+  type AgentSetupState,
+  type DeviceAgentKeyStatus,
+} from '@meshonal/core/agent-setup'
 import { runAcpAgent, type WorkerHarnessEvent } from './worker-acp.js'
 import { inside, localCodex } from './worker-harness.js'
+import {
+  deviceAgentKeyStatuses,
+  deviceAgentSecretEnv,
+  probeAgentAuth,
+  probeAgentVersion,
+  usableDeviceRecipe,
+} from './worker-setup.js'
 
 const SUMMARY_BYTES = 16 * 1024
 const FINAL_TEXT_BYTES = 240 * 1024
@@ -18,6 +32,21 @@ export interface WorkerAgentCapability {
   transport: 'cli' | 'acp' | 'custom'
   available: boolean
   reason?: string
+  version?: string
+  models?: string[]
+  state?: AgentSetupState
+  installable?: 'npm' | 'script' | 'uv'
+  installCommand?: string
+  manual?: string
+  keys?: DeviceAgentKeyStatus[]
+  login?: { command: string; hint: string; supportsDeviceLogin?: boolean }
+}
+
+export interface DetectAgentsOptions {
+  /** 是否把本机未安装但可自动/手动安装的内置 Agent 一并上报，供远端设备页一键安装（docs/design/42 §6）。 */
+  includeMissing?: boolean
+  /** 已按设备探测缓存的模型清单（harness → models）。 */
+  cachedModels?: ReadonlyMap<string, string[]>
 }
 
 export interface CustomAgentSpec {
@@ -94,7 +123,7 @@ async function locateBinary(dirs: string[], cwd: string, name: string): Promise<
   return undefined
 }
 
-function buildAgentEnv(trustedPath: string, home: string, extraKeys: string[] = []): NodeJS.ProcessEnv {
+function buildAgentEnv(trustedPath: string, home: string, extraKeys: string[] = [], harness?: string): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {
     PATH: trustedPath,
     HOME: home,
@@ -106,6 +135,7 @@ function buildAgentEnv(trustedPath: string, home: string, extraKeys: string[] = 
   for (const key of extraKeys) {
     if (process.env[key] !== undefined) env[key] = process.env[key]
   }
+  if (harness) Object.assign(env, deviceAgentSecretEnv(harness))
   return env
 }
 
@@ -444,13 +474,66 @@ function parseAntigravityEnv(raw: string | undefined): string[] | undefined {
   return raw.trim().split(/\s+/).filter(Boolean)
 }
 
+async function buildSetupMeta(harness: string, dirs: string[], resolvedBin?: string) {
+  const spec = AGENT_SETUP[harness]
+  if (!spec) return {}
+  const keys = deviceAgentKeyStatuses(harness)
+  const login = spec.login ? { command: formatLoginCommand(spec.login, resolvedBin), hint: spec.login.hint, ...(spec.login.supportsDeviceLogin ? { supportsDeviceLogin: true } : {}) } : undefined
+  if (resolvedBin) {
+    return {
+      ...(keys.length ? { keys } : {}),
+      ...(login ? { login } : {}),
+    }
+  }
+  const recipe = await usableDeviceRecipe(spec, dirs)
+  return {
+    ...(recipe ? { installable: recipe.kind, installCommand: describeInstall(recipe) } : { manual: spec.manual ?? `这台设备上缺少安装 ${spec.displayName} 所需的工具（${spec.install.map(i => i.kind).join(' / ')}）` }),
+    ...(keys.length ? { keys } : {}),
+    ...(login ? { login } : {}),
+  }
+}
+
+/** 定位本机某个 agent 的可执行路径或 ACP 启动命令（供 setup 指令执行使用）。 */
+export async function locateAgentBinary(
+  projectDir: string,
+  harness: string,
+  customSpecs: CustomAgentSpec[] = [],
+): Promise<{ bin?: string; acpCommand?: string[]; dirs: string[] }> {
+  const cwd = await realpath(projectDir)
+  const dirs = await trustedPathDirs(cwd)
+  const custom = customSpecs.find((c) => c.id === harness)
+  if (custom) {
+    const bin = await locateBinary(dirs, cwd, custom.command[0]!)
+    if (bin) return { bin, ...(custom.transport === 'acp' ? { acpCommand: [bin, ...custom.command.slice(1)] } : {}), dirs }
+    return { dirs }
+  }
+  if (harness === 'antigravity') {
+    const envCmd = parseAntigravityEnv(process.env.MESHONAL_WORKER_ANTIGRAVITY_CMD)
+    if (envCmd) {
+      const bin = await locateBinary(dirs, cwd, envCmd[0]!)
+      if (bin) return { bin, acpCommand: [bin, ...envCmd.slice(1)], dirs }
+    }
+    const acpBin = await locateBinary(dirs, cwd, 'antigravity-acp')
+    if (acpBin) return { bin: acpBin, acpCommand: [acpBin], dirs }
+    const agyBin = await locateBinary(dirs, cwd, 'agy')
+    if (agyBin) return { bin: agyBin, acpCommand: [agyBin, 'acp'], dirs }
+    return { dirs }
+  }
+  const spec = AGENT_SETUP[harness]
+  if (!spec) return { dirs }
+  const bin = await locateBinary(dirs, cwd, spec.bin)
+  return { bin, dirs }
+}
+
 /**
  * 扫描当前 Mac / Linux 机器上项目目录之外的绝对 PATH，自动探测全部受支持 Agent 并构造执行器。
+ * docs/design/42 §6：同时上报安装状态、登录态、可安装配方、密钥就绪状态与设备级缓存模型。
  */
 export async function detectLocalAgents(
   projectDir: string,
   customSpecs: CustomAgentSpec[] = [],
   onlyHarness?: string,
+  options: DetectAgentsOptions = {},
 ): Promise<{ capabilities: WorkerAgentCapability[]; runners: Map<string, AgentRunner> }> {
   const cwd = await realpath(projectDir)
   const home = await realpath(homedir())
@@ -459,19 +542,67 @@ export async function detectLocalAgents(
   const capabilities: WorkerAgentCapability[] = []
   const runners = new Map<string, AgentRunner>()
   const want = (id: string) => !onlyHarness || onlyHarness === 'auto' || onlyHarness === id
+  const includeMissing = options.includeMissing ?? (onlyHarness === 'auto' || !onlyHarness)
+  const modelsOf = (id: string) => {
+    const list = options.cachedModels?.get(id)
+    return list?.length ? list : undefined
+  }
+
+  const pushInstalled = async (
+    harness: string,
+    displayName: string,
+    transport: 'cli' | 'acp',
+    bin: string,
+    env: NodeJS.ProcessEnv,
+    runner: AgentRunner,
+  ) => {
+    const [version, auth, meta] = await Promise.all([
+      probeAgentVersion(bin, env),
+      probeAgentAuth(harness, bin, env, home),
+      buildSetupMeta(harness, dirs, bin),
+    ])
+    const available = auth.state !== 'needs_login' && auth.state !== 'error'
+    const models = modelsOf(harness)
+    capabilities.push({
+      harness,
+      displayName,
+      transport,
+      available,
+      state: auth.state,
+      ...(auth.reason ? { reason: auth.reason } : {}),
+      ...(version ? { version } : {}),
+      ...(models ? { models } : {}),
+      ...meta,
+    })
+    if (available) runners.set(harness, runner)
+  }
+
+  const pushMissing = async (harness: string, displayName: string, transport: 'cli' | 'acp', reason: string) => {
+    if (!includeMissing && onlyHarness !== harness) return
+    const meta = await buildSetupMeta(harness, dirs)
+    capabilities.push({
+      harness,
+      displayName,
+      transport,
+      available: false,
+      state: 'missing',
+      reason,
+      ...meta,
+    })
+  }
 
   // 1. Codex：完全复用 worker-harness.ts 既有的沙箱与环境隔离实现
   if (want('codex')) {
     const bin = await locateBinary(dirs, cwd, 'codex')
     if (bin) {
-      capabilities.push({ harness: 'codex', displayName: 'Codex', transport: 'cli', available: true })
-      runners.set('codex', async (req) => {
+      const env = buildAgentEnv(trustedPath, home, ['OPENAI_API_KEY'], 'codex')
+      await pushInstalled('codex', 'Codex', 'cli', bin, env, async (req) => {
         const run = await localCodex(req.cwd, { readOnly: req.readOnly, model: req.model, timeoutMs: req.timeoutMs })
         const prompt = req.systemAppend ? `${req.systemAppend}\n\n${req.prompt}` : req.prompt
         return run(prompt, req.signal)
       })
-    } else if (onlyHarness === 'codex') {
-      capabilities.push({ harness: 'codex', displayName: 'Codex', transport: 'cli', available: false, reason: '未在 PATH 中找到 codex' })
+    } else {
+      await pushMissing('codex', 'Codex', 'cli', '未在 PATH 中找到 codex')
     }
   }
 
@@ -479,11 +610,10 @@ export async function detectLocalAgents(
   if (want('claude-code')) {
     const bin = await locateBinary(dirs, cwd, 'claude')
     if (bin) {
-      const env = buildAgentEnv(trustedPath, home, ['CLAUDE_CONFIG_DIR', 'ANTHROPIC_BASE_URL', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_API_KEY'])
-      capabilities.push({ harness: 'claude-code', displayName: 'Claude Code', transport: 'cli', available: true })
-      runners.set('claude-code', claudeRunner(bin, env))
-    } else if (onlyHarness === 'claude-code') {
-      capabilities.push({ harness: 'claude-code', displayName: 'Claude Code', transport: 'cli', available: false, reason: '未在 PATH 中找到 claude' })
+      const env = buildAgentEnv(trustedPath, home, ['CLAUDE_CONFIG_DIR', 'ANTHROPIC_BASE_URL', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN'], 'claude-code')
+      await pushInstalled('claude-code', 'Claude Code', 'cli', bin, env, claudeRunner(bin, env))
+    } else {
+      await pushMissing('claude-code', 'Claude Code', 'cli', '未在 PATH 中找到 claude')
     }
   }
 
@@ -491,11 +621,10 @@ export async function detectLocalAgents(
   if (want('pi')) {
     const bin = await locateBinary(dirs, cwd, 'pi')
     if (bin) {
-      const env = buildAgentEnv(trustedPath, home, ['PI_CODING_AGENT_DIR'])
-      capabilities.push({ harness: 'pi', displayName: 'Pi', transport: 'cli', available: true })
-      runners.set('pi', piRunner(bin, env))
-    } else if (onlyHarness === 'pi') {
-      capabilities.push({ harness: 'pi', displayName: 'Pi', transport: 'cli', available: false, reason: '未在 PATH 中找到 pi' })
+      const env = buildAgentEnv(trustedPath, home, ['PI_CODING_AGENT_DIR'], 'pi')
+      await pushInstalled('pi', 'Pi', 'cli', bin, env, piRunner(bin, env))
+    } else {
+      await pushMissing('pi', 'Pi', 'cli', '未在 PATH 中找到 pi')
     }
   }
 
@@ -503,11 +632,10 @@ export async function detectLocalAgents(
   if (want('opencode')) {
     const bin = await locateBinary(dirs, cwd, 'opencode')
     if (bin) {
-      const env = buildAgentEnv(trustedPath, home)
-      capabilities.push({ harness: 'opencode', displayName: 'OpenCode', transport: 'cli', available: true })
-      runners.set('opencode', openCodeRunner(bin, env))
-    } else if (onlyHarness === 'opencode') {
-      capabilities.push({ harness: 'opencode', displayName: 'OpenCode', transport: 'cli', available: false, reason: '未在 PATH 中找到 opencode' })
+      const env = buildAgentEnv(trustedPath, home, [], 'opencode')
+      await pushInstalled('opencode', 'OpenCode', 'cli', bin, env, openCodeRunner(bin, env))
+    } else {
+      await pushMissing('opencode', 'OpenCode', 'cli', '未在 PATH 中找到 opencode')
     }
   }
 
@@ -515,11 +643,10 @@ export async function detectLocalAgents(
   if (want('gemini-cli')) {
     const bin = await locateBinary(dirs, cwd, 'gemini')
     if (bin) {
-      const env = buildAgentEnv(trustedPath, home, ['GEMINI_API_KEY', 'GOOGLE_API_KEY'])
-      capabilities.push({ harness: 'gemini-cli', displayName: 'Gemini CLI', transport: 'cli', available: true })
-      runners.set('gemini-cli', geminiRunner(bin, env))
-    } else if (onlyHarness === 'gemini-cli') {
-      capabilities.push({ harness: 'gemini-cli', displayName: 'Gemini CLI', transport: 'cli', available: false, reason: '未在 PATH 中找到 gemini' })
+      const env = buildAgentEnv(trustedPath, home, ['GEMINI_API_KEY', 'GOOGLE_API_KEY'], 'gemini-cli')
+      await pushInstalled('gemini-cli', 'Gemini CLI', 'cli', bin, env, geminiRunner(bin, env))
+    } else {
+      await pushMissing('gemini-cli', 'Gemini CLI', 'cli', '未在 PATH 中找到 gemini')
     }
   }
 
@@ -539,15 +666,35 @@ export async function detectLocalAgents(
       }
     }
     if (resolvedCmd) {
-      const env = buildAgentEnv(trustedPath, home)
-      capabilities.push({ harness: 'antigravity', displayName: 'Antigravity', transport: 'acp', available: true })
-      runners.set('antigravity', acpRunner(resolvedCmd, env))
-    } else if (onlyHarness === 'antigravity') {
-      capabilities.push({ harness: 'antigravity', displayName: 'Antigravity', transport: 'acp', available: false, reason: '未找到 antigravity-acp / agy，可设置 MESHONAL_WORKER_ANTIGRAVITY_CMD' })
+      const env = buildAgentEnv(trustedPath, home, [], 'antigravity')
+      await pushInstalled('antigravity', 'Antigravity', 'acp', resolvedCmd[0]!, env, acpRunner(resolvedCmd, env))
+    } else {
+      await pushMissing('antigravity', 'Antigravity', 'acp', '未找到 antigravity-acp / agy，可设置 MESHONAL_WORKER_ANTIGRAVITY_CMD')
     }
   }
 
-  // 7. 自定义 Agent（--agent 或 MESHONAL_WORKER_AGENTS）
+  // 7. 其余内置可管理 CLI Agent（docs/design/42：dsh / cursor-agent / trae / qwen-code / kimi-cli）
+  const extraBuiltins: Array<{ id: string; extraEnv: string[] }> = [
+    { id: 'dsh', extraEnv: ['DEEPSEEK_API_KEY'] },
+    { id: 'cursor-agent', extraEnv: ['CURSOR_API_KEY'] },
+    { id: 'trae', extraEnv: [] },
+    { id: 'qwen-code', extraEnv: [] },
+    { id: 'kimi-cli', extraEnv: [] },
+  ]
+  for (const item of extraBuiltins) {
+    if (!want(item.id)) continue
+    const spec = AGENT_SETUP[item.id]
+    if (!spec) continue
+    const bin = await locateBinary(dirs, cwd, spec.bin)
+    if (bin) {
+      const env = buildAgentEnv(trustedPath, home, item.extraEnv, item.id)
+      await pushInstalled(item.id, spec.displayName, 'cli', bin, env, genericCliRunner([bin], env, spec.displayName))
+    } else {
+      await pushMissing(item.id, spec.displayName, 'cli', `未在 PATH 中找到 ${spec.bin}`)
+    }
+  }
+
+  // 8. 自定义 Agent（--agent 或 MESHONAL_WORKER_AGENTS）
   for (const spec of customSpecs) {
     if (!want(spec.id)) continue
     const bin = await locateBinary(dirs, cwd, spec.command[0]!)
@@ -555,12 +702,20 @@ export async function detectLocalAgents(
     if (bin) {
       const cmd = [bin, ...spec.command.slice(1)]
       const existing = capabilities.findIndex(c => c.harness === spec.id)
-      const cap: WorkerAgentCapability = { harness: spec.id, displayName: spec.displayName ?? spec.id, transport: spec.transport, available: true }
+      const models = modelsOf(spec.id)
+      const cap: WorkerAgentCapability = {
+        harness: spec.id,
+        displayName: spec.displayName ?? spec.id,
+        transport: spec.transport,
+        available: true,
+        state: 'ready',
+        ...(models ? { models } : {}),
+      }
       if (existing >= 0) capabilities[existing] = cap
       else capabilities.push(cap)
       runners.set(spec.id, spec.transport === 'acp' ? acpRunner(cmd, env) : genericCliRunner(cmd, env, spec.displayName ?? spec.id))
     } else {
-      capabilities.push({ harness: spec.id, displayName: spec.displayName ?? spec.id, transport: spec.transport, available: false, reason: `未在安全 PATH 中找到 ${spec.command[0]}` })
+      capabilities.push({ harness: spec.id, displayName: spec.displayName ?? spec.id, transport: spec.transport, available: false, state: 'missing', reason: `未在安全 PATH 中找到 ${spec.command[0]}` })
     }
   }
 

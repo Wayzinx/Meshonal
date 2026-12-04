@@ -234,6 +234,12 @@ export interface DataSource extends CrudSource, StewardSource, KnowledgeSource, 
   reconnectDevice(nodeId: string, signal?: AbortSignal): Promise<import('./devices.js').ReconnectDeviceResponse>
   updateDevice?(nodeId: string, signal?: AbortSignal): Promise<import('./devices.js').UpdateDeviceResponse>
   updateAllDevices?(signal?: AbortSignal): Promise<import('./devices.js').UpdateAllDevicesResponse>
+  /** 远端绑定设备上的 Agent 安装、密钥下发、设备码登录与探测/列模型（docs/design/42 §6）。 */
+  installDeviceAgent?(nodeId: string, harness: string, reason: string, signal?: AbortSignal): Promise<import('./devices.js').DeviceSetupTaskView>
+  setDeviceAgentKey?(nodeId: string, harness: string, env: string, value: string | null, reason: string, signal?: AbortSignal): Promise<import('./devices.js').DeviceSetupTaskView>
+  loginDeviceAgent?(nodeId: string, harness: string, reason: string, signal?: AbortSignal): Promise<import('./devices.js').DeviceSetupTaskView>
+  probeDeviceAgent?(nodeId: string, harness: string, options?: { listModels?: boolean }, signal?: AbortSignal): Promise<import('./devices.js').DeviceSetupTaskView>
+  deviceSetupTask?(nodeId: string, taskId: string, signal?: AbortSignal): Promise<import('./devices.js').DeviceSetupTaskView>
   runtimeQuota?(sync?: boolean, signal?: AbortSignal): Promise<import('@meshonal/core').QuotaSnapshot>
   refreshRuntimeQuota?(signal?: AbortSignal): Promise<import('@meshonal/core').QuotaSnapshot>
   revokeDevice(nodeId: string, signal?: AbortSignal): Promise<void>
