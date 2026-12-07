@@ -66,19 +66,26 @@ it('给 agent 填密钥：按 agent 隔开的名字存进本机密钥库，只�
 
 it('一键安装：后台跑配方、日志可轮询、装完用 --version 验证；同一个 agent 不重复装', async () => {
   const f = await fixture()
-  // 假的 npm：按 --prefix 装一个会报版本的 gemini，不联网
+  // 假的 npm 等去重断言结束，再按 --prefix 安装会报版本的 gemini。
   const fakeBin = join(f.dir, 'fake-bin'); await mkdir(fakeBin)
+  const installRoot = join(f.dir, 'agents')
+  await mkdir(installRoot)
   await writeFile(join(fakeBin, 'npm'), [
     '#!/bin/sh', 'prefix=""', 'while [ $# -gt 0 ]; do [ "$1" = "--prefix" ] && prefix="$2"; shift; done',
+    'while [ ! -f "$prefix/.allow-test-install" ]; do [ -d "$prefix" ] || exit 1; sleep 0.05; done',
     'mkdir -p "$prefix/bin"', 'printf \'#!/bin/sh\\necho "0.72.0"\\n\' > "$prefix/bin/gemini"', 'chmod +x "$prefix/bin/gemini"', 'echo "added 1 package"',
   ].join('\n'), { mode: 0o755 })
   vi.stubEnv('PATH', `${fakeBin}:${process.env.PATH}`)
   const { stores } = f
   const start = () => startAgentInstall(stores, 'gemini-cli')
   const [job, duplicate] = await Promise.all([start(), start()])
-  expect(duplicate.id).toBe(job.id)
-  expect(job).toMatchObject({ harness: 'gemini-cli', status: 'running' })
-  expect((await f.request<AgentInstallJob>('/api/space/runtime/agents/gemini-cli/install', 'POST', { reason: '再点一次' })).id).toBe(job.id)
+  try {
+    expect(duplicate.id).toBe(job.id)
+    expect(job).toMatchObject({ harness: 'gemini-cli', status: 'running' })
+    expect((await f.request<AgentInstallJob>('/api/space/runtime/agents/gemini-cli/install', 'POST', { reason: '再点一次' })).id).toBe(job.id)
+  } finally {
+    await writeFile(join(installRoot, '.allow-test-install'), '')
+  }
   await vi.waitFor(async () => expect((await f.request<AgentInstallJob>(`/api/space/runtime/agents/jobs/${job.id}`)).status).toBe('succeeded'), { timeout: 10_000 })
   const done = await f.request<AgentInstallJob>(`/api/space/runtime/agents/jobs/${job.id}`)
   expect(done).toMatchObject({ version: '0.72.0', endedAt: expect.any(String) })

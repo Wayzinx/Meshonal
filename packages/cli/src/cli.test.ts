@@ -78,7 +78,7 @@ async function mockFile(dir: string, name = 'outside-mock.json', content = 'done
 
 type State = RunState & { attention: AttentionItem[] }
 
-it('init 在无 package.json 的外部项目中可用；坏 workflow 不阻断 store 命令；产物保留原始字节和目标 git 作者', async () => {
+it('init 在无 package.json 的外部项目中可用，且保留已有角色和流程', async () => {
   const dir = await init()
   const workflow = join(dir, '.meshonal/workflows/sdlc.workflow.ts')
   await writeFile(workflow, 'invalid workflow sentinel')
@@ -86,14 +86,29 @@ it('init 在无 package.json 的外部项目中可用；坏 workflow 不阻断 s
   await json(dir, ['init'])
   expect(await readFile(workflow, 'utf8')).toBe('invalid workflow sentinel')
   expect(await readFile(join(dir, '.meshonal/agents/dev.md'), 'utf8')).toBe('custom agent sentinel')
+})
+
+it('坏 workflow 不阻断需求、状态、追溯、知识查询和审计命令', async () => {
+  const dir = await init()
+  await writeFile(join(dir, '.meshonal/workflows/sdlc.workflow.ts'), 'invalid workflow sentinel')
+  expect((await json(dir, ['req', 'new', '需求', '--link', 'https://example.org/req'])).id).toBe('REQ-001')
+  expect(await json(dir, ['req', 'ls'])).toHaveLength(1)
+  expect(await json(dir, ['status'])).toHaveLength(1)
+  expect(await json(dir, ['trace', 'REQ-001'])).toMatchObject({ edges: [], acCoverage: [] })
+  expect(await json(dir, ['kb', 'query', 'nothing', '--intent', 'business'])).toEqual([])
+  expect(await json(dir, ['audit', 'verify', 'missing'], 1)).toMatchObject({ ok: false })
+}, 30000)
+
+it('坏 workflow 时仍能读写产物，保留原始字节和目标 git 作者', async () => {
+  const dir = await init()
+  await writeFile(join(dir, '.meshonal/workflows/sdlc.workflow.ts'), 'invalid workflow sentinel')
   await mkdir(join(dir, '.git'))
   await writeFile(join(dir, '.git/config'), '[user]\n  name = Target Project User\n')
   // 用完整的本地 git 初始化结构，让 git config 识别目标仓库。
   await mkdir(join(dir, '.git/objects'))
   await mkdir(join(dir, '.git/refs'))
   await writeFile(join(dir, '.git/HEAD'), 'ref: refs/heads/main\n')
-  expect((await json(dir, ['req', 'new', '需求', '--link', 'https://example.org/req'])).id).toBe('REQ-001')
-  expect(await json(dir, ['req', 'ls'])).toHaveLength(1)
+  await json(dir, ['req', 'new', '需求'])
   const bytes = Buffer.from([0, 255, 65, 13, 10, 66])
   const written = await cli(dir, ['ws', 'put', 'REQ-001', 'inputs/raw.bin', '-', '--reason', '原始输入', '--json'], bytes)
   expect(written.code, written.stderr).toBe(0)
@@ -102,10 +117,6 @@ it('init 在无 package.json 的外部项目中可用；坏 workflow 不阻断 s
   expect(await json(dir, ['ws', 'ls', 'REQ-001'])).toEqual(expect.arrayContaining([expect.objectContaining({ path: 'inputs/prd.md', kind: 'input' }), expect.objectContaining({ path: 'inputs/raw.bin' })]))
   const history = await json(dir, ['ws', 'log', 'REQ-001', 'inputs/raw.bin'])
   expect(history[0]).toMatchObject({ author: { type: 'human', id: 'Target Project User' }, reason: '原始输入' })
-  expect(await json(dir, ['status'])).toHaveLength(1)
-  expect(await json(dir, ['trace', 'REQ-001'])).toMatchObject({ edges: [], acCoverage: [] })
-  expect(await json(dir, ['kb', 'query', 'nothing', '--intent', 'business'])).toEqual([])
-  expect(await json(dir, ['audit', 'verify', 'missing'], 1)).toMatchObject({ ok: false })
 }, 30000)
 
 it('命令参数错误用非零退出码和单个 JSON 返回', async () => {
