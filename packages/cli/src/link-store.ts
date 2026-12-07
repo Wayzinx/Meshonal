@@ -7,7 +7,7 @@ import { record, validToken } from './team-transport.js'
 import { inside } from './worker-harness.js'
 
 const missing = (error: unknown) => (error as NodeJS.ErrnoException).code === 'ENOENT'
-const unsafe = () => new Error('链接凭据存储不安全；目录必须归当前用户所有且权限为 0700，文件权限为 0600，不允许链接')
+const unsafe = (detail = '目录必须归当前用户所有且权限为 0700，文件权限为 0600，不允许链接') => new Error(`链接凭据存储不安全；${detail}`)
 
 async function canonicalAncestor(path: string): Promise<string> {
   try { return await realpath(path) } catch (error) {
@@ -26,11 +26,14 @@ async function ensureDirectory(path: string, uid: number, privateDir: boolean): 
     })
     return lstat(path)
   })
-  if (!info.isDirectory()) throw unsafe()
+  if (!info.isDirectory()) throw unsafe(`${path} 不是目录，不允许链接`)
   if (privateDir) {
-    if (info.uid !== uid || (info.mode & 0o7777) !== 0o700) throw unsafe()
-  } else if ((info.uid !== uid && info.uid !== 0) || ((info.mode & 0o022) !== 0 && (info.mode & 0o1000) === 0)) {
-    throw unsafe()
+    if (info.uid !== uid || (info.mode & 0o7777) !== 0o700) throw unsafe(`${path} 必须归当前用户所有且权限为 0700`)
+  } else if (info.uid !== uid && info.uid !== 0) {
+    // 常见于开发机：数据盘挂载点（如 /data00）归另一个普通用户，他能替换下面整棵目录
+    throw unsafe(`上级目录 ${path} 归其他用户（uid ${info.uid}）所有；可用 MESHONAL_LINK_DIR 换到每级上级目录都只归 root 或本人所有的位置`)
+  } else if ((info.mode & 0o022) !== 0 && (info.mode & 0o1000) === 0) {
+    throw unsafe(`上级目录 ${path} 允许其他用户写入`)
   }
 }
 
@@ -57,7 +60,7 @@ async function loadToken(file: string, key: string, uid: number): Promise<string
   if (!handle) return undefined
   try {
     const info = await handle.stat()
-    if (!info.isFile() || info.uid !== uid || info.nlink !== 1 || (info.mode & 0o7777) !== 0o600) throw unsafe()
+    if (!info.isFile() || info.uid !== uid || info.nlink !== 1 || (info.mode & 0o7777) !== 0o600) throw unsafe(`凭据文件 ${file} 必须归当前用户所有、权限为 0600，且不允许链接`)
     const data = Buffer.alloc(513)
     const { bytesRead } = await handle.read(data)
     const invalid = () => new Error('已保存的链接凭据无效或不属于该目标')

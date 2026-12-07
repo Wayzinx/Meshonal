@@ -38,6 +38,18 @@ const systemdQuote = (value: string) => `"${value.replaceAll('\\', '\\\\').repla
 
 const safeUnit = (value: string) => value.replace(/[^A-Za-z0-9._-]/g, '_')
 
+// 安装时设置的路径配置要带进服务：否则常驻进程找不到配对时写下的凭据（MESHONAL_LINK_DIR）或运维指定的 Codex 目录
+const CARRIED_ENV = ['MESHONAL_LINK_DIR', 'MESHONAL_WORKER_CODEX_HOME', 'MESHONAL_SECRETS_FILE'] as const
+
+export function linkServiceEnv(pathEnv: string, env: NodeJS.ProcessEnv = process.env): Record<string, string> {
+  const out: Record<string, string> = { PATH: pathEnv, MESHONAL_LINK_MANAGED: '1' }
+  for (const key of CARRIED_ENV) {
+    const value = env[key]
+    if (value) out[key] = value
+  }
+  return out
+}
+
 export function buildLinkServiceArgs(options: LinkServiceOptions): string[] {
   const script = options.scriptPath ?? resolve(process.argv[1] ?? join(homedir(), 'Downloads', 'meshonal-link.mjs'))
   const args = [
@@ -58,8 +70,9 @@ export function buildLinkServiceArgs(options: LinkServiceOptions): string[] {
   return args
 }
 
-export function renderLaunchdPlist(label: string, programArgs: string[], cwd: string, logDir: string, pathEnv: string): string {
+export function renderLaunchdPlist(label: string, programArgs: string[], cwd: string, logDir: string, env: Record<string, string>): string {
   const argsXml = programArgs.map(arg => `    <string>${xmlEscape(arg)}</string>`).join('\n')
+  const envXml = Object.entries(env).map(([key, value]) => `    <key>${xmlEscape(key)}</key>\n    <string>${xmlEscape(value)}</string>`).join('\n')
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -74,10 +87,7 @@ ${argsXml}
   <string>${xmlEscape(cwd)}</string>
   <key>EnvironmentVariables</key>
   <dict>
-    <key>PATH</key>
-    <string>${xmlEscape(pathEnv)}</string>
-    <key>MESHONAL_LINK_MANAGED</key>
-    <string>1</string>
+${envXml}
   </dict>
   <key>RunAtLoad</key>
   <true/>
@@ -92,8 +102,10 @@ ${argsXml}
 `
 }
 
-export function renderSystemdUnit(description: string, programArgs: string[], cwd: string, pathEnv: string): string {
+export function renderSystemdUnit(description: string, programArgs: string[], cwd: string, env: Record<string, string>): string {
   const execStart = programArgs.map(systemdQuote).join(' ')
+  // Environment= 会展开 % 说明符，值里的 % 要写成 %%
+  const envLines = Object.entries(env).map(([key, value]) => `Environment=${systemdQuote(`${key}=${value.replaceAll('%', '%%')}`)}`).join('\n')
   return `[Unit]
 Description=${description}
 After=network-online.target
@@ -102,8 +114,7 @@ Wants=network-online.target
 [Service]
 Type=simple
 WorkingDirectory=${cwd}
-Environment="PATH=${pathEnv.replaceAll('"', '\\"')}"
-Environment="MESHONAL_LINK_MANAGED=1"
+${envLines}
 ExecStart=${execStart}
 Restart=always
 RestartSec=5
@@ -129,7 +140,7 @@ export async function installLinkService(options: LinkServiceOptions): Promise<{
   const { cwd, home: resolvedHome } = await workerDirectories(options.project)
   const home = options.home ? await realpath(options.home) : resolvedHome
   const programArgs = buildLinkServiceArgs({ ...options, project: cwd })
-  const pathEnv = process.env.PATH ?? '/usr/local/bin:/usr/bin:/bin'
+  const env = linkServiceEnv(process.env.PATH ?? '/usr/local/bin:/usr/bin:/bin')
   const linkDir = process.env.MESHONAL_LINK_DIR ?? join(home, '.meshonal-link')
   const logDir = join(linkDir, 'logs')
 
@@ -137,7 +148,7 @@ export async function installLinkService(options: LinkServiceOptions): Promise<{
     const label = `dev.meshonal.link.${safeUnit(options.space)}.${safeUnit(options.node)}`
     const agentsDir = join(home, 'Library', 'LaunchAgents')
     const unitPath = join(agentsDir, `${label}.plist`)
-    const content = renderLaunchdPlist(label, programArgs, cwd, logDir, pathEnv)
+    const content = renderLaunchdPlist(label, programArgs, cwd, logDir, env)
     await mkdir(agentsDir, { recursive: true })
     await mkdir(logDir, { recursive: true, mode: 0o700 })
     await writeFile(unitPath, content, { mode: 0o644 })
@@ -164,7 +175,7 @@ export async function installLinkService(options: LinkServiceOptions): Promise<{
   const serviceName = `meshonal-link-${safeUnit(options.space)}-${safeUnit(options.node)}.service`
   const unitDir = join(home, '.config', 'systemd', 'user')
   const unitPath = join(unitDir, serviceName)
-  const content = renderSystemdUnit(`Meshonal Link (${options.space}/${options.node})`, programArgs, cwd, pathEnv)
+  const content = renderSystemdUnit(`Meshonal Link (${options.space}/${options.node})`, programArgs, cwd, env)
   await mkdir(unitDir, { recursive: true })
   await writeFile(unitPath, content, { mode: 0o644 })
   if (options.dryRun) {

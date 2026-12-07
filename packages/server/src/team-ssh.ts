@@ -31,6 +31,7 @@ interface ManagedTunnel {
 }
 
 const shQuote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`
+const fileSafe = (value: string) => value.replace(/[^A-Za-z0-9._-]/g, '_')
 
 const pickRemotePort = () => randomInt(24_000, 58_000)
 
@@ -82,8 +83,19 @@ export function buildRemoteSshScript(options: {
     'fi',
     'mv -f "$LINK.tmp" "$LINK"',
     `PROJ=${shQuote(projectDir)}`,
-    'case "$PROJ" in "~/"*) PROJ="$HOME/${PROJ#~/}" ;; esac',
+    // 不能写 ${PROJ#~/}：模式里的 ~ 会先被展开成 $HOME，前缀永远匹配不上
+    'case "$PROJ" in "~/"*) PROJ="$HOME/${PROJ#??}" ;; esac',
     'if [ ! -d "$PROJ" ]; then echo "远端项目目录不存在：$PROJ" >&2; exit 42; fi',
+    // 每个节点只留一个 Worker：SSH 不分配 pty、token 写完就关 stdin，断线时远端进程收不到任何信号，
+    // 不清理的话 Hub 每重连一次就多一个连着死端口空转的进程。核对命令行确实是本节点的 Worker 才结束它；
+    // 锚点用展开后的 $LINK 路径，本脚本自身的命令行里只有字面的 $LINK，不会误杀正在引导的 shell
+    `PIDFILE="$DIR"/${shQuote(`worker-${fileSafe(spaceId)}-${fileSafe(nodeId)}.pid`)}`,
+    'OLD=$(cat "$PIDFILE" 2>/dev/null || true)',
+    'case "$OLD" in',
+    "  ''|*[!0-9]*) ;;",
+    `  *) case "$(ps -ww -p "$OLD" -o command= 2>/dev/null || true)" in *"$LINK worker --hub "*${shQuote(` --space ${spaceId} --node ${nodeId} `)}*) kill "$OLD" 2>/dev/null || true ;; esac ;;`,
+    'esac',
+    'echo $$ > "$PIDFILE"',
     `exec node "$LINK" ${quotedArgs}`,
   ].join('\n')
   return `sh -c ${shQuote(script)}`

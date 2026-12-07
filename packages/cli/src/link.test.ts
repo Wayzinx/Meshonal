@@ -1,7 +1,7 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { once } from 'node:events'
-import { chmod, link, mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises'
+import { chmod, link, mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { createServer, type Server, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -179,6 +179,11 @@ it('拒绝不安全的目录、文件、checkout 及改名的凭据', async () =
   const rootLink = join(root, 'root-link')
   await symlink(state, rootLink)
   expect((await start(args(), CODE, { MESHONAL_LINK_DIR: rootLink }).done).output).toContain('不安全')
+  const shared = join(root, 'shared')
+  await mkdir(shared)
+  await chmod(shared, 0o777)
+  const sharedOutput = (await start(args(), CODE, { MESHONAL_LINK_DIR: join(shared, 'links') }).done).output
+  expect(sharedOutput).toContain(`上级目录 ${await realpath(shared)} 允许其他用户写入`)
   expect(requests).toEqual([])
   expect(await readdir(checkout)).toEqual([])
 

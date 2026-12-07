@@ -266,6 +266,7 @@ rl.on('line', line => {
     expect(plist).toContain('<string>--harness</string>')
     expect(plist).toContain('<string>auto</string>')
     expect(plist).toContain('<string>--worktree</string>')
+    expect(plist).toContain(`<key>MESHONAL_LINK_DIR</key>\n    <string>${join(home, '.meshonal-link')}</string>`)
 
     const linux = await installLinkService({
       hub: 'https://hub.example', space: 'ddt', node: 'devbox-1', project,
@@ -278,8 +279,17 @@ rl.on('line', line => {
     expect(unit).toContain('Restart=always')
     expect(unit).toContain('--concurrency')
     expect(unit).toContain('--worktree')
+    expect(unit).toContain(`Environment="MESHONAL_LINK_DIR=${join(home, '.meshonal-link')}"`)
+    expect(unit).toContain('Environment="MESHONAL_LINK_MANAGED=1"')
 
     const removed = await uninstallLinkService({ space: 'ddt', node: 'devbox-1', dryRun: true, platform: 'linux', home })
     expect(removed.serviceName).toBe('meshonal-link-ddt-devbox-1.service')
+  })
+
+  it('服务只带上白名单内的路径配置，不带密钥；systemd 里的 % 转义为 %%', async () => {
+    const { linkServiceEnv, renderSystemdUnit } = await import('./link-service.js')
+    const env = linkServiceEnv('/usr/bin', { MESHONAL_LINK_DIR: '/var/lib/link%1', MESHONAL_WORKER_CODEX_HOME: '/srv/codex', OPENAI_API_KEY: 'sk-test' })
+    expect(env).toEqual({ PATH: '/usr/bin', MESHONAL_LINK_MANAGED: '1', MESHONAL_LINK_DIR: '/var/lib/link%1', MESHONAL_WORKER_CODEX_HOME: '/srv/codex' })
+    expect(renderSystemdUnit('Meshonal Link', ['/usr/bin/node'], '/proj', env)).toContain('Environment="MESHONAL_LINK_DIR=/var/lib/link%%1"')
   })
 })
