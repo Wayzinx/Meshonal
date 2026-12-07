@@ -5,6 +5,14 @@ import { ApiRequestError } from '../../api/client.js'
 import { canManageDevices, deviceError, hubAddress, linkCommand, linkHub, linkDownloadCommand, linkInstallServiceCommand, loopbackHub, parseTagsInput } from './model.js'
 
 describe('设备配对', () => {
+  it('配对选择器与 Hub 的注册白名单一致，自动发现排第一，经典 Codex 服务不升级为多 Agent', async () => {
+    const { LINK_HARNESSES } = await import('@meshonal/server')
+    const { LINK_HARNESS_OPTIONS } = await import('./model.js')
+    expect(LINK_HARNESS_OPTIONS[0]?.value).toBe('auto')
+    expect(LINK_HARNESS_OPTIONS.map(o => o.value).sort()).toEqual([...LINK_HARNESSES].sort())
+    expect(linkInstallServiceCommand('https://hub.example', 's', 'node', { harness: 'codex' })).toContain("--harness 'codex'")
+  })
+
   it('从浏览器地址派生 Hub，保留 HTTPS 和端口', () => {
     expect(hubAddress('http://localhost:4870')).toBe('http://127.0.0.1:4870')
     expect(hubAddress('https://localhost:4870')).toBe('https://localhost:4870')

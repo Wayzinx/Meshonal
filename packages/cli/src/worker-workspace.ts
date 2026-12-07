@@ -2,7 +2,7 @@ import { isUtf8 } from 'node:buffer'
 import { listFiles } from '@meshonal/core/glob'
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, join, normalize, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { inside } from './worker-harness.js'
@@ -93,6 +93,8 @@ export async function prepareJobWorkspace(options: {
   inputs?: JobFile[]
   expectedOutputs?: string[]
   baseCommit?: string
+  /** 设备会话（docs/design/46 §6）：worktree 模式下同一会话的各轮复用同一个 worktree，结束后不删，改动留给机主处理。 */
+  sessionKey?: string
 }): Promise<PreparedWorkspace> {
   const explicitWorktree = options.requestedMode === 'worktree' || options.baseCommit !== undefined
   const wantWorktree = explicitWorktree || (options.requestedMode === undefined && options.defaultWorktree === true)
@@ -102,19 +104,24 @@ export async function prepareJobWorkspace(options: {
   const safeNode = options.nodeId.replace(/[^A-Za-z0-9._-]/g, '_')
   const safeJob = options.jobId.replace(/[^A-Za-z0-9._-]/g, '_')
   const baseRoot = process.env.MESHONAL_LINK_DIR ?? join(options.home, '.meshonal-link')
-  const worktreeDir = join(baseRoot, 'worktrees', safeNode, safeJob)
+  const session = options.sessionKey?.replace(/[^A-Za-z0-9._-]/g, '_')
+  const worktreeDir = session ? join(baseRoot, 'sessions', safeNode, session) : join(baseRoot, 'worktrees', safeNode, safeJob)
   const scratchRoot = join(baseRoot, 'job-files', safeNode, safeJob)
 
   let cwd = options.projectDir
   let mode: 'shared' | 'worktree' = 'shared'
   let createdWorktree = false
   if (canWorktree) {
-    await mkdir(dirname(worktreeDir), { recursive: true, mode: 0o700 })
-    await rm(worktreeDir, { recursive: true, force: true }).catch(() => {})
-    await execFileAsync('git', ['-C', options.projectDir, 'worktree', 'add', '--detach', worktreeDir, options.baseCommit ?? 'HEAD'], { timeout: 30_000 })
+    // git worktree 的 .git 是个文件；家目录本身是 Git 仓库时 isGitRepo 会误判，只认这个
+    const reuse = session && (await lstat(join(worktreeDir, '.git')).catch(() => undefined))?.isFile()
+    if (!reuse) {
+      await mkdir(dirname(worktreeDir), { recursive: true, mode: 0o700 })
+      await rm(worktreeDir, { recursive: true, force: true }).catch(() => {})
+      await execFileAsync('git', ['-C', options.projectDir, 'worktree', 'add', '--detach', worktreeDir, options.baseCommit ?? 'HEAD'], { timeout: 30_000 })
+    }
     cwd = await realpath(worktreeDir)
     mode = 'worktree'
-    createdWorktree = true
+    createdWorktree = !session
   }
 
   const base = canWorktree

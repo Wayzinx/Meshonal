@@ -340,7 +340,7 @@
   align-items: center;
   gap: var(--sp-2);
 }
-.stwp-row .select {
+.stwp-row .ui-select-menu {
   flex: 1;
   min-width: 160px;
 }

@@ -1,0 +1,62 @@
+.account-page {
+  max-width: 760px;
+}
+.account-card {
+  margin-bottom: var(--sp-4);
+}
+.account-profile {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: var(--sp-5);
+}
+.account-who {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+.account-who strong {
+  font-size: var(--text-title);
+}
+.account-meta {
+  display: block;
+  color: var(--text-3);
+  font-size: var(--text-meta);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+code.account-meta {
+  display: inline;
+  margin-left: 4px;
+}
+.account-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.account-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: var(--sp-3) var(--sp-5);
+}
+.account-row + .account-row {
+  border-top: 1px solid var(--divider);
+}
+.account-row-main {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--text-ui);
+}
+.account-row-icon {
+  width: 18px;
+  height: 18px;
+  color: var(--text-3);
+}
+.account-current {
+  margin-left: var(--sp-2);
+  vertical-align: 1px;
+}

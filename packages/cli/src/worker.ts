@@ -5,6 +5,8 @@ import { inside, localCodex, workerDirectories, type WorkerOutcome } from './wor
 import { detectLocalAgents, locateAgentBinary, parseCustomAgents, type AgentRunOutcome, type CustomAgentSpec } from './worker-agents.js'
 import type { WorkerHarnessEvent } from './worker-acp.js'
 import { executeDeviceSetupDirective, parseSetupDirective, resolveTrustedPathDirs } from './worker-setup.js'
+import { discoverWorkspaceDirs, resolveWorkerDir, workerDirs, workspaceRoots, type WorkerDir } from './worker-directories.js'
+import { WorkerModelCache } from './worker-model-cache.js'
 import { isGitRepo, prepareJobWorkspace, type JobFile } from './worker-workspace.js'
 import { postTeamBytes, postTeamJson, record, RemoteError, REQUEST_MS, teamEndpoint, teamId, validToken, type TeamDestination } from './team-transport.js'
 import { applyLinkSelfUpdate, canSelfUpdateScript, currentLinkBuildId, isManagedLinkService, parseLinkUpdateDirective, restartLinkProcess, type LinkUpdateDirective } from './link-update.js'
@@ -15,6 +17,9 @@ export interface WorkerOptions extends TeamDestination {
   token: string
   tags?: string[]
   agents?: string[]
+  /** 除 project 外，机主允许 Agent 工作的目录（docs/design/46 §6）。Hub 只拿到 id 和显示名，作业里只认 id。 */
+  dirs?: string[]
+  workspaceRoots?: string[]
   concurrency?: number
   worktree?: boolean
   /** 测试或自定义脚本路径覆盖；默认取打包后的 LINK_BUILD_ID 与 process.argv[1]。 */
@@ -38,7 +43,11 @@ interface Job {
   expectedOutputs?: string[]
   baseCommit?: string
   timeoutMs?: number
+  dir?: string
+  sessionKey?: string
 }
+
+export { workerDirs, type WorkerDir } from './worker-directories.js'
 
 type Call = (action: 'poll' | 'heartbeat' | 'events' | 'finish' | 'update-ack' | 'setup-report', payload: object, signal?: AbortSignal, timeout?: number) => Promise<unknown>
 type Report = (message: string) => void
@@ -48,6 +57,7 @@ const UPDATE_BACKOFF_MS = 10 * 60 * 1000
 const EVENT_FLUSH_MS = 250
 const EVENT_BATCH_SIZE = 10
 const REFRESH_AGENTS_MS = 60_000
+const REFRESH_DIRS_MS = 15_000
 const retryable = (error: unknown) => error instanceof RemoteError && error.retryable
 
 function connection(url: URL, { token, harness }: WorkerOptions): Call {
@@ -75,6 +85,8 @@ function assignment(value: unknown): Job | null {
     ...(Array.isArray(job.expectedOutputs) ? { expectedOutputs: job.expectedOutputs as string[] } : {}),
     ...(typeof job.baseCommit === 'string' && /^[a-f0-9]{40}(?:[a-f0-9]{24})?$/.test(job.baseCommit) ? { baseCommit: job.baseCommit } : {}),
     ...(typeof job.timeoutMs === 'number' && job.timeoutMs > 0 ? { timeoutMs: job.timeoutMs } : {}),
+    ...(typeof job.dir === 'string' && teamId(job.dir) ? { dir: job.dir } : {}),
+    ...(typeof job.sessionKey === 'string' && teamId(job.sessionKey) ? { sessionKey: job.sessionKey } : {}),
   }
 }
 
@@ -152,10 +164,12 @@ async function runMultiAgentJob(options: {
   defaultHarness: string
   defaultWorktree?: boolean
   customSpecs: CustomAgentSpec[]
+  inventory?: Awaited<ReturnType<typeof detectLocalAgents>>
+  dirs?: WorkerDir[]
   stop: AbortSignal
   report: Report
 }): Promise<void> {
-  const { call, job, nodeId, projectDir, home, defaultHarness, defaultWorktree, customSpecs, stop, report } = options
+  const { call, job, nodeId, home, defaultHarness, defaultWorktree, customSpecs, stop, report } = options
   const claim = { id: job.id, claimId: job.claimId }
   const targetHarness = job.harness ?? defaultHarness
   let expires: number
@@ -197,22 +211,27 @@ async function runMultiAgentJob(options: {
 
   let outcome: AgentRunOutcome = { status: 'failed', result: '任务未执行。' }
   let collected: { artifacts?: JobFile[]; gitDiff?: string; changedFiles?: string[] } = {}
-  const workspace = await prepareJobWorkspace({
-    projectDir, home, nodeId, jobId: job.id,
-    requestedMode: job.workspace, defaultWorktree,
-    inputs: job.inputs, expectedOutputs: job.expectedOutputs, baseCommit: job.baseCommit,
-  }).catch((error: unknown) => {
-    outcome = { status: 'failed', result: `准备工作区失败：${error instanceof Error ? error.message : String(error)}` }
-    return undefined
-  })
+  // 领取后再解目录 id，目录被移除或换成链接时不能退回主目录继续跑。
+  const needsWorktree = job.workspace === 'worktree' || (job.workspace === undefined && defaultWorktree === true)
+  const projectDir = await resolveWorkerDir(options.projectDir, options.dirs, job.dir, needsWorktree)
+  const workspace = projectDir === undefined
+    ? (outcome = { status: 'failed', result: '设备上的工作目录已失效，或不支持所选工作方式；请新建会话重新选择。' }, undefined)
+    : await prepareJobWorkspace({
+      projectDir, home, nodeId, jobId: job.id,
+      requestedMode: job.workspace, defaultWorktree,
+      inputs: job.inputs, expectedOutputs: job.expectedOutputs, baseCommit: job.baseCommit, sessionKey: job.sessionKey,
+    }).catch((error: unknown) => {
+      outcome = { status: 'failed', result: `准备工作区失败：${error instanceof Error ? error.message : String(error)}` }
+      return undefined
+    })
 
   try {
     if (workspace) {
-      const detected = await detectLocalAgents(workspace.cwd, customSpecs, targetHarness)
+      const detected = options.inventory ?? await detectLocalAgents(options.projectDir, customSpecs, targetHarness)
       const runner = detected.runners.get(targetHarness)
       if (!runner) {
-        outcome = { status: 'failed', result: `本机未找到可用的 ${targetHarness} Agent。` }
-      } else if (job.readOnly && !['codex', 'claude-code'].includes(targetHarness)) {
+        outcome = { status: 'failed', result: detected.capabilities.find(a => a.harness === targetHarness)?.reason ?? `本机未找到可用的 ${targetHarness} Agent。` }
+      } else if (job.readOnly && (!['codex', 'claude-code'].includes(targetHarness) || customSpecs.some(spec => spec.id === targetHarness))) {
         outcome = { status: 'failed', result: `远端 ${targetHarness} 不支持强制只读，作业未执行。` }
       } else {
         outcome = await runner({
@@ -267,6 +286,8 @@ export async function runTeamWorker(options: WorkerOptions, stop: AbortSignal, r
   const { cwd, home } = await workerDirectories(options.project)
   const isLegacyCodex = options.harness === 'codex'
     && !options.tags?.length
+    && !options.dirs?.length
+    && !options.workspaceRoots?.length
     && !customSpecs.length
     && !options.worktree
     && (options.concurrency === undefined || options.concurrency === 1)
@@ -317,7 +338,9 @@ export async function runTeamWorker(options: WorkerOptions, stop: AbortSignal, r
     }
   }
 
-  const cachedModels = new Map<string, string[]>()
+  const modelCache = new WorkerModelCache()
+  const cachedModels = modelCache.models
+  let excludedDirs: string[] = []
   const activeSetups = new Set<string>()
   const setupPromises = new Set<Promise<void>>()
 
@@ -325,22 +348,23 @@ export async function runTeamWorker(options: WorkerOptions, stop: AbortSignal, r
     const directive = parseSetupDirective(rawSetup)
     if (!directive || activeSetups.has(directive.id)) return
     activeSetups.add(directive.id)
+    if (['set-key', 'delete-key', 'install', 'login'].includes(directive.kind)) modelCache.set(directive.agent)
     const run = (async () => {
-      const trustedDirs = await resolveTrustedPathDirs(cwd, inside)
+      const trustedDirs = await resolveTrustedPathDirs(cwd, inside, excludedDirs)
       await executeDeviceSetupDirective({
         directive,
         cwd,
         home,
         trustedDirs,
         locateAgentBin: async (harness) => {
-          const located = await locateAgentBinary(cwd, harness, customSpecs)
-          return { bin: located.bin, acpCommand: located.acpCommand }
+          const located = await locateAgentBinary(cwd, harness, customSpecs, excludedDirs)
+          return { bin: located.bin, acpCommand: located.acpCommand, customTransport: customSpecs.find(s => s.id === harness)?.transport }
         },
         onModelsDiscovered: (harness, models) => {
-          cachedModels.set(harness, models)
+          modelCache.set(harness, models)
         },
         onRefreshAgents: async () => {
-          const next = await detectLocalAgents(cwd, customSpecs, options.harness, { cachedModels })
+          const next = await detectLocalAgents(cwd, customSpecs, options.harness, { cachedModels, excludedDirs })
           onAgentsUpdated?.(next)
           return next.capabilities
         },
@@ -398,12 +422,18 @@ export async function runTeamWorker(options: WorkerOptions, stop: AbortSignal, r
   const maxConcurrency = Math.max(1, Math.min(16, options.concurrency ?? (options.harness === 'auto' ? 2 : 1)))
   const gitCapable = await isGitRepo(cwd)
   const workspaceModes: Array<'shared' | 'worktree'> = gitCapable ? ['shared', 'worktree'] : ['shared']
-  let detected = await detectLocalAgents(cwd, customSpecs, options.harness, { cachedModels })
+  const fixedDirs = await workerDirs(cwd, options.dirs)
+  const roots = await workspaceRoots(options.workspaceRoots)
+  let dirs = await discoverWorkspaceDirs(roots, fixedDirs)
+  let dirsRefreshedAt = Date.now()
+  excludedDirs = [...fixedDirs.map(dir => dir.path), ...roots]
+  let detected = await detectLocalAgents(cwd, customSpecs, options.harness, { cachedModels, excludedDirs })
   if (options.harness !== 'auto' && !detected.runners.has(options.harness)) {
     const reason = detected.capabilities.find(c => c.harness === options.harness)?.reason
     throw new UsageError(reason ?? `找不到可执行的 ${options.harness}；请先安装并加入安全 PATH`)
   }
   let refreshedAt = Date.now()
+  let discovering = modelCache.refresh(detected.catalogs, stop)
   const active = new Set<Promise<void>>()
   let poll = 1
   let disconnected = false
@@ -411,8 +441,13 @@ export async function runTeamWorker(options: WorkerOptions, stop: AbortSignal, r
 
   try {
     while (!stop.aborted && !fatalError) {
+      if (roots.length && Date.now() - dirsRefreshedAt >= REFRESH_DIRS_MS) {
+        dirs = await discoverWorkspaceDirs(roots, fixedDirs, dirs)
+        dirsRefreshedAt = Date.now()
+      }
       if (Date.now() - refreshedAt >= REFRESH_AGENTS_MS) {
-        detected = await detectLocalAgents(cwd, customSpecs, options.harness, { cachedModels })
+        detected = await detectLocalAgents(cwd, customSpecs, options.harness, { cachedModels, excludedDirs })
+        discovering = modelCache.refresh(detected.catalogs, stop)
         refreshedAt = Date.now()
       }
       const pollPayload = {
@@ -420,7 +455,8 @@ export async function runTeamWorker(options: WorkerOptions, stop: AbortSignal, r
         platform,
         maxConcurrency,
         workspaceModes,
-        agents: detected.capabilities,
+        agents: detected.capabilities.map(agent => ({ ...agent, models: agent.available ? cachedModels.get(agent.harness) : undefined })),
+        dirs: dirs.map(({ id, label, git }) => ({ id, label, ...(git ? { git } : {}) })),
         ...(options.tags?.length ? { tags: options.tags } : {}),
         ...(linkVersion ? { linkVersion, canSelfUpdate, managedService } : {}),
       }
@@ -440,7 +476,7 @@ export async function runTeamWorker(options: WorkerOptions, stop: AbortSignal, r
       disconnected = false
       poll++
       if (record(reply) && reply.setup) {
-        dispatchSetup(reply.setup, (next) => { detected = next; refreshedAt = Date.now() })
+        dispatchSetup(reply.setup, (next) => { detected = next; discovering = modelCache.refresh(next.catalogs, stop); refreshedAt = Date.now() })
       }
       const update = record(reply) ? parseLinkUpdateDirective(reply.update) : undefined
       if (update && await handleUpdateDirective(update, async () => { await Promise.allSettled([...active, ...setupPromises]) })) {
@@ -456,6 +492,8 @@ export async function runTeamWorker(options: WorkerOptions, stop: AbortSignal, r
           defaultHarness: options.harness,
           defaultWorktree: options.worktree || maxConcurrency > 1,
           customSpecs,
+          inventory: detected,
+          dirs,
           stop,
           report,
         }).catch((error: unknown) => {
@@ -464,15 +502,15 @@ export async function runTeamWorker(options: WorkerOptions, stop: AbortSignal, r
           active.delete(running)
         })
         active.add(running)
-        // 多槽位还有余量时不等整段 POLL_MS，立即尝试领取下一条并发任务；槽位满则等待释放或心跳间隔。
+        // 作业各自续租。满槽后必须等 finish 回执释放槽位，单槽位提前 poll 会被 Hub 拒绝。
         if (active.size < maxConcurrency) await delay(50, undefined, { signal: stop }).catch(() => {})
-        else await Promise.race([delay(POLL_MS, undefined, { signal: stop }).catch(() => {}), ...active])
+        else await Promise.race(active)
       } else {
         await delay(POLL_MS, undefined, { signal: stop }).catch(() => {})
       }
     }
   } finally {
-    await Promise.allSettled([...active, ...setupPromises])
+    await Promise.allSettled([...active, ...setupPromises, discovering])
   }
   if (fatalError && !stop.aborted) throw fatalError
 }
@@ -488,16 +526,16 @@ async function readToken(): Promise<string> {
 }
 
 export async function runWorkerCommand({ options, positionals }: ParsedCli): Promise<number> {
-  const { hub, space, node, harness, project, tag, agent, concurrency, worktree } = options
+  const { hub, space, node, harness, project, tag, agent, dir, workspaceRoots, concurrency, worktree } = options
   if (positionals.length || !hub || !space || node?.length !== 1 || !harness || !project) {
-    throw new UsageError('用法：meshonal worker --hub URL --space ID --node ID --harness auto|codex|claude-code|pi|antigravity --project DIR [--tag T] [--agent id=cmd] [--concurrency N] [--worktree]（token 从 stdin 读入）')
+    throw new UsageError('用法：meshonal worker --hub URL --space ID --node ID --harness auto|AgentID --project DIR [--tag T] [--agent id=cmd] [--dir 目录] [--workspace-root 目录] [--concurrency N] [--worktree]（token 从 stdin 读入）')
   }
   const parsedConcurrency = concurrency !== undefined ? parsePositiveInt(concurrency, '--concurrency') : undefined
   const token = await readToken()
   return withWorkerSignals(async ({ signal }) => {
     await runTeamWorker({
       hub, space, node: node[0]!, harness, project, token,
-      tags: tag, agents: agent, concurrency: parsedConcurrency, worktree,
+      tags: tag, agents: agent, dirs: dir, workspaceRoots, concurrency: parsedConcurrency, worktree,
     }, signal, reportWorker)
   })
 }

@@ -1,4 +1,5 @@
 import { BookOpen, FlaskConical, Inbox, Laptop, LayoutDashboard, ListTodo, Settings, Workflow, Zap, type LucideIcon } from 'lucide-react'
+import { personalSteward } from './space'
 
 /** 空间侧栏的导航项（components/layout 渲染）。⌘K 的“页面”分组必须一一覆盖（command-palette/pages.test.ts）。 */
 export interface NavItem {
@@ -25,3 +26,14 @@ export const SPACE_NAV: NavItem[] = [
   { to: '/automations', label: '自动化', icon: Zap, motion: 'jolt', active: (p) => p === '/automations' },
   { to: '/settings', label: '空间设置', icon: Settings, motion: 'turn', active: (p) => under(p, '/settings') },
 ]
+
+/**
+ * 侧栏的三种模式（docs/design/46 §1）：管家（个人，跨空间）、总管（空间成员共享）、空间（页面导航）。
+ * path 是去掉空间前缀的路径；pathname 是完整地址，用来区分不带前缀的旧 /solo（个人）和空间里的 /solo（总管）。
+ */
+export type RailMode = 'personal' | 'solo' | 'space'
+
+export function railMode(path: string, pathname: string): RailMode {
+  if (path === '/personal' || (path === '/solo' && personalSteward(pathname))) return 'personal'
+  return path === '/solo' || path === '/steward' ? 'solo' : 'space'
+}

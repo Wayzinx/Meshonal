@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Activity, Brain, ChevronRight, CircleAlert, CircleCheck, CircleStop, Copy, CornerDownRight, FileCode, FlaskConical, Forward, RotateCcw, ThumbsDown, ThumbsUp } from 'lucide-react'
+import { Activity, Brain, ChevronRight, CircleAlert, CircleCheck, CircleStop, Copy, CornerDownRight, FileCode, FilePlus2, FlaskConical, Forward, RotateCcw, ThumbsDown, ThumbsUp } from 'lucide-react'
 import type { Proposal, StewardContextRef, StewardDelegation, StewardMessage } from '@meshonal/core'
 import { useSource } from '../../api'
 import { Bee } from '../mascot'
@@ -7,12 +7,15 @@ import { normReceipt, ReceiptRail, ResendButton } from '../receipt'
 import { Link } from '../../lib/router'
 import { spacePath } from '../../lib/space'
 import { stewardAction } from '../../lib/actions'
+import { useStewardName } from '../../lib/steward-name'
 import { Menu, toast } from '../ui'
 import { hm } from './fmt'
 import { StewardBlocks } from './blocks'
 import { StewardText } from './citation'
 import { plainWithSources } from './cite-text'
 import { ProposalCard } from './proposal-card'
+import { agentName } from './talk'
+import { AgentIcon } from './talk-picker'
 import { ToolList } from './tool-card'
 import { StewardTraceDrawer } from './trace-drawer'
 
@@ -23,7 +26,8 @@ const DOWN_REASONS = [
   { id: 'bad_action', label: '操作不对' },
 ]
 
-function Feedback({ m, onPatch }: { m: StewardMessage; onPatch: (patch: Partial<StewardMessage>) => void }) {
+/** device：设备上的 Agent 回的，没有管家的轨迹和回归用例，只留复制。 */
+function Feedback({ m, onPatch, device }: { m: StewardMessage; onPatch: (patch: Partial<StewardMessage>) => void; device?: boolean }) {
   const ds = useSource()
   const down = useRef<HTMLButtonElement>(null)
   const [menu, setMenu] = useState(false)
@@ -58,6 +62,7 @@ function Feedback({ m, onPatch }: { m: StewardMessage; onPatch: (patch: Partial<
       <button type="button" className="btn btn-ghost btn-icon btn-sm" title="复制为 Markdown" aria-label="复制为 Markdown" onClick={() => void copy(true)}>
         <FileCode />
       </button>
+      {!device && <>
       <button type="button" className="btn btn-ghost btn-icon btn-sm" title="查看轨迹（Token / Span / OTel）" aria-label="查看轨迹" onClick={() => setTraceOpen(true)}>
         <Activity />
       </button>
@@ -80,6 +85,7 @@ function Feedback({ m, onPatch }: { m: StewardMessage; onPatch: (patch: Partial<
       )}
       <Menu open={menu} onClose={() => setMenu(false)} anchor={down} ariaLabel="哪里不好" items={DOWN_REASONS.map((x, i) => ({ id: x.id, label: x.label, section: i === 0 ? '哪里不好' : undefined, checked: m.feedback?.reason === x.id, onSelect: () => void rate('down', x.id) }))} />
       <StewardTraceDrawer note={DOWN_REASONS.find(x => x.id === m.feedback?.reason)?.label} messageId={traceOpen ? m.id : undefined} onClose={() => setTraceOpen(false)} />
+      </>}
     </div>
   )
 }
@@ -147,6 +153,8 @@ export interface MessageViewProps {
   onSuggest: (text: string, ctx?: StewardContextRef[]) => void
   /** 只给最后一条回复：重发前面那条提问（失败 / 停下时叫「重试」，写完了叫「重新生成」）。 */
   onRetry?: () => void
+  /** 设备回复：把这条提交到空间（docs/design/46 §4）。 */
+  onSubmit?: () => void
 }
 
 /**
@@ -190,7 +198,8 @@ function Delegation({ d: initial }: { d: StewardDelegation }) {
 }
 
 /** 一条消息：用户气泡；管家回复依次是思考 → 工具卡 → 正文（[n] 引用）→ 提案卡 → 最多 3 条后续建议。 */
-export function MessageView({ m, proposals, animate, showSuggestions, onProposal, onPatch, onSuggest, onRetry }: MessageViewProps) {
+export function MessageView({ m, proposals, animate, showSuggestions, onProposal, onPatch, onSuggest, onRetry, onSubmit }: MessageViewProps) {
+  const name = useStewardName()
   if (m.role === 'user')
     return (
       <div className={`stw-msg stw-msg-user${animate ? ' stw-in' : ''}`} data-steward-anchor={m.id}>
@@ -217,13 +226,22 @@ export function MessageView({ m, proposals, animate, showSuggestions, onProposal
   }
   const live = m.status === 'streaming'
   const delegations = m.delegations ?? []
+  // 设备会话里回话的是设备上的 Agent，不是管家（docs/design/46 §6）
+  const device = m.author?.type === 'agent' && m.author.role === 'device' ? m.author : undefined
   return (
     <article className={`stw-msg stw-msg-steward${animate ? ' stw-in' : ''}`} data-steward-anchor={m.id} aria-busy={live}>
       {/* 只有正在回复的那条头像会动，历史消息静止 */}
-      <Bee className="stw-avatar" state={live ? 'think' : m.status === 'error' ? 'failed' : 'idle'} still={!live} size={30} />
+      {device ? (
+        <span className="stw-avatar stw-agent-avatar" data-live={live || undefined}>
+          <AgentIcon harness={device.harness} size={18} />
+        </span>
+      ) : (
+        <Bee className="stw-avatar" state={live ? 'think' : m.status === 'error' ? 'failed' : 'idle'} still={!live} size={30} />
+      )}
       <div className="stw-msg-main">
         <div className="stw-msg-meta">
-          <span className="stw-msg-who">管家</span>
+          <span className="stw-msg-who">{device ? agentName(device.harness) : name}</span>
+          {device?.model && <span className="faint mono">{device.model}</span>}
           <span className="faint num">{hm(m.at)}</span>
           {m.offline && <span className="stw-tag">规则回复</span>}
         </div>
@@ -261,7 +279,13 @@ export function MessageView({ m, proposals, animate, showSuggestions, onProposal
         {live && <LiveStatus m={m} />}
         {(!m.status || m.status === 'done') && (
           <div className="stw-msg-foot">
-            <Feedback m={m} onPatch={onPatch} />
+            <Feedback m={m} onPatch={onPatch} device={!!device} />
+            {device && onSubmit && m.text && (
+              <button type="button" className="btn btn-ghost btn-sm" title="在空间里建一条需求草稿，记在你名下" onClick={onSubmit}>
+                <FilePlus2 aria-hidden />
+                提交到空间
+              </button>
+            )}
             {/* 带了提案的回复不再重答：再问一次会再出一份提案 */}
             {onRetry && !(m.proposalIds ?? []).length && (
               <button type="button" className="btn btn-ghost btn-sm" title="把上一个问题再问一次" onClick={onRetry}>

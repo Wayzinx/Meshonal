@@ -4,6 +4,7 @@ import { useAsync } from '../../api'
 import { HarnessPicker } from '../harness-picker/harness-picker'
 import { useRuntimeCatalog } from '../harness-picker/use-catalog'
 import { catalogPending, catalogToPicker } from '../../lib/catalog-picker'
+import { useStewardName } from '../../lib/steward-name'
 import { choicesToPicker, runtimeLabel } from './runtime-choices'
 
 export { choicesToPicker, runtimeLabel } from './runtime-choices'
@@ -14,6 +15,7 @@ export { choicesToPicker, runtimeLabel } from './runtime-choices'
  * value 为空表示跟随默认（偏好 > 空间配置）。服务端不支持（老版本 404）时不渲染。
  */
 export function RuntimePicker({ value, onChange }: { value?: StewardRuntime | null; onChange: (next: StewardRuntime | null) => void }) {
+  const name = useStewardName()
   const q = useAsync((d) => d.stewardRuntimeChoices(), [])
   const cq = useRuntimeCatalog()
   const def = q.data?.find((c) => c.isDefault)
@@ -36,7 +38,7 @@ export function RuntimePicker({ value, onChange }: { value?: StewardRuntime | nu
       defaultLabel={def ? runtimeLabel(def) : '按偏好设置'}
       defaultValue={def ? { harness: def.harness, model: def.model } : undefined}
       loading={q.loading || (cq.loading && !cq.data) || catalogPending(cq.data)}
-      ariaLabel="管家用的 harness 与模型"
+      ariaLabel={`${name}用的 harness 与模型`}
       className="stw-runtime"
       manageHref="/settings?tab=runtime"
     />

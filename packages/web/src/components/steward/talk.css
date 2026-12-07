@@ -1,0 +1,93 @@
+/* 宽屏按一组排；窄屏和工具栏一起换行，不压缩图标按钮。 */
+.talk-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px;
+  min-width: 0;
+}
+.talk-trigger,
+.talk-dir.btn,
+.talk-model.btn,
+.talk-effort.btn {
+  min-width: 0;
+  max-width: min(260px, 100%);
+  gap: 6px;
+  color: var(--text-2);
+  font-weight: 500;
+}
+.talk-trigger > svg:first-child {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+.talk-chev {
+  width: 12px;
+  height: 12px;
+  flex: none;
+  color: var(--text-3);
+}
+.talk-warn {
+  width: 13px;
+  height: 13px;
+  flex: none;
+  color: var(--st-waiting);
+}
+.talk-dir.btn,
+.talk-model.btn {
+  max-width: min(220px, 100%);
+  font-weight: 400;
+}
+.talk-effort.btn {
+  flex: none;
+  font-weight: 400;
+}
+.stw-composer-bar:has(> .talk-controls[data-device]) > .btn-icon { flex: none; }
+@container composer (max-width: 480px) {
+  .stw-composer-bar:has(> .talk-controls[data-device]) { flex-wrap: wrap; }
+  .talk-controls[data-device] { display: contents; }
+}
+.talk-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 360px;
+  height: 28px;
+  padding: 0 8px;
+  color: var(--text-2);
+  font-size: var(--text-meta);
+  font-weight: 500;
+}
+.talk-lock {
+  width: 12px;
+  height: 12px;
+  flex: none;
+  color: var(--text-3);
+}
+
+/* 设备上的 Agent 回的消息：头像是 Agent 自己的品牌图标，和管家的蜂区分开 */
+.stw-agent-avatar {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  flex: none;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+.stw-agent-avatar[data-live] {
+  border-color: color-mix(in oklch, var(--st-running) 45%, var(--border));
+}
+
+/* 提交到空间：内容框够看一屏回复，再长自己滚 */
+.stw-submit-text {
+  min-height: 180px;
+  max-height: 46vh;
+}
+.stw-submit-error {
+  margin: 0;
+  color: var(--st-failed);
+  font-size: var(--text-meta);
+}

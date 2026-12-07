@@ -155,11 +155,20 @@ export class StewardTools {
     for (const cleanup of this.cleanups) cleanup()
     this.cleanups.clear()
   }
+  private async delegationSpace(spaceId: string) {
+    try { return await this.deps.open(spaceId) } catch (error) {
+      // 已归档、移除或不可读的空间可能还有旧回执。不删除历史，也不阻塞其他会话。
+      if (error instanceof StewardError && (error.status === 403 || error.status === 404)) return undefined
+      throw error
+    }
+  }
+
   async restoreDelegations(): Promise<void> {
     const delegations = await this.refreshDelegations()
     for (const delegation of delegations) {
       if (!['sent', 'taken', 'uncertain'].includes(delegationStatus(delegation.status))) continue
-      const space = await this.deps.open(delegation.spaceId)
+      const space = await this.delegationSpace(delegation.spaceId)
+      if (!space) continue
       let updates = Promise.resolve()
       const off = space.onChat(delegation.requirementId, message => {
         if (message.replyTo !== delegation.messageId) return
@@ -1105,7 +1114,8 @@ export class StewardTools {
     // 把旧消息里的 answered / failed 归一化；旧消息仍可用于显式重发。
     for (const thread of await this.store.threads('', null)) for (const message of await this.store.messages(thread.id)) {
       for (const delegation of message.delegations ?? []) if (!(await this.store.read(this.delegationFile(delegation.messageId)))) {
-        const space = await this.deps.open(delegation.spaceId)
+        const space = await this.delegationSpace(delegation.spaceId)
+        if (!space) continue
         const original = (await space.stores.chat.list(delegation.requirementId)).find(item => item.id === delegation.messageId)
         await this.store.write(this.delegationFile(delegation.messageId), { delegation: { ...delegation }, threadId: thread.id, text: original?.text ?? '', sentAt: delegation.at } satisfies DelegationRecord)
       }
@@ -1115,7 +1125,8 @@ export class StewardTools {
       const before = JSON.stringify(record.delegation)
       const delegation = record.delegation
       delegation.status = delegationStatus(delegation.status)
-      const space = await this.deps.open(delegation.spaceId)
+      const space = await this.delegationSpace(delegation.spaceId)
+      if (!space) { results.push({ ...delegation }); continue }
       for (const message of await space.stores.chat.list(delegation.requirementId)) {
         if (message.replyTo !== delegation.messageId || message.author.type !== 'agent' || message.author.role !== 'lead') continue
         if (message.receipt?.status === 'taken' && ['sent', 'uncertain', 'expired'].includes(delegation.status)) {

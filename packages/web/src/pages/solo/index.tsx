@@ -6,14 +6,19 @@ import { useCrumbs } from '../../components/layout'
 import { decodeFocus, encodeFocus, EntityFocusContext, sameFocus, type EntityFocusApi, type FocusTarget } from '../../components/steward/focus'
 import { focusAnchor } from '../../components/steward/jump'
 import { ThreadView } from '../../components/steward/thread-view'
+import { DIR_MODE_LABEL, devicePath, dirMode, pickAgent, talkBlocker } from '../../components/steward/talk'
+import { AgentIcon } from '../../components/steward/talk-picker'
+import { useMyDevices } from '../../components/steward/use-my-devices'
 import { fmtRelative } from '../../lib/format'
 import { personalSteward } from '../../lib/space'
-import { Link, setQuery, useLocation } from '../../lib/router'
+import { setQuery, useLocation } from '../../lib/router'
+import { useStewardName } from '../../lib/steward-name'
 import { closeSteward, useStewardDock } from '../../lib/ui-store'
 import { HealthDrawer } from '../steward/health-drawer'
 import { SettingsDrawer } from '../steward/settings-drawer'
 import { FocusPanel } from './focus-panel'
 import { SoloHero, SoloHome } from './home'
+import { MyDevicesDrawer, openMyDevices } from './my-devices'
 import '../../components/steward/steward.css'
 import '../steward/steward-page.css'
 import './entity/entity.css'
@@ -22,7 +27,8 @@ import './solo.css'
 /**
  * Solo（docs/design/28）：和管家直接对话，需求、运行、节点在会话里实时画出来，右侧焦点面板展开完整视图。取代原来的 /steward 整页。
  * ?thread=<id> 选中会话；?focus=requirement:<space>/<id> | run:<space>/<runId>[/<nodeId>] | space:<id> 焦点面板（刷新、分享后回到同一视图）；
- * ?focus=digest | <风险 key> 定位到首页"今天"里那张卡；?side=feed 左栏看动态；?drawer=health | settings 打开抽屉。
+ * ?focus=digest | <风险 key> 定位到首页"今天"里那张卡；?side=feed 左栏看动态；?drawer=health | settings | devices 打开抽屉；
+ * 管家页 ?device=<id>&agent=<harness> 新对话预先选好设备上的 Agent（docs/design/46 §4）。
  * 会话列表在 App 侧栏的 Solo 模式里（pages/solo/rail.tsx，docs/design/29），这里只有对话和焦点面板。
  */
 export function SoloPage() {
@@ -33,10 +39,21 @@ export function SoloPage() {
   const focus = decodeFocus(rawFocus)
   const threads = useAsync((ds) => ds.stewardThreads(), [threadId])
   const [draft, setDraft] = useState('')
-  // 从空间里进来（/s/:space/solo）：默认以这个空间为范围，输入框上方是可删的空间标签，删掉就是全部空间（docs/design/28 §1）
-  const scope = useMemo<StewardContextRef[]>(() => (spaceId ? [{ type: 'space', id: spaceId, label: spaceId }] : []), [spaceId])
-  const [ctx, setCtx] = useState<StewardContextRef[]>(scope)
-  useEffect(() => setCtx(scope), [scope])
+  const shared = !personalSteward(location.pathname)
+  const name = useStewardName()
+  const requestedHarness = shared && !threadId ? query.get('harness') : null
+  // 总管只看得到所在的这一个空间：每条消息都带上它，但不放成可删的标签——删了也不会扩大范围（docs/design/46 §8）
+  const scope = useMemo<StewardContextRef[] | undefined>(() => (shared && spaceId ? [{ type: 'space', id: spaceId, label: spaceId }] : undefined), [shared, spaceId])
+  const [ctx, setCtx] = useState<StewardContextRef[]>([])
+  // 管家页的「跟谁对话」和会话头都要我的设备；设备上下线、在跑数要跟得上（docs/design/46 §4）
+  const devices = useMyDevices(!shared, 20_000)
+  // ?device=&agent=：从侧栏、设备抽屉点了某台设备上的 Agent，新对话预先选好它
+  const talkDevice = query.get('device') ?? undefined
+  const talkAgent = query.get('agent') ?? undefined
+  const talkInit = useMemo(() => {
+    const device = !shared && talkAgent ? devices.data?.find((d) => d.id === talkDevice) : undefined
+    return device && talkAgent ? pickAgent(device, talkAgent) : undefined
+  }, [shared, talkDevice, talkAgent, devices.data])
   // ⌘K「问管家：…」要直接发出
   const [ask, setAsk] = useState<{ text: string; context?: StewardContextRef[]; key: number }>()
   // 页头「更新于 N 分钟前」每分钟重算
@@ -49,8 +66,7 @@ export function SoloPage() {
   const [follow, setFollow] = useState(!focus)
   const followRef = useRef(follow)
   followRef.current = follow
-  const shared = !personalSteward(location.pathname)
-  useCrumbs([{ label: shared ? '空间管家' : '个人管家' }], [shared])
+  useCrumbs([{ label: name }], [name])
 
   useEffect(() => {
     if (rawFocus && !focus && !threadId) focusAnchor([rawFocus], 120)
@@ -84,7 +100,7 @@ export function SoloPage() {
     if (!threadId) {
       const pending = pendingAsk.current
       setDraft(pending && !pending.send ? pending.draft : '')
-      setCtx(pending?.context ?? scope)
+      setCtx(pending?.context ?? [])
       if (pending?.send) setAsk({ text: pending.draft, context: pending.context, key: pending.key })
       pendingAsk.current = undefined
     }
@@ -113,30 +129,41 @@ export function SoloPage() {
     requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('.solo-main textarea')?.focus())
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dock.open, dock.nonce])
-  const onCreated = useCallback((t: StewardThread) => setQuery({ thread: t.id }), [])
+  const onCreated = useCallback((t: StewardThread) => setQuery({ thread: t.id, harness: undefined, device: undefined, agent: undefined }), [])
   const current = threads.data?.find((t) => t.id === threadId)
+  const device = !shared && current?.runtime?.device ? current.runtime : undefined
+  const blocker = device && talkBlocker(device, devices.data ?? undefined)
 
   return (
     <EntityFocusContext.Provider value={api}>
       <div className="solo" data-panel={focus ? 'open' : undefined}>
-        <section className="solo-main" aria-label={threadId ? '对话' : '管家首页'}>
+        <section className="solo-main" aria-label={threadId ? '对话' : `${name}首页`}>
           <header className="solo-head">
             {threadId && <h2 className="solo-head-title truncate">{current?.title ?? '会话'}</h2>}
+            {device && (
+              <span className="solo-head-device truncate" title={blocker ?? '设备会话绑定了设备、Agent 和目录；要换请开新会话'} data-warn={blocker ? '' : undefined}>
+                <AgentIcon harness={device.harness ?? ''} size={13} />
+                {devicePath(device, devices.data ?? undefined)}
+                {DIR_MODE_LABEL[dirMode(device)] && ` · ${DIR_MODE_LABEL[dirMode(device)]}`}
+              </span>
+            )}
             {current && <span className="faint num">更新于 {fmtRelative(current.updatedAt)}</span>}
-            {shared && <span className="faint">本空间成员可见</span>}
+            {shared ? <span className="faint">本空间成员可见</span> : <span className="faint" title="会话保存在 Hub 上">其他成员看不到</span>}
             <span className="solo-head-gap" />
-            {shared && <Link to="/steward?room=team" className="btn btn-ghost btn-sm">开发任务</Link>}
             <button type="button" className="btn btn-ghost btn-sm" onClick={() => setQuery({ drawer: 'health' })}>
               <Activity />
               产品健康
             </button>
-            <button type="button" className="btn btn-ghost btn-icon btn-sm" title="管家设置" aria-label="管家设置" onClick={() => setQuery({ drawer: 'settings' })}>
+            <button type="button" className="btn btn-ghost btn-icon btn-sm" title={`${name}设置`} aria-label={`${name}设置`} onClick={() => setQuery({ drawer: 'settings' })}>
               <Settings2 />
             </button>
           </header>
           <ThreadView
             className="solo-thread"
+            initialRuntime={shared ? (requestedHarness ? { harness: requestedHarness } : undefined) : talkInit}
+            talk={shared ? undefined : { devices: devices.data, onManage: () => openMyDevices(), onOpen: devices.reload }}
             threadId={threadId}
+            scope={scope}
             onThreadCreated={onCreated}
             draft={draft}
             onDraft={setDraft}
@@ -144,7 +171,7 @@ export function SoloPage() {
             onContext={setCtx}
             autoFocus
             globalMentions
-            placeholder="问管家，或 @ 一个需求、运行、节点"
+            placeholder={`问${name}，或 @ 一个需求、运行、节点`}
             ask={ask}
             onAskConsumed={() => setAsk(undefined)}
             hero={<SoloHero />}
@@ -176,6 +203,7 @@ export function SoloPage() {
       </div>
       <HealthDrawer open={drawer === 'health'} onClose={() => setQuery({ drawer: undefined })} />
       <SettingsDrawer open={drawer === 'settings'} onClose={() => setQuery({ drawer: undefined, settings: undefined })} />
+      {!shared && <MyDevicesDrawer open={drawer === 'devices'} adding={query.get('pair') === 'new'} devices={devices} onClose={() => setQuery({ drawer: undefined, pair: undefined })} />}
     </EntityFocusContext.Provider>
   )
 }

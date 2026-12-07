@@ -5,7 +5,7 @@ import type { BeeProp } from '../components/mascot/bee-markup'
  * 角色名是空间自定义的，按名字里的关键词认；认不出的按名字哈希到一个固定道具，同名全站一致。
  */
 const RULES: Array<[RegExp, BeeProp]> = [
-  [/steward|管家/, 'bell'],
+  [/steward|管家|总管/, 'bell'],
   [/lead|领队|主持/, 'baton'],
   [/plan|dispatch|router|route|调度|规划/, 'mail'],
   [/judge|audit|arbiter|判决|审计/, 'gavel'],

@@ -1,20 +1,21 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { ChevronRight, ExternalLink, Laptop, Plus, RotateCw } from 'lucide-react'
+import { ArrowUpRight, ChevronRight, ExternalLink, Laptop, Plus, RotateCw } from 'lucide-react'
 import { useAsync, useSource, type DeviceSshRequest, type SpaceDevice } from '../../api/index.js'
 import type { ComputerDetails } from '../../api/devices.js'
 import { useCrumbs } from '../../components/layout.js'
-import { Dialog, EmptyState, PageHeader, Skeleton, SkeletonRows } from '../../components/ui.js'
-import { actingUserHeader, setActingUser, subscribeActingUser } from '../../lib/acting-user.js'
+import { Dialog, PageHeader, Skeleton, SkeletonRows } from '../../components/ui.js'
+import { actingUserHeader, currentPlatformIdentity, setActingUser, subscribeActingUser } from '../../lib/acting-user.js'
 import { Link, useLocation } from '../../lib/router.js'
 import { splitSpace } from '../../lib/space.js'
 import { ConnectDialog, DeviceTime, type Pairing } from './connect-dialog.js'
 import { DeviceAgentsPanel, ProbeDeviceButton } from './device-agents.js'
 import { authDenied, canManageDevices, deviceError, DEVICE_ID, hubAddress, LINK_HARNESS_LABELS, LINK_HARNESS_SET, PLATFORM_LABEL, ROLE_LABELS, SSH_STATE_LABELS } from './model.js'
+import { deviceStatus, hubRows, runtimePath } from './runtime-inventory.js'
+import { PersonalDevices } from './personal-devices.js'
 import { REQUEST_MS, useDevices } from './use-devices.js'
 import './devices.css'
 
 const TITLE = '设备与 Agent'
-const STATUS: Record<SpaceDevice['status'], string> = { online: '在线', offline: '离线', pending: '待配对' }
 const SOURCE_LABEL: Record<SpaceDevice['source'], string> = { env: '环境变量管理', link: 'Link 配对接入', ssh: 'SSH 托管直连' }
 const explicitUser = (spaceId?: string) => actingUserHeader(false, spaceId)['x-meshonal-user']
 
@@ -34,6 +35,9 @@ function DevicesSession({ spaceId, user }: { spaceId?: string; user?: string }) 
   }, [spaceId, user])
   const { data, error, loading, refresh } = useDevices(source, spaceId, isCurrent)
   const viewer = useAsync(() => source.me(), [spaceId, user])
+  const local = useAsync(() => source.harnesses(), [spaceId, user])
+  const machine = useAsync(async () => (await source.agentSetup?.())?.machine, [spaceId, user])
+  const detected = local.data && hubRows(local.data)
   const [dialog, setDialog] = useState<'link' | SpaceDevice>()
   const [pairing, setPairing] = useState<Pairing>()
   const [sshResult, setSshResult] = useState<SpaceDevice>()
@@ -46,6 +50,8 @@ function DevicesSession({ spaceId, user }: { spaceId?: string; user?: string }) 
 
   const me = viewer.error ? undefined : viewer.data
   const isOwner = me?.member?.role === 'owner'
+  const gateway = currentPlatformIdentity()?.mode === 'gateway'
+  const canUsePersonal = gateway && me?.member && me.member.role !== 'viewer' && source.requestPersonalDevice
   const canManage = canManageDevices(me, user, source.mock) && !!data
   const hub = hubAddress(location.origin)
   const closing = useCallback(() => {
@@ -123,7 +129,8 @@ function DevicesSession({ spaceId, user }: { spaceId?: string; user?: string }) 
     if (!source.updateAllDevices) return
     void write('reconnect', (signal) => source.updateAllDevices!(signal), () => {})
   }
-  const hasUpdatable = Boolean(data?.devices.some(d => d.updateAvailable && d.canSelfUpdate !== false))
+  const sharedDevices = data?.devices.filter(device => !device.personal) ?? []
+  const hasUpdatable = sharedDevices.some(d => d.updateAvailable && d.canSelfUpdate !== false)
   const connected = data?.devices.find(device => device.nodeId === pairedNode && (device.source === 'ssh' ? device.status === 'online' : device.status !== 'pending'))
   useEffect(() => {
     if (connected) { setPairing(undefined); setSshResult(undefined); setExpired(false) }
@@ -133,10 +140,11 @@ function DevicesSession({ spaceId, user }: { spaceId?: string; user?: string }) 
     closing()
     setRevoked(device.displayName ?? device.nodeId)
   })
-  const refreshPage = () => { void refresh(); viewer.reload() }
+  const refreshPage = () => { void refresh(); viewer.reload(); local.reload(); machine.reload() }
 
   const accessBanner = source.mock ? <p>演示数据只读；连上真实 Hub 后可管理设备。</p>
     : viewer.error ? <p role="alert">无法确认空间身份，请刷新后重试。</p>
+    : gateway ? <p>当前身份来自平台登录。项目成员可申请绑定个人设备，空间 Owner 可批准。</p>
     : me && !isOwner ? <p>连接和撤销设备仅限空间 Owner。如果需要接入设备，请联系此空间的所有者。</p>
     : isOwner && !canManage ? <>
       <p>管理配对需要 Hub 确认 Owner 身份。本机开发模式可在这里选择。</p>
@@ -147,7 +155,7 @@ function DevicesSession({ spaceId, user }: { spaceId?: string; user?: string }) 
 
   return (
     <div className="page devices-page">
-      <PageHeader title={TITLE} description="管理空间可调度的电脑与 Agent。" actions={<>
+      <PageHeader title={TITLE} description="查看本机 Hub 和已接入电脑上的 Agent。" actions={<>
         <button type="button" className="btn" onClick={refreshPage} disabled={loading}><RotateCw aria-hidden /> 刷新</button>
         {canManage && hasUpdatable && <button type="button" className="btn" disabled={busy} onClick={updateAll}>全部升级 Link</button>}
         {canManage && <button type="button" className="btn btn-primary" onClick={() => { setRevoked(undefined); setDialog('link') }}><Plus aria-hidden /> 添加电脑</button>}
@@ -161,11 +169,26 @@ function DevicesSession({ spaceId, user }: { spaceId?: string; user?: string }) 
 
       {accessBanner && <div className="device-access">{accessBanner}</div>}
 
+      {canUsePersonal && data && <PersonalDevices source={source} data={data} hub={hub} admin={isOwner === true} refresh={() => void refresh(true)} />}
       <section className="card devices-inventory" aria-labelledby="device-inventory-title">
-        <header className="device-inventory-head"><h2 id="device-inventory-title">执行设备</h2>{data && !error && <span className="device-meta">{data.devices.length} 台设备</span>}</header>
+        <header className="device-inventory-head"><h2 id="device-inventory-title">执行设备</h2><span className="device-meta">{data && !error ? `${sharedDevices.length + 1} 台设备` : '本机 1 台'}</span></header>
         {error && (user || !isOwner || data) && <p className="device-error device-load-error" role="alert">{data ? '刷新失败，列表为上次读取的状态。' : '无法读取设备列表。'}{error}</p>}
         {revoked && <p className="device-revoked" role="status">已撤销 <code>{revoked}</code> 的连接。</p>}
-        {data?.devices.length ? <ul className="device-list">{data.devices.map((device) => <li key={device.nodeId}>
+        <ul className="device-list">
+          <li>
+            <div className="device-main">
+              <strong>本机 Hub{machine.data && <> · <code>{machine.data.name}</code></>}</strong>
+              <span className="device-meta">运行 Hub 的电脑，无需配对。</span>
+              {local.error ? <span className="device-error">本机 Harness 清单读取失败，请刷新重试。</span>
+                : detected ? <span className="device-meta">{detected.length ? `检测到 ${detected.length} 个 Harness：${detected.map(h => h.name).join('、')}` : '尚未检测到可用的本机 Harness。'}</span>
+                : <Skeleton w={140} h={12} />}
+            </div>
+            <div className="device-row-actions">
+              <span className="device-status" data-status="online">本机直连</span>
+              <Link to={runtimePath()} className="btn btn-sm">查看 Harness 与模型 <ArrowUpRight aria-hidden /></Link>
+            </div>
+          </li>
+          {sharedDevices.map((device) => <li key={device.nodeId}>
           <div className="device-main">
             <strong>{device.displayName ?? device.nodeId}</strong>
             <span className="device-meta">
@@ -201,28 +224,29 @@ function DevicesSession({ spaceId, user }: { spaceId?: string; user?: string }) 
             {device.status === 'pending' && device.expiresAt && <span className="device-meta">配对截止：<DeviceTime value={device.expiresAt} /></span>}
           </div>
           <div className="device-row-actions">
-            <span className="device-status" data-status={device.status}>{STATUS[device.status]}</span>
+            <span className="device-status" data-status={device.status}>{deviceStatus[device.status]}</span>
+            <Link className="btn btn-sm" to={runtimePath(device)}>查看 Harness 与模型 <ArrowUpRight aria-hidden /></Link>
             {canManage && <ProbeDeviceButton device={device} source={source} disabled={busy} onStarted={() => void refresh(true)} />}
             {canManage && device.updateAvailable && device.canSelfUpdate !== false && <button type="button" className="btn btn-sm" disabled={busy || device.updateState === 'pending'} onClick={() => updateNode(device)}>{device.updateState === 'pending' ? '排空升级中' : '升级 Link'}</button>}
             {canManage && device.source === 'ssh' && <button type="button" className="btn btn-sm" disabled={busy} onClick={() => reconnect(device)}>重连</button>}
             {canManage && (device.source === 'link' || device.source === 'ssh') && <button type="button" className="btn btn-sm" aria-label={`撤销设备 ${device.displayName ?? device.nodeId} 的连接`} onClick={() => setDialog(device)}>{device.source === 'ssh' ? '断开并移除' : '撤销连接'}</button>}
           </div>
         </li>)}</ul>
-          : !error && (data ? <EmptyState compact title="还没有连接设备" body={canManage ? '点击「添加电脑」，通过 SSH 一键直连云机/Devbox 或配对 NAT 后的电脑。' : '设备接入后会出现在这里。'} />
-            : loading && <div className="device-loading" role="status" aria-label="正在读取设备"><SkeletonRows rows={3} /></div>)}
+        {!data && !error && loading && <div className="device-loading" role="status" aria-label="正在读取远端设备"><SkeletonRows rows={1} /></div>}
+        {data && !error && !sharedDevices.length && <p className="device-meta device-inventory-foot">还没有接入远端共享电脑。{canManage ? '可通过「添加电脑」连接已配置好 Agent 的设备。' : '本机 Hub 不需要另外注册。'}</p>}
       </section>
 
       <details className="card device-protocol">
         <summary><ChevronRight aria-hidden className="device-protocol-chev" /> 接入自有 Agent</summary>
         <div className="device-protocol-body">
-          <p>已有 Agent 服务可以实现 Worker 协议，由 Hub 管理员通过 <code>MESHONAL_TEAM_NODES</code> 登记空间、节点和 harness。接入后会显示在上方执行设备列表中，可在空间管家的「直接开发」中选择。</p>
+          <p>已有 Agent 服务可以实现 Worker 协议，由 Hub 管理员通过 <code>MESHONAL_TEAM_NODES</code> 登记空间、节点和 harness。接入后会显示在上方执行设备列表中，可在总管的「空间讨论」里用「直接开发」选择。</p>
           <a className="device-protocol-link" href="https://github.com/Wayzinx/Meshonal/blob/main/examples/team-delivery/README.md#接入已有的-agent-进程" target="_blank" rel="noreferrer">
             查看 Worker 协议和接入步骤 <ExternalLink aria-hidden />
           </a>
         </div>
       </details>
 
-      <p className="device-note"><Laptop aria-hidden /> 环境变量管理的设备须由 Hub 管理员修改服务配置，不能在本页撤销。</p>
+      {sharedDevices.some(d => d.source === 'env') && <p className="device-note"><Laptop aria-hidden /> 环境变量管理的设备须由 Hub 管理员修改服务配置，不能在本页撤销。</p>}
 
       <ConnectDialog open={canManage && dialog === 'link'} connected={connected} pairing={pairing} sshResult={sshResult} expired={expired} error={writeError} busy={busy} onClose={closing} onLink={link} onSsh={connectSsh} />
       <Dialog open={canManage && !!revokeTarget} onClose={closing} dismissible={false} className="device-dialog" title="撤销设备连接？" tone="danger" size="sm"

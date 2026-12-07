@@ -6,7 +6,7 @@ import { useAsync } from '../../api'
 import { Drawer, Menu, useStewardSuggestions, withShortcut } from '../ui'
 import { StatTiles, type Tile } from '../viz'
 import { fmtRelative } from '../../lib/format'
-import { personalSteward } from '../../lib/space'
+import { useStewardName } from '../../lib/steward-name'
 import { Link, navigate, useLocation } from '../../lib/router'
 import { closeSteward, useStewardDock } from '../../lib/ui-store'
 import { pageKeyOf, usePageStewardContext } from './context'
@@ -34,6 +34,7 @@ function Brief({ onAsk }: { onAsk: (t: string) => void }) {
 /** 停靠面板的空状态：问候 + 空间读数（点了直接问）+ 本页短建议 + 最近会话（同名只留最新）。 */
 function DockWelcome({ onAsk, onResume }: { onAsk: (t: string) => void; onResume: (id: string) => void }) {
   const { path, query } = useLocation()
+  const name = useStewardName()
   const page = pageKeyOf(path, query)
   const suggestions = useStewardSuggestions(page.page, page.id)
   // ux-audit: ok 最近会话是欢迎页的可选一节，没有会话时整节不显示
@@ -45,7 +46,7 @@ function DockWelcome({ onAsk, onResume }: { onAsk: (t: string) => void; onResume
   return (
     <div className="stw-welcome">
       <div className="stw-welcome-head">
-        <Bee className="stw-welcome-icon" state="greet" size={48} interactive label="管家" />
+        <Bee className="stw-welcome-icon" state="greet" size={48} interactive label={name} />
         <div>
           <h3 className="stw-welcome-title">{greeting(now.getHours())}</h3>
           <p className="stw-welcome-body num">
@@ -91,9 +92,13 @@ function DockWelcome({ onAsk, onResume }: { onAsk: (t: string) => void; onResume
  */
 export function StewardDock() {
   const dock = useStewardDock()
+  const name = useStewardName()
   const pageCtx = usePageStewardContext()
   const requirement = pageCtx.find(ref => ref.type === 'requirement')
-  const [ctx, setCtx] = useState(pageCtx)
+  // 总管只看得到所在的这一个空间：空间这一项每条消息都带上，但不放成可删的标签（docs/design/46 §8）
+  const scope = name === '总管' ? pageCtx.filter((ref) => ref.type === 'space') : undefined
+  const shown = scope ? pageCtx.filter((ref) => ref.type !== 'space') : pageCtx
+  const [ctx, setCtx] = useState(shown)
   const [draft, setDraft] = useState('')
   const [ask, setAsk] = useState<{ text: string; context: StewardContextRef[]; key: number }>()
   const [threadId, setThreadId] = useState<string>()
@@ -106,17 +111,17 @@ export function StewardDock() {
   useEffect(() => {
     if (!dock.open) return
     const extra = (dock.context ?? []).filter((c) => !pageCtx.some((p) => keyOf(p) === keyOf(c)))
-    setCtx([...pageCtx, ...extra])
+    setCtx([...shown, ...extra])
     if (dock.threadId) setThreadId(dock.threadId)
     else if (dock.prefill) setThreadId(undefined)
-    if (dock.prefill && dock.send) setAsk({ text: dock.prefill, context: [...pageCtx, ...extra], key: dock.nonce })
+    if (dock.prefill && dock.send) setAsk({ text: dock.prefill, context: [...shown, ...extra], key: dock.nonce })
     else if (dock.prefill) setDraft(dock.prefill)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dock.open, dock.nonce])
   // 面板开着时换页：上下文跟着换（保留调用方额外带的）
   useEffect(() => {
     if (!dock.open) return
-    setCtx((cur) => [...pageCtx, ...cur.filter((c) => (dock.context ?? []).some((x) => keyOf(x) === keyOf(c)) && !pageCtx.some((p) => keyOf(p) === keyOf(c)))])
+    setCtx((cur) => [...shown, ...cur.filter((c) => (dock.context ?? []).some((x) => keyOf(x) === keyOf(c)) && !pageCtx.some((p) => keyOf(p) === keyOf(c)))])
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pageKey])
 
@@ -133,8 +138,8 @@ export function StewardDock() {
       onClose={closeSteward}
       width={440}
       className="stw-dock"
-      title={personalSteward(location.pathname) ? '个人管家' : '空间管家'}
-      description={personalSteward(location.pathname) ? '仅自己可见' : '当前空间成员均可查看并接续会话'}
+      title={name}
+      description={name === '管家' ? '你自己的会话，其他成员看不到' : '当前空间成员均可查看并接续会话'}
       headerActions={
         <>
           <button type="button" className="btn btn-ghost btn-icon btn-sm" title="新会话" aria-label="新会话" onClick={fresh}>
@@ -167,6 +172,7 @@ export function StewardDock() {
         onDraft={setDraft}
         context={ctx}
         onContext={setCtx}
+        scope={scope}
         autoFocus={dock.open}
         ask={ask}
         onAskConsumed={() => setAsk(undefined)}

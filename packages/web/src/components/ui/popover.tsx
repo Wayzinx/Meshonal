@@ -21,6 +21,9 @@ export interface PopoverProps {
   ariaLabel?: string
 }
 
+// 组合测试等场景会在一个浮层里再开下拉；只有最上层处理点外部与 Esc。
+const openPopovers: Array<RefObject<HTMLElement | null>> = []
+
 interface Pos {
   top: number
   left: number
@@ -29,10 +32,11 @@ interface Pos {
 }
 
 function place(a: DOMRect, el: HTMLElement | null, placement: Placement, offset: number, matchWidth: boolean): Pos {
-  const w = el?.offsetWidth ?? 0
-  const h = el?.offsetHeight ?? 0
   const vw = window.innerWidth
   const vh = window.innerHeight
+  const minWidth = matchWidth ? Math.min(a.width, vw - 16) : undefined
+  const w = Math.max(minWidth ?? 0, el?.offsetWidth ?? 0)
+  const h = el?.offsetHeight ?? 0
   let top = placement.startsWith('top')
   const above = a.top - offset - 8
   const below = vh - 8 - a.bottom - offset
@@ -44,7 +48,7 @@ function place(a: DOMRect, el: HTMLElement | null, placement: Placement, offset:
   left = Math.max(8, Math.min(left, vw - w - 8))
   // 还是放不下（比视口还高）时贴着视口边，不超出屏幕
   const y = Math.max(8, Math.min(top ? a.top - offset - h : a.bottom + offset, vh - h - 8))
-  return { top: y, left, minWidth: matchWidth ? a.width : undefined, flip: top }
+  return { top: y, left, minWidth, flip: top }
 }
 
 /**
@@ -54,49 +58,62 @@ function place(a: DOMRect, el: HTMLElement | null, placement: Placement, offset:
 export function Popover({ open, onClose, anchor, placement = 'bottom-start', offset = 6, matchWidth, children, className, role, ariaLabel }: PopoverProps) {
   const p = usePresence(open, 120)
   const ref = useRef<HTMLDivElement>(null)
+  const close = useRef(onClose)
+  close.current = onClose
   const [pos, setPos] = useState<Pos | null>(null)
+  // 原生 showModal() 会让 body 下其它节点失去交互，浮层须在该 dialog 内。
+  const dialog = anchor.current?.closest('dialog[open]')
 
   useLayoutEffect(() => {
     if (!p.mounted) return
     const update = () => {
       const a = anchor.current?.getBoundingClientRect()
-      if (a) setPos(place(a, ref.current, placement, offset, !!matchWidth))
+      if (!a) return
+      const next = place(a, ref.current, placement, offset, !!matchWidth)
+      setPos(prev => prev?.top === next.top && prev.left === next.left && prev.minWidth === next.minWidth && prev.flip === next.flip ? prev : next)
     }
     update()
     // 退出动画期间不再跟随，避免从参照处"滑走"
     if (!open) return
     window.addEventListener('resize', update)
     window.addEventListener('scroll', update, true)
-    // 内容在打开后才加载出来（列表、模型目录），面板变高了要重新定位，否则会顶出屏幕
-    const ro = typeof ResizeObserver !== 'undefined' && ref.current ? new ResizeObserver(update) : undefined
-    if (ro && ref.current) ro.observe(ref.current)
+    dialog?.addEventListener('animationend', update)
+    // 菜单数据变更和触发器上方的骨架替换都会改变定位。
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(update) : undefined
+    if (ref.current) ro?.observe(ref.current)
+    for (let el = anchor.current; el && el !== document.body; el = el.parentElement) ro?.observe(el)
     return () => {
       window.removeEventListener('resize', update)
       window.removeEventListener('scroll', update, true)
+      dialog?.removeEventListener('animationend', update)
       ro?.disconnect()
     }
-  }, [p.mounted, open, anchor, placement, offset, matchWidth])
+  }, [p.mounted, open, anchor, placement, offset, matchWidth, dialog])
 
   useEffect(() => {
     if (!open) return
+    openPopovers.push(ref)
     const onDown = (e: MouseEvent) => {
+      if (openPopovers.at(-1) !== ref) return
       const t = e.target as Node
       if (ref.current?.contains(t) || anchor.current?.contains(t)) return
-      onClose()
+      close.current()
     }
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return
+      if (e.key !== 'Escape' || openPopovers.at(-1) !== ref) return
+      e.preventDefault()
       e.stopPropagation()
-      onClose()
-      anchor.current?.focus?.()
+      close.current()
+      anchor.current?.focus()
     }
     document.addEventListener('mousedown', onDown)
     document.addEventListener('keydown', onKey, true)
     return () => {
       document.removeEventListener('mousedown', onDown)
       document.removeEventListener('keydown', onKey, true)
+      openPopovers.splice(openPopovers.indexOf(ref), 1)
     }
-  }, [open, onClose, anchor])
+  }, [open, anchor])
 
   if (!p.mounted) return null
   const style = {
@@ -110,7 +127,7 @@ export function Popover({ open, onClose, anchor, placement = 'bottom-start', off
     <div ref={ref} className={`ov-pop presence-pop${className ? ` ${className}` : ''}`} data-state={pos ? p.state : 'enter'} style={style} role={role} aria-label={ariaLabel}>
       {children}
     </div>,
-    document.body,
+    dialog ?? document.body,
   )
 }
 

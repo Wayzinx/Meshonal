@@ -16,8 +16,9 @@ import {
   SSH_STATE_LABELS,
   SSH_TARGET,
 } from './model.js'
+import { SelectMenu } from '../../components/ui/select-menu.js'
 
-export type Pairing = DeviceLink & Pick<ComputerDetails, 'displayName' | 'platform'> & { hub: string; spaceId: string }
+export type Pairing = DeviceLink & Pick<ComputerDetails, 'displayName' | 'platform'> & { hub: string; spaceId: string; personal?: boolean }
 
 export function DeviceTime({ value }: { value: string }) {
   const date = new Date(value)
@@ -50,14 +51,14 @@ function CopyValue({ label, value, secret = false }: { label: string; value: str
   )
 }
 
-function InstallLink({ pairing }: { pairing: Pairing }) {
-  const { hub, platform, spaceId, nodeId, harness, tags, code, expiresAt } = pairing
+export function InstallLink({ pairing }: { pairing: Pairing }) {
+  const { hub, platform, spaceId, nodeId, harness, tags, code, expiresAt, personal } = pairing
   const local = loopbackHub(hub)
   const [remote, setRemote] = useState(true)
   const [address, setAddress] = useState(local ? '' : hub)
   const target = remote ? linkHub(address) : linkHub(hub)
   const mustSetAddress = remote && !target
-  const agentHint = harness === 'auto'
+  const agentHint = personal ? '确认已在这台设备登录你批准使用的 Agent' : harness === 'auto'
     ? '并安装、登录你要调度的任意 Agent（Claude Code、Codex、Pi、Antigravity 等，Link 启动时自动探测）'
     : `并安装、登录 ${LINK_HARNESS_LABELS[harness] ?? harness}`
   const editAddress = <label className="ov-field device-hub-field">
@@ -154,8 +155,8 @@ export function ConnectDialog({ open, pairing, connected, sshResult, expired, er
   else if (connected) content = <div className="device-pairing" role="status">
     <h3 ref={result} tabIndex={-1}><CheckCircle2 aria-hidden /> {connected.displayName ?? connected.nodeId} 已上线</h3>
     <p>{connected.status === 'online'
-      ? `${connected.agents?.filter(a => a.available).length ? `已发现 ${connected.agents.filter(a => a.available).length} 个可用 Agent` : (LINK_HARNESS_LABELS[connected.harness] ?? connected.harness)}，空间成员和管家现在可以调度这台电脑。`
-      : '正在等待 Link 上线。上线后，空间成员和管家即可把任务交给这台电脑。'}</p>
+      ? `${connected.agents?.filter(a => a.available).length ? `已发现 ${connected.agents.filter(a => a.available).length} 个可用 Agent` : (LINK_HARNESS_LABELS[connected.harness] ?? connected.harness)}，空间成员和总管现在可以调度这台电脑。`
+      : '正在等待 Link 上线。上线后，空间成员和总管即可把任务交给这台电脑。'}</p>
   </div>
   else if (sshResult) content = <div className="device-pairing" role="status">
     <h3 ref={result} tabIndex={-1}>
@@ -212,8 +213,8 @@ export function ConnectDialog({ open, pairing, connected, sshResult, expired, er
       </div>
       <p className="ov-field-hint">
         {mode === 'ssh'
-          ? '对标 Persona SSH：Hub 直接复用本机 ~/.ssh/config 与免密私钥，自动建隧道、拉起多 Agent，无需手动命令或配对码。'
-          : '对标 Persona Link：适合 NAT 后或跨公网电脑，下载单文件 Link 主动出站连 Hub，可一键注册为后台常驻服务。'}
+          ? 'Hub 通过已有的 SSH 连接启动 Link，发现远端电脑上的 Agent，沿用远端账号的登录态。'
+          : '在目标电脑上启动 Link 并完成配对。Link 会报告那台电脑上的 Agent，无需在空间里重填厂商密钥。'}
       </p>
     </fieldset>}
     <fieldset className="device-platforms" disabled={busy}>
@@ -228,15 +229,15 @@ export function ConnectDialog({ open, pairing, connected, sshResult, expired, er
     <label className="ov-field">
       <span className="ov-field-label">电脑名称</span>
       <input data-autofocus className="input" type="text" maxLength={64} required value={name} onChange={e => setName(e.target.value)} disabled={busy}
-        autoComplete="off" placeholder={mode === 'ssh' ? '比如：devbox-217 / 云构建机' : platform === 'mac' ? '比如：我的 MacBook / Mac Studio' : '比如：团队云开发服务器'} />
-      <span className="ov-field-hint">空间成员和管家会看到这个名字，可以使用中文。</span>
+        autoComplete="off" placeholder={mode === 'ssh' ? '比如：devbox-01 / 云构建机' : platform === 'mac' ? '比如：我的 MacBook / Mac Studio' : '比如：团队云开发服务器'} />
+      <span className="ov-field-hint">空间成员和总管会看到这个名字，可以使用中文。</span>
     </label>
     {mode === 'ssh' && <>
       <div className="device-ssh-row">
         <label className="ov-field">
           <span className="ov-field-label">SSH 目标地址</span>
           <input className="input" type="text" required value={sshTarget} onChange={e => setSshTarget(e.target.value)} disabled={busy}
-            autoComplete="off" spellCheck={false} placeholder="wangzixin.wayzinx@10.37.89.217 或 ssh 别名" />
+            autoComplete="off" spellCheck={false} placeholder="dev@10.0.0.10 或 ssh 别名" />
           <span className="ov-field-hint">{sshTarget && !sshTargetValid ? '不能以 - 开头或含空格' : '支持 user@host 或 ~/.ssh/config 中的 Host 别名。'}</span>
         </label>
         <label className="ov-field">
@@ -248,7 +249,7 @@ export function ConnectDialog({ open, pairing, connected, sshResult, expired, er
       <label className="ov-field">
         <span className="ov-field-label">远端项目目录</span>
         <input className="input" type="text" required value={projectDir} onChange={e => setProjectDir(e.target.value)} disabled={busy}
-          autoComplete="off" spellCheck={false} placeholder="例如：~/work/ddt 或 /home/user/project" />
+          autoComplete="off" spellCheck={false} placeholder="例如：~/work/demo-app 或 /home/user/project" />
         <span className="ov-field-hint">{projectDir && !projectDirValid ? '请填写绝对路径或 ~/子目录（不能是 / 或 ~/）' : '远端 Agent 工作的代码仓库目录（须已存在且独立于 $HOME）。'}</span>
       </label>
       <div className="device-ssh-row">
@@ -264,16 +265,15 @@ export function ConnectDialog({ open, pairing, connected, sshResult, expired, er
     </>}
     <label className="ov-field">
       <span className="ov-field-label">Agent 接入模式</span>
-      <select className="select" value={harness} onChange={e => setHarness(e.target.value as LinkHarnessId)} disabled={busy}>
-        {LINK_HARNESS_OPTIONS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
-      </select>
+      <SelectMenu ariaLabel="Agent 接入模式" value={harness} disabled={busy} fullWidth onChange={nextValue => setHarness(nextValue as LinkHarnessId)}
+        options={LINK_HARNESS_OPTIONS.map(option => ({ value: option.value, label: option.label }))} />
       <span className="ov-field-hint">{LINK_HARNESS_OPTIONS.find(o => o.value === harness)?.hint}</span>
     </label>
     <label className="ov-field">
       <span className="ov-field-label">设备标签（可选）</span>
       <input className="input" type="text" value={tagsRaw} onChange={e => setTagsRaw(e.target.value)} disabled={busy}
         autoComplete="off" placeholder={mode === 'ssh' ? '例如：devbox, linux, cloud' : platform === 'mac' ? '例如：macos, xcode, apple-silicon' : '例如：cloud, gpu, docker'} />
-      <span className="ov-field-hint">{parsedTags.invalid ? `标签「${parsedTags.invalid}」仅允许字母、数字、._-` : '用逗号或空格分隔，工作流和管家可按标签路由任务。'}</span>
+      <span className="ov-field-hint">{parsedTags.invalid ? `标签「${parsedTags.invalid}」仅允许字母、数字、._-` : '用逗号或空格分隔，工作流和总管可按标签路由任务。'}</span>
     </label>
   </form>
   return <Dialog open={open} onClose={onClose} dismissible={false} className="device-dialog" title="添加电脑"

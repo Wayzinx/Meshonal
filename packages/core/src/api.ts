@@ -175,6 +175,13 @@
  * | GET  | /api/steward/find?q=&types=&space=&limit=      | StewardFindResult（编号精确 > 标题模糊 > 最近有动静；types 逗号分隔，limit 默认 8、最多 20） |
  * | GET  | /api/steward/picks?limit=                      | { items: StewardPick[] }（Solo 首页"你可能想看"：等你 > 失败 > 有风险 > 刚变化 > 在跑；limit 默认 6） |
  *
+ * —— 我的设备（docs/design/46 §5–§6）；账号级，只有机主本人能看到和使用 ——
+ * 设备会话就是个人管家的会话：POST /api/steward/threads 时 runtime 带 device（+ harness、dir、workspace），之后照常发消息、停止、订阅。
+ * | GET  | /api/me/devices                                | UserDevice[] |
+ * | POST | /api/me/devices                                | 请求体 UserDeviceCreateRequest → UserDevicePairing（新设备，等配对） |
+ * | POST | /api/me/devices/:id/pair                       | 无请求体 → UserDevicePairing（重新领配对码；已连上的设备换新凭据后旧 Link 失效） |
+ * | DELETE| /api/me/devices/:id                           | → 204（撤销凭据，结束排队和在跑的作业） |
+ *
  * —— 项目空间管家；显式空间在 /api 后加 /s/:spaceId，省略时使用默认空间 ——
  * 与个人管家复用消息、提案、工具和事件格式。成员共同读取，会话记录每条消息的实际作者。
  * viewer 可读取与订阅，member 可发言，owner 可修改偏好与团队记忆。空间定时报告由自动化配置。
@@ -252,6 +259,7 @@ import type {
   ChannelConfig,
   Checkpoint,
   CliHarnessConfig,
+  DeviceAgentCapability,
   HarnessOverride,
   ModelConfig,
   ProviderConfig,
@@ -1790,12 +1798,61 @@ export interface StewardThread {
   handoverCursor?: StewardHandoverCursor
 }
 
-/** 管家用哪个 harness 跑、用哪个模型。harness 缺省为 native（直连模型 API）。 */
+/**
+ * 管家用哪个 harness 跑、用哪个模型。harness 缺省为 native（直连模型 API）。
+ * 给了 device 就是设备会话（docs/design/46 §6）：不经管家，和这台账号设备上的 harness 直接多轮对话；只有个人管家能用，建好后不能换设备、Agent 和目录。
+ */
 export interface StewardRuntime {
   harness?: string
   model?: string
   provider?: string
   effort?: Effort
+  /** 账号级设备 id（UserDevice.id）。 */
+  device?: string
+  /** 设备上的目录（DeviceDir.id）；缺省为设备的第一个目录。 */
+  dir?: string
+  /** dir：直接在目录里做；worktree：在这个会话专用的 Git worktree 里做，改动不会自动合并。缺省 dir。 */
+  workspace?: 'dir' | 'worktree'
+  /** 只读：Agent 只能看目录里的文件，不能改、不能跑命令（设备上的 Claude Code、Codex 支持）。和 worktree 互斥。 */
+  readOnly?: boolean
+}
+
+/** 设备上机主允许 Agent 工作的一个目录（Link 的 --project / --dir）。Hub 只拿到 id 和显示名，派活时只传 id，路径由设备自己解析。 */
+export interface DeviceDir {
+  id: string
+  /** 显示名：家目录下写成 ~/…。 */
+  label: string
+  git?: boolean
+}
+
+/** 账号级设备（docs/design/46 §5）：机主在 Hub 登记一次，自己用不需要任何空间批准；其他成员和总管都看不到。 */
+export interface UserDevice {
+  id: string
+  displayName: string
+  platform: 'mac' | 'linux'
+  /** pending：还没配对，expiresAt 前用配对码连上。 */
+  status: 'pending' | 'online' | 'offline'
+  expiresAt?: string
+  lastSeenAt?: string
+  agents?: DeviceAgentCapability[]
+  dirs?: DeviceDir[]
+  /** 排队和在跑的作业数。 */
+  activeCount?: number
+  maxConcurrency?: number
+  linkVersion?: string
+}
+
+export interface UserDeviceCreateRequest {
+  displayName: string
+  platform: 'mac' | 'linux'
+}
+
+/** 新建或重新配对时返回；配对码只出现这一次。scope 是 Link 启动命令里 --space 的值。 */
+export interface UserDevicePairing {
+  device: UserDevice
+  scope: string
+  code: string
+  expiresAt: string
 }
 
 export interface StewardThreadPatch {

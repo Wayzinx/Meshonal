@@ -1,29 +1,17 @@
 import type { Viewer } from '@meshonal/core'
-import type { LinkHarnessId, SshConnectionState } from '../../api/devices.js'
+import { deviceAgentNames, type LinkHarnessId, type SshConnectionState } from '../../api/devices.js'
 import { ApiRequestError } from '../../api/client.js'
 
 export const LINK_DOWNLOAD = '/downloads/meshonal-link.mjs'
 export const PLATFORM_LABEL = { mac: 'Mac', linux: 'Linux' } as const
 
 export const LINK_HARNESS_OPTIONS: Array<{ value: LinkHarnessId; label: string; hint: string }> = [
-  { value: 'auto', label: '自动发现全部 Agent（推荐）', hint: '自动扫描本机已安装的 Claude Code、Codex、Pi、Antigravity、OpenCode、Gemini CLI 等' },
-  { value: 'claude-code', label: '仅 Claude Code', hint: '仅暴露本机已登录的 Claude Code CLI' },
-  { value: 'codex', label: '仅 Codex', hint: '仅暴露本机已登录的 Codex CLI（经典单槽沙箱模式）' },
-  { value: 'pi', label: '仅 Pi', hint: '仅暴露本机已配置的 Pi Coding Agent' },
-  { value: 'antigravity', label: '仅 Antigravity (ACP)', hint: '通过纯 Node ACP 通道接入 Antigravity Agent' },
-  { value: 'opencode', label: '仅 OpenCode', hint: '仅暴露本机 OpenCode CLI' },
-  { value: 'gemini-cli', label: '仅 Gemini CLI', hint: '仅暴露本机 Gemini CLI' },
+  { value: 'auto', label: '自动发现全部 Agent（推荐）', hint: '连接后由这台设备报告已安装的 Agent 和模型，无需在空间重填密钥。' },
+  ...Object.entries(deviceAgentNames).map(([id, name]) => ({ value: id as LinkHarnessId, label: `仅 ${name}`,
+    hint: id === 'codex' ? '仅接入这台设备的 Codex CLI（支持经典单槽沙箱模式）。' : `仅接入这台设备的 ${name}，其他 Agent 不会被调度。` })),
 ]
 
-export const LINK_HARNESS_LABELS: Record<string, string> = {
-  auto: '多 Agent 自动发现',
-  'claude-code': 'Claude Code',
-  codex: 'Codex',
-  pi: 'Pi',
-  antigravity: 'Antigravity',
-  opencode: 'OpenCode',
-  'gemini-cli': 'Gemini CLI',
-}
+export const LINK_HARNESS_LABELS: Record<string, string> = { auto: '多 Agent 自动发现', ...deviceAgentNames }
 
 export const SSH_STATE_LABELS: Record<SshConnectionState, string> = {
   connecting: 'SSH 隧道连接中',
@@ -89,7 +77,7 @@ export function linkCommand(hub: string, spaceId: string, nodeId: string, option
 
 export function linkInstallServiceCommand(hub: string, spaceId: string, nodeId: string, options?: { harness?: string; tags?: string[] }): string {
   const parts = [`node ~/Downloads/meshonal-link.mjs install-service --hub ${quote(hub)} --space ${quote(spaceId)} --node ${quote(nodeId)}`]
-  if (options?.harness && options.harness !== 'codex') parts.push(`--harness ${quote(options.harness)}`)
+  if (options?.harness) parts.push(`--harness ${quote(options.harness)}`)
   for (const tag of options?.tags ?? []) parts.push(`--tag ${quote(tag)}`)
   parts.push('--worktree')
   return parts.join(' ')

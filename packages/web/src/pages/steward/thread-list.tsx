@@ -1,9 +1,12 @@
 import { useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
 import { Archive, ArchiveRestore, ChevronRight, Hourglass, ListFilter, MoreHorizontal, OctagonAlert, Pause, Pencil, Pin, PinOff, Search, Trash2, X } from 'lucide-react'
-import type { StewardThread } from '@meshonal/core'
+import type { StewardThread, UserDevice } from '@meshonal/core'
 import { useAsync, useSource } from '../../api'
 import { StewardMark } from '../../components/identity'
 import { plainSummary } from '../../components/steward/cite-text'
+import { agentName, devicePath, findTarget } from '../../components/steward/talk'
+import { AgentIcon } from '../../components/steward/talk-picker'
+import { useMyDevices } from '../../components/steward/use-my-devices'
 import { Dialog, EmptyState, HoverCard, Menu, SkeletonRows, toast, useFlashRows, useHoverCard, useStagger, type MenuItem } from '../../components/ui'
 import { fmtRelative, fmtTime } from '../../lib/format'
 import { Link } from '../../lib/router'
@@ -43,8 +46,10 @@ function tagsOf(t: StewardThread): Array<{ key: string; tone: string; icon?: typ
 }
 
 /** 会话的悬停卡：所在空间 / 需求（可点）、harness · 模型、消息数、更新时间、待决定的提案。 */
-function ThreadCard({ t, spaceName }: { t: StewardThread; spaceName: (id: string) => string | undefined }) {
-  const runtime = t.runtime ? [t.runtime.harness === 'native' || !t.runtime.harness ? '内置' : t.runtime.harness, t.runtime.model].filter(Boolean).join(' · ') : '跟随默认设置'
+function ThreadCard({ t, spaceName, devices }: { t: StewardThread; spaceName: (id: string) => string | undefined; devices?: UserDevice[] }) {
+  const runtime = t.runtime?.device
+    ? devicePath(t.runtime, devices)
+    : t.runtime ? [t.runtime.harness === 'native' || !t.runtime.harness ? '内置' : t.runtime.harness, t.runtime.model].filter(Boolean).join(' · ') : '跟随默认设置'
   return (
     <div className="stwp-card">
       <div className="stwp-card-title">{t.title}</div>
@@ -67,7 +72,7 @@ function ThreadCard({ t, spaceName }: { t: StewardThread; spaceName: (id: string
             </dd>
           </>
         )}
-        <dt>运行</dt>
+        <dt>{t.runtime?.device ? '设备' : '运行'}</dt>
         <dd className="mono truncate">{runtime}</dd>
         <dt>消息</dt>
         <dd className="num">{t.messageCount ?? '—'}</dd>
@@ -85,7 +90,7 @@ function ThreadCard({ t, spaceName }: { t: StewardThread; spaceName: (id: string
   )
 }
 
-function ThreadRow({ t, current, onPick, onChanged, spaceName, rowClass, rowStyle }: { t: StewardThread; current?: string; onPick: (id: string) => void; onChanged: (deletedId?: string) => void; spaceName: (id: string) => string | undefined; rowClass?: string; rowStyle?: CSSProperties }) {
+function ThreadRow({ t, current, onPick, onChanged, spaceName, devices, rowClass, rowStyle }: { t: StewardThread; current?: string; onPick: (id: string) => void; onChanged: (deletedId?: string) => void; spaceName: (id: string) => string | undefined; devices?: UserDevice[]; rowClass?: string; rowStyle?: CSSProperties }) {
   const ds = useSource()
   const hc = useHoverCard<HTMLLIElement>()
   const more = useRef<HTMLButtonElement>(null)
@@ -141,6 +146,9 @@ function ThreadRow({ t, current, onPick, onChanged, spaceName, rowClass, rowStyl
     { id: 'delete', label: '删除', icon: Trash2, danger: true, separator: true, onSelect: () => setConfirm(true) },
   ]
   const tags = tagsOf(t)
+  // 设备会话带「Agent · 设备」小标签（docs/design/46 §4）
+  const device = t.runtime?.device ? t.runtime : undefined
+  const target = findTarget(device, devices)
   const head = (
     <span className="stwp-item-top">
       {t.pinnedAt && <Pin className="stwp-pin" aria-label="已置顶" />}
@@ -156,8 +164,15 @@ function ThreadRow({ t, current, onPick, onChanged, spaceName, rowClass, rowStyl
     <>
       {head}
       {t.lastMessage && <span className="stwp-item-last truncate">{plainSummary(t.lastMessage)}</span>}
-      {tags.length > 0 && (
+      {(tags.length > 0 || device) && (
         <span className="stwp-tags">
+          {device && (
+            <span className="stw-tag">
+              <AgentIcon harness={device.harness ?? ''} size={12} />
+              {agentName(device.harness ?? '', target.agent)}
+              {target.device && ` · ${target.device.displayName}`}
+            </span>
+          )}
           {tags.map((g) => (
             <span key={g.key} className="stw-tag" data-tone={g.tone}>
               {g.live ? <StewardMark size={14} state="work" label="" /> : g.icon && <g.icon aria-hidden />}
@@ -185,7 +200,7 @@ function ThreadRow({ t, current, onPick, onChanged, spaceName, rowClass, rowStyl
       <Menu open={menu} onClose={() => setMenu(false)} anchor={more} items={items} placement="bottom-end" ariaLabel="会话操作" minWidth={160} />
       {!menu && !editing && (
         <HoverCard {...hc.card}>
-          <ThreadCard t={t} spaceName={spaceName} />
+          <ThreadCard t={t} spaceName={spaceName} devices={devices} />
         </HoverCard>
       )}
       <Dialog
@@ -214,7 +229,7 @@ function ThreadRow({ t, current, onPick, onChanged, spaceName, rowClass, rowStyl
 }
 
 /** 已归档：默认收起，点开才去拉。 */
-function ArchivedGroup({ current, onPick, onChanged, spaceName }: { current?: string; onPick: (id: string) => void; onChanged: (deletedId?: string) => void; spaceName: (id: string) => string | undefined }) {
+function ArchivedGroup({ current, onPick, onChanged, spaceName, devices }: { current?: string; onPick: (id: string) => void; onChanged: (deletedId?: string) => void; spaceName: (id: string) => string | undefined; devices?: UserDevice[] }) {
   const [open, setOpen] = useState(false)
   const [tick, setTick] = useState(0)
   const q = useAsync((ds) => (open ? ds.stewardThreads({ archived: true }) : Promise.resolve(undefined)), [open, tick])
@@ -237,7 +252,7 @@ function ArchivedGroup({ current, onPick, onChanged, spaceName }: { current?: st
         ) : (
           <ul className="stwp-list" aria-label="已归档的会话">
             {q.data.map((t) => (
-              <ThreadRow key={t.id} t={t} current={current} onPick={onPick} onChanged={changed} spaceName={spaceName} />
+              <ThreadRow key={t.id} t={t} current={current} onPick={onPick} onChanged={changed} spaceName={spaceName} devices={devices} />
             ))}
           </ul>
         ))}
@@ -254,6 +269,7 @@ export function ThreadList({ threads, current, onPick, onChanged }: { threads: S
   const named = by === 'space' || by === 'requirement'
   const spaces = useAsync((ds) => (named ? ds.spaces() : Promise.resolve([])), [named])
   const spaceName = (id: string) => spaces.data?.find((s) => s.id === id)?.name
+  const devices = useMyDevices(threads.some((t) => t.runtime?.device)).data ?? undefined
   const list = useMemo(() => threads.filter((t) => !q.trim() || t.title.toLowerCase().includes(q.trim().toLowerCase())), [threads, q])
   const groups = groupThreads(list, by, spaceName)
   const st = useStagger(list.length)
@@ -293,13 +309,13 @@ export function ThreadList({ threads, current, onPick, onChanged }: { threads: S
             <ul className="stwp-list">
               {g.items.map((t) => {
                 const s = st(n++)
-                return <ThreadRow key={t.id} t={t} current={current} onPick={onPick} onChanged={onChanged} spaceName={spaceName} rowClass={`${s.className ?? ''} ${flash(t.id)}`} rowStyle={s.style} />
+                return <ThreadRow key={t.id} t={t} current={current} onPick={onPick} onChanged={onChanged} spaceName={spaceName} devices={devices} rowClass={`${s.className ?? ''} ${flash(t.id)}`} rowStyle={s.style} />
               })}
             </ul>
           </section>
         ))
       )}
-      {!q && <ArchivedGroup current={current} onPick={onPick} onChanged={onChanged} spaceName={spaceName} />}
+      {!q && <ArchivedGroup current={current} onPick={onPick} onChanged={onChanged} spaceName={spaceName} devices={devices} />}
     </>
   )
 }

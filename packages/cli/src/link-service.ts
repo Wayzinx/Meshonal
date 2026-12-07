@@ -17,6 +17,8 @@ export interface LinkServiceOptions {
   harness?: string
   tags?: string[]
   agents?: string[]
+  dirs?: string[]
+  workspaceRoots?: string[]
   concurrency?: number
   worktree?: boolean
   scriptPath?: string
@@ -49,6 +51,8 @@ export function buildLinkServiceArgs(options: LinkServiceOptions): string[] {
   if (options.harness && options.harness !== 'codex') args.push('--harness', options.harness)
   for (const tag of options.tags ?? []) args.push('--tag', tag)
   for (const agent of options.agents ?? []) args.push('--agent', agent)
+  for (const dir of options.dirs ?? []) args.push('--dir', resolve(dir))
+  for (const root of options.workspaceRoots ?? []) args.push('--workspace-root', resolve(root))
   if (options.concurrency !== undefined) args.push('--concurrency', String(options.concurrency))
   if (options.worktree) args.push('--worktree')
   return args
@@ -213,7 +217,7 @@ export async function uninstallLinkService(options: {
 }
 
 export async function runLinkServiceCommand(action: 'install-service' | 'uninstall-service', { options, positionals }: ParsedCli): Promise<number> {
-  const { hub, space, node, project, harness, tag, agent, concurrency, worktree, dryRun } = options
+  const { hub, space, node, project, harness, tag, agent, dir, workspaceRoots, concurrency, worktree, dryRun } = options
   if (action === 'uninstall-service') {
     if (positionals.length || !space || node?.length !== 1 || !node[0]) {
       throw new UsageError('用法：node meshonal-link.mjs uninstall-service --space ID --node ID [--dry-run]')
@@ -223,12 +227,12 @@ export async function runLinkServiceCommand(action: 'install-service' | 'uninsta
     return 0
   }
   if (positionals.length || !hub || !space || node?.length !== 1 || !node[0] || !project) {
-    throw new UsageError('用法：node meshonal-link.mjs install-service --hub URL --space ID --node ID --project DIR [--harness auto|codex|...] [--tag T]... [--agent id=cmd]... [--concurrency N] [--worktree] [--dry-run]')
+    throw new UsageError('用法：node meshonal-link.mjs install-service --hub URL --space ID --node ID --project DIR [--harness auto|codex|...] [--tag T]... [--agent id=cmd]... [--dir 目录]... [--workspace-root 目录]... [--concurrency N] [--worktree] [--dry-run]')
   }
   const parsedConcurrency = concurrency !== undefined ? parsePositiveInt(concurrency, '--concurrency') : undefined
   const result = await installLinkService({
     hub, space, node: node[0], project, harness: harness ?? 'auto',
-    tags: tag, agents: agent, concurrency: parsedConcurrency, worktree, dryRun,
+    tags: tag, agents: agent, dirs: dir, workspaceRoots, concurrency: parsedConcurrency, worktree, dryRun,
   })
   console.log(`服务文件：${result.unitPath}`)
   if (result.logPath) console.log(`日志路径：${result.logPath}`)

@@ -1,3 +1,4 @@
+import { deviceLinkHarnesses } from '@meshonal/harness'
 import { parsePositiveInt, UsageError, type ParsedCli } from './args.js'
 import { readLinkCode } from './link-code.js'
 import { linkStore } from './link-store.js'
@@ -5,12 +6,12 @@ import { postTeamJson, record, RemoteError, teamEndpoint, validToken } from './t
 import { workerDirectories } from './worker-harness.js'
 import { reportWorker, runTeamWorker, withWorkerSignals } from './worker.js'
 
-const SUPPORTED_LINK_HARNESSES = new Set(['auto', 'codex', 'claude-code', 'pi', 'opencode', 'gemini-cli', 'antigravity'])
+const SUPPORTED_LINK_HARNESSES = new Set(deviceLinkHarnesses)
 
 export function runLinkCommand({ options, positionals }: ParsedCli): Promise<number> {
-  const { hub, space, node, project, relink, harness: rawHarness, tag, agent, concurrency, worktree } = options
+  const { hub, space, node, project, relink, harness: rawHarness, tag, agent, dir, workspaceRoots, concurrency, worktree } = options
   if (positionals.length || !hub || !space || node?.length !== 1 || !node[0] || !project) {
-    throw new UsageError('用法：meshonal link --hub URL --space ID --node ID --project DIR [--harness auto|codex|claude-code|pi|antigravity] [--tag T] [--agent id=cmd] [--concurrency N] [--worktree] [--relink]（配对码从 stdin 读入）')
+    throw new UsageError('用法：meshonal link --hub URL --space ID --node ID --project DIR [--harness auto|内置AgentID] [--tag T] [--agent id=cmd] [--dir 目录] [--workspace-root 目录] [--concurrency N] [--worktree] [--relink]（配对码从 stdin 读入）')
   }
   const harness = rawHarness ?? 'codex'
   if (!SUPPORTED_LINK_HARNESSES.has(harness)) {
@@ -43,6 +44,8 @@ export function runLinkCommand({ options, positionals }: ParsedCli): Promise<num
         token,
         tags: tag,
         agents: agent,
+        dirs: dir,
+        workspaceRoots,
         concurrency: parsedConcurrency,
         worktree,
       }, signal, reportWorker)

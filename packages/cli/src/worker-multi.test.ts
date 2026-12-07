@@ -47,9 +47,13 @@ console.log(JSON.stringify({ type: 'result', session_id: 'cc-1', result: 'Claude
 const fs = require('node:fs');
 const prompt = fs.readFileSync(0, 'utf8');
 console.log(JSON.stringify({ type: 'session', id: 'pi-s1' }));
-console.log(JSON.stringify({ type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text: 'Pi 完成：' + prompt.trim() }], usage: { input: 50, output: 20, cost: { total: 0.002 } } } }));
+console.log(JSON.stringify({ type: 'message_end', message: { role: 'assistant', stopReason:'stop', content: [{ type: 'text', text: 'Pi 完成：' + prompt.trim() }], usage: { input: 50, output: 20, cost: { total: 0.002 } } } }));
+console.log(JSON.stringify({type:'agent_settled',aborted:false}));
 `, { mode: 0o700 })
-    await writeFile(join(bin, 'antigravity-acp'), `${nodeShebang}
+    await writeFile(join(bin, 'antigravity-acp'), `${nodeShebang}process.exit(99)\n`, { mode: 0o700 })
+    await writeFile(join(bin, 'agy'), `${nodeShebang}
+if (process.argv[2] === '--version') { console.log('1.5.24'); process.exit(0) }
+if (process.argv[2] !== 'acp') process.exit(1);
 const readline = require('node:readline');
 const rl = readline.createInterface({ input: process.stdin });
 const send = (obj) => process.stdout.write(JSON.stringify(obj) + '\\n');

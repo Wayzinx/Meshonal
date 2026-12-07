@@ -5,7 +5,7 @@ import type { EditableValue, Proposal, ProposalDecisionRequest, ProposalStep, Wo
 import type { CommandRegistry } from '../commands/contracts.js'
 import { validateSchema } from '../engine/schema.js'
 import { canonicalJson, sha256 } from '../util/hash.js'
-import { StewardError, stewardActor, stewardId, timestamp, type StewardDeps, type StewardSpace } from './contracts.js'
+import { StewardError, stewardActor, stewardId, stewardName, timestamp, type StewardDeps, type StewardSpace } from './contracts.js'
 import { StewardStore } from './store.js'
 import { readStewardFile, stewardFile } from './files.js'
 import { crudServices } from '../commands/crud-commands.js'
@@ -198,7 +198,7 @@ export class StewardProposals {
           throw new StewardError(400, '记忆内容必须是文本')
         previews.push({
           kind: 'diff',
-          title: '管家记忆',
+          title: `${stewardName(this.deps)}记忆`,
           body: await diff('profile.md', await this.store.text('profile.md'), step.content),
         })
         continue
@@ -536,7 +536,7 @@ export class StewardProposals {
         throw new StewardError(409, '旧配置提案缺少基线，请基于最新配置重新生成提案')
       const baseline = expectedConfig === undefined ? input.baseHash : hash(patchedConfig(expectedConfig, input.patch))
       if (hash(patchedConfig(await this.snapshot(step), input.patch)) !== baseline)
-        throw new StewardError(409, `空间配置的 ${Object.keys(record(input.patch)).join('、')} 在提案生成后被修改过，请让管家基于最新配置重新生成提案`)
+        throw new StewardError(409, `空间配置的 ${Object.keys(record(input.patch)).join('、')} 在提案生成后被修改过，请让${stewardName(this.deps)}基于最新配置重新生成提案`)
     }
   }
   private async execute(step: ProposalStep, by: Actor, reason: string): Promise<unknown> {
@@ -689,7 +689,7 @@ export class StewardProposals {
         reason: decision.reason,
         results: [],
       })
-      const reason = `管家提案 ${proposal.id}：${proposal.title} /solo?thread=${proposal.threadId}`
+      const reason = `${stewardName(this.deps)}提案 ${proposal.id}：${proposal.title} /solo?thread=${proposal.threadId}`
       const done: UndoRecord[] = []
       // 批准先落盘，避免进程中断后再次执行同一提案。
       proposal.status = 'failed'
@@ -773,7 +773,7 @@ export class StewardProposals {
       }
       try {
         for (const item of [...items].reverse())
-          await this.reverse(item, by, `撤销管家提案 ${id}：${reason ?? proposal.title}`)
+          await this.reverse(item, by, `撤销${stewardName(this.deps)}提案 ${id}：${reason ?? proposal.title}`)
         proposal.status = 'reverted'
       } catch (error) {
         proposal.status = 'failed'

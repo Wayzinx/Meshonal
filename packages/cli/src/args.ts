@@ -18,6 +18,9 @@ export interface CliOptions {
   relink?: boolean
   tag?: string[]
   agent?: string[]
+  /** Link 额外允许 Agent 工作的目录（docs/design/46 §6），可重复。 */
+  dir?: string[]
+  workspaceRoots?: string[]
   concurrency?: string
   worktree?: boolean
   hash?: string
@@ -142,9 +145,10 @@ export const HELP = `用法：meshonal <命令> [选项]
   defect confirm <REQ> <defectId> [--note <text>]
   serve [--spaces <dir>] [--port 4870] [--host 127.0.0.1]
   wechat listen --project <空间目录> --by <成员ID> --config <腾讯微信账号文件>
-  worker --hub URL --space ID --node ID --harness auto|codex|claude-code|pi|antigravity --project <专用目录> [--tag T]... [--agent id=cmd]... [--concurrency N] [--worktree]
+  worker --hub URL --space ID --node ID --harness auto|codex|claude-code|pi|antigravity --project <专用目录> [--tag T]... [--agent id=cmd]... [--dir 目录]... [--workspace-root 目录]... [--concurrency N] [--worktree]
                                                 从 stdin 读取单个 Worker token（仅 HTTPS 或本机 HTTP 隧道）
-  link --hub URL --space ID --node ID --project <专用目录> [--harness auto|codex|...] [--tag T]... [--agent id=cmd]... [--concurrency N] [--worktree] [--relink]
+  link --hub URL --space ID --node ID --project <专用目录> [--harness auto|codex|...] [--tag T]... [--agent id=cmd]... [--dir 目录]... [--workspace-root 目录]... [--concurrency N] [--worktree] [--relink]
+                                                --workspace-root 上报专用目录下一级非隐藏子目录，不跟随符号链接；合计最多 16 项
                                                 首次连接或 --relink 时从 stdin 读取配对码（终端不回显）
                                                 凭据保存在 ~/.meshonal-link（可用 MESHONAL_LINK_DIR 指定绝对路径）
                                                 仅 HTTPS 或本机 HTTP 隧道；在前台运行单/多 Agent Worker
@@ -186,14 +190,16 @@ const EXTRA_COMMANDS: Record<string, string[]> = {
   hub: ['worker', 'link', 'install-service'],
   hash: ['steward'], config: ['kb'], base: ['kb'], top: ['kb'], wait: ['kb'], force: ['kb'], off: ['kb'],
   'dry-run': ['kb', 'workflow', 'runs', 'install-service', 'uninstall-service'], rule: ['runs'], relink: ['link'],
-  tag: ['worker', 'link', 'install-service'], agent: ['worker', 'link', 'install-service'],
+  tag: ['worker', 'link', 'install-service'], agent: ['worker', 'link', 'install-service'], dir: ['worker', 'link', 'install-service'],
+  'workspace-root': ['worker', 'link', 'install-service'],
   concurrency: ['worker', 'link', 'install-service'], worktree: ['worker', 'link', 'install-service'],
 }
-const LINK_FLAGS = new Set(['hub', 'space', 'node', 'project', 'harness', 'tag', 'agent', 'concurrency', 'worktree', 'relink', 'help', 'json'])
-const LINK_REPEATABLE_FLAGS = new Set(['tag', 'agent'])
+const LINK_FLAGS = new Set(['hub', 'space', 'node', 'project', 'harness', 'tag', 'agent', 'dir', 'workspace-root', 'concurrency', 'worktree', 'relink', 'help', 'json'])
+const LINK_REPEATABLE_FLAGS = new Set(['tag', 'agent', 'dir', 'workspace-root'])
 const OPTIONS = {
   hub: { type: 'string' }, relink: { type: 'boolean' },
-  tag: { type: 'string', multiple: true }, agent: { type: 'string', multiple: true },
+  tag: { type: 'string', multiple: true }, agent: { type: 'string', multiple: true }, dir: { type: 'string', multiple: true },
+  'workspace-root': { type: 'string', multiple: true },
   concurrency: { type: 'string' }, worktree: { type: 'boolean' },
   'desc-file': { type: 'string' }, due: { type: 'string' }, owner: { type: 'string' },
   template: { type: 'string' }, from: { type: 'string' }, parts: { type: 'string' }, color: { type: 'string' },
@@ -288,7 +294,8 @@ export function parseCliArgs(argv: string[]): ParsedCli {
   }
   Object.assign(options, { base: values.base, wait: values.wait, force: values.force, off: values.off,
     start: values.start, dryRun: values['dry-run'], relink: values.relink,
-    tag: values.tag, agent: values.agent, concurrency: values.concurrency, worktree: values.worktree })
+    tag: values.tag, agent: values.agent, dir: values.dir, workspaceRoots: values['workspace-root'],
+    concurrency: values.concurrency, worktree: values.worktree })
   if (values.top !== undefined) {
     if (!/^\d+$/.test(values.top) || !Number.isSafeInteger(Number(values.top))) throw new UsageError('--top 必须是非负整数')
     options.top = Number(values.top)

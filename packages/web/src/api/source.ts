@@ -229,6 +229,18 @@ export interface DataSource extends CrudSource, StewardSource, KnowledgeSource, 
   team(signal?: AbortSignal): Promise<import('./team').TeamSnapshot>
   postTeamMessage(body: import('./team').TeamPost, signal?: AbortSignal): Promise<import('./team').TeamSnapshot>
   devices(signal?: AbortSignal): Promise<import('./devices.js').SpaceDevices>
+  requestPersonalDevice?(body: { displayName: string; platform: 'mac' | 'linux'; agents: string[] }): Promise<{ nodeId: string }>
+  approvePersonalDevice?(nodeId: string): Promise<void>
+  personalDeviceCode?(nodeId: string): Promise<import('./devices.js').DeviceLink>
+  startPersonalDeviceJob?(nodeId: string, body: { harness: string; prompt: string }): Promise<{ id: string }>
+  personalDeviceJobs?(): Promise<import('./devices.js').PersonalDeviceJob[]>
+  revokePersonalDevice?(nodeId: string): Promise<void>
+  /** 我的设备（docs/design/46 §5）：账号级，全局接口；设备会话见 StewardRuntime.device。演示数据不提供时页面不显示设备。 */
+  myDevices?(): Promise<import('@meshonal/core').UserDevice[]>
+  createMyDevice?(body: import('@meshonal/core').UserDeviceCreateRequest): Promise<import('@meshonal/core').UserDevicePairing>
+  pairMyDevice?(id: string): Promise<import('@meshonal/core').UserDevicePairing>
+  renameMyDevice?(id: string, body: import('@meshonal/core').UserDeviceCreateRequest): Promise<import('@meshonal/core').UserDevice>
+  removeMyDevice?(id: string): Promise<void>
   createDeviceLink(body: import('./devices.js').DeviceLinkRequest, signal?: AbortSignal): Promise<import('./devices.js').DeviceLink>
   createSshDevice(body: import('./devices.js').DeviceSshRequest, signal?: AbortSignal): Promise<import('./devices.js').SpaceDevice>
   reconnectDevice(nodeId: string, signal?: AbortSignal): Promise<import('./devices.js').ReconnectDeviceResponse>

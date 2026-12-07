@@ -1,0 +1,212 @@
+/* 管家侧栏底部的我的设备（docs/design/46 §4）：几行而已，固定在会话列表下面 */
+.sb-solo .sb-devices {
+  flex: none;
+  margin-top: 0;
+  overflow-y: visible;
+}
+.sb-devices-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-right: 4px;
+}
+.sb-devices-head .btn {
+  color: var(--rail-text-3);
+}
+button.sb-device {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: var(--text-meta);
+  text-align: start;
+  cursor: pointer;
+}
+.sb-device > svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+.sb-device .sb-count {
+  flex: none;
+}
+
+/* 抽屉 */
+.mydev-body {
+  display: grid;
+  gap: var(--sp-4);
+  padding: var(--sp-5);
+}
+.mydev-list {
+  display: grid;
+  gap: var(--sp-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.mydev {
+  display: grid;
+  gap: var(--sp-2);
+  padding: var(--sp-3) var(--sp-4);
+}
+.mydev-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+.mydev-name {
+  min-width: 0;
+  font-weight: 600;
+}
+.mydev-rename {
+  flex: 1;
+  min-width: 0;
+}
+.mydev-meta {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--text-meta);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.mydev-note {
+  margin: 0;
+  font-size: var(--text-meta);
+}
+.mydev-agents {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.mydev-agent.ui-chip {
+  gap: 6px;
+  font: inherit;
+  font-size: var(--text-meta);
+}
+.mydev-agent.ui-chip:disabled {
+  cursor: default;
+  opacity: 0.72;
+}
+.mydev-agent .faint {
+  font-size: var(--text-meta);
+}
+.mydev-dirs {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--text-2);
+  font-size: var(--text-meta);
+}
+.mydev-dirs li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.mydev-dirs svg {
+  width: 13px;
+  height: 13px;
+  flex: none;
+  color: var(--text-3);
+}
+
+.mydev-add {
+  display: grid;
+  gap: var(--sp-3);
+}
+.mydev-add-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--sp-2);
+}
+.mydev-error {
+  margin: 0;
+  color: var(--st-failed);
+  font-size: var(--text-meta);
+}
+
+.mydev-pairing {
+  display: grid;
+  gap: var(--sp-3);
+  justify-items: start;
+}
+.mydev-pairing > p {
+  margin: 0;
+}
+.mydev-pairing .ov-field {
+  width: 100%;
+}
+.mydev-steps {
+  display: grid;
+  gap: var(--sp-4);
+  width: 100%;
+  margin: 0;
+  padding-left: 1.4em;
+}
+.mydev-steps li {
+  display: grid;
+  gap: var(--sp-2);
+  justify-items: start;
+}
+.mydev-steps h4 {
+  margin: 0;
+  font-size: var(--text-ui);
+  font-weight: 600;
+}
+.mydev-steps p {
+  margin: 0;
+  font-size: var(--text-meta);
+}
+.mydev-copy {
+  display: grid;
+  gap: 4px;
+  width: 100%;
+}
+.mydev-copy-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--text-2);
+  font-size: var(--text-meta);
+}
+.mydev-copy-value {
+  display: block;
+  padding: var(--sp-2) var(--sp-3);
+  border-radius: var(--radius-sm);
+  background: var(--surface-hover);
+  font-size: var(--text-meta);
+  white-space: pre-wrap;
+  word-break: break-all;
+  user-select: all;
+}
+.mydev-done {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin: 0;
+  color: var(--st-success);
+  font-weight: 500;
+}
+.mydev-done svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+
+/* 设备会话的会话头：设备 › Agent › 目录 */
+.solo-head-device {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 46%;
+  color: var(--text-2);
+  font-size: var(--text-meta);
+}
+.solo-head-device[data-warn] {
+  color: var(--st-waiting);
+}

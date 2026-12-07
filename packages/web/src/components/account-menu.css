@@ -1,0 +1,37 @@
+.account-avatar {
+  flex: none;
+  border-radius: 50%;
+  object-fit: cover;
+  background: var(--surface-2);
+}
+.sb-account {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 150px;
+  height: 32px;
+  padding: 0 8px 0 4px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--rail-text);
+  font: inherit;
+  font-size: var(--text-ui);
+  cursor: pointer;
+}
+.sb-account:hover,
+.sb-account[aria-expanded='true'] {
+  background: var(--rail-hover);
+}
+.sb-account-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sidebar.collapsed .sb-account {
+  padding: 0 4px;
+}
+.sidebar.collapsed .sb-account-name {
+  display: none;
+}

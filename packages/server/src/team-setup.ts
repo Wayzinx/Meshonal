@@ -35,7 +35,7 @@ const tasksByNode = new Map<string, StoredTask[]>()
 const tasksById = new Map<string, { key: string; task: StoredTask }>()
 const ephemeralSecrets = new Map<string, EphemeralSecret>()
 
-const nodeKey = (stores: ProjectStores, nodeId: string) =>
+const nodeKey = (stores: Pick<ProjectStores, 'meshonalDir'>, nodeId: string) =>
   `${storagePath(join(stores.meshonalDir, 'runs', '.team-hub', 'state.json'))}\0${nodeId}`
 
 function sweep(key: string, now = Date.now()): StoredTask[] {
@@ -96,7 +96,7 @@ function toView(task: StoredTask): DeviceSetupTaskView {
 }
 
 export function enqueueDeviceSetup(
-  stores: ProjectStores,
+  stores: Pick<ProjectStores, 'meshonalDir'>,
   input: {
     nodeId: string
     kind: DeviceSetupKind
@@ -140,7 +140,7 @@ export function enqueueDeviceSetup(
 }
 
 /** 设备 /poll 时领取一条待执行的挂起指令；set-key 的一次性明文在此刻取出并立刻销毁。 */
-export function takePendingSetupDirective(stores: ProjectStores, nodeId: string): DeviceSetupDirective | undefined {
+export function takePendingSetupDirective(stores: Pick<ProjectStores, 'meshonalDir'>, nodeId: string): DeviceSetupDirective | undefined {
   const key = nodeKey(stores, nodeId)
   const now = Date.now()
   const list = sweep(key, now)
@@ -161,7 +161,7 @@ export function takePendingSetupDirective(stores: ProjectStores, nodeId: string)
 }
 
 export function reportDeviceSetupProgress(
-  stores: ProjectStores,
+  stores: Pick<ProjectStores, 'meshonalDir'>,
   nodeId: string,
   report: {
     id: string
@@ -197,7 +197,7 @@ export function reportDeviceSetupProgress(
   return toView(task)
 }
 
-export function getDeviceSetupTask(stores: ProjectStores, nodeId: string, taskId: string): DeviceSetupTaskView | undefined {
+export function getDeviceSetupTask(stores: Pick<ProjectStores, 'meshonalDir'>, nodeId: string, taskId: string): DeviceSetupTaskView | undefined {
   const key = nodeKey(stores, nodeId)
   sweep(key)
   const found = tasksById.get(taskId)
@@ -205,11 +205,11 @@ export function getDeviceSetupTask(stores: ProjectStores, nodeId: string, taskId
   return toView(found.task)
 }
 
-export function listDeviceSetupTasks(stores: ProjectStores, nodeId: string): DeviceSetupTaskView[] {
+export function listDeviceSetupTasks(stores: Pick<ProjectStores, 'meshonalDir'>, nodeId: string): DeviceSetupTaskView[] {
   return sweep(nodeKey(stores, nodeId)).map(toView)
 }
 
-export function clearDeviceSetup(stores: ProjectStores, nodeId: string): void {
+export function clearDeviceSetup(stores: Pick<ProjectStores, 'meshonalDir'>, nodeId: string): void {
   const key = nodeKey(stores, nodeId)
   const list = tasksByNode.get(key)
   if (list) {

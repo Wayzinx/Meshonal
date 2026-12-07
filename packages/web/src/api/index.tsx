@@ -1,5 +1,7 @@
 import { createContext, useContext, useEffect, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { LinkSpaceProvider } from '../lib/router'
+import { setPlatformIdentity } from '../lib/acting-user'
+import { authConfig, redirectToLogin } from './auth'
 import { connectApi, createHttpSource } from './client'
 import { demoMode, readOnlyDemo } from './demo'
 import type { DataSource } from './source'
@@ -19,10 +21,20 @@ const SourceContext = createContext<DataSource | null>(null)
 async function pickSource(onRetry: (attempt: number) => void): Promise<DataSource | undefined> {
   const demo = demoMode()
   if (demo) {
+    setPlatformIdentity(undefined)
     const mock = (await import('./mock-source')).createMockSource()
     return readOnlyDemo(mock)
   }
-  return (await connectApi({ onRetry })) ? createHttpSource() : undefined
+  if (!(await connectApi({ onRetry }))) return undefined
+  const response = await fetch('/api/identity', { cache: 'no-store' })
+  if (response.ok) setPlatformIdentity(await response.json())
+  else if (response.status === 404) setPlatformIdentity(undefined)
+  else if (response.status === 401 && (await authConfig().catch(() => undefined))?.enabled) {
+    // 启用了内置登录但还没登录：整页去登录页，这里不再继续连接
+    redirectToLogin()
+    return new Promise<never>(() => undefined)
+  } else return undefined
+  return createHttpSource()
 }
 
 type Boot = { phase: 'connecting'; attempt: number } | { phase: 'failed' } | { phase: 'ready'; source: DataSource }

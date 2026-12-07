@@ -5,14 +5,14 @@ import { createOpenAIChatProvider, providerConfig } from '@meshonal/harness'
 
 export function configuredChat(stores: ProjectStores, alias?: string): { info: ServerInfo['steward']; chat?: StewardDeps['chat'] } {
   const model = alias ? stores.config.models?.[alias] : undefined
-  if (!alias) return { info: { configured: false, reason: '未配置管家模型，使用规则降级；可在管家设置中选择模型' } }
+  if (!alias) return { info: { configured: false, reason: '未配置总管模型，使用规则降级；可在总管设置中选择模型' } }
   const unavailable = (reason: string) => ({ info: { configured: false, harness: 'native', model: alias, reason } })
   if (!model) return unavailable('模型不存在，请在空间模型设置中登记后重新选择')
-  if (stores.config.bridge?.privacy?.enabled) return unavailable('空间已开启脱敏，请显式选择支持协议桥的管家运行时')
+  if (stores.config.bridge?.privacy?.enabled) return unavailable('空间已开启脱敏，请显式选择支持协议桥的总管运行时')
   const raw = stores.config.providers?.[model.provider]
   if (!raw) return unavailable('模型的 provider 不存在，请检查空间模型设置')
   const config = providerConfig(model.provider, raw)
-  if (model.kind === 'embedding' || config.protocol !== 'openai-chat') return unavailable('管家需要 openai-chat 对话模型，请重新选择')
+  if (model.kind === 'embedding' || config.protocol !== 'openai-chat') return unavailable('总管需要 openai-chat 对话模型，请重新选择')
   if (!config.baseURL || config.apiKeyEnv && !resolveSecret(config.apiKeyEnv)) return unavailable('模型地址或所需环境变量未配置，请检查模型设置')
   const provider = createOpenAIChatProvider(model.provider, config, { resolveSecret })
   return { info: { configured: true, harness: 'native', model: alias }, chat: async (request, onToken) => {
@@ -35,7 +35,7 @@ export function stewardModel(spaces: ProjectStores[], prefs: StewardPrefs): Retu
   const ordered = preferred ? [preferred, ...spaces.filter(space => space !== preferred)] : spaces
   const choices = ordered.map(stores => configuredChat(stores, prefs.harness?.model ?? stores.config.steward?.harness?.model))
   return choices.find(choice => choice.info.configured) ?? choices[0]
-    ?? { info: { configured: false, reason: '请先新建空间并配置管家模型；当前使用规则降级' } }
+    ?? { info: { configured: false, reason: '请先新建空间并配置总管模型；当前使用规则降级' } }
 }
 
 export function attachKnowledge(stores: ProjectStores, sharedRoot?: string): ProjectStores {

@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { Check, type LucideIcon } from 'lucide-react'
 import { Popover, type Placement } from './popover'
+import { revealMenuItem } from './menu-scroll.js'
 import './overlay.css'
 
 export interface MenuItem {
@@ -30,21 +31,23 @@ export interface MenuItem {
  *   <button ref={btn} onClick={() => setOpen(true)}>更多</button>
  *   <Menu open={open} onClose={() => setOpen(false)} anchor={btn} items={[{ id: 'archive', label: '归档', icon: Archive, onSelect: archive }, { id: 'del', label: '删除', danger: true, separator: true, onSelect: del }]} />
  */
-export function Menu({ open, onClose, anchor, items, placement = 'bottom-start', ariaLabel, minWidth = 180 }: { open: boolean; onClose: () => void; anchor: RefObject<HTMLElement | null>; items: MenuItem[]; placement?: Placement; ariaLabel?: string; minWidth?: number }) {
+export function Menu({ open, onClose, anchor, items, placement = 'bottom-start', ariaLabel, minWidth = 180, id, matchWidth, wrapLabels }: { open: boolean; onClose: () => void; anchor: RefObject<HTMLElement | null>; items: MenuItem[]; placement?: Placement; ariaLabel?: string; minWidth?: number; id?: string; matchWidth?: boolean; wrapLabels?: boolean }) {
+  const unique = useId()
   const [sel, setSel] = useState(-1)
   const list = useRef<HTMLDivElement>(null)
   const typed = useRef({ text: '', at: 0 })
   useEffect(() => {
     if (!open) return
-    setSel(Math.max(0, items.findIndex((i) => i.checked && !i.disabled)))
+    const checked = items.findIndex((i) => i.checked && !i.disabled)
+    setSel(checked >= 0 ? checked : items.findIndex((i) => !i.disabled))
     const t = setTimeout(() => list.current?.focus({ preventScroll: true }))
     return () => clearTimeout(t)
     // 只在打开时定位初始选中项
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open])
   useEffect(() => {
-    list.current?.querySelector(`#ov-mi-${sel}`)?.scrollIntoView({ block: 'nearest' })
-  }, [sel])
+    if (open) revealMenuItem(list.current, list.current?.querySelector(`[data-menu-index="${sel}"]`))
+  }, [open, sel])
 
   const pick = (it: MenuItem | undefined) => {
     if (!it || it.disabled) return
@@ -76,20 +79,24 @@ export function Menu({ open, onClose, anchor, items, placement = 'bottom-start',
   }
 
   return (
-    <Popover open={open} onClose={onClose} anchor={anchor} placement={placement} className="ov-menu" role="menu" ariaLabel={ariaLabel}>
+    <Popover open={open} onClose={onClose} anchor={anchor} placement={placement} className={wrapLabels ? 'ov-menu ov-menu-wrap' : 'ov-menu'} matchWidth={matchWidth}>
       <div
+        id={id}
         ref={list}
+        role="menu"
+        aria-label={ariaLabel}
+        aria-hidden={!open || undefined}
         tabIndex={-1}
         className="ov-menu-list"
-        style={{ minWidth }}
-        aria-activedescendant={sel >= 0 ? `ov-mi-${sel}` : undefined}
+        style={{ minWidth: `min(${minWidth}px, calc(100vw - 16px))` }}
+        aria-activedescendant={sel >= 0 && items[sel] ? `${unique}-mi-${sel}` : undefined}
         onKeyDown={(e) => {
           if (e.key === 'ArrowDown') move(1)
           else if (e.key === 'ArrowUp') move(-1)
           else if (e.key === 'Home') edge(false)
           else if (e.key === 'End') edge(true)
           else if (e.key === 'Enter' || e.key === ' ') pick(items[sel])
-          else if (e.key === 'Tab') onClose()
+          else if (e.key === 'Tab') { anchor.current?.focus(); onClose() }
           else if (e.key.length === 1 && !e.metaKey && !e.ctrlKey) jump(e.key)
           else return
           if (e.key !== 'Tab') e.preventDefault()
@@ -102,7 +109,9 @@ export function Menu({ open, onClose, anchor, items, placement = 'bottom-start',
               {it.separator && i > 0 && <div className="ov-mi-sep" role="separator" />}
               {it.section && <div className="ov-mi-section">{it.section}</div>}
               <div
-                id={`ov-mi-${i}`}
+                id={`${unique}-mi-${i}`}
+                data-menu-index={i}
+                title={typeof it.label === 'string' ? it.label : undefined}
                 role={it.checked === undefined ? 'menuitem' : 'menuitemradio'}
                 aria-checked={it.checked}
                 aria-disabled={it.disabled || undefined}

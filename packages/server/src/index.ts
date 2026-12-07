@@ -12,7 +12,7 @@ import type { RuntimeCallbacks } from './runtime-routes.js'
 import { startMaintenance } from './maintenance.js'
 import { createServer as httpServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { openProject, StewardStore, StewardError, type AttentionItem } from '@meshonal/core'
+import { openProject, StewardStore, StewardError, stewardUserId, type AttentionItem } from '@meshonal/core'
 import { createRouter } from './router.js'
 import { knowledgeRisks } from '@meshonal/knowledge'
 import { attachKnowledge, stewardModel } from './knowledge-runtime.js'
@@ -23,7 +23,12 @@ import type { Handler } from './routes.js'
 import { attachCrudServices, discoverSpaces, spaceSummary, spaceId } from './space.js'
 import type { LeadMention } from './space-routes.js'
 import type { CatalogCallbacks } from './catalog.js'
-import { actor, assertApiIdentity, authorize, routeRole, validateWriteRequest, fail, HttpError, json } from './http.js'
+import { actor, assertApiIdentity, authorize, localRequest, requireExplicitMembership, routeRole, validateWriteRequest, fail, HttpError, json } from './http.js'
+import { FeishuBindings } from './feishu-bindings.js'
+import { createAuthHttp } from './identity/http.js'
+import { loginProvidersFromEnv } from './identity/providers.js'
+import { IdentityService } from './identity/service.js'
+import { createLoginSetup, publicLoginOrigin } from './identity/setup.js'
 import { routes, STREAMING } from './routes.js'
 import { createPreviewServer } from './preview.js'
 import { attachLessons } from './commands.js'
@@ -33,6 +38,8 @@ import { staticFile } from './static.js'
 import { TEAM_WORKER_PATH, teamWorkerApi } from './team-hub-http.js'
 import { createLinkBundleProvider } from './link-bundle.js'
 import { LINK_HARNESSES, TeamAdmissions } from './team-admissions.js'
+import { AccountDevices, isAccountScope } from './account-devices.js'
+import { accountDeviceRoutes } from './account-device-routes.js'
 import { SshDeviceManager } from './team-ssh.js'
 export { LINK_HARNESSES }
 export { SshDeviceManager, buildRemoteSshScript, buildSshArgs } from './team-ssh.js'
@@ -46,6 +53,8 @@ export interface ServerOptions extends CatalogCallbacks, M3Callbacks, RuntimeCal
   githubFetch?: typeof fetch
   feishuFetch?: typeof fetch
   automationFetch?: typeof fetch
+  /** 内置登录调用 GitHub / 飞书 / OIDC 等登录方时用（测试注入） */
+  authFetch?: typeof fetch
   projectDir?: string
   spacesDir?: string
   onLeadMention?: LeadMention
@@ -57,7 +66,10 @@ export interface ServerOptions extends CatalogCallbacks, M3Callbacks, RuntimeCal
   onAnswer?: (item: AttentionItem) => void | Promise<void>
 }
 
-export interface RunningServer { url: string; close(): Promise<void> }
+export interface RunningServer {
+  url: string
+  close(): Promise<void>
+}
 
 export async function createServer(options: ServerOptions): Promise<RunningServer> {
   if (options.spacesDir && options.projectDir) throw new Error('projectDir 与 spacesDir 不能同时指定')
@@ -88,13 +100,15 @@ export async function createServer(options: ServerOptions): Promise<RunningServe
   const bridge = options.bridge ?? createProviderBridge()
   const preview = createPreviewServer(options.host ?? '127.0.0.1')
   const feishuRoot = options.spacesDir ? resolve(options.spacesDir, '.meshonal-feishu') : resolve(spaces[0]!.meshonalDir, 'runs', '.feishu-hub')
-  const feishu = createFeishuRuntime(feishuRoot, feishuAppFromEnv(process.env), () => spaces, options, options.feishuFetch)
+  const feishuApp = feishuAppFromEnv(process.env)
+  const feishu = createFeishuRuntime(feishuRoot, feishuApp, () => spaces, options, options.feishuFetch)
   const githubQueue = options.spacesDir ? resolve(options.spacesDir, '.meshonal-github') : resolve(spaces[0]!.meshonalDir, 'runs', '.github-channel')
   const github = githubChannel(githubQueue, githubConfig(process.env), () => spaces, options, options.githubFetch)
   const gitForges = new GitForgeCliManager(() => spaces, options)
   const teamRoot = options.spacesDir ? resolve(options.spacesDir, '.meshonal-team-link') : resolve(spaces[0]!.meshonalDir, 'runs', '.team-link')
   const teamAdmissions = new TeamAdmissions(teamRoot, process.env.MESHONAL_TEAM_NODES)
   const sshDevices = new SshDeviceManager(teamAdmissions)
+  const accountDevices = new AccountDevices(teamAdmissions, teamRoot)
   const linkBundle = createLinkBundleProvider(options.webDir)
   const routeOptions = { ...options, bridge, automationRuntime, preview, feishu, teamAdmissions, sshDevices, linkBundle }
   const routers = new Map(spaces.map((space) => [spaceId(space), routes(connections,
@@ -123,6 +137,7 @@ export async function createServer(options: ServerOptions): Promise<RunningServe
   }
   const refresh = () => refreshing ??= refreshSpaces().finally(() => { refreshing = undefined })
   const workerApi = teamWorkerApi(teamAdmissions, async (id) => {
+    if (isAccountScope(id)) return accountDevices.scopeFor(id)
     if (Date.now() - refreshedAt > 2000) await refresh()
     const current = byId.get(id)
     if (!current) return undefined
@@ -134,16 +149,35 @@ export async function createServer(options: ServerOptions): Promise<RunningServe
     openProject(space.projectDir).catch(() => undefined)))).filter(space => space !== undefined)
   const adminDeps = { spacesDir: options.spacesDir, projectDir: options.projectDir, onChange: refresh }
   let stewardMcpUrl = ''
-  const stewardOptions = { ...adminDeps, registry: byId, teamAdmissions, sshDevices, connections, mcpUrl: () => stewardMcpUrl, bridge,
+  const stewardOptions = { ...adminDeps, registry: byId, teamAdmissions, sshDevices, accountDevices, connections, mcpUrl: () => stewardMcpUrl, bridge,
     serverCommands: createServerCommandRegistry(adminDeps),
     prepareStores: async (stores: import('@meshonal/core').ProjectStores) => attachKnowledge(stores, options.spacesDir),
     commands: options.getCommands,
     onLeadMention: options.onSpaceLeadMention ?? (options.onLeadMention ? (_dir: string, id: string, message: Parameters<LeadMention>[1]) => options.onLeadMention!(id, message) : undefined),
     steward: { extraRisks: knowledgeRisks },
-    explicitMembership: Boolean(gatewayToken),
+    explicitMembership: () => Boolean(gatewayToken || identity.enabled),
     resolveChat: async (prefs: import('@meshonal/core').StewardPrefs, id: string) => stewardModel((await modelSpaces()).filter(space =>
-      space.config.members?.some(member => member.id === id) || (!gatewayToken && !space.config.members?.length)), prefs).chat,
+      space.config.members?.some(member => member.id === id) || (!gatewayToken && !identity.enabled && !space.config.members?.length)), prefs).chat,
   }
+  // 内置登录（docs/design/44）：账号库是 Hub 级的，不属于某个空间
+  const feishuBindings = new FeishuBindings(feishuRoot)
+  const identityRoot = options.spacesDir ? resolve(options.spacesDir, '.meshonal-identity') : resolve(spaces[0]!.meshonalDir, 'runs', '.identity')
+  const identity = new IdentityService({
+    root: identityRoot,
+    providers: loginProvidersFromEnv(process.env, options.authFetch),
+    admins: process.env.MESHONAL_AUTH_ADMINS, allow: process.env.MESHONAL_AUTH_ALLOW, feishuBotAppId: feishuApp?.appId,
+    directory: async () => Promise.all((await modelSpaces()).map(async space => ({ spaceId: spaceId(space), members: space.config.members ?? [],
+      feishu: (await feishuBindings.get(spaceId(space)).catch(() => null))?.members }))),
+  })
+  await identity.load()
+  const configuredUrl = process.env.MESHONAL_PUBLIC_URL?.trim().replace(/\/+$/, '') || undefined
+  const publicUrl = publicLoginOrigin(configuredUrl) ?? configuredUrl
+  const loginSetup = await createLoginSetup({ root: identityRoot, service: identity, publicUrl, env: process.env, local: localRequest,
+    gateway: Boolean(gatewayToken), fetcher: options.authFetch, onEnable: () => { for (const close of connections) close() } })
+  const auth = createAuthHttp({ service: identity, publicUrl, local: localRequest, members: async id => {
+    const space = byId.get(id)
+    return space ? (await openProject(space.projectDir)).config.members ?? [] : undefined
+  } })
   const userService = (request: import('node:http').IncomingMessage) => {
     const by = actor(request, spaces[0])
     if (by.type !== 'human') throw new HttpError(403, '管家需要用户身份')
@@ -169,7 +203,21 @@ export async function createServer(options: ServerOptions): Promise<RunningServe
     const items = url.searchParams.get('archived') === '1' ? await listSpaces(adminDeps, true, visible) : await Promise.all((await modelSpaces()).filter(visible).map(spaceSummary))
     return items.map(space => ({ ...space, risks: risks.filter(r => r.spaceId === space.id && r.state === 'open').length }))
   }
+  admin.add('GET', '/api/identity', async ({ request, response }) => {
+    response.setHeader('cache-control', 'private, no-store')
+    const by = actor(request)
+    const account = auth.session(request)?.user
+    // 'gateway' 表示身份由服务端确定（网关或内置登录），控制台不再提供身份切换
+    return { mode: requireExplicitMembership(request) ? 'gateway' : 'local', id: by.type === 'human' ? by.id : undefined,
+      ...(account ? { account: identity.publicUser(account) } : {}) }
+  })
   serverCrudRoutes(admin.add, adminDeps, { server: serverRead, spaces: spacesRead })
+  // 我的设备（docs/design/46 §5）：和个人管家同一个身份
+  accountDeviceRoutes(admin.add, accountDevices, request => {
+    const by = actor(request, spaces[0])
+    if (by.type !== 'human') throw new HttpError(403, '我的设备需要用户身份')
+    return stewardUserId(by.id)
+  })
   const steward = registerStewardRoutes(admin, stewardOptions)
   let closing = false
   const server = httpServer((request, response) => {
@@ -196,9 +244,10 @@ export async function createServer(options: ServerOptions): Promise<RunningServe
         response.setHeader('access-control-allow-headers', 'Content-Type, X-Meshonal-User, X-Meshonal-Reason, Last-Event-ID')
       }
       if (request.method === 'OPTIONS') { response.writeHead(204); response.end(); return }
+      if (await loginSetup.handle(request, response, url) || await auth.handle(request, response, url)) return
       if (url.pathname === '/api' || url.pathname.startsWith('/api/')) {
         // MCP 使用独立的当轮令牌，设备与外部回调也各自验证身份。
-        if (url.pathname !== '/api/steward/mcp') assertApiIdentity(request, host, gatewayToken)
+        if (url.pathname !== '/api/steward/mcp') assertApiIdentity(request, host, gatewayToken, identity.enabled ? { user: auth.session(request)?.user.id } : undefined)
         if (Date.now() - refreshedAt > 2000) await refresh()
       }
       const adminRoute = admin.match(request.method ?? 'GET', url.pathname)
@@ -222,7 +271,7 @@ export async function createServer(options: ServerOptions): Promise<RunningServe
       if (scopedAdmin && (url.pathname.startsWith('/api/steward/') || url.pathname.startsWith('/api/space/steward/'))) {
         validateWriteRequest(request)
         const fresh = await openProject(selected!.projectDir)
-        authorize(request, fresh, request.method === 'GET' ? 'viewer' : 'member', '访问空间管家')
+        authorize(request, fresh, request.method === 'GET' ? 'viewer' : 'member', '访问总管')
         const result = await scopedAdmin.handler({ stores: fresh, request, response, url, params: scopedAdmin.params })
         if (result !== STREAMING) json(response, result)
         return
@@ -269,6 +318,12 @@ export async function createServer(options: ServerOptions): Promise<RunningServe
   const maintenance = startMaintenance(() => spaces, (stores, item) => options.onSpaceAnswer ? options.onSpaceAnswer(stores.projectDir, item) : options.onAnswer?.(item))
   const address = server.address() as AddressInfo
   sshDevices.setHubPort(address.port)
+  const bindUrl = `http://${address.address.includes(':') ? `[${address.address}]` : address.address}:${address.port}`
+  loginSetup.notice(bindUrl)
+  if (identity.bootstrapPath) {
+    const base = publicUrl ?? bindUrl
+    process.stderr.write(`已启用登录，还没有任何账号：用下面的一次性链接登录，认领第一个管理员账号（也可以改用 MESHONAL_AUTH_ADMINS 指定管理员）\n  ${base}${identity.bootstrapPath}\n`)
+  }
   stewardMcpUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/steward/mcp`
   automationUrl = `http://${address.address.includes(':') ? `[${address.address}]` : address.address}:${address.port}`
   const syncAutomations = async () => {

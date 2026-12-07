@@ -10,10 +10,11 @@ const PLACEHOLDER = '__MESHONAL_LINK_BUILD_ID__'
 // Build from the same client as the CLI. The downloaded file uses only Node built-ins.
 async function bundle() {
   const result = await build({
-    configFile: false, publicDir: false, logLevel: 'error', ssr: { noExternal: ['@meshonal/core'] },
+    configFile: false, publicDir: false, logLevel: 'error', ssr: { noExternal: ['@meshonal/core', '@meshonal/harness'] },
     build: {
       ssr: entry, write: false, target: 'node20', minify: false,
-      rollupOptions: { output: { format: 'es', inlineDynamicImports: true } },
+      // Link 只用解析器与设备配方。跳过 core 统一出口中未引用模块的初始化（schema、YAML 等）。
+      rollupOptions: { treeshake: { moduleSideEffects: id => id !== fileURLToPath(new URL('../../core/dist/index.js', import.meta.url)) }, output: { format: 'es', inlineDynamicImports: true } },
     },
   })
   const chunk = result.output.find(item => item.type === 'chunk' && item.isEntry)

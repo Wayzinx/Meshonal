@@ -1,5 +1,6 @@
 /** Harness × 模型选择器的数据形状（docs/design/32 §6）；不依赖 React，转换逻辑和测试直接用。 */
 export type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max'
+export const EFFORT_LABEL: Record<Effort, string> = { low: '低', medium: '中', high: '高', xhigh: '超高', max: '最高' }
 
 export interface PickerModel {
   /** 组内唯一 */

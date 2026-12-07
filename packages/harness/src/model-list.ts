@@ -60,6 +60,17 @@ export function parseTraeModels(output: string): CatalogModel[] {
   return [...new Set(lines)].map(id => ({ id, label: id, origin: 'harness' }))
 }
 
+export async function listCodexFamilyModels(id: 'codex' | 'trae', list: (args: string[]) => Promise<string>): Promise<CatalogModel[]> {
+  if (id === 'codex') return parseCodexModels(await list(['debug', 'models']))
+  // TRAE CLI 新版会报告思考档位；旧版或空目录再尝试逐行 ID 接口。两者都空不能推断账号状态。
+  try {
+    const models = parseCodexModels(await list(['debug', 'models']))
+    if (models.length) return models
+  } catch { /* 旧版不支持 debug models。 */ }
+  const output = await list(['models'])
+  return output.trim() ? parseTraeModels(output) : []
+}
+
 /** 只读一次命令输出、只看退出码：runProcess 会把输出里的 overloaded / sign in / timeout 当报错，而 claude --help、codex 模型说明里正好有这些词。 */
 export function listCliModels(bin: string, args: string[], env?: Record<string, string>): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -67,7 +78,7 @@ export function listCliModels(bin: string, args: string[], env?: Record<string, 
       if (!error) return resolve(stdout)
       const detail = String(stderr).trim().split(/\r?\n/).slice(-2).join(' ') || error.message
       reject(new Error(`列出自带模型失败：${detail}`))
-    })
+    }).stdin?.end()
   })
 }
 

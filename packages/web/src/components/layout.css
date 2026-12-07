@@ -130,6 +130,12 @@
 .sb-solo .sb-space {
   margin-bottom: 0;
 }
+/* 管家的等我处理：紧跟在新对话下面，几行而已，不跟会话列表抢高度（docs/design/46 §1） */
+.sb-solo .sb-pending {
+  margin-top: 0;
+  flex: none;
+  overflow-y: visible;
+}
 .sb-new {
   display: flex;
   align-items: center;
@@ -565,6 +571,8 @@
   gap: 6px;
   min-width: 0;
 }
+.sb-login-setup { color: var(--rail-text-2); }
+.sb-login-setup > svg { flex: none; }
 .sb-version {
   white-space: nowrap;
   font-size: var(--text-label);

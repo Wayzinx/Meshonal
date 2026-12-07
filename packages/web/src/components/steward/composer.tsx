@@ -4,6 +4,7 @@ import type { StewardContextRef, StewardPostRequest } from '@meshonal/core'
 import { useSource } from '../../api'
 import { Chips, Popover, SkeletonRows, toast } from '../ui'
 import { commandItems, filterItems, findMentions, loadMentions, triggerAt, useLazy, type PickItem } from './mentions'
+import { useStewardName } from '../../lib/steward-name'
 
 type Attachment = NonNullable<StewardPostRequest['attachments']>[number]
 const MAX_FILE = 200_000
@@ -26,6 +27,8 @@ export interface ComposerProps {
   globalMentions?: boolean
   /** 工具栏左侧附件按钮之后的额外控件（管家的 harness × 模型选择器）。 */
   tools?: ReactNode
+  /** 回话的不是管家时（设备会话里的 Agent）用它的名字写提示语。 */
+  who?: string
 }
 
 /** 跨空间 @：输入停 160ms 再查；查询期间保留上一批结果，免得每敲一个字就闪成骨架。 */
@@ -48,8 +51,12 @@ function useFoundMentions(q: string | undefined): PickItem[] | undefined {
  * 管家输入框（docs/design/22 §1.3）：@ 引用对象、/ 选命令、附件（按钮或拖入，文本文件）、Enter 发送、Shift+Enter 换行。
  * 上下文标签在输入框上方，可删；@ 选中的对象会加进上下文。
  */
-export function Composer({ draft, onDraft, context, onContext, onSend, busy, onStop, placeholder = '问管家，或让它帮你做点什么', autoFocus, globalMentions, tools }: ComposerProps) {
+export function Composer({ draft, onDraft, context, onContext, onSend, busy, onStop, placeholder, autoFocus, globalMentions, tools, who }: ComposerProps) {
   const ds = useSource()
+  const stewardName = useStewardName()
+  const name = who ?? stewardName
+  // 中文里夹英文名时两边留空格：「给 Claude Code 的消息」；管家这类中文名不加
+  const spaced = /^[\x20-\x7e]+$/.test(name) ? ` ${name} ` : name
   const box = useRef<HTMLDivElement>(null)
   const ta = useRef<HTMLTextAreaElement>(null)
   const file = useRef<HTMLInputElement>(null)
@@ -206,8 +213,8 @@ export function Composer({ draft, onDraft, context, onContext, onSend, busy, onS
         className="stw-input"
         rows={1}
         value={draft}
-        placeholder={placeholder}
-        aria-label="给管家的消息"
+        placeholder={placeholder ?? `问${name}，或让它帮你做点什么`}
+        aria-label={`给${spaced}的消息`}
         data-autofocus
         onChange={(e) => {
           onDraft(e.target.value)
@@ -228,7 +235,7 @@ export function Composer({ draft, onDraft, context, onContext, onSend, busy, onS
         </button>
         <input ref={file} type="file" multiple hidden accept=".md,.txt,.json,.ts,.tsx,.js,.yaml,.yml,.csv,.log,text/*" onChange={(e) => void addFiles(e.target.files).then(() => (e.target.value = ''))} />
         {tools}
-        <span className="stw-composer-hint faint">{onStop ? '管家正在回复 · Esc 停止' : 'Enter 发送 · Shift+Enter 换行'}</span>
+        <span className="stw-composer-hint faint">{onStop ? `${spaced.trimStart()}正在回复 · Esc 停止` : 'Enter 发送 · Shift+Enter 换行'}</span>
         {onStop ? (
           <button type="button" className="btn btn-icon btn-sm stw-send stw-stop" title="停止（Esc）" aria-label="停止回复" onClick={onStop}>
             <Square />

@@ -16,6 +16,7 @@ import {
   stewardId,
   stewardUserId,
   stewardActor,
+  stewardName,
   buildDigest,
   refreshRisks,
   setRiskState,
@@ -59,6 +60,8 @@ import { actor, authorize, body, HttpError, safeId, text, validateWriteRequest }
 import { liveStream } from './live-stream.js'
 import { STREAMING, type Handler, type RequestContext } from './routes.js'
 import type { LeadMention } from './space-routes.js'
+import type { AccountDevices } from './account-devices.js'
+import { deviceSessions } from './device-sessions.js'
 import type { TeamAdmissions } from './team-admissions.js'
 import type { SshDeviceManager } from './team-ssh.js'
 import { listSpaceDevices } from './team-device-routes.js'
@@ -70,6 +73,8 @@ export interface StewardRouteDeps {
   registry?: Map<string, ProjectStores>
   teamAdmissions?: TeamAdmissions
   sshDevices?: SshDeviceManager
+  /** 账号级设备（docs/design/46 §5）：个人管家里的设备会话用；总管不接。 */
+  accountDevices?: AccountDevices
   serverCommands?: CommandRegistry
   onLeadMention?: (
     dir: string,
@@ -78,7 +83,7 @@ export interface StewardRouteDeps {
   ) => void | Promise<void>
   commands?: (stores: ProjectStores) => CommandRegistry | Promise<CommandRegistry>
   resolveChat?: (prefs: StewardPrefs, userId: string) => Promise<StewardDeps['chat']>
-  explicitMembership?: boolean
+  explicitMembership?(): boolean
   prepareStores?: (stores: ProjectStores) => Promise<ProjectStores>
   connections?: Set<() => void>
   mcpUrl?: () => string
@@ -92,7 +97,7 @@ export function createStewardDeps(options: StewardRouteDeps, userId: string, sha
   const by = () => ({ type: 'human' as const, id: shared?.actingUser() ?? stewardUserId(userId) })
   const requireViewer = (stores: ProjectStores) => {
     const actor = by()
-    if (options.explicitMembership && !stores.config.members?.some(member => member.id === actor.id)) throw new StewardError(403, '没有该空间的访问权限')
+    if (options.explicitMembership?.() && !stores.config.members?.some(member => member.id === actor.id)) throw new StewardError(403, '没有该空间的访问权限')
     requireRole(stores, actor, 'viewer', '管家查询空间')
   }
   const all = async () => {
@@ -110,6 +115,7 @@ export function createStewardDeps(options: StewardRouteDeps, userId: string, sha
   }
   return {
     ...options.steward,
+    identity: shared ? 'space' : 'personal',
     actingUser: shared?.actingUser,
     dataDir: (id) => shared ? join(shared.stores.meshonalDir, 'space-steward') :
       options.spacesDir
@@ -173,8 +179,8 @@ export function createStewardDeps(options: StewardRouteDeps, userId: string, sha
         workflows,
         ...(options.teamAdmissions ? {
           devices: {
-            list: async () => (await listSpaceDevices(stores, options.teamAdmissions!, options.sshDevices)).devices,
-            jobs: async () => (await teamHub.teamJobs(stores)).map((job) => ({
+            list: async () => (await listSpaceDevices(stores, options.teamAdmissions!, options.sshDevices, undefined, options.explicitMembership?.() && !shared ? { id: by().id, admin: false } : undefined)).devices,
+            jobs: async () => (await teamHub.teamJobs(stores, options.explicitMembership?.() && !shared ? by().id : undefined)).map((job) => ({
               id: job.id,
               nodeId: job.nodeId,
               harness: job.harness,
@@ -188,7 +194,8 @@ export function createStewardDeps(options: StewardRouteDeps, userId: string, sha
               } catch {
                 throw new StewardError(403, '派发远端设备任务需要成员权限，请联系管理员')
               }
-              const inventory = await listSpaceDevices(stores, options.teamAdmissions!)
+              const person = options.explicitMembership?.() && !shared ? by().id : undefined
+              const inventory = await listSpaceDevices(stores, options.teamAdmissions!, undefined, undefined, person ? { id: person, admin: false } : undefined)
               const meta = new Map(inventory.devices.map(item => [item.nodeId, { platform: item.platform, tags: item.tags }]))
               const node = await teamHub.selectBestTeamNode(stores, {
                 harness: input.harness,
@@ -196,6 +203,7 @@ export function createStewardDeps(options: StewardRouteDeps, userId: string, sha
                 platform: input.platform,
                 tags: input.tags,
                 workspace: input.workspace,
+                personalActorId: person,
               }, meta)
               if (!node) {
                 throw new StewardError(409, input.nodeId
@@ -209,8 +217,9 @@ export function createStewardDeps(options: StewardRouteDeps, userId: string, sha
                 harness: input.harness,
                 prompt: input.prompt,
                 actorId: by().id,
+                ...(node.ownerId && person ? { personalActor: true } : {}),
                 ...(input.model ? { model: input.model } : {}),
-                ...(input.workspace ? { workspace: input.workspace } : {}),
+                ...(node.ownerId ? { workspace: 'worktree' as const } : input.workspace ? { workspace: input.workspace } : {}),
               })
               return { jobId, nodeId: node.id, harness: input.harness, status: 'queued' as const }
             },
@@ -220,7 +229,7 @@ export function createStewardDeps(options: StewardRouteDeps, userId: string, sha
               } catch {
                 throw new StewardError(403, '取消远端设备任务需要成员权限，请联系管理员')
               }
-              await teamHub.cancelTeamJob(stores, jobId, reason)
+              await teamHub.cancelTeamJob(stores, jobId, reason, options.explicitMembership?.() && !shared ? by().id : undefined)
             },
           },
         } : {}),
@@ -305,7 +314,7 @@ export function registerStewardRoutes(
   const turnActor = new AsyncLocalStorage<string>()
   const actingUser = () => {
     const id = turnActor.getStore()
-    if (!id) throw new StewardError(403, '找不到本轮空间管家的操作者')
+    if (!id) throw new StewardError(403, '找不到本轮总管的操作者')
     return id
   }
   const ensureAgent = (id: string, shared?: ProjectStores) => {
@@ -315,7 +324,17 @@ export function registerStewardRoutes(
       if (agents.size >= 128)
         throw new HttpError(429, '管家活跃用户已达上限，请稍后重试或联系管理员')
       agent = new StewardAgent('dataDir' in deps ? deps : createStewardDeps(deps, id, shared ? { stores: shared, actingUser } : undefined), id)
-      if (!('dataDir' in deps)) Object.assign(agent.deps, stewardRuntime(agent.deps, id, mcp, deps.mcpUrl ?? (() => { throw new StewardError(503, 'MCP 地址尚未就绪，请稍后重试') }), undefined, deps.bridge))
+      if (!('dataDir' in deps)) {
+        const base = stewardRuntime(agent.deps, id, mcp, deps.mcpUrl ?? (() => { throw new StewardError(503, 'MCP 地址尚未就绪，请稍后重试') }), undefined, deps.bridge)
+        const devices = !shared && deps.accountDevices ? deviceSessions(deps.accountDevices, id, agent.store) : undefined
+        Object.assign(agent.deps, base, {
+          resolveRuntime: async (prefs: StewardPrefs, runtime?: import('@meshonal/core').StewardRuntime) => {
+            if (!runtime?.device) return base.resolveRuntime!(prefs, runtime)
+            if (!devices) throw new StewardError(400, shared ? '总管不能用个人设备，请到管家里和设备对话' : '这个 Hub 没有开启账号设备')
+            return devices(runtime)
+          },
+        } satisfies Pick<StewardDeps, 'resolveRuntime'>)
+      }
       agents.set(key, agent)
       if (shared) return agent
       const current = agent
@@ -362,7 +381,8 @@ export function registerStewardRoutes(
       if (closed) return
       if (!entry.isDirectory()) continue
       if (agents.size >= 128) break
-      await ensureAgent(stewardUserId(entry.name)).ready
+      // 一个用户的历史会话损坏不能让其他用户和所有共享空间一起 404。
+      await ensureAgent(stewardUserId(entry.name)).ready.catch(() => undefined)
     }
   })()
   void ready.catch(() => {})
@@ -388,9 +408,9 @@ export function registerStewardRoutes(
     add(method, `/api/space/steward${path}`, async (ctx) => {
       const stores = await openProject(ctx.stores.projectDir)
       const role = method === 'GET' ? 'viewer' : ['/prefs', '/profile'].includes(path) ? 'owner' : 'member'
-      authorize(ctx.request, stores, role, '访问空间管家')
+      authorize(ctx.request, stores, role, '访问总管')
       const by = actor(ctx.request, stores)
-      if (by.type !== 'human') throw new HttpError(403, '管家需要成员身份')
+      if (by.type !== 'human') throw new HttpError(403, '总管需要成员身份')
       ctx.response.setHeader('cache-control', 'private, no-store')
       return turnActor.run(stewardUserId(by.id), () => invoke({ ...ctx, stores }, true))
     })
@@ -409,8 +429,11 @@ export function registerStewardRoutes(
   )
   route('GET', '/runtime-choices', async (_, { agent, store }) => agent.deps.runtimeChoices?.(await store.prefs()) ?? [])
   route('PATCH', '/threads/:id', async ({ request, params }, { agent, store }) => {
-    await store.thread(params.id!)
+    const thread = await store.thread(params.id!)
     const patch = await body(request)
+    // 设备会话续的是设备上那个 Agent 的原会话（docs/design/46 §6），中途换设备、Agent 或目录接不上
+    if (patch.runtime !== undefined && (thread.runtime?.device || (patch.runtime && typeof patch.runtime === 'object' && 'device' in patch.runtime)))
+      throw new HttpError(409, '设备会话的运行设置已固定；要换设备、Agent、目录、模型或思考强度，请开新会话')
     await validateStewardRuntime(patch.runtime, agent.deps, store)
     return store.patchThread(params.id!, patch as import('@meshonal/core').StewardThreadPatch)
   })
@@ -508,8 +531,8 @@ export function registerStewardRoutes(
         targetKind,
         targetId,
         actor: actorLabel(by),
-        reason: `采纳管家提案：${proposal.title}`,
-        summary: `管家提案 ${proposal.id} 修改了 ${targetKind}:${targetId}`,
+        reason: `采纳${stewardName(agent.deps)}提案：${proposal.title}`,
+        summary: `${stewardName(agent.deps)}提案 ${proposal.id} 修改了 ${targetKind}:${targetId}`,
       }).catch(() => {})
     }
     // 批准是这一轮对话的继续：执行结果回到会话，管家接着做下一步（响应前会话已标成回复中）
@@ -566,14 +589,14 @@ export function registerStewardRoutes(
       await store.append('audit.jsonl', {
         actor: by,
         at: new Date().toISOString(),
-        reason: '用户修改管家偏好',
+        reason: `用户修改${stewardName(agent.deps)}偏好`,
         action: 'prefs.update',
       })
     })
     return input
   })
   route('GET', '/profile', async (_, { store }) => ({ content: await store.text('profile.md') }))
-  route('PUT', '/profile', async ({ request }, { store, by }) => {
+  route('PUT', '/profile', async ({ request }, { store, by, agent }) => {
     const input = await body(request),
       content = text(input.content, '记忆内容', true)
     await store.serial(async () => {
@@ -581,7 +604,7 @@ export function registerStewardRoutes(
       await store.append('audit.jsonl', {
         actor: by,
         at: new Date().toISOString(),
-        reason: '用户编辑管家记忆',
+        reason: `用户编辑${stewardName(agent.deps)}记忆`,
         action: 'profile.write',
       })
     })

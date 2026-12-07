@@ -3,11 +3,11 @@ import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { listAcpModels } from './worker-acp.js'
-import { detectLocalAgents } from './worker-agents.js'
 import {
   deviceAgentKeyStatuses,
   deviceAgentSecretEnv,
   executeDeviceSetupDirective,
+  listDeviceAgentModels,
   readDeviceSecrets,
   writeDeviceSecret,
   type DeviceSetupProgress,
@@ -49,6 +49,23 @@ describe('设备端 Agent 挂起安装、密钥库、设备码登录与模型发
     await symlink(linkTarget, linkPath)
     vi.stubEnv('MESHONAL_SECRETS_FILE', linkPath)
     await expect(writeDeviceSecret('MESHONAL_DSH_DEEPSEEK_API_KEY', 'x')).rejects.toThrow('符号链接')
+  })
+
+  it('ACP 启动失败与成功的空模型清单不混淆', async () => {
+    const dir = await tempDir()
+    await expect(listAcpModels([join(dir, 'missing')], dir, {}, 1000)).rejects.toThrow('ENOENT')
+    const fixture = join(dir, 'empty')
+    await writeFile(fixture, `${nodeShebang}require('node:readline').createInterface({input:process.stdin}).on('line', line => {
+const {id, method} = JSON.parse(line); console.log(JSON.stringify({jsonrpc:'2.0', id, result: method === 'initialize' ? {protocolVersion:1} : {sessionId:'empty'}})); });`, { mode: 0o700 })
+    await expect(listAcpModels([fixture], dir, {})).resolves.toEqual([])
+  })
+
+  it.each(['codex', 'trae'])('%s 通过 debug models 列出可见模型，超过 256 KiB 也不截断', async harness => {
+    const root = await tempDir(), bin = join(root, 'cli')
+    await writeFile(bin, `${nodeShebang}if (process.argv.slice(2).join(' ') !== 'debug models') process.exit(2)
+const rows = [{slug:'visible', visibility:'list', description:'x'.repeat(300000)}, {slug:'hidden', visibility:'hide'}];
+console.log(JSON.stringify(${harness === 'codex' ? '{models:rows}' : 'rows'}));`, { mode: 0o700 })
+    expect((await listDeviceAgentModels(harness, bin, root, {})).models).toEqual(['visible'])
   })
 
   it('执行 install / set-key / login / list-models 挂起指令并脱敏回报进度', async () => {
@@ -95,13 +112,15 @@ const send = (obj) => process.stdout.write(JSON.stringify(obj) + '\\n');
 rl.on('line', (line) => {
   const msg = JSON.parse(line);
   if (msg.method === 'initialize') send({ jsonrpc: '2.0', id: msg.id, result: { protocolVersion: 1, agentCapabilities: { sessionCapabilities: { close: true } } } });
-  else if (msg.method === 'session/new') send({ jsonrpc: '2.0', id: msg.id, result: { sessionId: 's-1', configOptions: [{ id: 'm', category: 'model', type: 'select', options: [{ value: 'gemini-3-pro' }, { value: 'claude-4.5' }] }] } });
+  else if (msg.method === 'session/new') send({ jsonrpc: '2.0', id: msg.id, result: { sessionId: 's-1', configOptions: [{ id: 'm', category: 'model', type: 'select', options: [{ value: 'gemini-3-pro' }, { group: 'Anthropic', options: [{ value: 'claude-4.5' }] }] }] } });
   else if (msg.method === 'session/close') send({ jsonrpc: '2.0', id: msg.id, result: {} });
 });
 `, { mode: 0o755 })
 
     vi.stubEnv('PATH', [fakeBin, process.env.PATH].join(delimiter))
     const cachedModels = new Map<string, string[]>()
+    // 探测在 worker-device-adapters.test 覆盖，此处只验证指令确实请求刷新。
+    const refreshAgents = vi.fn(async () => [])
 
     const dirs = [fakeBin, '/usr/bin', '/bin']
 
@@ -112,7 +131,7 @@ rl.on('line', (line) => {
       cwd: project, home: root, trustedDirs: dirs,
       locateAgentBin: async () => ({}),
       onModelsDiscovered: (h, m) => cachedModels.set(h, m),
-      onRefreshAgents: async () => (await detectLocalAgents(project, [], 'auto', { cachedModels })).capabilities,
+      onRefreshAgents: refreshAgents,
       onReport: async (p) => { keyReports.push(p) },
       signal: new AbortController().signal,
     })
@@ -127,7 +146,7 @@ rl.on('line', (line) => {
       cwd: project, home: root, trustedDirs: dirs,
       locateAgentBin: async () => ({}),
       onModelsDiscovered: (h, m) => cachedModels.set(h, m),
-      onRefreshAgents: async () => (await detectLocalAgents(project, [], 'auto', { cachedModels })).capabilities,
+      onRefreshAgents: refreshAgents,
       onReport: async (p) => { installReports.push(p) },
       signal: new AbortController().signal,
     })
@@ -140,7 +159,7 @@ rl.on('line', (line) => {
       cwd: project, home: root, trustedDirs: dirs,
       locateAgentBin: async () => ({ bin: join(fakeBin, 'claude') }),
       onModelsDiscovered: (h, m) => cachedModels.set(h, m),
-      onRefreshAgents: async () => (await detectLocalAgents(project, [], 'auto', { cachedModels })).capabilities,
+      onRefreshAgents: refreshAgents,
       onReport: async (p) => { loginReports.push(p) },
       signal: new AbortController().signal,
     })
@@ -159,11 +178,12 @@ rl.on('line', (line) => {
       cwd: project, home: root, trustedDirs: dirs,
       locateAgentBin: async () => ({ bin: join(fakeBin, 'antigravity-acp'), acpCommand: [join(fakeBin, 'antigravity-acp')] }),
       onModelsDiscovered: (h, m) => cachedModels.set(h, m),
-      onRefreshAgents: async () => (await detectLocalAgents(project, [], 'auto', { cachedModels })).capabilities,
+      onRefreshAgents: refreshAgents,
       onReport: async (p) => { modelReports.push(p) },
       signal: new AbortController().signal,
     })
     expect(modelReports.at(-1)).toMatchObject({ status: 'succeeded', models: ['gemini-3-pro', 'claude-4.5'] })
     expect(cachedModels.get('antigravity')).toEqual(['gemini-3-pro', 'claude-4.5'])
+    expect(refreshAgents).toHaveBeenCalledTimes(4)
   })
 })

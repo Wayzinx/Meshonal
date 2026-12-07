@@ -29,12 +29,6 @@
   font-size: var(--text-meta);
   color: var(--text-3);
 }
-.select-sm {
-  width: auto;
-  height: 26px;
-  padding: 0 6px;
-  font-size: var(--text-meta);
-}
 .chip-sm {
   height: 18px;
   padding: 0 6px;
@@ -111,7 +105,52 @@
   gap: var(--sp-2);
   padding: var(--sp-3) var(--sp-4);
 }
-.member-add .select {
+.member-add.has-email {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.2fr) 140px auto;
+}
+.member-account,
+.member-invite {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+  font-size: var(--text-meta);
+  color: var(--text-3);
+}
+.member-invite {
+  align-self: flex-start;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent-text);
+  cursor: pointer;
+}
+.member-invite:hover:not(:disabled) {
+  text-decoration: underline;
+}
+.member-invite:disabled {
+  color: var(--text-3);
+  cursor: default;
+}
+.member-invite svg {
+  width: 12px;
+  height: 12px;
+}
+.member-invite-url {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-3);
+  border-radius: var(--radius-sm);
+  background: var(--bg-sunken);
+}
+.member-invite-url code {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: var(--text-meta);
+}
+.member-add .ui-select-menu {
   height: 32px;
 }
 .role-legend {

@@ -1,9 +1,9 @@
 import { execFile, spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { closeSync, constants, existsSync, fstatSync, openSync, readFileSync } from 'node:fs'
-import { access, chmod, lstat, mkdir, mkdtemp, open, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { access, chmod, lstat, mkdir, mkdtemp, open, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
-import { delimiter, dirname, isAbsolute, join, resolve } from 'node:path'
+import { delimiter, dirname, isAbsolute, join } from 'node:path'
 import {
   AGENT_SETUP,
   agentSecretName,
@@ -16,18 +16,21 @@ import {
   type DeviceSetupStatus,
   type InstallRecipe,
 } from '@meshonal/core/agent-setup'
+import { deviceCatalogCommand, listCodexFamilyModels, parseDeviceModels } from '@meshonal/harness'
+export { resolveTrustedPathDirs } from './worker-path.js'
 import { listAcpModels } from './worker-acp.js'
 
 /**
  * 远端设备端（Link / Worker）Agent 安装、密钥库、设备码登录与模型发现（docs/design/42 §6）。
- * 严格零外部 npm 依赖（只用 node:* 与 @meshonal/core/agent-setup），保持 meshonal-link.mjs 单文件可移植。
+ * 复用内置模型解析器；下载版将其内联，不要求设备安装 npm 包。
  */
 const SECRET_NAME = /^[A-Z_][A-Z0-9_]*$/
 const INSTALL_TIMEOUT_MS = 10 * 60_000
 const LOGIN_TIMEOUT_MS = 3 * 60_000
 const SCRIPT_BYTES = 2 * 1024 * 1024
 const MAX_LOG_LINES = 200
-const VERSION_CACHE = new Map<string, { stamp: string; version?: string }>()
+type VersionProbe = { ok: boolean; version?: string }
+const VERSION_CACHE = new Map<string, { stamp: string; result: VersionProbe }>()
 
 export interface DeviceSetupProgress {
   id: string
@@ -132,6 +135,23 @@ export function deviceAgentKeyStatuses(harness: string, env: NodeJS.ProcessEnv =
   }))
 }
 
+// 只复用该工具自身的设备环境，不把整个 Link 进程（包括 Hub token）传给子进程。
+const configVars: Record<string, string[]> = {
+  'claude-code': ['MESHONAL_CLAUDE_SETTING_SOURCES', 'CLAUDE_CONFIG_DIR', 'ANTHROPIC_BASE_URL', 'ANTHROPIC_AUTH_TOKEN'],
+  codex: ['CODEX_HOME'], trae: ['TRAE_HOME', 'TRAE_CLI_HOME'], pi: ['PI_CODING_AGENT_DIR'],
+  'gemini-cli': ['GOOGLE_API_KEY', 'GOOGLE_CLOUD_PROJECT'], dsh: ['DSH_HOME'],
+  'qwen-code': ['QWEN_HOME'], 'kimi-cli': ['KIMI_SHARE_DIR'], opencode: ['OPENCODE_CONFIG', 'OPENCODE_CONFIG_DIR'],
+}
+
+export function deviceAgentEnv(id: string | undefined, path: string, home: string): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { PATH: path, HOME: home, LANG: process.env.LANG, LC_ALL: process.env.LC_ALL, USER: process.env.USER, SHELL: process.env.SHELL }
+  for (const key of ['XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_STATE_HOME', ...(id && Object.hasOwn(configVars, id) ? configVars[id]! : []), ...(id ? AGENT_SETUP[id]?.keys ?? [] : []).map(k => k.env)]) {
+    if (process.env[key]) env[key] = process.env[key]
+  }
+  if (id === 'codex' && process.env.MESHONAL_WORKER_CODEX_HOME) env.CODEX_HOME = process.env.MESHONAL_WORKER_CODEX_HOME
+  return id ? Object.assign(env, deviceAgentSecretEnv(id)) : env
+}
+
 function redactLines(text: string, secrets: string[]): string {
   let out = text
   for (const secret of secrets) {
@@ -140,25 +160,26 @@ function redactLines(text: string, secrets: string[]): string {
   return out
 }
 
-function runQuick(bin: string, args: string[], env: NodeJS.ProcessEnv, timeoutMs = 4_000): Promise<{ ok: boolean; stdout: string; stderr: string; code: number | null }> {
+function runQuick(bin: string, args: string[], env: NodeJS.ProcessEnv, timeoutMs = 4_000, maxBuffer = 256 * 1024, cwd?: string): Promise<{ ok: boolean; stdout: string; stderr: string; code: number | null }> {
   return new Promise((resolveRun) => {
-    execFile(bin, args, { env, timeout: timeoutMs, maxBuffer: 256 * 1024 }, (error, stdout, stderr) => {
+    execFile(bin, args, { env, cwd, timeout: timeoutMs, maxBuffer }, (error, stdout, stderr) => {
       const code = error && 'code' in error && typeof error.code === 'number' ? error.code : error ? 1 : 0
       resolveRun({ ok: !error, stdout: String(stdout ?? ''), stderr: String(stderr ?? ''), code })
-    })
+    }).stdin?.end()
   })
 }
 
-export async function probeAgentVersion(bin: string, env: NodeJS.ProcessEnv): Promise<string | undefined> {
+export async function probeAgentVersion(bin: string, env: NodeJS.ProcessEnv): Promise<VersionProbe> {
   const info = await stat(bin).catch(() => undefined)
   const stamp = info ? `${info.size}:${Math.floor(info.mtimeMs)}` : ''
   const cached = VERSION_CACHE.get(bin)
-  if (cached && cached.stamp === stamp) return cached.version
+  if (cached && cached.stamp === stamp) return cached.result
   const res = await runQuick(bin, ['--version'], env, 3_000)
   const first = (res.stdout || res.stderr).trim().split(/\r?\n/)[0]?.trim()
   const version = res.ok && first && first.length <= 80 && !first.startsWith('{') ? first.slice(0, 64) : undefined
-  VERSION_CACHE.set(bin, { stamp, version })
-  return version
+  const result = { ok: res.ok, version }
+  if (res.ok) VERSION_CACHE.set(bin, { stamp, result })
+  return result
 }
 
 /**
@@ -186,13 +207,13 @@ export async function probeAgentAuth(harness: string, bin: string, env: NodeJS.P
     if (env.OPENAI_API_KEY?.trim()) return { state: 'ready' }
     const res = await runQuick(bin, ['login', 'status'], env, 4_000)
     const combined = `${res.stdout}\n${res.stderr}`
-    if (/logged in|authenticated/i.test(combined) && !/not logged in/i.test(combined)) return { state: 'ready' }
-    if (/not logged in|login required|no credentials/i.test(combined)) return { state: 'needs_login', reason: 'Codex 尚未登录' }
+    if (res.ok && /\blogged in\b|\bauthenticated\b/i.test(combined) && !/not logged in|not authenticated/i.test(combined)) return { state: 'ready' }
+    if (/not logged in|not authenticated|unauthenticated|login required|no credentials/i.test(combined)) return { state: 'needs_login', reason: 'Codex 尚未登录' }
     return { state: 'auth_unknown' }
   }
   if (harness === 'dsh') {
     if (env.DEEPSEEK_API_KEY?.trim()) return { state: 'ready' }
-    return { state: 'needs_login', reason: '还没配置 DeepSeek API Key（DEEPSEEK_API_KEY）' }
+    return { state: 'auth_unknown' }
   }
   if (harness === 'gemini-cli') {
     if (env.GEMINI_API_KEY?.trim() || env.GOOGLE_API_KEY?.trim()) return { state: 'ready' }
@@ -232,40 +253,22 @@ export async function listDeviceAgentModels(
   acpCommand?: string[],
 ): Promise<{ models: string[]; log: string[] }> {
   const log: string[] = []
-  if (harness === 'antigravity' || acpCommand) {
-    const cmd = acpCommand ?? [bin, 'acp']
-    log.push(`通过 ACP 探测 ${harness} 可用模型…`)
-    const models = await listAcpModels(cmd, cwd, env, 15_000)
-    log.push(models.length ? `发现 ${models.length} 个模型：${models.slice(0, 8).join(', ')}` : 'ACP 会话未返回模型列表（可能尚未登录）')
-    return { models, log }
+  const catalog = deviceCatalogCommand(harness)
+  if (acpCommand || harness === 'antigravity' || catalog?.acp) {
+    const cmd = acpCommand ?? [bin, ...catalog?.args ?? ['acp']]
+    const probeDir = await mkdtemp(join(tmpdir(), 'meshonal-link-models-'))
+    const models = await listAcpModels(cmd, probeDir, env, 15_000).finally(() => rm(probeDir, { recursive: true, force: true }))
+    return { models, log: [models.length ? `ACP 返回 ${models.length} 个模型` : 'ACP 会话未报告可选模型，可用设备默认模型'] }
   }
-  if (harness === 'trae') {
-    log.push('$ traecli debug models')
-    const dbg = await runQuick(bin, ['debug', 'models'], env, 10_000)
-    const parsed = parseModelListText(dbg.stdout)
-    if (parsed.length) {
-      log.push(`发现 ${parsed.length} 个模型`)
-      return { models: parsed, log }
-    }
-    log.push('$ traecli models')
-    const fallback = await runQuick(bin, ['models'], env, 10_000)
-    const models = parseModelListText(fallback.stdout)
-    log.push(models.length ? `发现 ${models.length} 个模型` : '未列出任何模型（多半尚未登录）')
-    return { models, log }
+  const list = async (args: string[]) => {
+    const res = await runQuick(bin, args, env, 20_000, 32 * 1024 * 1024, cwd)
+    if (!res.ok) throw new Error(`${harness} ${args.join(' ')} 执行失败，请检查设备上的 CLI 版本和登录状态`)
+    return res.stdout
   }
-  if (harness === 'opencode') {
-    log.push('$ opencode models')
-    const res = await runQuick(bin, ['models'], env, 10_000)
-    const models = parseModelListText(res.stdout)
-    log.push(models.length ? `发现 ${models.length} 个模型` : '未返回模型列表')
-    return { models, log }
-  }
-  if (harness === 'pi') {
-    log.push('$ pi --list-models')
-    const res = await runQuick(bin, ['--list-models'], env, 10_000)
-    const models = parseModelListText(res.stdout)
-    log.push(models.length ? `发现 ${models.length} 个模型` : '未返回模型列表')
-    return { models, log }
+  if (harness === 'codex' || harness === 'trae' || catalog) {
+    const rows = harness === 'codex' || harness === 'trae' ? await listCodexFamilyModels(harness, list) : parseDeviceModels(harness, await list(catalog!.args))
+    const models = [...new Set(rows.map(m => m.id).filter(id => id.length <= 128))].slice(0, 64)
+    return { models, log: [`设备返回 ${models.length} 个可见模型`] }
   }
   if (harness === 'claude-code') {
     log.push('Claude Code 支持自带别名：opus / sonnet / haiku')
@@ -273,39 +276,6 @@ export async function listDeviceAgentModels(
   }
   log.push(`${harness} 暂无独立的远程列模型命令，运行任务时可使用默认模型或自定义模型名`)
   return { models: [], log }
-}
-
-function parseModelListText(stdout: string): string[] {
-  const trimmed = stdout.trim()
-  if (!trimmed) return []
-  if (trimmed.startsWith('[') || trimmed.startsWith('{')) {
-    try {
-      const parsed: unknown = JSON.parse(trimmed)
-      const arr = Array.isArray(parsed)
-        ? parsed
-        : parsed && typeof parsed === 'object' && Array.isArray((parsed as Record<string, unknown>).models)
-          ? (parsed as Record<string, unknown>).models as unknown[]
-          : []
-      const ids = arr.map((item) => {
-        if (typeof item === 'string') return item.trim()
-        if (item && typeof item === 'object') {
-          const rec = item as Record<string, unknown>
-          const id = rec.slug ?? rec.id ?? rec.modelId ?? rec.name
-          return typeof id === 'string' ? id.trim() : ''
-        }
-        return ''
-      }).filter(Boolean)
-      return [...new Set(ids)].slice(0, 64)
-    } catch { /* fall through to line parser */ }
-  }
-  const out: string[] = []
-  for (const line of trimmed.split(/\r?\n/)) {
-    const clean = line.trim().replace(/^[-*•]\s*/, '')
-    if (!clean || clean.length > 100 || /^(available|models|usage|error|warning|name\s+)/i.test(clean)) continue
-    const token = clean.split(/\s+/)[0]
-    if (token && /^[A-Za-z0-9._:/-]{2,96}$/.test(token)) out.push(token)
-  }
-  return [...new Set(out)].slice(0, 64)
 }
 
 function extractAuthArtifacts(text: string): { authUrl?: string; deviceCode?: string } {
@@ -340,7 +310,7 @@ export async function executeDeviceSetupDirective(options: {
   cwd: string
   home: string
   trustedDirs: string[]
-  locateAgentBin: (harness: string) => Promise<{ bin?: string; acpCommand?: string[] }>
+  locateAgentBin: (harness: string) => Promise<{ bin?: string; acpCommand?: string[]; customTransport?: 'acp' | 'cli' }>
   onModelsDiscovered: (harness: string, models: string[]) => void
   onRefreshAgents: () => Promise<unknown[]>
   onReport: (progress: DeviceSetupProgress, agents?: unknown[]) => Promise<void>
@@ -349,15 +319,8 @@ export async function executeDeviceSetupDirective(options: {
   const { directive, cwd, home, trustedDirs, locateAgentBin, onModelsDiscovered, onRefreshAgents, onReport, signal } = options
   const log: string[] = []
   const secrets = Object.values(readDeviceSecrets()).concat(directive.value ? [directive.value] : [])
-  const trustedPath = [join(managedAgentsDir(), 'bin'), ...trustedDirs].join(delimiter)
-  const baseEnv: NodeJS.ProcessEnv = {
-    PATH: trustedPath,
-    HOME: home,
-    LANG: process.env.LANG,
-    LC_ALL: process.env.LC_ALL,
-    USER: process.env.USER,
-    SHELL: process.env.SHELL,
-  }
+  const trustedPath = trustedDirs.join(delimiter)
+  const baseEnv = deviceAgentEnv(undefined, trustedPath, home)
   const pushLog = (chunk: string) => {
     for (const line of chunk.split(/\r?\n/)) {
       const clean = redactLines(line.trim(), secrets)
@@ -398,7 +361,8 @@ export async function executeDeviceSetupDirective(options: {
     if (directive.kind === 'list-models') {
       const found = await locateAgentBin(directive.agent)
       if (!found.bin && !found.acpCommand) throw new Error(`本机未找到 ${directive.agent} 可执行文件`)
-      const env = { ...baseEnv, ...deviceAgentSecretEnv(directive.agent) }
+      if (found.customTransport === 'cli') throw new Error('此自定义 CLI 未声明模型清单接口，可使用设备默认模型')
+      const env = deviceAgentEnv(found.customTransport ? undefined : directive.agent, trustedPath, home)
       pushLog(`正在查询 ${directive.agent} 可用模型…`)
       await onReport({ id: directive.id, status: 'running', log: [...log] })
       const { models, log: lines } = await listDeviceAgentModels(directive.agent, found.bin ?? found.acpCommand![0]!, cwd, env, found.acpCommand)
@@ -460,7 +424,8 @@ export async function executeDeviceSetupDirective(options: {
         if (scriptDir) await rm(scriptDir, { recursive: true, force: true })
       }
 
-      const verified = await runQuick(spec.bin, ['--version'], baseEnv, 15_000)
+      const installed = (await locateAgentBin(directive.agent)).bin ?? (recipe.kind === 'npm' ? join(managedAgentsDir(), 'bin', spec.bin) : spec.bin)
+      const verified = await runQuick(installed, ['--version'], baseEnv, 15_000)
       const version = verified.ok ? (verified.stdout || verified.stderr).trim().split(/\r?\n/)[0]?.slice(0, 64) : undefined
       if (version) pushLog(`已安装：${version}`)
       else pushLog(`安装完成，正在刷新本机探测…`)
@@ -473,10 +438,11 @@ export async function executeDeviceSetupDirective(options: {
       const spec = AGENT_SETUP[directive.agent]
       if (!spec?.login) throw new Error(`${directive.agent} 不支持设备端登录流程`)
       const found = await locateAgentBin(directive.agent)
-      const bin = found.bin ?? spec.login.argv[0]!
+      if (!found.bin) throw new Error(`本机未找到 ${directive.agent} 可执行文件`)
+      const bin = found.bin
       const args = spec.login.argv.slice(1)
       let helperDir: string | undefined
-      const loginEnv: NodeJS.ProcessEnv = { ...baseEnv, ...deviceAgentSecretEnv(directive.agent), ...(spec.login.env ?? {}) }
+      const loginEnv: NodeJS.ProcessEnv = { ...deviceAgentEnv(directive.agent, trustedPath, home), ...(spec.login.env ?? {}) }
 
       // Claude Code 等会尝试唤起 BROWSER：用临时零依赖脚本截获 OAuth 链接并回传网页（docs/design/42 §6.5）
       if (directive.agent === 'claude-code') {
@@ -534,12 +500,4 @@ export async function executeDeviceSetupDirective(options: {
     const agents = await onRefreshAgents().catch(() => undefined)
     await onReport({ id: directive.id, status: 'failed', error: message, log: [...log] }, agents).catch(() => {})
   }
-}
-
-export async function resolveTrustedPathDirs(cwd: string, insideFn: (root: string, target: string) => boolean): Promise<string[]> {
-  const home = homedir()
-  const extra = [join(managedAgentsDir(), 'bin'), join(home, '.local', 'bin'), join(home, '.npm-global', 'bin'), join(home, '.bun', 'bin'), '/opt/homebrew/bin', '/usr/local/bin']
-  const candidates = [...(process.env.PATH ?? '').split(delimiter).filter(isAbsolute), ...extra]
-  const resolved = await Promise.all(candidates.map((p) => realpath(resolve(p)).catch(() => undefined)))
-  return [...new Set(resolved.filter((p): p is string => p !== undefined && !insideFn(cwd, p)))]
 }

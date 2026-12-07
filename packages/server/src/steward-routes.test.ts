@@ -11,9 +11,10 @@ import { STREAMING, type Handler } from './routes.js'
 import type { StewardMessage } from '../../core/src/api.js'
 const cleanup: Array<() => Promise<unknown>> = []
 afterEach(async () => { for (const fn of cleanup.splice(0).reverse()) await fn() })
-async function fixture(onLeadMention?: StewardRouteDeps['onLeadMention']) {
+async function fixture(onLeadMention?: StewardRouteDeps['onLeadMention'], beforeRegistration?: (root: string) => Promise<void>) {
   const root = await mkdtemp(join(tmpdir(), 'meshonal-steward-http-')); cleanup.push(() => rm(root, { recursive: true, force: true }))
   const stores = await initProject(root, { name: '商店' })
+  await beforeRegistration?.(root)
   const router = createRouter<Handler>(), registered: string[] = [], connections = new Set<() => void>()
   const registry = new Map([[root.split('/').at(-1)!, stores]])
   const registration = registerStewardRoutes((method, path, handler) => { registered.push(`${method} ${path}`); router.add(method, path, handler) }, { projectDir: root, registry, connections, onLeadMention })
@@ -68,6 +69,20 @@ it('实现协议中的管家路由与重发，用户会话/提案/偏好/反馈�
   expect((await f.request(`/proposals/${p.id}/approve`, 'bob', 'POST', { hash: p.hash })).status).toBe(404)
   expect(await (await f.request('/proposals', 'bob')).json()).toEqual([])
 })
+it('某个管家的旧回执引用已移除空间时，个人和总管都仍可打开会话', async () => {
+  const { StewardStore, sha256 } = await import('@meshonal/core')
+  const deleted = { spaceId: 'removed', requirementId: 'REQ-1', messageId: 'old-message', status: 'taken', at: new Date().toISOString() }
+  const f = await fixture(undefined, async root => {
+    const store = new StewardStore(join(root, '.meshonal/steward/alice'))
+    await store.write(`delegations/${sha256(deleted.messageId)}.json`, { delegation: deleted, threadId: 'old-thread', text: '历史内容', sentAt: deleted.at })
+  })
+  expect((await f.request('/threads', 'alice')).status).toBe(200)
+  expect((await f.request('/threads', 'bob')).status).toBe(200)
+  expect((await fetch(`${f.base}/api/space/steward/threads`, { headers: { 'x-meshonal-user': 'alice' } })).status).toBe(200)
+  const file = await readFile(join(f.root, '.meshonal/steward/alice/delegations', `${sha256(deleted.messageId)}.json`), 'utf8')
+  expect(JSON.parse(file).delegation).toEqual(deleted)
+})
+
 it('路径穿越、坏请求、非法来源和未授权空间不会进入工具', async () => {
   const f = await fixture()
   expect((await f.request('/threads', '../bob')).status).toBe(400)

@@ -4,6 +4,7 @@ import type { StewardPrefs } from '@meshonal/core'
 import { useAsync, useSource } from '../../api'
 import { Drawer, ErrorState, SkeletonText, TabPanel, Tabs, toast } from '../../components/ui'
 import { personalSteward } from '../../lib/space'
+import { useStewardName } from '../../lib/steward-name'
 import { PrefsForm } from './prefs-form'
 
 type Tab = 'prefs' | 'memory'
@@ -15,6 +16,7 @@ type Tab = 'prefs' | 'memory'
 export function SettingsDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
   const ds = useSource()
   const shared = !personalSteward(location.pathname)
+  const name = useStewardName()
   const [tab, setTab] = useState<Tab>('prefs')
   const q = useAsync(
     async (d) => {
@@ -49,7 +51,7 @@ export function SettingsDrawer({ open, onClose }: { open: boolean; onClose: () =
     try {
       const [p, pr] = await Promise.all([dirtyPrefs ? ds.saveStewardPrefs(prefs) : Promise.resolve(prefs), dirtyProfile ? ds.saveStewardProfile(profile) : Promise.resolve({ content: profile })])
       setBase({ prefs: p, profile: pr.content })
-      toast('已保存管家设置', {
+      toast(`已保存${name}设置`, {
         tone: 'success',
         body: [dirtyPrefs && '偏好', dirtyProfile && '记忆'].filter(Boolean).join('、') + '已更新，下一条回复起生效',
         undo: async () => {
@@ -70,8 +72,8 @@ export function SettingsDrawer({ open, onClose }: { open: boolean; onClose: () =
     <Drawer
       open={open}
       onClose={onClose}
-      title="管家设置"
-      description={shared ? '空间成员共享这份设置和记忆，负责人可以修改。' : '管家怎么替你做事、什么时候找你'}
+      title={`${name}设置`}
+      description={shared ? '空间成员共享这份设置和记忆，负责人可以修改。' : '管家怎么替你做事、什么时候找你；其他成员看不到'}
       width={560}
       footer={
         <>
@@ -117,7 +119,7 @@ export function SettingsDrawer({ open, onClose }: { open: boolean; onClose: () =
             ) : (
               <div className="stwp-memory">
                 <p className="stwp-field-note">
-                  {shared ? '这是当前空间的团队记忆' : '这是管家对你的了解'}（<span className="mono">profile.md</span>）。你可以直接改；管家想记住什么时，会先提一个低风险提案让你确认。
+                  {shared ? '这是当前空间的团队记忆' : '这是管家对你的了解'}（<span className="mono">profile.md</span>）。你可以直接改；{name}想记住什么时，会先提一个低风险提案让你确认。
                 </p>
                 <textarea className="textarea stwp-profile mono" value={profile} onChange={(e) => setProfile(e.target.value)} spellCheck={false} aria-label="profile.md" />
               </div>

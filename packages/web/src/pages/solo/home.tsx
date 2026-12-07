@@ -14,15 +14,15 @@ const greeting = () => {
   return h < 6 ? '夜深了' : h < 11 ? '早上好' : h < 13 ? '中午好' : h < 18 ? '下午好' : '晚上好'
 }
 
-/** 输入框上方：打招呼的节拍蜂 + 一句话。 */
+/** 输入框上方：打招呼的节拍蜂 + 一句话。总管说清是哪个空间、谁看得到；管家说清能做什么（docs/design/46 §2）。 */
 export function SoloHero() {
   const shared = !personalSteward(location.pathname)
-  const scope = useAsync((ds) => shared ? ds.space().then(s => s.name) : ds.spaces().then(s => String(s.length)), [shared])
+  const space = useAsync((ds) => (shared ? ds.space().then((s) => s.name) : Promise.resolve(undefined)), [shared])
   return (
     <div className="solo-hello">
-      <Bee className="solo-hello-bee" state="greet" size={96} interactive follow label="管家" />
-      <h1>{shared ? (scope.data ? `${scope.data} 的管家` : '空间管家') : `${greeting()}，想看哪个需求？`}</h1>
-      <p className="faint">{shared ? '和管家讨论需求、查看进度。空间成员都可以查看并接着聊。' : '这是你的个人会话，可以跨空间查询需求、运行和节点。'}</p>
+      <Bee className="solo-hello-bee" state="greet" size={96} interactive follow label={shared ? '总管' : '管家'} />
+      <h1>{shared ? (space.data ? `${space.data} 的总管` : '总管') : `${greeting()}，有什么要我做的？`}</h1>
+      <p className="faint">{shared ? '和总管讨论需求、查看进度。空间成员都可以查看并接着聊。' : '我是你的管家：跨空间查进度、处理等你决定的事。这里的会话其他成员看不到。'}</p>
     </div>
   )
 }

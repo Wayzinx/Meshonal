@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { dirname, join } from 'node:path'
 import { constants } from 'node:fs'
 import { mkdir, open } from 'node:fs/promises'
-import type { AgentQuota, DeviceAgentCapability, DeviceSetupDirective, Effort, HarnessEvent, ProjectStores, Usage } from '@meshonal/core'
+import type { AgentQuota, DeviceAgentCapability, DeviceDir, DeviceSetupDirective, Effort, HarnessEvent, ProjectStores, Usage } from '@meshonal/core'
 import { HttpError, safeId } from './http.js'
 import type { LinkBundleMeta } from './link-bundle.js'
 import { clearDeviceSetup, takePendingSetupDirective } from './team-setup.js'
@@ -19,12 +19,17 @@ const RETIRED = 'Worker 登记已撤销或更换；未自动重试，请检查�
 
 export interface TeamJobFile { path: string; content: string }
 
+/** 一个作业队列：空间（ProjectStores），或某个账号自己的设备（docs/design/46 §5，见 account-devices.ts）。 */
+export type TeamHubScope = Pick<ProjectStores, 'meshonalDir'> & { config: Pick<ProjectStores['config'], 'members'> }
+
 export interface NewTeamJob {
   id: string
   nodeId: string
   harness: string
   prompt: string
   actorId: string
+  /** 仅由已授权的人类派发入口设置，不接受请求体声明。 */
+  personalActor?: boolean
   model?: string
   effort?: Effort
   sessionId?: string
@@ -35,6 +40,10 @@ export interface NewTeamJob {
   expectedOutputs?: string[]
   baseCommit?: string
   timeoutMs?: number
+  /** 账号设备上的目录（DeviceDir.id）；设备自己把 id 解析成路径。 */
+  dir?: string
+  /** 设备会话的键：worktree 模式下同一会话的各轮复用同一个 worktree。 */
+  sessionKey?: string
 }
 
 export interface TeamJobOutcome {
@@ -69,6 +78,7 @@ export interface TeamJobView {
 
 export interface TeamNodeView {
   id: string
+  ownerId?: string
   harness: string
   online: boolean
   platform?: 'mac' | 'linux'
@@ -97,6 +107,7 @@ export interface PollMetadata {
   canSelfUpdate?: boolean
   managedService?: boolean
   quota?: AgentQuota[]
+  dirs?: DeviceDir[]
 }
 
 interface PendingUpdate {
@@ -122,12 +133,14 @@ interface Worker extends WorkerIdentity {
   canSelfUpdate?: boolean
   managedService?: boolean
   quota?: AgentQuota[]
+  dirs?: DeviceDir[]
   pendingUpdate?: PendingUpdate
   updateState?: 'idle' | 'pending' | 'failed'
   updateError?: string
 }
 interface State { version: 1; nodes: Worker[]; jobs: Job[] }
-export interface WorkerIdentity extends AdmissionIdentity { id: string; session: string }
+/** account：账号级设备（docs/design/46 §5），机主自己用，可以直接在目录里做，不强制 worktree。 */
+export interface WorkerIdentity extends AdmissionIdentity { id: string; session: string; ownerId?: string; account?: boolean }
 interface Assignment {
   id: string
   claimId: string
@@ -143,13 +156,15 @@ interface Assignment {
   expectedOutputs?: string[]
   baseCommit?: string
   timeoutMs?: number
+  dir?: string
+  sessionKey?: string
 }
 
 const eventSubscribers = new Map<string, Set<(event: HarnessEvent) => void>>()
 const settledSubscribers = new Map<string, Set<(job: TeamJobView) => void>>()
 const subKey = (file: string, jobId: string) => `${file}\0${jobId}`
 
-export function subscribeTeamJobEvents(stores: ProjectStores, jobId: string, listener: (event: HarnessEvent) => void): () => void {
+export function subscribeTeamJobEvents(stores: TeamHubScope, jobId: string, listener: (event: HarnessEvent) => void): () => void {
   const key = subKey(workFile(stores), jobId)
   let set = eventSubscribers.get(key)
   if (!set) { set = new Set(); eventSubscribers.set(key, set) }
@@ -160,7 +175,7 @@ export function subscribeTeamJobEvents(stores: ProjectStores, jobId: string, lis
   }
 }
 
-export function subscribeTeamJobSettled(stores: ProjectStores, jobId: string, listener: (job: TeamJobView) => void): () => void {
+export function subscribeTeamJobSettled(stores: TeamHubScope, jobId: string, listener: (job: TeamJobView) => void): () => void {
   const key = subKey(workFile(stores), jobId)
   let set = settledSubscribers.get(key)
   if (!set) { set = new Set(); settledSubscribers.set(key, set) }
@@ -182,7 +197,7 @@ function notifySettled(file: string, job: TeamJobView): void {
 function online(node: Worker, now: number): boolean { return now - node.seenAt < TEAM_LEASE_MS }
 const sameAdmission = (left: AdmissionIdentity, right: AdmissionIdentity) =>
   left.generation === right.generation && (left.harness === right.harness || left.harness === 'auto' || right.harness === 'auto')
-const workFile = (stores: ProjectStores) => storagePath(join(stores.meshonalDir, 'runs', '.team-hub', 'state.json'))
+const workFile = (stores: TeamHubScope) => storagePath(join(stores.meshonalDir, 'runs', '.team-hub', 'state.json'))
 
 function jobView(job: Job): TeamJobView {
   return {
@@ -205,7 +220,7 @@ function jobView(job: Job): TeamJobView {
 }
 
 function nodeSupportsHarness(node: Worker, harness: string): boolean {
-  if (node.agents?.length) return node.agents.some(agent => agent.available && agent.harness === harness)
+  if (node.ownerId || node.agents?.length) return !!node.agents?.some(agent => agent.available && agent.harness === harness)
   return node.harness === harness || node.harness === 'auto'
 }
 
@@ -221,6 +236,8 @@ function jobToAssignment(job: Job, worker: WorkerIdentity): Assignment {
     || job.expectedOutputs !== undefined
     || job.timeoutMs !== undefined
     || job.baseCommit !== undefined
+    || job.dir !== undefined
+    || job.sessionKey !== undefined
   if (!hasExtended) return { id: job.id, claimId: job.claim!.id, prompt: job.prompt }
   return {
     id: job.id,
@@ -237,6 +254,8 @@ function jobToAssignment(job: Job, worker: WorkerIdentity): Assignment {
     ...(job.expectedOutputs === undefined ? {} : { expectedOutputs: job.expectedOutputs }),
     ...(job.timeoutMs === undefined ? {} : { timeoutMs: job.timeoutMs }),
     ...(job.baseCommit === undefined ? {} : { baseCommit: job.baseCommit }),
+    ...(job.dir === undefined ? {} : { dir: job.dir }),
+    ...(job.sessionKey === undefined ? {} : { sessionKey: job.sessionKey }),
   }
 }
 
@@ -254,7 +273,7 @@ async function readState(path: string): Promise<State> {
   } finally { await file.close() }
 }
 
-async function access<T>(stores: ProjectStores, write: boolean, fn: (state: State, now: number) => T, writeIf?: (result: T) => boolean): Promise<T> {
+async function access<T>(stores: TeamHubScope, write: boolean, fn: (state: State, now: number) => T, writeIf?: (result: T) => boolean): Promise<T> {
   const file = workFile(stores)
   const settled: TeamJobView[] = []
   const output = await teamFileLock(file, async () => {
@@ -281,7 +300,7 @@ async function access<T>(stores: ProjectStores, write: boolean, fn: (state: Stat
   return output
 }
 
-export async function teamPresence(stores: ProjectStores) {
+export async function teamPresence(stores: TeamHubScope) {
   const state = await readState(workFile(stores))
   const now = Date.now()
   const running = state.jobs.filter(job => job.status === 'running' && job.claim!.expiresAt > now)
@@ -293,6 +312,7 @@ export async function teamPresence(stores: ProjectStores) {
     return [node.id, {
       harness: node.harness,
       generation: node.generation,
+      ownerId: node.ownerId,
       seenAt: node.seenAt,
       online: online(node, now),
       jobId: job && job.nodeId === node.id && sameAdmission(job, node) && job.claim!.session === node.session ? job.id : activeJobs[0]?.id,
@@ -306,6 +326,7 @@ export async function teamPresence(stores: ProjectStores) {
       ...(node.canSelfUpdate !== undefined ? { canSelfUpdate: node.canSelfUpdate } : {}),
       ...(node.managedService !== undefined ? { managedService: node.managedService } : {}),
       ...(node.quota?.length ? { quota: node.quota } : {}),
+      ...(node.dirs?.length ? { dirs: node.dirs } : {}),
       ...(node.pendingUpdate ? { pendingUpdate: node.pendingUpdate } : {}),
       ...(node.updateState ? { updateState: node.updateState } : {}),
       ...(node.updateError ? { updateError: node.updateError } : {}),
@@ -325,7 +346,7 @@ function retireJobs(state: State, nodeId: string, keep?: AdmissionIdentity): boo
   return changed
 }
 
-export async function forgetTeamDevice(stores: ProjectStores, nodeId: string): Promise<void> {
+export async function forgetTeamDevice(stores: TeamHubScope, nodeId: string): Promise<void> {
   clearDeviceSetup(stores, nodeId)
   await access(stores, false, state => {
     const index = state.nodes.findIndex(node => node.id === nodeId)
@@ -336,7 +357,7 @@ export async function forgetTeamDevice(stores: ProjectStores, nodeId: string): P
 
 /** 设备上报 setup-report 带回最新能力快照时，立即刷新节点 agents 列表。 */
 export function updateTeamNodeAgents(
-  stores: ProjectStores,
+  stores: TeamHubScope,
   worker: WorkerIdentity,
   agents: DeviceAgentCapability[],
 ): Promise<void> {
@@ -348,7 +369,7 @@ export function updateTeamNodeAgents(
   })
 }
 
-export function teamNodes(stores: ProjectStores): Promise<TeamNodeView[]> {
+export function teamNodes(stores: TeamHubScope, personalActorId?: string): Promise<TeamNodeView[]> {
   return access(stores, false, (state, now) => {
     const activeByNode = new Map<string, number>()
     for (const job of state.jobs) {
@@ -357,11 +378,13 @@ export function teamNodes(stores: ProjectStores): Promise<TeamNodeView[]> {
     const list: TeamNodeView[] = []
     for (const node of state.nodes) {
       const isOnline = online(node, now)
+      if (node.ownerId && (node.ownerId !== personalActorId || !node.agents?.length)) continue
       if (node.agents?.length) {
         const available = node.agents.filter(agent => agent.available)
         for (const agent of available) {
           list.push({
             id: node.id,
+            ...(node.ownerId ? { ownerId: node.ownerId } : {}),
             harness: agent.harness,
             online: isOnline,
             ...(node.platform ? { platform: node.platform } : {}),
@@ -392,8 +415,8 @@ export function teamNodes(stores: ProjectStores): Promise<TeamNodeView[]> {
   })
 }
 
-export function teamJobs(stores: ProjectStores): Promise<TeamJobView[]> {
-  return access(stores, false, (state) => state.jobs.map(jobView))
+export function teamJobs(stores: TeamHubScope, personalActorId?: string): Promise<TeamJobView[]> {
+  return access(stores, false, state => state.jobs.filter(job => !job.personalActor || job.actorId === personalActorId).map(jobView))
 }
 
 export interface NodeMatchCriteria {
@@ -402,17 +425,20 @@ export interface NodeMatchCriteria {
   platform?: 'mac' | 'linux'
   tags?: string[]
   workspace?: 'shared' | 'worktree'
+  personalActorId?: string
 }
 
-export async function selectBestTeamNode(stores: ProjectStores, criteria: NodeMatchCriteria, extraTagsByNode?: Map<string, { platform?: 'mac' | 'linux'; tags?: string[] }>): Promise<TeamNodeView | undefined> {
-  const [nodes, jobs, presence] = await Promise.all([teamNodes(stores), teamJobs(stores), teamPresence(stores)])
+export async function selectBestTeamNode(stores: TeamHubScope, criteria: NodeMatchCriteria, extraTagsByNode?: Map<string, { platform?: 'mac' | 'linux'; tags?: string[] }>): Promise<TeamNodeView | undefined> {
+  const [nodes, jobs, presence] = await Promise.all([teamNodes(stores, criteria.personalActorId), teamJobs(stores, criteria.personalActorId), teamPresence(stores)])
   const activeCount = new Map<string, number>()
   for (const job of jobs) {
     if (job.status === 'queued' || job.status === 'running') activeCount.set(job.nodeId, (activeCount.get(job.nodeId) ?? 0) + 1)
   }
   const candidates = nodes.filter(node => {
     if (!node.online || node.harness !== criteria.harness) return false
-    if (presence.get(node.id)?.pendingUpdate) return false
+    const current = presence.get(node.id)
+    if (current?.ownerId && current.ownerId !== criteria.personalActorId) return false
+    if (current?.pendingUpdate) return false
     if (criteria.nodeId !== undefined && node.id !== criteria.nodeId) return false
     const admissionMeta = extraTagsByNode?.get(node.id)
     const platform = node.platform ?? admissionMeta?.platform
@@ -444,7 +470,7 @@ export async function selectBestTeamNode(stores: ProjectStores, criteria: NodeMa
   })[0]
 }
 
-export async function enqueueTeamJob(stores: ProjectStores, input: NewTeamJob): Promise<{ id: string }> {
+export async function enqueueTeamJob(stores: TeamHubScope, input: NewTeamJob): Promise<{ id: string }> {
   const { id, nodeId, harness, prompt, actorId } = input
   teamId(id)
   teamId(nodeId)
@@ -465,12 +491,24 @@ export async function enqueueTeamJob(stores: ProjectStores, input: NewTeamJob): 
     }
     const node = state.nodes.find((node) => node.id === nodeId)
     if (!node || !online(node, now) || !nodeSupportsHarness(node, harness)) throw new HttpError(409, 'Worker 离线或 harness 不匹配')
+    if (node.ownerId && (!input.personalActor || node.ownerId !== actorId || !stores.config.members?.some(m => m.id === actorId && m.role !== 'viewer'))) {
+      throw new HttpError(403, '只能使用本人已获准的个人设备')
+    }
+    if (node.ownerId && !node.account && (input.workspace !== 'worktree' || !node.workspaceModes?.includes('worktree'))) throw new HttpError(409, '个人设备须从支持 Git worktree 的项目目录接入')
+    if (node.account) {
+      // 目录只认设备自己报上来的；没报目录的旧 Link 只有启动时的项目目录
+      const dir = input.dir === undefined ? node.dirs?.[0] : node.dirs?.find(item => item.id === input.dir)
+      if (input.dir !== undefined && !dir) throw new HttpError(409, '设备上没有这个目录，请在 Link 启动时用 --dir 加上')
+      if (input.workspace === 'worktree' && (dir ? !dir.git : !node.workspaceModes?.includes('worktree'))) throw new HttpError(409, '这个目录不是 Git 仓库，不能用独立 worktree')
+    }
+    if (node.ownerId && input.model && !node.agents?.some(agent => agent.harness === harness && agent.models?.includes(input.model!))) throw new HttpError(409, '设备未确认支持该模型，请使用 Agent 自带默认模型')
     state.jobs.push({
       id,
       nodeId,
       harness,
       prompt,
       actorId,
+      ...(input.personalActor ? { personalActor: true } : {}),
       status: 'queued',
       generation: node.generation,
       ...(input.model === undefined ? {} : { model: input.model }),
@@ -483,16 +521,18 @@ export async function enqueueTeamJob(stores: ProjectStores, input: NewTeamJob): 
       ...(input.expectedOutputs === undefined ? {} : { expectedOutputs: input.expectedOutputs }),
       ...(input.baseCommit === undefined ? {} : { baseCommit: input.baseCommit }),
       ...(input.timeoutMs === undefined ? {} : { timeoutMs: input.timeoutMs }),
+      ...(input.dir === undefined ? {} : { dir: input.dir }),
+      ...(input.sessionKey === undefined ? {} : { sessionKey: input.sessionKey }),
     })
     return { id }
   })
 }
 
 /** 周期内的 heartbeat / events 会通知执行端停止；已完成的回执保持原样。 */
-export async function cancelTeamJob(stores: ProjectStores, id: string, reason: string): Promise<void> {
+export async function cancelTeamJob(stores: TeamHubScope, id: string, reason: string, personalActorId?: string): Promise<void> {
   let cancelled: TeamJobView | undefined
   await access(stores, true, state => {
-    const job = state.jobs.find(item => item.id === id)
+    const job = state.jobs.find(item => item.id === id && (!item.personalActor || item.actorId === personalActorId))
     if (!job) throw new HttpError(404, '作业不存在')
     if (job.status === 'queued' || job.status === 'running') {
       job.status = 'failed'
@@ -509,7 +549,7 @@ export function teamId(value: string): string {
 }
 
 export function requestTeamNodeUpdate(
-  stores: ProjectStores,
+  stores: TeamHubScope,
   nodeId: string,
   buildId: string,
   requestedBy: string,
@@ -517,7 +557,7 @@ export function requestTeamNodeUpdate(
   teamId(nodeId)
   return access(stores, false, (state, now) => {
     const node = state.nodes.find(item => item.id === nodeId)
-    if (!node || !online(node, now)) return { nodeId, status: 'offline' as const, buildId }
+    if (!node || node.ownerId || !online(node, now)) return { nodeId, status: 'offline' as const, buildId }
     if (node.linkVersion && node.linkVersion === buildId) {
       delete node.pendingUpdate
       node.updateState = 'idle'
@@ -532,7 +572,7 @@ export function requestTeamNodeUpdate(
 }
 
 export function requestAllTeamNodeUpdates(
-  stores: ProjectStores,
+  stores: TeamHubScope,
   buildId: string,
   requestedBy: string,
 ): Promise<{ buildId: string; queued: string[]; skipped: string[] }> {
@@ -540,6 +580,7 @@ export function requestAllTeamNodeUpdates(
     const queued: string[] = []
     const skipped: string[] = []
     for (const node of state.nodes) {
+      if (node.ownerId) continue
       if (!online(node, now) || node.linkVersion === buildId || node.canSelfUpdate === false) {
         skipped.push(node.id)
         continue
@@ -554,7 +595,7 @@ export function requestAllTeamNodeUpdates(
 }
 
 export function ackTeamNodeUpdate(
-  stores: ProjectStores,
+  stores: TeamHubScope,
   worker: WorkerIdentity,
   buildId: string,
   ok: boolean,
@@ -578,7 +619,7 @@ export function ackTeamNodeUpdate(
 }
 
 export function pollTeamJob(
-  stores: ProjectStores,
+  stores: TeamHubScope,
   worker: WorkerIdentity,
   poll: number,
   meta?: PollMetadata,
@@ -622,6 +663,7 @@ export function pollTeamJob(
       canSelfUpdate: meta?.canSelfUpdate ?? same?.canSelfUpdate,
       managedService: meta?.managedService ?? same?.managedService,
       quota: meta?.quota ?? same?.quota,
+      dirs: meta?.dirs ?? same?.dirs,
       pendingUpdate,
       updateState,
       updateError,
@@ -630,8 +672,8 @@ export function pollTeamJob(
     const updateDirective: LinkUpdateDirective | undefined = pendingUpdate && bundleMeta && pendingUpdate.buildId === bundleMeta.buildId
       ? { buildId: bundleMeta.buildId, sha256: bundleMeta.sha256, bytes: bundleMeta.bytes }
       : undefined
-    const availableSet = updated.agents?.length
-      ? new Set(updated.agents.filter(agent => agent.available).map(agent => agent.harness))
+    const availableSet = updated.agents?.length || worker.ownerId
+      ? new Set(updated.agents?.filter(agent => agent.available).map(agent => agent.harness))
       : undefined
     // 有待执行升级指令时排空节点，不再下发新作业，待在跑任务结束后无缝升级。
     const canTakeMore = !updateDirective && runningOnNode.length < maxSlots
@@ -640,6 +682,7 @@ export function pollTeamJob(
         candidate.nodeId === worker.id
         && sameAdmission(candidate, worker)
         && candidate.status === 'queued'
+        && (!worker.ownerId || (candidate.personalActor && candidate.actorId === worker.ownerId))
         && (!availableSet || availableSet.has(candidate.harness)))
       : undefined
     updated.jobId = job?.id
@@ -665,7 +708,7 @@ export function pollTeamJob(
 }
 
 export async function appendTeamJobEvents(
-  stores: ProjectStores,
+  stores: TeamHubScope,
   worker: WorkerIdentity,
   id: string,
   claimId: string,
@@ -695,7 +738,7 @@ export async function appendTeamJobEvents(
   return result
 }
 
-export async function updateTeamClaim(stores: ProjectStores, worker: WorkerIdentity, id: string, claimId: string, outcome?: TeamJobOutcome): Promise<{ ok: true }> {
+export async function updateTeamClaim(stores: TeamHubScope, worker: WorkerIdentity, id: string, claimId: string, outcome?: TeamJobOutcome): Promise<{ ok: true }> {
   let settled: TeamJobView | undefined
   const result = await access(stores, true, (state, now) => {
     const job = state.jobs.find((job) => job.id === id && job.nodeId === worker.id && sameAdmission(job, worker))

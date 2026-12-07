@@ -1,20 +1,27 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Bee } from '../mascot'
-import type { StewardContextRef, StewardRuntime, StewardThread } from '@meshonal/core'
+import type { StewardContextRef, StewardRuntime, StewardThread, UserDevice } from '@meshonal/core'
 import { ErrorState, Skeleton, SkeletonText, toast } from '../ui'
 import { Composer } from './composer'
 import { RuntimePicker } from './runtime-picker'
+import { agentName, findTarget, submitDraft } from './talk'
+import { AgentIcon, DeviceChip, TalkPicker } from './talk-picker'
 import { MessageView } from './message'
+import { SubmitToSpaceDialog, type SubmitDraft } from './submit-to-space'
 import { useStewardThread } from './use-thread'
+import { useStewardName } from '../../lib/steward-name'
 import './steward.css'
 
 export interface ThreadViewProps {
+  initialRuntime?: StewardRuntime
   threadId?: string
   onThreadCreated: (t: StewardThread) => void
   draft: string
   onDraft: (v: string) => void
   context: StewardContextRef[]
   onContext: (next: StewardContextRef[]) => void
+  /** 每条消息都带上、但不放进输入框标签的上下文：总管所在的空间（docs/design/46 §8）。 */
+  scope?: StewardContextRef[]
   /** 没有会话时显示（欢迎 / 今日汇报）；函数形式拿到 ask(text)：直接发出一条消息。 */
   empty?: ReactNode | ((ask: (text: string, ctx?: StewardContextRef[]) => void) => ReactNode)
   autoFocus?: boolean
@@ -27,6 +34,11 @@ export interface ThreadViewProps {
   /** 外面要直接发出的一句话（⌘K「问管家：…」）：key 变了就发一次；context 缺省用输入框上方的上下文。 */
   ask?: { text: string; context?: StewardContextRef[]; key: number }
   onAskConsumed?: () => void
+  /**
+   * 管家页（docs/design/46 §4）：左下角是「跟谁对话」而不是模型选择器。devices 为 null 表示服务端没有账号设备，只能找管家；
+   * undefined 表示还在读。
+   */
+  talk?: { devices: UserDevice[] | null | undefined; onManage: () => void; onOpen?: () => void }
 }
 
 function ThreadSkeleton() {
@@ -46,10 +58,19 @@ function ThreadSkeleton() {
 }
 
 /** 会话：消息列表（贴底自动滚动，用户往上翻时不打扰）+ 输入框。整页与停靠面板共用。 */
-export function ThreadView({ threadId, onThreadCreated, draft, onDraft, context, onContext, empty, autoFocus, className, hero, globalMentions, placeholder, ask, onAskConsumed }: ThreadViewProps) {
+export function ThreadView({ threadId, initialRuntime, onThreadCreated, draft, onDraft, context, onContext, scope, empty, autoFocus, className, hero, globalMentions, placeholder, ask, onAskConsumed, talk }: ThreadViewProps) {
   const t = useStewardThread(threadId, onThreadCreated)
+  const name = useStewardName()
   // 新会话还没有 id：选的 runtime 先记在这里，第一条消息带上（docs/design/30 §2）
-  const [draftRuntime, setDraftRuntime] = useState<StewardRuntime>()
+  const [draftRuntime, setDraftRuntime] = useState<StewardRuntime | undefined>(initialRuntime)
+  useEffect(() => { if (threadId) setDraftRuntime(undefined) }, [threadId])
+  // 新对话的预选（管家页 ?device=&agent=）要等设备列表读回来才算得出，比首次渲染晚
+  const initialKey = JSON.stringify(initialRuntime ?? null)
+  useEffect(() => {
+    if (!threadId && initialRuntime) setDraftRuntime(initialRuntime)
+    // 只在预选本身变了时带上，不覆盖人在选择器里换过的
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialKey])
   const runtime = threadId ? t.thread?.runtime : draftRuntime
   const changeRuntime = (next: StewardRuntime | null) => {
     if (!threadId) return setDraftRuntime(next ?? undefined)
@@ -84,7 +105,9 @@ export function ThreadView({ threadId, onThreadCreated, draft, onDraft, context,
 
   const send = (text: string, extra: { context: StewardContextRef[]; attachments: Array<{ name: string; content: string }> }) => {
     stick.current = true
-    return t.send(text, { context: extra.context.length ? extra.context : undefined, attachments: extra.attachments.length ? extra.attachments : undefined, runtime: draftRuntime })
+    const fixed = (scope ?? []).filter((s) => !extra.context.some((c) => c.type === s.type && c.id === s.id))
+    const context = [...fixed, ...extra.context]
+    return t.send(text, { context: context.length ? context : undefined, attachments: extra.attachments.length ? extra.attachments : undefined, runtime: draftRuntime })
   }
   const askedKey = useRef<number>(undefined)
   useEffect(() => {
@@ -104,7 +127,22 @@ export function ThreadView({ threadId, onThreadCreated, draft, onDraft, context,
   const last = t.messages.at(-1)
   const asked = last?.role === 'steward' && last.status !== 'streaming' ? [...t.messages].reverse().find((m) => m.role !== 'steward') : undefined
   const retry = asked?.role === 'user' && !busy ? () => void send(asked.text, { context: asked.context ?? [], attachments: [] }) : undefined
-  const composer = <Composer draft={draft} onDraft={onDraft} context={context} onContext={onContext} onSend={send} busy={busy} onStop={threadId && busy ? stop : undefined} autoFocus={autoFocus} globalMentions={globalMentions} placeholder={placeholder} tools={<RuntimePicker value={runtime} onChange={changeRuntime} />} />
+  // 设备会话：回话的是设备上的 Agent，提示语、等待态都用它的名字（docs/design/46 §6）
+  const device = runtime?.device ? runtime : undefined
+  const target = findTarget(device, talk?.devices ?? undefined)
+  const who = device ? agentName(device.harness ?? '', target.agent) : undefined
+  const tools = !talk ? (
+    <RuntimePicker value={runtime} onChange={changeRuntime} />
+  ) : threadId ? (
+    device && <DeviceChip runtime={device} devices={talk.devices ?? undefined} />
+  ) : (
+    talk.devices && <TalkPicker value={draftRuntime} onChange={setDraftRuntime} devices={talk.devices} stewardName={name} onManage={talk.onManage} onOpen={talk.onOpen} />
+  )
+  const hint = device ? `让 ${who} 在${target.device ? ` ${target.device.displayName} ` : '设备'}上做点什么` : placeholder
+  // 提交到空间只在管家页的设备会话里有：总管页的会话本来就在空间里
+  const [submitting, setSubmitting] = useState<SubmitDraft>()
+  const submitter = (text: string) => (talk && device ? () => setSubmitting(submitDraft(text, t.thread?.title, device, talk.devices ?? undefined)) : undefined)
+  const composer = <Composer draft={draft} onDraft={onDraft} context={context} onContext={onContext} onSend={send} busy={busy} onStop={threadId && busy ? stop : undefined} autoFocus={autoFocus} globalMentions={globalMentions} placeholder={hint} tools={tools} who={who} />
   const emptyBody = typeof empty === 'function' ? empty((text, c) => void send(text, { context: c ?? context, attachments: [] })) : empty
 
   if (showEmpty && hero !== undefined)
@@ -148,14 +186,21 @@ export function ThreadView({ threadId, onThreadCreated, draft, onDraft, context,
                 onPatch={(patch) => t.patchMessage(m.id, patch)}
                 onSuggest={(s, c) => void send(s, { context: c ?? context, attachments: [] })}
                 onRetry={m.id === last?.id ? retry : undefined}
+                onSubmit={submitter(m.text)}
               />
             ))}
             {t.waiting && (
-              <div className="stw-msg stw-msg-steward stw-in" aria-label="管家正在回复">
-                <Bee className="stw-avatar" state="think" size={30} />
+              <div className="stw-msg stw-msg-steward stw-in" aria-label={`${who ?? name}正在回复`}>
+                {device ? (
+                  <span className="stw-avatar stw-agent-avatar" data-live>
+                    <AgentIcon harness={device.harness ?? ''} size={18} />
+                  </span>
+                ) : (
+                  <Bee className="stw-avatar" state="think" size={30} />
+                )}
                 <div className="stw-msg-main">
                   <div className="stw-thinking">
-                    <span className="shimmer-text">正在读你的问题</span>
+                    <span className="shimmer-text">{device ? '正在发到设备' : '正在读你的问题'}</span>
                   </div>
                 </div>
               </div>
@@ -164,6 +209,7 @@ export function ThreadView({ threadId, onThreadCreated, draft, onDraft, context,
         )}
       </div>
       <div className="stw-thread-foot">{composer}</div>
+      {talk && <SubmitToSpaceDialog draft={submitting} onClose={() => setSubmitting(undefined)} />}
     </div>
   )
 }

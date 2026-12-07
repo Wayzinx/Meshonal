@@ -11,6 +11,7 @@ export async function offlineAnswer(
   context: StewardContextRef[],
   prefs: StewardPrefs,
   call: OfflineCall,
+  name: '总管' | '管家' = '管家',
 ): Promise<string> {
   const available = await call('list_spaces', {})
   const named = (available.data as Array<{ id: string; name: string }>).filter((space) =>
@@ -104,7 +105,7 @@ export async function offlineAnswer(
     }
     return answers.join('\n')
   }
-  return '需要先配置管家模型。请打开[管家设置](/solo?drawer=settings)。'
+  return `需要先配置${name}模型。请打开[${name}设置](/solo?drawer=settings)。`
 }
 
 async function offlineEntity(

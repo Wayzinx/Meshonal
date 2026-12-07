@@ -51,6 +51,9 @@ const KnowledgeListPage = lazy(() => PAGES.knowledge().then((m) => ({ default: m
 const KnowledgeDetailPage = lazy(() => PAGES.knowledgeDetail().then((m) => ({ default: m.KnowledgeDetailPage })))
 const UiGalleryPage = lazy(() => PAGES.uiGallery().then((m) => ({ default: m.UiGalleryPage })))
 const AutomationsPage = lazy(() => PAGES.automations().then((m) => ({ default: m.AutomationsPage })))
+const LoginPage = lazy(() => import('./pages/login').then((m) => ({ default: m.LoginPage })))
+const LoginSetupPage = lazy(() => import('./pages/login-setup.js').then(m => ({ default: m.LoginSetupPage })))
+const AccountPage = lazy(() => import('./pages/account').then((m) => ({ default: m.AccountPage })))
 
 /**
  * 首屏之后空闲时把各页面分包预取进缓存，切页时不再等下载；
@@ -87,6 +90,7 @@ function SpaceRoutes({ path }: { path: string }) {
     return <SoloPage />
   }
   if (path === '/spaces') return <SpacesPage />
+  if (path === '/account') return <AccountPage />
   if (path === '/requirements') return <RequirementsPage />
   if (path === '/devices') return <DevicesPage />
   if (path === '/attention') return <AttentionPage />
@@ -212,6 +216,9 @@ function Workspace() {
 }
 
 export function App() {
+  // 登录页在 DataProvider 之外：没登录时连不上空间接口
+  if (location.pathname === '/login') return <Suspense fallback={null}><LoginPage /></Suspense>
+  if (location.pathname === '/login/setup') return <Suspense fallback={null}><LoginSetupPage /></Suspense>
   return (
     <DataProvider
       fallback={(attempt) => (

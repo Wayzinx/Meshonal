@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { isAbsolute, normalize } from 'node:path'
-import type { AgentQuota, AgentSetupState, DeviceAgentCapability, DeviceAgentKeyStatus, DeviceSetupStatus, HarnessEvent, ProjectStores, Usage } from '@meshonal/core'
+import type { AgentQuota, AgentSetupState, DeviceAgentCapability, DeviceAgentKeyStatus, DeviceDir, DeviceSetupStatus, HarnessEvent, Usage } from '@meshonal/core'
 import { body, HttpError, json, text } from './http.js'
 import type { LinkBundleProvider } from './link-bundle.js'
 import { admissionAllowsHarness, isLinkHarness, validateDeviceTags, WORKER_TOKEN, type TeamAdmissions } from './team-admissions.js'
@@ -17,6 +17,7 @@ import {
   updateTeamClaim,
   updateTeamNodeAgents,
   type PollMetadata,
+  type TeamHubScope,
   type TeamJobFile,
   type TeamJobOutcome,
 } from './team-hub.js'
@@ -102,6 +103,22 @@ function parseAgents(value: unknown): DeviceAgentCapability[] | undefined {
   return result
 }
 
+/** 账号设备报上来的目录（docs/design/46 §6）：只收 id 和显示名，路径留在设备上。 */
+function parseDirs(value: unknown): DeviceDir[] | undefined {
+  if (value === undefined) return undefined
+  if (!Array.isArray(value) || value.length > 16) throw new HttpError(400, 'dirs 必须是最多 16 项的数组')
+  const seen = new Set<string>()
+  return value.map((raw) => {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new HttpError(400, 'dirs 条目格式不合法')
+    const item = raw as Record<string, unknown>
+    if (typeof item.id !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(item.id) || seen.has(item.id)) throw new HttpError(400, 'dirs[].id 不合法')
+    if (typeof item.label !== 'string' || !item.label || item.label.length > 200 || /[\p{Cc}\u2028\u2029]/u.test(item.label)) throw new HttpError(400, 'dirs[].label 不合法')
+    if (item.git !== undefined && typeof item.git !== 'boolean') throw new HttpError(400, 'dirs[].git 必须是布尔值')
+    seen.add(item.id)
+    return { id: item.id, label: item.label, ...(item.git ? { git: true } : {}) }
+  })
+}
+
 function parsePollMetadata(input: Record<string, unknown>): PollMetadata | undefined {
   const agents = parseAgents(input.agents)
   const tags = validateDeviceTags(input.tags)
@@ -136,8 +153,9 @@ function parsePollMetadata(input: Record<string, unknown>): PollMetadata | undef
     : Array.isArray(input.quota) && input.quota.length <= 16
       ? (input.quota as AgentQuota[])
       : (() => { throw new HttpError(400, 'quota 格式不合法') })()
-  if (!agents && !tags && !platform && maxConcurrency === undefined && !workspaceModes && !linkVersion && canSelfUpdate === undefined && managedService === undefined && !quota) return undefined
-  return { agents, tags, platform, maxConcurrency, workspaceModes, linkVersion, canSelfUpdate, managedService, quota }
+  const dirs = parseDirs(input.dirs)
+  if (!agents && !tags && !platform && maxConcurrency === undefined && !workspaceModes && !linkVersion && canSelfUpdate === undefined && managedService === undefined && !quota && !dirs) return undefined
+  return { agents, tags, platform, maxConcurrency, workspaceModes, linkVersion, canSelfUpdate, managedService, quota, dirs }
 }
 
 function parseEvents(value: unknown): HarnessEvent[] {
@@ -191,9 +209,14 @@ function parseUsage(value: unknown): Usage | undefined {
   }
 }
 
+function checkPersonalMember(stores: TeamHubScope, id: string) {
+  if (!stores.config.members?.some(member => member.id === id && member.role !== 'viewer')) throw new HttpError(403, '设备所属账号已无项目执行权限')
+}
+
 export function teamWorkerApi(
   admissions: TeamAdmissions,
-  storesFor: (spaceId: string) => Promise<ProjectStores | undefined>,
+  /** 空间，或账号设备的作用域（u.<hash>，docs/design/46 §5）。 */
+  storesFor: (spaceId: string) => Promise<TeamHubScope | undefined>,
   linkBundle?: LinkBundleProvider,
 ) {
   return async (request: IncomingMessage, response: ServerResponse, url: URL): Promise<void> => {
@@ -208,8 +231,9 @@ export function teamWorkerApi(
     if (action === 'link') {
       if (!isLinkHarness(input.harness)) throw new HttpError(400, 'Team Link 不支持该 harness')
       if (typeof input.code !== 'string' || !WORKER_TOKEN.test(input.code)) throw new HttpError(401, 'Team Link 连接码无效或已失效')
-      if (!await storesFor(space)) throw new HttpError(404, '空间不存在')
-      json(response, await admissions.exchange(space, node, input.code, input.harness))
+      const stores = await storesFor(space)
+      if (!stores) throw new HttpError(404, '空间不存在')
+      json(response, await admissions.exchange(space, node, input.code, input.harness, id => checkPersonalMember(stores, id)))
       return
     }
     const token = /^Bearer ([A-Za-z0-9_-]{32,256})$/i.exec(request.headers.authorization ?? '')?.[1]
@@ -219,8 +243,14 @@ export function teamWorkerApi(
       const stores = await storesFor(space)
       if (!stores) throw new HttpError(404, '空间不存在')
       const generation = 'generation' in admission ? admission.generation : undefined
-      const worker = { id: node, harness: admission.harness, session: teamId(text(input.session, 'session')), generation }
+      const personal = 'personal' in admission ? admission.personal : undefined
+      const account = 'account' in admission ? admission.account : undefined
+      if (personal) checkPersonalMember(stores, personal.ownerId)
+      if (account) checkPersonalMember(stores, account.ownerId)
+      const owner = personal ?? account
+      const worker = { id: node, harness: admission.harness, session: teamId(text(input.session, 'session')), generation, ...(owner ? { ownerId: owner.ownerId } : {}), ...(account ? { account: true } : {}) }
       if (action === 'link-bundle') {
+        if (owner) throw new HttpError(403, '个人设备请在设备端手动升级 Link')
         const asset = await linkBundle?.()
         if (!asset) throw new HttpError(404, 'Hub 尚未生成可下发的 meshonal-link.mjs')
         response.writeHead(200, {
@@ -257,7 +287,10 @@ export function teamWorkerApi(
             ? input.authUrl
             : (() => { throw new HttpError(400, 'setup-report authUrl 必须是 https 链接') })()
         const reportedAgents = parseAgents(input.agents)
-        if (reportedAgents) await updateTeamNodeAgents(stores, worker, reportedAgents)
+        const filteredAgents = reportedAgents
+          ? (personal ? reportedAgents.filter(agent => personal.allowedAgents.includes(agent.harness)) : reportedAgents)
+          : undefined
+        if (filteredAgents) await updateTeamNodeAgents(stores, worker, filteredAgents)
         reportDeviceSetupProgress(stores, node, {
           id,
           status: input.status as DeviceSetupStatus,
@@ -275,8 +308,9 @@ export function teamWorkerApi(
       if (action === 'poll') {
         if (typeof input.poll !== 'number' || !Number.isSafeInteger(input.poll) || input.poll < 1) throw new HttpError(400, 'Worker 轮询序号不合法')
         const meta = parsePollMetadata(input)
-        const asset = await linkBundle?.()
-        json(response, await pollTeamJob(stores, worker, input.poll, meta, asset ? { buildId: asset.buildId, sha256: asset.sha256, bytes: asset.bytes } : undefined))
+        const inventory = personal ? { ...meta, agents: (meta?.agents ?? []).filter(agent => personal.allowedAgents.includes(agent.harness)), quota: [] } : meta
+        const asset = owner ? undefined : await linkBundle?.()
+        json(response, await pollTeamJob(stores, worker, input.poll, inventory, asset ? { buildId: asset.buildId, sha256: asset.sha256, bytes: asset.bytes } : undefined))
         return
       }
       const id = teamId(text(input.id, 'id'))

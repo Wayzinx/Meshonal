@@ -1,11 +1,23 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { setActingUser } from '../lib/acting-user.js'
+import { setActingUser, setPlatformIdentity } from '../lib/acting-user.js'
 import { createHttpSource } from './client.js'
 import { readOnlyDemo } from './demo.js'
 import type { DeviceLink, DeviceLinkRequest, SpaceDevices } from './devices.js'
 import { createMockSource } from './mock-source.js'
 
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => { setPlatformIdentity(undefined); vi.unstubAllGlobals() })
+
+it('网关模式的项目与个人管家请求不发送浏览器保存的旧身份', async () => {
+  vi.stubGlobal('location', { pathname: '/s/alpha/devices' })
+  setActingUser('old-local-actor')
+  setPlatformIdentity({ mode: 'gateway', id: 'account' })
+  const fetch = vi.fn(async () => Response.json({}))
+  vi.stubGlobal('fetch', fetch)
+  await createHttpSource().forSpace('alpha').requestPersonalDevice!({ displayName: 'Mac', platform: 'mac', agents: ['codex'] })
+  expect(fetch).toHaveBeenCalledWith('/api/s/alpha/space/devices/personal', expect.objectContaining({ headers: { 'content-type': 'application/json' } }))
+  await createHttpSource().forSpace('alpha').stewardThreads()
+  expect(fetch).toHaveBeenLastCalledWith('/api/s/alpha/space/steward/threads', expect.objectContaining({ headers: {} }))
+})
 
 describe('空间设备接口', () => {
   it('读取当前空间，并用绑定空间的身份生成配对码及撤销设备', async () => {

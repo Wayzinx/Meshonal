@@ -58,7 +58,7 @@ export function serverInfo(deps: ServerCommandDeps): ServerInfo {
     ...(!deps.spacesDir
       ? { multiSpaceHint: `meshonal serve --spaces '${parent.replaceAll("'", "'\\''")}'` }
       : {}),
-    steward: { configured: false, reason: '管家尚未接入' },
+    steward: { configured: false, reason: '总管尚未接入' },
     spaceTemplates: [
       { id: 'blank', title: '空白', description: '配置文件和目录骨架' },
       { id: 'standard', title: '标准交付流水线', description: '标准交付和快速修复' },

@@ -69,8 +69,13 @@ export async function body(request: IncomingMessage, allowEmpty = false, limit =
   return value as Record<string, unknown>
 }
 
-/** 远程部署由身份网关验证成员并设置 x-meshonal-user。 */
+/** 内置登录（docs/design/44）验证过的会话用户；有它时忽略浏览器送来的 x-meshonal-user。 */
+const sessionUsers = new WeakMap<IncomingMessage, string>()
+
+/** 远程部署由身份网关验证成员并设置 x-meshonal-user，或由内置登录的会话确定。 */
 export function requestUser(request: IncomingMessage): string | undefined {
+  const session = sessionUsers.get(request)
+  if (session) return session
   const value = request.headers['x-meshonal-user']
   return (Array.isArray(value) ? value[0] : value)?.trim() || undefined
 }
@@ -79,7 +84,7 @@ const firstOwner = (stores?: Pick<ProjectStores, 'config'>) => stores?.config.me
 
 const loopback = (host: string | undefined): boolean => host === '::1' || host === '127.0.0.1' || host === '::ffff:127.0.0.1'
 
-function localRequest(request: IncomingMessage): boolean {
+export function localRequest(request: IncomingMessage): boolean {
   return loopback(request.socket?.remoteAddress)
     && /^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/i.test(request.headers.host ?? '')
     && !Object.keys(request.headers).some(name => name === 'forwarded' || name === 'via' || name === 'x-real-ip' || name.startsWith('x-forwarded-'))
@@ -87,16 +92,27 @@ function localRequest(request: IncomingMessage): boolean {
 
 const gatewayRequests = new WeakSet<IncomingMessage>()
 
-export function assertApiIdentity(request: IncomingMessage, host: string, gatewayToken?: string): void {
-  if (!gatewayToken && (loopback(host) || host === 'localhost') && localRequest(request)) return
-  const supplied = request.headers['x-meshonal-gateway-token']
-  const user = requestUser(request)
-  if (gatewayToken && typeof supplied === 'string' && Buffer.byteLength(supplied) === Buffer.byteLength(gatewayToken)
-    && timingSafeEqual(Buffer.from(supplied), Buffer.from(gatewayToken)) && user && user !== 'web') {
+/**
+ * login 为 undefined 表示没启用内置登录；启用后回环访问也必须登录（隧道、反代常从本机转发，
+ * 不能凭"来自 127.0.0.1"就当作本机主人）。
+ */
+export function assertApiIdentity(request: IncomingMessage, host: string, gatewayToken?: string, login?: { user?: string }): void {
+  if (login?.user) {
+    sessionUsers.set(request, login.user)
     gatewayRequests.add(request)
     return
   }
-  throw new HttpError(401, '远程控制台需要受信任身份网关')
+  if (!gatewayToken && !login && (loopback(host) || host === 'localhost') && localRequest(request)) return
+  const supplied = request.headers['x-meshonal-gateway-token']
+  const user = requestUser(request)
+  if (gatewayToken && typeof supplied === 'string' && Buffer.byteLength(supplied) === Buffer.byteLength(gatewayToken)
+    && timingSafeEqual(Buffer.from(supplied), Buffer.from(gatewayToken)) && user && user !== 'web'
+    && /^[A-Za-z0-9][A-Za-z0-9._@:-]{0,159}$/.test(user)
+    && request.headersDistinct['x-meshonal-user']?.length === 1) {
+    gatewayRequests.add(request)
+    return
+  }
+  throw new HttpError(401, login ? '请先登录' : '远程控制台需要受信任身份网关')
 }
 
 export function requireExplicitMembership(request: IncomingMessage): boolean {

@@ -18,6 +18,8 @@ async function rootDir() {
 async function setupSpace(dir: string) {
   const stores = await initProject(dir)
   stores.config.workflows = []
+  // 经验提炼在运行结束后异步写盘，角色热更新测试的临时目录无需触发它。
+  stores.config.lessons = { enabled: false }
   await writeFile(join(dir, 'meshonal.config.json'), JSON.stringify(stores.config))
   await writeFile(join(dir, 'package.json'), '{"type":"module"}')
   await writeFile(join(stores.paths.agents, 'dev.md'), '---\nharness: mock\n---\n初始角色正文')

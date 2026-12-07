@@ -1,10 +1,10 @@
 import { spawn } from 'node:child_process'
-import { constants } from 'node:fs'
-import { access, realpath, stat } from 'node:fs/promises'
+import { realpath, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { delimiter, isAbsolute, join, relative, sep } from 'node:path'
+import { delimiter, isAbsolute, join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
-import { managedAgentsDir } from '@meshonal/core/agent-setup'
+export { inside } from './worker-path.js'
+import { resolveTrustedPathDirs, locateTrustedBinary, inside } from './worker-path.js'
 import { deviceAgentSecretEnv } from './worker-setup.js'
 
 const OUTPUT_BYTES = 16 * 1024
@@ -21,21 +21,10 @@ export interface WorkerOutcome { status: 'succeeded' | 'failed'; result: string 
 
 const failed = (result: string): WorkerOutcome => ({ status: 'failed', result })
 
-export function inside(root: string, path: string): boolean {
-  const rel = relative(root, path)
-  return rel === '' || (!isAbsolute(rel) && rel !== '..' && !rel.startsWith(`..${sep}`))
-}
-
 async function locate(cwd: string) {
-  const home = homedir()
-  const extra = [join(managedAgentsDir(), 'bin'), join(home, '.local', 'bin'), join(home, '.npm-global', 'bin'), join(home, '.bun', 'bin')]
-  const dirs = await Promise.all([...(process.env.PATH ?? '').split(delimiter).filter(isAbsolute), ...extra].map((path) => realpath(path).catch(() => undefined)))
-  const trusted = [...new Set(dirs.filter((path): path is string => path !== undefined && !inside(cwd, path)))]
-  for (const dir of trusted) {
-    const file = await realpath(join(dir, 'codex')).catch(() => undefined)
-    if (!file || inside(cwd, file) || !(await stat(file)).isFile()) continue
-    if (await access(file, constants.X_OK).then(() => true, () => false)) return { file, path: trusted.join(delimiter) }
-  }
+  const dirs = await resolveTrustedPathDirs(cwd, inside)
+  const file = await locateTrustedBinary(dirs, cwd, 'codex')
+  if (file) return { file, path: dirs.join(delimiter) }
   throw new Error('找不到可执行的 codex；请在工作目录之外的绝对 PATH 中安装 Codex')
 }
 
@@ -56,12 +45,17 @@ export async function workerDirectories(project: string) {
   return { cwd, home, codexHome, operatorConfig }
 }
 
+export function codexExecArgs(options: { readOnly?: boolean; model?: string }, operatorConfig: string | undefined) {
+  const args = ARGS.filter(arg => arg !== '--ignore-user-config' || !operatorConfig || options.readOnly).map(arg => options.readOnly && arg === 'workspace-write' ? 'read-only' : arg)
+  if (options.model) args.splice(args.length - 1, 0, '--model', options.model)
+  return args
+}
+
 export async function localCodex(project: string, options: { readOnly?: boolean; model?: string; timeoutMs?: number } = {}): Promise<(prompt: string, signal: AbortSignal) => Promise<WorkerOutcome>> {
   const { cwd, home, codexHome, operatorConfig } = await workerDirectories(project)
   const { file, path } = await locate(cwd)
   const env = { PATH: path, HOME: home, CODEX_HOME: codexHome, LANG: process.env.LANG, LC_ALL: process.env.LC_ALL, ...deviceAgentSecretEnv('codex') }
-  const args = ARGS.filter(arg => arg !== '--ignore-user-config' || !operatorConfig || options.readOnly).map(arg => options.readOnly && arg === 'workspace-write' ? 'read-only' : arg)
-  if (options.model) args.splice(args.length - 1, 0, '--model', options.model)
+  const args = codexExecArgs(options, operatorConfig)
   return (prompt, signal) => execute(file, args, cwd, env, prompt, signal, Math.min(options.timeoutMs ?? MAX_RUN_MS, MAX_RUN_MS))
 }
 

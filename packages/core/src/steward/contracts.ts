@@ -70,6 +70,17 @@ export interface StewardSpace {
   postToLead(requirementId: string, text: string): Promise<string>
   onChat(requirementId: string, listener: (message: RoomMessage) => void): () => void
 }
+/** 设备会话的一轮（docs/design/46 §6）：history 是这条提问之前的消息，Agent 续不上原会话时用它补前文。 */
+export interface StewardDirectTurn {
+  threadId: string
+  text: string
+  history: import('../api.js').StewardMessage[]
+  attachments?: Array<{ name: string; content: string }>
+  onEvent(event: HarnessEvent): void
+  /** 人点了停止：取消设备上的作业。 */
+  signal: AbortSignal
+}
+
 export interface StewardDeps {
   /** 当前共享会话的实际操作者，随这一轮异步调用传播。 */
   actingUser?(): string
@@ -82,6 +93,8 @@ export interface StewardDeps {
   resolveRuntime?: (prefs: StewardPrefs, runtime?: StewardRuntime) => Promise<{
     chat?: StewardDeps['chat']
     model?: string
+    /** 设备会话（runtime.device）：这一轮不经管家，原话交给设备上的 Agent；返回它的最终回复，footnote 附在回复后（例如改了哪些文件）。 */
+    direct?: (turn: StewardDirectTurn) => Promise<{ text: string; model?: string; footnote?: string }>
     run?: (turn: {
       threadId: string
       messages: ChatRequest['messages']
@@ -100,7 +113,14 @@ export interface StewardDeps {
   ) => { source: string; diagnostics?: Array<{ severity: string; message: string }> }
   systemPrompt?: string
   leadTimeoutMs?: number
+  /**
+   * 以谁的身份出现（docs/design/46 §2）：space 是空间成员共享的总管，personal 是个人的管家（缺省）。
+   * 只决定自称和文案；看得到哪些空间仍由 spaces() / open() 决定。
+   */
+  identity?: 'space' | 'personal'
 }
+/** 提示词和文案里的称呼（docs/design/46 §2）。 */
+export const stewardName = (deps: Pick<StewardDeps, 'identity'>): '总管' | '管家' => (deps.identity === 'space' ? '总管' : '管家')
 export class StewardError extends Error {
   constructor(
     readonly status: number,

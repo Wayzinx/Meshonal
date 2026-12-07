@@ -1,6 +1,7 @@
 import type { LeadPresence, RoomMessage, WorkflowConflict } from '@meshonal/core'
 import { currentSpaceId, personalSteward } from '../lib/space'
-import { actingUserHeader } from '../lib/acting-user'
+import { actingUserHeader, currentPlatformIdentity } from '../lib/acting-user'
+import { redirectToLogin } from './auth'
 import { whileVisible } from '../lib/visible'
 import { isNetworkError, reportConnection } from '../lib/connection'
 import { createM4Http } from './client-m4'
@@ -21,10 +22,12 @@ export { ApiRequestError } from './response'
 
 const enc = encodeURIComponent
 
-/** 全局接口：管家、空间列表与增删改、服务信息，不加 /s/:spaceId 前缀（docs/design/22）。 */
-const GLOBAL_PATH = /^\/(steward|spaces|server)(\/|\?|$)/
+/** 全局接口：管家、我的设备、空间列表与增删改、服务信息，不加 /s/:spaceId 前缀（docs/design/22、46）。 */
+const GLOBAL_PATH = /^\/(steward|spaces|server|me\/devices)(\/|\?|$)/
 /** 管家接口：按人存，用全局身份（lib/acting-user 的 stewardUser），不按空间取。 */
 const STEWARD_PATH = /^\/steward(\/|\?|$)/
+/** 我的设备（docs/design/46 §5）：和个人管家同一个身份，设备会话才对得上。 */
+const ACCOUNT_DEVICES_PATH = /^\/me\/devices(\/|\?|$)/
 const FEISHU_BINDING_PATH = '/space/feishu'
 const DEVICE_LINK_PATH = '/space/devices/link'
 
@@ -40,6 +43,8 @@ function trackedFetch(input: string, init: RequestInit): Promise<Response> {
   return fetch(input, init).then(
     (res) => {
       reportConnection(true)
+      // 登录会话过期或被吊销（docs/design/44）：回登录页，登录后回到这里
+      if (res.status === 401 && currentPlatformIdentity()?.account) redirectToLogin('expired')
       return res
     },
     (e: unknown) => {
@@ -58,7 +63,7 @@ export function createHttpSource(base = '/api', space?: string): DataSource {
     return sid && !GLOBAL_PATH.test(path) ? `${base}/s/${enc(sid)}${path}` : base + path
   }
   const sharedSteward = (path: string) => STEWARD_PATH.test(path) && (space !== undefined || !personalSteward(location.pathname))
-  const identity = (path: string) => actingUserHeader(STEWARD_PATH.test(path) && !sharedSteward(path), space)
+  const identity = (path: string) => actingUserHeader((STEWARD_PATH.test(path) && !sharedSteward(path)) || ACCOUNT_DEVICES_PATH.test(path), space)
   async function req<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
     // 服务端 validateWriteRequest 要求所有写请求都是 application/json（无 body 的 POST 会 415）：写方法没给 body 时发 {}
     const write = method !== 'GET' && method !== 'HEAD'
@@ -68,7 +73,7 @@ export function createHttpSource(base = '/api', space?: string): DataSource {
       headers: { ...identity(path), ...(payload === undefined ? {} : { 'content-type': 'application/json' }) },
       body: payload === undefined ? undefined : JSON.stringify(payload),
       signal,
-      ...(path === DEVICE_LINK_PATH ? { cache: 'no-store' } as const : {}),
+      ...(path === DEVICE_LINK_PATH || /^\/space\/devices\/personal\/[^/]+\/code$/.test(path) || (method === 'POST' && ACCOUNT_DEVICES_PATH.test(path)) ? { cache: 'no-store' } as const : {}),
     })
     let data: unknown
     try {
@@ -127,6 +132,17 @@ export function createHttpSource(base = '/api', space?: string): DataSource {
     team: (signal) => req('GET', '/space/team', undefined, signal),
     postTeamMessage: (body, signal) => req('POST', '/space/team/messages', body, signal),
     devices: (signal) => req('GET', '/space/devices', undefined, signal),
+    requestPersonalDevice: body => req('POST', '/space/devices/personal', body),
+    approvePersonalDevice: nodeId => req('POST', `/space/devices/personal/${enc(nodeId)}/approve`),
+    personalDeviceCode: nodeId => req('POST', `/space/devices/personal/${enc(nodeId)}/code`),
+    startPersonalDeviceJob: (nodeId, body) => req('POST', `/space/devices/personal/${enc(nodeId)}/jobs`, body),
+    personalDeviceJobs: () => get('/space/devices/personal/jobs'),
+    revokePersonalDevice: nodeId => req('DELETE', `/space/devices/personal/${enc(nodeId)}`),
+    myDevices: () => get('/me/devices'),
+    createMyDevice: body => req('POST', '/me/devices', body),
+    pairMyDevice: id => req('POST', `/me/devices/${enc(id)}/pair`),
+    renameMyDevice: (id, body) => req('PATCH', `/me/devices/${enc(id)}`, body),
+    removeMyDevice: id => req<void>('DELETE', `/me/devices/${enc(id)}`),
     createDeviceLink: (body, signal) => req('POST', DEVICE_LINK_PATH, body, signal),
     createSshDevice: (body, signal) => req('POST', '/space/devices/ssh', body, signal),
     reconnectDevice: (nodeId, signal) => req('POST', `/space/devices/${enc(nodeId)}/reconnect`, {}, signal),

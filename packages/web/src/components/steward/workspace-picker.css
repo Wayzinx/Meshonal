@@ -1,0 +1,50 @@
+.talk-dir > svg { flex: none; width: 14px; height: 14px; }
+.workspace-pop {
+  width: min(380px, calc(100vw - 16px));
+  max-height: calc(100dvh - 16px);
+  overflow: auto;
+}
+.workspace-pop-body { display: grid; gap: var(--sp-2); padding: var(--sp-3); }
+.workspace-pop-head,
+.workspace-pop-footer { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
+.workspace-pop-head > div { display: flex; align-items: baseline; gap: var(--sp-2); min-width: 0; }
+.workspace-pop-head strong { flex: none; }
+.workspace-pop-head .faint,
+.workspace-pop-footer .faint,
+.workspace-pop-note { color: var(--text-2); font-size: var(--text-meta); }
+.workspace-search { position: relative; display: block; }
+.workspace-search > svg {
+  position: absolute;
+  inset-inline-start: var(--sp-2);
+  inset-block-start: 50%;
+  width: 14px;
+  height: 14px;
+  transform: translateY(-50%);
+  color: var(--text-3);
+  pointer-events: none;
+}
+.workspace-search > .input { width: 100%; padding-inline-start: 30px; }
+.workspace-dirs { display: flex; flex-direction: column; max-height: min(216px, 34dvh); overflow: auto; }
+.workspace-option.btn {
+  flex: none;
+  width: 100%;
+  min-width: 0;
+  height: auto;
+  min-height: 42px;
+  padding: var(--sp-1) var(--sp-2);
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1fr) 14px;
+  gap: var(--sp-2);
+  text-align: start;
+}
+.workspace-option[aria-pressed='true'] { background: var(--surface-hover); }
+.workspace-option > svg { width: 14px; height: 14px; }
+.workspace-option-text { display: grid; gap: 2px; min-width: 0; }
+.workspace-option-name { overflow: hidden; text-overflow: ellipsis; }
+.workspace-option-path { overflow-wrap: anywhere; white-space: normal; }
+.workspace-option-name small { margin-inline-start: var(--sp-2); color: var(--text-2); font-size: var(--text-meta); }
+.workspace-option-path { font-size: var(--text-meta); }
+.workspace-option-check { color: var(--accent); }
+.workspace-modes { display: grid; justify-items: start; gap: var(--sp-1); padding-block: var(--sp-2); border-top: 1px solid var(--border); }
+.workspace-pop-note { margin: 0; }
+.workspace-pop-footer > .btn { flex: none; }

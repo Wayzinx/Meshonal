@@ -1,0 +1,94 @@
+.login-page {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: var(--sp-6);
+  background: var(--bg);
+}
+.login-card {
+  width: min(400px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+  padding: var(--sp-8) var(--sp-8) var(--sp-6);
+  background: var(--surface);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--elev-2);
+}
+.login-brand {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  font-weight: 600;
+  color: var(--text-2);
+}
+.login-card h1 {
+  margin: 0;
+  font-size: var(--text-headline);
+  letter-spacing: -0.01em;
+}
+.login-note {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--text-ui);
+  line-height: 1.6;
+}
+.login-providers,
+.login-signed {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+.login-provider,
+.login-wide {
+  height: 40px;
+  width: 100%;
+  font-size: var(--text-body);
+  text-decoration: none;
+}
+.login-provider {
+  justify-content: flex-start;
+  gap: 10px;
+  padding: 0 14px;
+}
+.login-provider svg {
+  width: 18px;
+  height: 18px;
+}
+.login-alert {
+  display: flex;
+  gap: var(--sp-2);
+  padding: var(--sp-3);
+  border-radius: var(--radius-sm);
+  background: var(--st-failed-soft);
+  color: var(--text);
+  font-size: var(--text-ui);
+}
+.login-alert svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+  color: var(--st-failed);
+}
+.login-alert p {
+  margin: 4px 0 0;
+  color: var(--text-2);
+  line-height: 1.5;
+}
+.login-foot {
+  margin: var(--sp-2) 0 0;
+  padding-top: var(--sp-4);
+  border-top: 1px solid var(--divider);
+  color: var(--text-3);
+  font-size: var(--text-meta);
+  line-height: 1.6;
+}
+
+.login-setup { width: min(520px, 100%); }
+.login-setup-form, .login-setup-fields { display: grid; gap: var(--sp-4); min-width: 0; }
+.login-setup-fields { grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr)); }
+.login-setup-field { display: grid; justify-items: start; gap: var(--sp-1); min-width: 0; font-size: var(--text-ui); }
+.login-setup-field .input { width: 100%; min-width: 0; }
+.login-setup-check { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--text-ui); }
+.login-setup-form .login-alert { margin: 0; }

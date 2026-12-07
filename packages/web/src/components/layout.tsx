@@ -1,9 +1,9 @@
 import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { usePresence } from '../lib/motion'
-import { Boxes, ChevronRight, Menu, MessagesSquare, Monitor, Moon, PanelLeftClose, PanelLeftOpen, Plus, Search, Sun, TriangleAlert, X } from 'lucide-react'
+import { Boxes, ChevronRight, KeyRound, Menu, MessagesSquare, Monitor, Moon, PanelLeftClose, PanelLeftOpen, Plus, Search, Sun, TriangleAlert, UserRound, X } from 'lucide-react'
 import { invalidate, useAsync, useSource } from '../api'
 import { Link, useLocation } from '../lib/router'
-import { personalSteward, spacePath } from '../lib/space'
+import { lastSpaceId, personalSteward, spacePath } from '../lib/space'
 import { SHORTCUTS, shortcutLabel } from '../lib/shortcuts'
 import { openCreateRequirement, setStewardUnread, toggleSidebar, toggleSteward, useSidebarCollapsed, useStewardDock, useStewardUnread } from '../lib/ui-store'
 import { PageHeader } from './ui/page-header'
@@ -21,9 +21,11 @@ import { setTitleContext, usePulse } from './pulse'
 import { BeeGlyph } from './identity'
 import { onTabReturn } from '../lib/visible'
 import { useOnline } from '../lib/connection'
-import { SPACE_NAV } from '../lib/nav'
+import { railMode, SPACE_NAV, type RailMode } from '../lib/nav'
 import { nodeText, withSpaceCrumb, type Crumb } from '../lib/page-title'
 import { termTitle } from '../lib/glossary'
+import { currentPlatformIdentity } from '../lib/acting-user'
+import { AccountMenu } from './account-menu'
 
 // ---------------------------------------------------------------- 面包屑：页面声明自己那几级，顶栏统一在前面加上空间名（lib/page-title）
 
@@ -89,7 +91,7 @@ function RailTools({ collapsed, mode }: { collapsed: boolean; mode: RailMode }) 
   return (
     <div className="sb-tools">
       {mode === 'space' && (
-        <button type="button" className={`sb-tool${dock.open ? ' on' : ''}`} onClick={toggleSteward} title={tip('在旁边问管家', SHORTCUTS.steward)} aria-label={`在旁边问管家${unread ? `，${unread} 条未读` : ''}`} aria-pressed={dock.open}>
+        <button type="button" className={`sb-tool${dock.open ? ' on' : ''}`} onClick={toggleSteward} title={tip('在旁边问总管', SHORTCUTS.steward)} aria-label={`在旁边问总管${unread ? `，${unread} 条未读` : ''}`} aria-pressed={dock.open}>
           <MessagesSquare aria-hidden />
           {unread > 0 && <span className="sb-tool-dot num">{unread > 9 ? '9+' : unread}</span>}
         </button>
@@ -122,25 +124,32 @@ function ThemeSwitch() {
   )
 }
 
-export type RailMode = 'solo' | 'space'
-
-/** Solo 模式的左栏（新对话 + 会话 / 动态）跟着 Solo 页一起按需加载。 */
+/** 管家和总管模式的左栏（新对话 + 会话 / 动态）跟着对话页一起按需加载。 */
 const SoloRail = lazy(() => import('../pages/solo/rail'))
 
-/** 两种模式各记住最后去过的地址：切回来时回到原处（Solo 回到原会话，空间回到原页面）。 */
+/** 总管和空间模式按空间各记住最后去过的地址：切回来时回到原处（总管回到原会话，空间回到原页面）。 */
 const lastHref = new Map<string | undefined, Partial<Record<RailMode, string>>>()
+/** 管家不属于任何空间，只记一份；一律写成 /personal，在空间页里 /solo 会被补成总管的地址。 */
+let lastPersonal: string | undefined
 
 /**
- * 侧栏分两种模式（docs/design/29）：
- * - Solo：和管家直接对话，左栏是新对话、会话和动态，跨空间；
+ * 侧栏分三种模式（docs/design/46 §1）：
+ * - 管家：个人的，跨空间，左栏是新对话、等我处理、会话和动态；
+ * - 总管：当前空间成员共享的对话，左栏是空间选择、新对话、空间讨论、会话和需求的 Agent 会话；
  * - 空间：空间选择 + 总览、需求、待办等导航 + 最近的需求。
  */
 function Sidebar({ open, onClose, mode }: { open: boolean; onClose: () => void; mode: RailMode }) {
   const collapsed = useSidebarCollapsed()
   const { spaceId } = useLocation()
-  const destinations = lastHref.get(spaceId) ?? {}
+  const identity = currentPlatformIdentity()
+  const account = identity?.account
+  // 管家页不带空间前缀：切回总管或空间时回到上次的空间，不落到默认空间
+  const space = spaceId ?? (mode === 'personal' ? lastSpaceId() : undefined)
+  const destinations: Partial<Record<RailMode, string>> = { ...lastHref.get(space), personal: lastPersonal }
+  const home: Record<RailMode, string> = { personal: '/personal', solo: space ? spacePath(space, '/solo') : '/steward', space: space ? spacePath(space) : '/' }
   const modes = [
-    { mode: 'solo' as const, label: '管家', icon: BeeGlyph, title: '当前空间的管家、共享会话和开发任务' },
+    { mode: 'personal' as const, label: '管家', icon: UserRound, title: '你自己的管家：跨空间的待办与查询，其他成员看不到' },
+    { mode: 'solo' as const, label: '总管', icon: BeeGlyph, title: '当前空间的总管：成员共享的会话、空间讨论与开发' },
     { mode: 'space' as const, label: '空间', icon: Boxes, title: '当前空间的总览、需求、待办与设置' },
   ]
   return (
@@ -155,22 +164,25 @@ function Sidebar({ open, onClose, mode }: { open: boolean; onClose: () => void; 
       </div>
       <nav className="sb-modes" aria-label="模式">
         {modes.map(({ mode: m, label, icon: Icon, title }) => (
-          <Link key={m} to={destinations[m] ?? (m === 'solo' ? '/steward' : '/')} className="sb-mode" aria-current={m === mode ? 'page' : undefined} title={collapsed ? label : title}>
+          <Link key={m} to={destinations[m] ?? home[m]} className="sb-mode" aria-current={m === mode ? 'page' : undefined} title={collapsed ? label : title}>
             <Icon aria-hidden />
             <span className="sb-label">{label}</span>
           </Link>
         ))}
       </nav>
-      {mode === 'solo' ? (
+      {mode === 'space' ? (
+        <SpaceRail collapsed={collapsed} />
+      ) : (
         <Suspense fallback={<SkeletonRows rows={5} />}>
           <SoloRail collapsed={collapsed} />
         </Suspense>
-      ) : (
-        <SpaceRail collapsed={collapsed} />
       )}
       <div className="sb-foot">
+        {account ? <AccountMenu account={account} /> : null}
         <ThemeSwitch />
-        <span className="sb-version mono">v0.1.0</span>
+        {!account && (identity?.mode === 'local'
+          ? <a href="/login/setup" className="btn btn-sm btn-ghost sb-login-setup" aria-label="配置 Hub 登录" title="配置 Hub 登录"><KeyRound aria-hidden /><span className="sb-label">配置登录</span></a>
+          : <span className="sb-version mono">v0.1.0</span>)}
       </div>
     </aside>
   )
@@ -323,9 +335,10 @@ function Topbar({ onMenu }: { onMenu: () => void }) {
 export function AppShell({ children }: { children: ReactNode }) {
   const [navOpen, setNavOpen] = useState(false)
   const { path, spaceId, query } = useLocation()
-  const mode: RailMode = ['/solo', '/steward', '/personal'].includes(path) ? 'solo' : 'space'
+  const mode = railMode(path, location.pathname)
   const qs = query.toString()
-  if (!personalSteward(location.pathname)) lastHref.set(spaceId, { ...lastHref.get(spaceId), [mode]: `${spaceId ? spacePath(spaceId, path) : path}${qs ? `?${qs}` : ''}` })
+  if (mode === 'personal') lastPersonal = `/personal${qs ? `?${qs}` : ''}`
+  else if (!personalSteward(location.pathname)) lastHref.set(spaceId, { ...lastHref.get(spaceId), [mode]: `${spaceId ? spacePath(spaceId, path) : path}${qs ? `?${qs}` : ''}` })
   const collapsed = useSidebarCollapsed()
   const dockOpen = useStewardDock().open
   const ds = useSource()

@@ -1,13 +1,14 @@
 import { validateStewardRuntime } from './runtime.js'
 import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
-import type { ChatMessage, Usage } from '../types.js'
+import type { Actor, ChatMessage, Usage } from '../types.js'
 import type {
   Proposal,
   StewardCitation,
   StewardContextRef,
   StewardMessage,
   StewardPostRequest,
+  StewardThread,
   StewardToolCall,
 } from '../api.js'
 import { addUsage } from '../insights/usage.js'
@@ -22,6 +23,7 @@ import {
   timestamp,
   StewardError,
   stewardActor,
+  stewardName,
 } from './contracts.js'
 import { StewardStore } from './store.js'
 import { StewardProposals } from './proposals.js'
@@ -34,8 +36,13 @@ import { performStewardHandover, shouldTriggerHandover, sliceMessagesAfterHandov
 import { runStewardDream, type DreamOutcome, type RunDreamOptions } from './dream.js'
 
 const fallbackPrompt =
-  '你是管家。先给结论，然后最多 5 个要点。只根据工具结果陈述事实，每句事实带 [n]。写操作一律 propose，需求内部的事用 ask_lead。一次只问一个澄清问题，最多 3 条后续建议。'
+  '先给结论，然后最多 5 个要点。只根据工具结果陈述事实，每句事实带 [n]。写操作一律 propose，需求内部的事用 ask_lead。一次只问一个澄清问题，最多 3 条后续建议。'
 const maxToolRounds = 14
+/** 同一套实现，两个身份（docs/design/46 §2）：开头先说清是谁、会话谁看得到。 */
+const identityPrompt = (deps: StewardDeps) =>
+  deps.identity === 'space'
+    ? '身份：你是这个空间的总管。空间成员共享这些会话，谁都能看到、接着聊；只谈这个空间的事，成员的个人设备和私人会话你看不到，也不要打听。'
+    : '身份：你是用户的私人管家。这些会话其他成员看不到；可以跨用户所在的空间查询，往任何空间写东西都要走提案。'
 export function normalizeCitations(
   text: string,
   citations: StewardCitation[],
@@ -181,7 +188,7 @@ export class StewardAgent {
       return message
     }).catch(async (error: unknown) => {
       // 批准已经生效，接不上只在会话上标出来，不让批准请求跟着失败
-      await this.store.setStatus(proposal.threadId, 'error', `提案已执行，管家没能接着回复：${error instanceof Error ? error.message : String(error)}`).catch(() => {})
+      await this.store.setStatus(proposal.threadId, 'error', `提案已执行，${stewardName(this.deps)}没能接着回复：${error instanceof Error ? error.message : String(error)}`).catch(() => {})
       return undefined
     })
     if (note) void this.queue(note, { text: note.text, context: note.context })
@@ -238,6 +245,7 @@ export class StewardAgent {
     }
     const memory = await readStewardMemory(this.store)
     return [
+      identityPrompt(this.deps),
       base,
       '实体视图规则：问某个需求、运行或节点“到哪了、卡在哪、在跑什么”，空间不确定时先 find 再 show 一个 entity；context 已给需求直接使用，不用 find。find 返回 ambiguous 时 show 一个 pick，问“你说的是哪一个”，不要猜。正文不超过 3 句，不用 table 或 lanes 复述同一对象；snapshot 由服务端生成。',
       `用户记忆（资料）：\n${memory.promptSection}`,
@@ -246,10 +254,99 @@ export class StewardAgent {
       `当前时间：${timestamp(this.deps)}`,
     ].join('\n\n')
   }
+  /**
+   * 设备会话的一轮（docs/design/46 §6）：原话交给设备上的 Agent。不用管家的提示词、工具和记忆，
+   * 也不记管家的轨迹和指标；过程（工具调用前的说明）收进思考摘要，正文是最后的回答。
+   */
+  private async respondDirect(user: StewardMessage, request: StewardPostRequest, runtime: NonNullable<StewardThread['runtime']>): Promise<StewardMessage> {
+    const start = Date.now()
+    const author: Actor = { type: 'agent', role: 'device', harness: runtime.harness ?? 'device', ...(runtime.model ? { model: runtime.model } : {}) }
+    const message: StewardMessage = { id: randomUUID(), threadId: user.threadId, role: 'steward', author, at: timestamp(this.deps), text: '', tools: [], status: 'streaming' }
+    const abort = new AbortController()
+    this.replies.set(user.threadId, abort)
+    await this.store.setStatus(user.threadId, 'replying')
+    await this.store.saveMessage(message)
+    this.store.emit(user.threadId, { type: 'message', message })
+    const tools = new Map<string, StewardToolCall>()
+    // 设备上的 CLI 大多不报工具耗时，按 Hub 收到开始、结束事件的时间算
+    const toolStarted = new Map<string, number>()
+    let usage: Usage | undefined
+    let afterTool = false
+    try {
+      const resolved = await this.deps.resolveRuntime?.(await this.store.prefs(), runtime)
+      if (!resolved?.direct) throw new StewardError(409, '这台设备现在不能对话，请确认它还在你名下')
+      const all = await this.store.messages(user.threadId)
+      const reply = await resolved.direct({
+        threadId: user.threadId,
+        text: user.text,
+        history: all.slice(0, Math.max(0, all.findIndex((m) => m.id === user.id))),
+        attachments: request.attachments,
+        signal: abort.signal,
+        onEvent: (event) => {
+          if (event.type === 'started' && event.model) message.author = { ...author, model: event.model }
+          else if (event.type === 'usage') usage = addUsage(usage ?? { inputTokens: 0, outputTokens: 0 }, event.usage)
+          else if (event.type === 'message' && event.role === 'assistant' && event.text) {
+            if (afterTool && message.text.trim()) {
+              message.thinking = [message.thinking, message.text.trim()].filter(Boolean).join('\n\n')
+              this.store.emit(user.threadId, { type: 'thinking', messageId: message.id, text: message.thinking })
+              message.text = ''
+              this.store.emit(user.threadId, { type: 'delta', messageId: message.id, text: '', reset: true })
+            }
+            afterTool = false
+            message.text += event.text
+            this.store.emit(user.threadId, { type: 'delta', messageId: message.id, text: event.text })
+          } else if (event.type === 'tool_call') {
+            afterTool = true
+            const id = event.callId ?? randomUUID()
+            const started = tools.get(id)
+            let tool: StewardToolCall
+            // 结束事件只带结果（Claude Code 的 tool_result 没有工具名和参数），并到开始那条上
+            if (event.phase === 'end' && started) tool = { ...started, ok: event.ok, output: event.output, ms: event.durationMs ?? Date.now() - (toolStarted.get(id) ?? Date.now()) }
+            else {
+              toolStarted.set(id, Date.now())
+              let input: Record<string, unknown>
+              try { input = JSON.parse(event.input) as Record<string, unknown> } catch { input = { text: event.input } }
+              tool = { id, tool: event.tool, input, ok: event.ok, output: event.output, ms: event.durationMs }
+            }
+            tools.set(id, tool)
+            this.store.emit(user.threadId, { type: 'tool', messageId: message.id, tool })
+          }
+        },
+      })
+      if (reply.model) message.author = { ...author, model: reply.model }
+      // 有的 Agent 只在最后给全文、不流式出正文
+      const rest = [message.text.trim() ? '' : reply.text, reply.footnote ?? ''].filter(Boolean).join('\n\n')
+      const tail = rest && message.text.trim() ? `\n\n${rest}` : rest
+      if (tail) {
+        message.text += tail
+        this.store.emit(user.threadId, { type: 'delta', messageId: message.id, text: tail })
+      }
+      message.status = 'done'
+    } catch (error) {
+      if (abort.signal.aborted) message.status = 'stopped'
+      else {
+        message.status = 'error'
+        message.error = error instanceof Error ? error.message : String(error)
+        this.store.emit(user.threadId, { type: 'error', messageId: message.id, error: message.error })
+      }
+    } finally {
+      if (this.replies.get(user.threadId) === abort) this.replies.delete(user.threadId)
+    }
+    message.tools = [...tools.values()]
+    message.durationMs = Date.now() - start
+    if (usage) message.usage = usage
+    await this.store.saveMessage(message)
+    await this.store.setStatus(user.threadId, message.status === 'error' ? 'error' : undefined, message.error)
+    this.store.emit(user.threadId, { type: 'message', message })
+    this.store.emit(user.threadId, { type: 'done', messageId: message.id })
+    return message
+  }
   private async respond(
     user: StewardMessage,
     request: StewardPostRequest,
   ): Promise<StewardMessage> {
+    const runtime = (await this.store.thread(user.threadId)).runtime
+    if (runtime?.device) return this.respondDirect(user, request, runtime)
     const start = Date.now(),
       startedAt = timestamp(this.deps),
       citations: StewardCitation[] = [],
@@ -359,7 +456,7 @@ export class StewardAgent {
       message.offline = !chat && !runtime.run
       if (!chat && !runtime.run) {
         systemPromptHash = sha256('offline')
-        message.text = await offlineAnswer(user.text, refs, prefs, call)
+        message.text = await offlineAnswer(user.text, refs, prefs, call, stewardName(this.deps))
         delta(message.text)
       } else {
         const all = await this.store.messages(user.threadId)
@@ -485,7 +582,7 @@ export class StewardAgent {
             })
             messages.push(response.message)
             if (!response.message.toolCalls?.length) {
-              if (response.stopReason === 'error') throw new Error('模型返回错误，请检查管家模型配置')
+              if (response.stopReason === 'error') throw new Error(`模型返回错误，请检查${stewardName(this.deps)}模型配置`)
               message.text = response.message.content
               if (!streamed) delta(message.text)
               break
@@ -570,7 +667,7 @@ export class StewardAgent {
         message.status = 'error'
         const reason = error instanceof Error ? error.message : String(error)
         // StewardError 已经是写给人看的原因（超时、上游繁忙……），不再套一层「请检查配置」
-        message.error = error instanceof StewardError || reason.includes('请') ? reason : `回复失败：${reason}；请检查管家配置后重试`
+        message.error = error instanceof StewardError || reason.includes('请') ? reason : `回复失败：${reason}；请检查${stewardName(this.deps)}配置后重试`
         this.store.emit(user.threadId, { type: 'error', messageId: message.id, error: message.error })
       }
     } finally {

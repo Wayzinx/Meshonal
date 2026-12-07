@@ -2,7 +2,12 @@ import type { AgentQuota, DeviceAgentCapability, DeviceSetupTaskView } from '@me
 
 export type { DeviceSetupTaskView }
 
-export type LinkHarnessId = 'auto' | 'codex' | 'claude-code' | 'pi' | 'opencode' | 'gemini-cli' | 'antigravity'
+export const deviceAgentNames = {
+  'claude-code': 'Claude Code', codex: 'Codex', trae: 'TRAE CLI', dsh: 'DeepSeek Harness', pi: 'Pi',
+  antigravity: 'Antigravity', opencode: 'OpenCode', 'gemini-cli': 'Gemini CLI', 'cursor-agent': 'Cursor Agent',
+  'qwen-code': 'Qwen Code', 'kimi-cli': 'Kimi CLI', hermes: 'Hermes Agent', openclaw: 'OpenClaw', goose: 'Goose', copilot: 'GitHub Copilot',
+} as const
+export type LinkHarnessId = 'auto' | keyof typeof deviceAgentNames
 
 export interface SshDeviceConfig {
   target: string
@@ -49,7 +54,10 @@ export interface SpaceDevice extends Partial<Pick<ComputerDetails, 'displayName'
   updateError?: string
   quota?: AgentQuota[]
   setupTasks?: DeviceSetupTaskView[]
+  personal?: { mine: boolean; approved: boolean; allowedAgents: string[] }
 }
+
+export interface PersonalDeviceJob { id: string; nodeId: string; harness: string; status: 'queued' | 'running' | 'succeeded' | 'failed'; result?: string }
 
 export interface SpaceDevices {
   spaceId: string

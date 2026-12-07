@@ -3,13 +3,14 @@ import { constants } from 'node:fs'
 import { lstat, mkdir, open } from 'node:fs/promises'
 import { join } from 'node:path'
 import { sha256 } from '@meshonal/core'
+import { deviceLinkHarnesses } from '@meshonal/harness'
 import { HttpError, text } from './http.js'
 import { teamId } from './team-hub.js'
 import { checkTeamPath, missingFile, storagePath, teamFileLock, writeTeamJson } from './team-storage.js'
 
 export const LINK_TTL_MS = 10 * 60_000
 export const WORKER_TOKEN = /^[A-Za-z0-9_-]{32,256}$/
-export const LINK_HARNESSES = ['auto', 'codex', 'claude-code', 'pi', 'opencode', 'gemini-cli', 'antigravity'] as const
+export const LINK_HARNESSES = deviceLinkHarnesses
 export type LinkHarness = (typeof LINK_HARNESSES)[number]
 const LINK_HARNESS_SET = new Set<string>(LINK_HARNESSES)
 const TAG_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$/
@@ -95,7 +96,10 @@ export interface StaticAdmission {
   tags?: string[]
 }
 interface Computer { displayName: string; platform: 'mac' | 'linux' }
-interface Pending extends Partial<Computer> { nodeId: string; harness: LinkHarness; tags?: string[]; codeHash: string; expiresAt: number }
+interface PersonalLink { ownerId: string; allowedAgents: string[]; approved: boolean }
+/** 账号级设备（docs/design/46 §5）：登记在机主自己的作用域里，不需要空间批准。 */
+interface AccountLink { ownerId: string }
+interface Pending extends Partial<Computer> { nodeId: string; harness: LinkHarness; tags?: string[]; codeHash: string; expiresAt: number; codeExpiresAt?: number; personal?: PersonalLink; account?: AccountLink }
 export interface Enrolled extends Partial<Computer> {
   nodeId: string
   harness: LinkHarness
@@ -104,6 +108,8 @@ export interface Enrolled extends Partial<Computer> {
   ssh?: SshDeviceConfig
   tokenHash: string
   generation: string
+  personal?: PersonalLink
+  account?: AccountLink
 }
 type Link = Pending | Enrolled
 type Registry = Map<string, Link>
@@ -176,6 +182,8 @@ function decodeRegistry(value: { version: number; links: Link[] }): Registry {
     }
     if (record.displayName !== undefined || record.platform !== undefined) computerDetails(record.displayName, record.platform)
     if (record.tags !== undefined) validateDeviceTags(record.tags)
+    if (record.personal && (typeof record.personal.ownerId !== 'string' || !record.personal.ownerId || typeof record.personal.approved !== 'boolean' || !Array.isArray(record.personal.allowedAgents) || !record.personal.allowedAgents.length || record.personal.allowedAgents.some(id => typeof id !== 'string' || id === 'auto' || teamId(id) !== id))) throw new Error('个人设备授权格式不合法')
+    if (record.account && (typeof record.account.ownerId !== 'string' || !record.account.ownerId || record.personal)) throw new Error('账号设备格式不合法')
     if ('ssh' in record && record.ssh !== undefined) validateSshConfig(record.ssh)
     const valid = 'codeHash' in record
       ? typeof record.codeHash === 'string' && DIGEST.test(record.codeHash) && Number.isSafeInteger(record.expiresAt) && !('tokenHash' in record) && !('generation' in record)
@@ -240,7 +248,7 @@ export class TeamAdmissions {
     const harness: LinkHarness = options?.harness ?? 'codex'
     return this.locked(space, true, async records => {
       const current = records.get(nodeId)
-      if (this.env.get(space)?.has(nodeId) || (current && 'tokenHash' in current)) {
+      if (this.env.get(space)?.has(nodeId) || current?.personal || (current && 'tokenHash' in current)) {
         throw new HttpError(409, '此节点 ID 已登记')
       }
       await reset()
@@ -257,11 +265,105 @@ export class TeamAdmissions {
     })
   }
 
-  exchange(space: string, nodeId: string, code: string, harness?: LinkHarness) {
+  requestPersonal(space: string, nodeId: string, computer: Computer, ownerId: string, allowedAgents: string[]) {
+    return this.locked(space, true, async records => {
+      for (const [id, record] of records) if ('expiresAt' in record && record.expiresAt <= Date.now()) records.delete(id)
+      if (this.env.get(space)?.has(nodeId) || records.has(nodeId)) throw new HttpError(409, '设备已登记')
+      if ([...records.values()].filter(record => record.personal?.ownerId === ownerId).length >= 16) throw new HttpError(409, '个人设备已达到空间上限')
+      const record: Pending = { ...computer, nodeId, harness: 'auto', personal: { ownerId, allowedAgents, approved: false }, codeHash: sha256(newSecret()), expiresAt: Date.now() + 7 * 86400_000 }
+      records.set(nodeId, record)
+      await this.write(space, records)
+      return { nodeId, status: 'awaiting_approval' as const }
+    })
+  }
+
+  approvePersonal(space: string, nodeId: string, check: (ownerId: string) => void) {
+    return this.locked(space, false, async records => {
+      const record = records.get(nodeId)
+      if (!record?.personal || !('codeHash' in record) || record.expiresAt <= Date.now()) throw new HttpError(404, '设备申请不存在或已过期')
+      check(record.personal.ownerId)
+      record.personal.approved = true
+      await this.write(space, records)
+      return { ok: true }
+    })
+  }
+
+  personalCode(space: string, nodeId: string, ownerId: string) {
+    return this.locked(space, false, async records => {
+      const record = records.get(nodeId)
+      if (!record?.personal || !('codeHash' in record) || record.personal.ownerId !== ownerId || record.expiresAt <= Date.now()) throw new HttpError(404, '设备申请不存在或已过期')
+      if (!record.personal.approved) throw new HttpError(409, '设备仍在等待空间 Owner 批准')
+      const code = newSecret()
+      record.codeHash = sha256(code)
+      // 连接码有效期独立于申请有效期；申请未过期即可重新领取。
+      record.codeExpiresAt = Math.min(record.expiresAt, Date.now() + LINK_TTL_MS)
+      await this.write(space, records)
+      return { nodeId, code, harness: record.harness, displayName: record.displayName, platform: record.platform, expiresAt: new Date(record.codeExpiresAt).toISOString() }
+    })
+  }
+
+  /**
+   * 账号级设备（docs/design/46 §5）：机主在自己的作用域里登记，不需要空间批准。
+   * 待配对的记录不会因为码过期被清掉，过期了重新领码即可。
+   */
+  issueAccount(scope: string, nodeId: string, computer: Computer, ownerId: string) {
+    return this.locked(scope, true, async records => {
+      if (records.has(nodeId)) throw new HttpError(409, '设备已登记')
+      if (records.size >= 32) throw new HttpError(409, '最多登记 32 台设备，请先移除不用的')
+      const code = newSecret()
+      const expiresAt = Date.now() + LINK_TTL_MS
+      records.set(nodeId, { ...computer, nodeId, harness: 'auto', account: { ownerId }, codeHash: sha256(code), expiresAt })
+      await this.write(scope, records)
+      return { nodeId, code, expiresAt: new Date(expiresAt).toISOString() }
+    })
+  }
+
+  /** 重新领配对码：已连上的设备回到待配对，旧 Link 的凭据随即失效（reset 结束它的作业）。 */
+  accountCode(scope: string, nodeId: string, ownerId: string, reset: () => Promise<void>) {
+    return this.locked(scope, false, async records => {
+      const record = records.get(nodeId)
+      if (!record?.account || record.account.ownerId !== ownerId) throw new HttpError(404, '设备不存在')
+      if ('tokenHash' in record) await reset()
+      const code = newSecret()
+      const expiresAt = Date.now() + LINK_TTL_MS
+      records.set(nodeId, {
+        nodeId,
+        harness: record.harness,
+        ...(record.displayName !== undefined ? { displayName: record.displayName } : {}),
+        ...(record.platform !== undefined ? { platform: record.platform } : {}),
+        account: record.account,
+        codeHash: sha256(code),
+        expiresAt,
+      })
+      await this.write(scope, records)
+      return { nodeId, code, expiresAt: new Date(expiresAt).toISOString() }
+    })
+  }
+
+  /** 改设备显示名。 */
+  renameAccount(scope: string, nodeId: string, ownerId: string, computer: Computer) {
+    return this.locked(scope, false, async records => {
+      const record = records.get(nodeId)
+      if (!record?.account || record.account.ownerId !== ownerId) throw new HttpError(404, '设备不存在')
+      record.displayName = computer.displayName
+      record.platform = computer.platform
+      await this.write(scope, records)
+    })
+  }
+
+  exchange(space: string, nodeId: string, code: string, harness?: LinkHarness, checkPersonal?: (ownerId: string) => void) {
     return this.locked(space, false, async records => {
       const record = records.get(nodeId)
       if (this.env.get(space)?.has(nodeId) || !record || !('codeHash' in record) || record.expiresAt <= Date.now() || !digestMatches(record.codeHash, code)) {
         throw new HttpError(401, 'Team Link 连接码无效或已失效')
+      }
+      if (record.personal) {
+        if (!record.personal.approved || !record.codeExpiresAt || record.codeExpiresAt <= Date.now() || !checkPersonal) throw new HttpError(401, '个人设备连接码无效或已失效')
+        checkPersonal(record.personal.ownerId)
+      }
+      if (record.account) {
+        if (!checkPersonal) throw new HttpError(401, '设备配对码无效或已失效')
+        checkPersonal(record.account.ownerId)
       }
       if (harness !== undefined && harness !== record.harness) {
         throw new HttpError(400, `Team Link harness 不匹配（期望 ${record.harness}）`)
@@ -273,6 +375,8 @@ export class TeamAdmissions {
         ...(record.displayName !== undefined ? { displayName: record.displayName } : {}),
         ...(record.platform !== undefined ? { platform: record.platform } : {}),
         ...(record.tags?.length ? { tags: record.tags } : {}),
+        ...(record.personal ? { personal: record.personal } : {}),
+        ...(record.account ? { account: record.account } : {}),
         tokenHash: sha256(token),
         generation: randomUUID(),
       })
@@ -337,10 +441,12 @@ export class TeamAdmissions {
     return list
   }
 
-  revoke(space: string, nodeId: string, reset: () => Promise<void>) {
+  revoke(space: string, nodeId: string, reset: () => Promise<void>, check?: (ownerId?: string) => void) {
     return this.locked(space, false, async records => {
       if (this.env.get(space)?.has(nodeId)) throw new HttpError(409, '环境变量登记的节点不可在此撤销')
-      if (!records.has(nodeId)) throw new HttpError(404, '节点不存在')
+      const record = records.get(nodeId)
+      if (!record) throw new HttpError(404, '节点不存在')
+      check?.(record.personal?.ownerId ?? record.account?.ownerId)
       await reset()
       records.delete(nodeId)
       await this.write(space, records)
