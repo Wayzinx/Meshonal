@@ -18,7 +18,8 @@ let stop: AbortController | undefined
 afterEach(async () => {
   stop?.abort()
   await hub?.close()
-  if (root) await rm(root, { recursive: true, force: true })
+  // 连接关闭时，已进入 Hub 的 Worker 请求可能仍在收尾写入。
+  if (root) await rm(root, { recursive: true, force: true, maxRetries: 5 })
   root = hub = stop = undefined
   vi.unstubAllEnvs()
 })
