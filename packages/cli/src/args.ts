@@ -144,6 +144,8 @@ export const HELP = `用法：meshonal <命令> [选项]
   defect attribute <REQ> <defectId> [--mock <file>]
   defect confirm <REQ> <defectId> [--note <text>]
   serve [--spaces <dir>] [--port 4870] [--host 127.0.0.1]
+  mobile pair [--hub <url>] [--url <手机可访问地址>] [--by <成员ID>]
+  mobile ls|revoke <sessionId> [--hub <url>] [--by <成员ID>]
   wechat listen --project <空间目录> --by <成员ID> --config <腾讯微信账号文件>
   worker --hub URL --space ID --node ID --harness auto|codex|claude-code|pi|antigravity --project <专用目录> [--tag T]... [--agent id=cmd]... [--dir 目录]... [--workspace-root 目录]... [--concurrency N] [--worktree]
                                                 从 stdin 读取单个 Worker token（仅 HTTPS 或本机 HTTP 隧道）
@@ -187,7 +189,7 @@ const EXTRA_COMMANDS: Record<string, string[]> = {
   'desc-file': ['req'], due: ['req'], owner: ['req'], start: ['req'], template: ['space'], from: ['space'],
   parts: ['space'], color: ['space'], confirm: ['space', 'steward', 'req'], thread: ['steward'],
   space: ['steward', 'worker', 'link', 'install-service', 'uninstall-service'],
-  hub: ['worker', 'link', 'install-service'],
+  hub: ['worker', 'link', 'install-service', 'mobile'],
   hash: ['steward'], config: ['kb'], base: ['kb'], top: ['kb'], wait: ['kb'], force: ['kb'], off: ['kb'],
   'dry-run': ['kb', 'workflow', 'runs', 'install-service', 'uninstall-service'], rule: ['runs'], relink: ['link'],
   tag: ['worker', 'link', 'install-service'], agent: ['worker', 'link', 'install-service'], dir: ['worker', 'link', 'install-service'],

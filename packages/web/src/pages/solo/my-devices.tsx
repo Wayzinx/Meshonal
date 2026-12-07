@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { CheckCircle2, Copy, Download, Folder, FolderGit2, MoreHorizontal, Pencil, Plus, RefreshCw, Settings2, Trash2 } from 'lucide-react'
+import { CheckCircle2, Copy, Download, Folder, FolderGit2, MoreHorizontal, Pencil, Plus, RefreshCw, Settings2, Smartphone, Trash2 } from 'lucide-react'
 import type { UserDevice, UserDevicePairing } from '@meshonal/core'
 import { invalidate, useSource, type AsyncState } from '../../api'
+import { MobilePairDialog } from '../../components/mobile-pair-modal'
 import { agentName, agentState, deviceAgents, deviceStatusText } from '../../components/steward/talk'
 import { AgentIcon, agentGlyph } from '../../components/steward/talk-picker'
 import { useMyDevices } from '../../components/steward/use-my-devices'
@@ -62,7 +63,9 @@ export function RailDevices() {
   return (
     <div className="sb-section sb-devices">
       <div className="sb-section-title sb-devices-head">
-        <span>我的设备</span>
+        <button type="button" className="btn btn-ghost btn-xs" aria-haspopup="dialog" onClick={() => openMyDevices()}>
+          我的设备
+        </button>
         <button type="button" className="btn btn-ghost btn-icon btn-xs" aria-label="添加电脑" title="添加电脑" onClick={() => openMyDevices(true)}>
           <Plus />
         </button>
@@ -375,6 +378,7 @@ function DeviceCard({ device, onPair, onChanged, onTalk }: { device: UserDevice;
 export function MyDevicesDrawer({ open, onClose, devices, adding: addingFromUrl }: { open: boolean; onClose: () => void; devices: AsyncState<UserDevice[] | null>; adding?: boolean }) {
   const [adding, setAdding] = useState(false)
   const [pairing, setPairing] = useState<UserDevicePairing>()
+  const [mobilePairOpen, setMobilePairOpen] = useState(false)
   useEffect(() => {
     if (!open) {
       setAdding(false)
@@ -440,14 +444,22 @@ export function MyDevicesDrawer({ open, onClose, devices, adding: addingFromUrl 
       description="登记在你的账号下，只有你能用；Agent 用的是那台电脑上你自己登录的账号和订阅。"
       width={560}
       headerActions={
-        !paired && !adding && !!devices.data?.length ? (
-          <button type="button" className="btn btn-sm" onClick={() => setAdding(true)}>
-            <Plus aria-hidden /> 添加电脑
-          </button>
+        !paired && !adding ? (
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button type="button" className="btn btn-sm btn-ghost" onClick={() => setMobilePairOpen(true)}>
+              <Smartphone aria-hidden /> 配对手机
+            </button>
+            {!!devices.data?.length && (
+              <button type="button" className="btn btn-sm" onClick={() => setAdding(true)}>
+                <Plus aria-hidden /> 添加电脑
+              </button>
+            )}
+          </div>
         ) : undefined
       }
     >
       <div className="mydev-body">{body}</div>
+      <MobilePairDialog open={mobilePairOpen} onClose={() => setMobilePairOpen(false)} />
     </Drawer>
   )
 }

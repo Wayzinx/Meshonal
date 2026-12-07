@@ -69,13 +69,16 @@ export async function body(request: IncomingMessage, allowEmpty = false, limit =
   return value as Record<string, unknown>
 }
 
-/** 内置登录（docs/design/44）验证过的会话用户；有它时忽略浏览器送来的 x-meshonal-user。 */
+/** 内置登录（docs/design/44）或手机 Bearer 会话（docs/design/47）验证过的用户；有它时忽略请求自带的 x-meshonal-user。 */
 const sessionUsers = new WeakMap<IncomingMessage, string>()
+/** 本机无成员表模式下由本机配对签发的手机会话：同样屏蔽 x-meshonal-user，同时允许按本机缺省身份访问。 */
+const localDefaultMobile = new WeakSet<IncomingMessage>()
 
-/** 远程部署由身份网关验证成员并设置 x-meshonal-user，或由内置登录的会话确定。 */
+/** 远程部署由身份网关验证成员并设置 x-meshonal-user，或由内置登录 / 手机会话确定。 */
 export function requestUser(request: IncomingMessage): string | undefined {
   const session = sessionUsers.get(request)
   if (session) return session
+  if (localDefaultMobile.has(request)) return undefined
   const value = request.headers['x-meshonal-user']
   return (Array.isArray(value) ? value[0] : value)?.trim() || undefined
 }
@@ -94,9 +97,24 @@ const gatewayRequests = new WeakSet<IncomingMessage>()
 
 /**
  * login 为 undefined 表示没启用内置登录；启用后回环访问也必须登录（隧道、反代常从本机转发，
- * 不能凭"来自 127.0.0.1"就当作本机主人）。
+ * 不能凭"来自 127.0.0.1"就当作本机主人）。mobile 为已验证的手机 Bearer 会话。
  */
-export function assertApiIdentity(request: IncomingMessage, host: string, gatewayToken?: string, login?: { user?: string }): void {
+export function assertApiIdentity(
+  request: IncomingMessage,
+  host: string,
+  gatewayToken?: string,
+  login?: { user?: string },
+  mobile?: { user: string; localDefault?: boolean },
+): void {
+  if (mobile) {
+    if (mobile.localDefault) {
+      localDefaultMobile.add(request)
+    } else {
+      sessionUsers.set(request, mobile.user)
+      gatewayRequests.add(request)
+    }
+    return
+  }
   if (login?.user) {
     sessionUsers.set(request, login.user)
     gatewayRequests.add(request)

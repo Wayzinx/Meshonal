@@ -13,7 +13,12 @@ export function liveStream<T>(response: ServerResponse, connections: Set<() => v
   const fail = () => { close() }
   response.once('close', close); response.once('error', close)
   connections.add(close)
-  response.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-cache', connection: 'keep-alive' })
+  if (!response.hasHeader('cache-control')) response.setHeader('cache-control', 'no-cache')
+  response.writeHead(200, {
+    'content-type': 'text/event-stream; charset=utf-8',
+    'x-accel-buffering': 'no',
+    connection: 'keep-alive',
+  })
   response.flushHeaders()
   try {
     unsubscribe = subscribe((value) => { if (!closed) response.write(`data: ${JSON.stringify(value)}\n\n`) }, fail)

@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Link2, LogOut, Monitor, ShieldCheck, Unlink } from 'lucide-react'
+import { Link2, LogOut, Monitor, QrCode, ShieldCheck, Smartphone, Unlink } from 'lucide-react'
 import { account as loadAccount, authConfig, hubUsers, linkLogin, logout, revokeSession, setUserDisabled, unlinkLogin, type AccountDetail, type AuthConfig, type HubUser } from '../../api/auth'
+import { listMobileSessions, revokeMobileSession, type MobileSessionSummary } from '../../api/mobile'
 import { AccountAvatar } from '../../components/account-menu'
+import { MobilePairDialog } from '../../components/mobile-pair-modal'
 import { useCrumbs } from '../../components/layout'
 import { LoginMark } from '../../components/login-mark'
 import { EmptyState, ErrorState, PageHeader, SkeletonRows, Switch, toast } from '../../components/ui'
@@ -17,9 +19,13 @@ const browser = (agent = '') => {
 /** 账号页（docs/design/44）：资料、登录方式、登录设备；管理员额外管理 Hub 上的账号。 */
 export function AccountPage() {
   useCrumbs([{ label: '账号' }], [])
-  const [state, setState] = useState<{ detail?: AccountDetail; config?: AuthConfig; error?: Error }>({})
+  const [state, setState] = useState<{ detail?: AccountDetail; config?: AuthConfig; mobile?: MobileSessionSummary[]; error?: Error }>({})
+  const [pairOpen, setPairOpen] = useState(false)
   const load = useCallback(() => {
-    Promise.all([loadAccount(), authConfig()]).then(([detail, config]) => setState({ detail, config }), (error: Error) => setState({ error }))
+    Promise.all([loadAccount(), authConfig(), listMobileSessions().catch(() => [])]).then(
+      ([detail, config, mobile]) => setState({ detail, config, mobile }),
+      (error: Error) => setState({ error }),
+    )
   }, [])
   useEffect(load, [load])
 
@@ -91,6 +97,37 @@ export function AccountPage() {
           ))}
         </ul>
       </section>
+
+      <section className="card account-card">
+        <header className="card-head">
+          <h2 className="card-title">手机 App（iOS / Android）</h2>
+          <button type="button" className="btn btn-sm" onClick={() => setPairOpen(true)}><QrCode aria-hidden /> 扫码配对手机</button>
+        </header>
+        {state.mobile?.length ? (
+          <ul className="account-rows">
+            {state.mobile.map((session) => (
+              <li key={session.id} className="account-row">
+                <Smartphone aria-hidden className="account-row-icon" />
+                <span className="account-row-main">
+                  {session.deviceName}
+                  <span className="account-meta">
+                    {session.platform === 'ios' ? 'iPhone / iOS' : 'Android'}
+                    {session.hasPush ? ' · 推送已开' : ''}
+                    {' · '}最近活跃 {fmtRelative(session.lastSeenAt)} · 有效至 {fmtDate(session.expiresAt)}
+                  </span>
+                </span>
+                <button type="button" className="btn btn-sm btn-ghost" onClick={() => void run('退出该手机', () => revokeMobileSession(session.id))}>
+                  <LogOut aria-hidden /> 退出
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <EmptyState compact title="还没有配对手机" body="点击右上角「扫码配对手机」，在 iPhone / Android App 中扫描二维码即可直连当前 Hub。" />
+        )}
+      </section>
+
+      <MobilePairDialog open={pairOpen} onClose={() => { setPairOpen(false); load() }} />
 
       {user.admin && <HubAccounts me={user.id} labels={Object.fromEntries(config.providers.map((provider) => [provider.id, provider.label]))} />}
     </div>

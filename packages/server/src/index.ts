@@ -40,6 +40,9 @@ import { createLinkBundleProvider } from './link-bundle.js'
 import { LINK_HARNESSES, TeamAdmissions } from './team-admissions.js'
 import { AccountDevices, isAccountScope } from './account-devices.js'
 import { accountDeviceRoutes } from './account-device-routes.js'
+import { MobileAuthService, readMobileBearer, type MobileSessionRecord } from './mobile-auth.js'
+import { createMobileHttp } from './mobile-http.js'
+import { createMobilePushDispatcher } from './mobile-push.js'
 import { SshDeviceManager } from './team-ssh.js'
 export { LINK_HARNESSES }
 export { SshDeviceManager, buildRemoteSshScript, buildSshArgs } from './team-ssh.js'
@@ -55,6 +58,8 @@ export interface ServerOptions extends CatalogCallbacks, M3Callbacks, RuntimeCal
   automationFetch?: typeof fetch
   /** 内置登录调用 GitHub / 飞书 / OIDC 等登录方时用（测试注入） */
   authFetch?: typeof fetch
+  /** 手机端可选推送派发用（测试注入） */
+  mobilePushFetch?: typeof fetch
   projectDir?: string
   spacesDir?: string
   onLeadMention?: LeadMention
@@ -172,12 +177,61 @@ export async function createServer(options: ServerOptions): Promise<RunningServe
   await identity.load()
   const configuredUrl = process.env.MESHONAL_PUBLIC_URL?.trim().replace(/\/+$/, '') || undefined
   const publicUrl = publicLoginOrigin(configuredUrl) ?? configuredUrl
+  const mobileAuth = new MobileAuthService({
+    root: identityRoot,
+    validateSession: (record) => {
+      if (record.localDefault) {
+        return !identity.enabled && !gatewayToken && spaces.every(space => !space.config.members?.length)
+      }
+      if (identity.enabled) {
+        const account = identity.store.user(record.userId)
+        return Boolean(account && !account.disabled)
+      }
+      return true
+    },
+  })
+  await mobileAuth.load()
+  const mobilePush = createMobilePushDispatcher({
+    auth: mobileAuth,
+    fetcher: options.mobilePushFetch,
+    onError: () => { process.stderr.write('手机端推送发送失败，已跳过\n') },
+  })
   const loginSetup = await createLoginSetup({ root: identityRoot, service: identity, publicUrl, env: process.env, local: localRequest,
     gateway: Boolean(gatewayToken), fetcher: options.authFetch, onEnable: () => { for (const close of connections) close() } })
-  const auth = createAuthHttp({ service: identity, publicUrl, local: localRequest, members: async id => {
+  const auth = createAuthHttp({ service: identity, publicUrl, local: localRequest, onAccountDisabled: () => mobileAuth.closeInactiveStreams(), members: async id => {
     const space = byId.get(id)
     return space ? (await openProject(space.projectDir)).config.members ?? [] : undefined
   } })
+  const mobile = createMobileHttp({
+    service: mobileAuth,
+    publicUrl,
+    serverVersion: serverInfo(adminDeps).version,
+    resolveOwner: (request) => {
+      const currentMobile = mobile.session(request)
+      if (currentMobile) return { userId: currentMobile.userId, localDefault: Boolean(currentMobile.localDefault) }
+      const currentAuth = auth.session(request)
+      if (currentAuth) return { userId: currentAuth.user.id, localDefault: false }
+      const by = actor(request, spaces[0])
+      if (by.type !== 'human') throw new HttpError(403, '需要用户身份')
+      if (by.id === 'web') {
+        if (identity.enabled || gatewayToken || spaces.some(space => Boolean(space.config.members?.length))) {
+          throw new HttpError(403, '请先登录或选择真实成员后再配对手机')
+        }
+        return { userId: 'web', localDefault: true }
+      }
+      return { userId: stewardUserId(by.id), localDefault: false }
+    },
+    describeUser: (userId, localDefault) => {
+      const account = identity.store.user(userId)
+      if (account) return identity.publicUser(account)
+      if (localDefault) return { id: userId, name: '本机用户', admin: true }
+      for (const space of spaces) {
+        const member = space.config.members?.find(item => item.id === userId)
+        if (member) return { id: member.id, name: member.name || member.id, admin: member.role === 'owner' }
+      }
+      return { id: userId, name: userId }
+    },
+  })
   const userService = (request: import('node:http').IncomingMessage) => {
     const by = actor(request, spaces[0])
     if (by.type !== 'human') throw new HttpError(403, '管家需要用户身份')
@@ -206,9 +260,11 @@ export async function createServer(options: ServerOptions): Promise<RunningServe
   admin.add('GET', '/api/identity', async ({ request, response }) => {
     response.setHeader('cache-control', 'private, no-store')
     const by = actor(request)
-    const account = auth.session(request)?.user
-    // 'gateway' 表示身份由服务端确定（网关或内置登录），控制台不再提供身份切换
-    return { mode: requireExplicitMembership(request) ? 'gateway' : 'local', id: by.type === 'human' ? by.id : undefined,
+    const mobileSession = mobile.session(request)
+    const account = auth.session(request)?.user ?? (mobileSession && !mobileSession.localDefault ? identity.store.user(mobileSession.userId) : undefined)
+    // 'gateway' 表示身份由服务端确定（网关、内置登录或已配对手机会话），控制台不再提供身份切换
+    return { mode: requireExplicitMembership(request) || Boolean(mobileSession) ? 'gateway' : 'local', id: by.type === 'human' ? by.id : undefined,
+      ...(mobileSession ? { mobile: true } : {}),
       ...(account ? { account: identity.publicUser(account) } : {}) }
   })
   serverCrudRoutes(admin.add, adminDeps, { server: serverRead, spaces: spacesRead })
@@ -218,7 +274,10 @@ export async function createServer(options: ServerOptions): Promise<RunningServe
     if (by.type !== 'human') throw new HttpError(403, '我的设备需要用户身份')
     return stewardUserId(by.id)
   })
-  const steward = registerStewardRoutes(admin, stewardOptions)
+  const steward = registerStewardRoutes(admin, {
+    ...stewardOptions,
+    onMobileNotify: (userId, event) => { void mobilePush.notify(userId, event) },
+  })
   let closing = false
   const server = httpServer((request, response) => {
     void (async () => {
@@ -244,17 +303,48 @@ export async function createServer(options: ServerOptions): Promise<RunningServe
         response.setHeader('access-control-allow-headers', 'Content-Type, X-Meshonal-User, X-Meshonal-Reason, Last-Event-ID')
       }
       if (request.method === 'OPTIONS') { response.writeHead(204); response.end(); return }
+      if (await mobile.handlePublic(request, response, url)) return
       if (await loginSetup.handle(request, response, url) || await auth.handle(request, response, url)) return
+      let mobileSession: MobileSessionRecord | undefined
       if (url.pathname === '/api' || url.pathname.startsWith('/api/')) {
-        // MCP 使用独立的当轮令牌，设备与外部回调也各自验证身份。
-        if (url.pathname !== '/api/steward/mcp') assertApiIdentity(request, host, gatewayToken, identity.enabled ? { user: auth.session(request)?.user.id } : undefined)
-        if (Date.now() - refreshedAt > 2000) await refresh()
+        // MCP 使用独立的当轮令牌，设备与外部回调也各自验证身份；手机端使用可吊销的 Bearer 会话令牌。
+        if (url.pathname !== '/api/steward/mcp') {
+          const mobileToken = readMobileBearer(request)
+          if (mobileToken) {
+            response.setHeader('cache-control', 'private, no-store')
+            mobileSession = mobileAuth.authenticate(mobileToken)
+            if (!mobileSession) throw new HttpError(401, '手机会话已失效，请重新配对')
+          }
+          assertApiIdentity(
+            request,
+            host,
+            gatewayToken,
+            identity.enabled ? { user: auth.session(request)?.user.id } : undefined,
+            mobileSession ? { user: mobileSession.userId, localDefault: mobileSession.localDefault } : undefined,
+          )
+        }
+        if (Date.now() - refreshedAt > 2000) {
+          await refresh()
+          mobileAuth.closeInactiveStreams()
+          if (mobileSession && !mobileAuth.authenticate(readMobileBearer(request))) {
+            throw new HttpError(401, '手机会话已失效，请重新配对')
+          }
+        }
+      }
+      if (await mobile.handleAuthed(request, response, url)) return
+      const sendResult = (result: unknown) => {
+        if (result !== STREAMING) {
+          json(response, result)
+        } else if (mobileSession && !response.writableEnded && !response.destroyed) {
+          const unwatch = mobileAuth.watchSessionStream(mobileSession.id, () => response.end())
+          response.once('close', unwatch)
+        }
       }
       const adminRoute = admin.match(request.method ?? 'GET', url.pathname)
       if (adminRoute) {
         validateWriteRequest(request)
         const result = await adminRoute.handler({ stores: spaces[0]!, request, response, url, params: adminRoute.params })
-        if (result !== STREAMING) json(response, result)
+        sendResult(result)
         return
       }
       let selected = spaces[0]
@@ -273,7 +363,7 @@ export async function createServer(options: ServerOptions): Promise<RunningServe
         const fresh = await openProject(selected!.projectDir)
         authorize(request, fresh, request.method === 'GET' ? 'viewer' : 'member', '访问总管')
         const result = await scopedAdmin.handler({ stores: fresh, request, response, url, params: scopedAdmin.params })
-        if (result !== STREAMING) json(response, result)
+        sendResult(result)
         return
       }
       const matched = selected && routers.get(spaceId(selected))?.match(request.method ?? 'GET', url.pathname)
@@ -301,7 +391,7 @@ export async function createServer(options: ServerOptions): Promise<RunningServe
           const risks = Object.values(await store.read<Record<string, import('@meshonal/core').Risk>>('risks.json') ?? {})
           Object.assign(result as object, { risks: risks.filter(r => r.spaceId === spaceId(fresh) && r.state === 'open').length })
         }
-        if (result !== STREAMING) json(response, result)
+        sendResult(result)
         return
       }
       if (url.pathname === '/api' || url.pathname.startsWith('/api/')) throw new HttpError(404, 'API 路由不存在')
@@ -403,3 +493,17 @@ export { sendToChannel } from './channel-delivery.js'
 export { AutomationRuntime } from './automation-runtime.js'
 
 export { listenWeChat } from './wechat-channel.js'
+export {
+  buildMobilePairUri,
+  MOBILE_TOKEN_PREFIX,
+  MobileAuthService,
+  normalizeMobileHubUrl,
+  readMobileBearer,
+  type MobilePairExchangeInput,
+  type MobilePairStartResult,
+  type MobilePlatform,
+  type MobilePushProvider,
+  type PublicMobileSession,
+} from './mobile-auth.js'
+export { createMobilePushDispatcher, type MobilePushNotification } from './mobile-push.js'
+export { encodeQrMatrix, qrToSvg, qrToTerminal } from './qr.js'

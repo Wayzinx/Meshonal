@@ -22,6 +22,7 @@ import { runServe } from './commands/serve.js'
 import { runCatalog, runDoctor } from './commands/catalog.js'
 import { runWorkerCommand } from './worker.js'
 import { runLinkCommand } from './link.js'
+import { runMobileCommand } from './commands/mobile.js'
 
 export { knowledgeFromConfig } from './knowledge.js'
 
@@ -74,6 +75,8 @@ async function dispatch(cli: ParsedCli): Promise<number> {
       return runWorkerCommand(cli)
     case 'link':
       return runLinkCommand(cli)
+    case 'mobile':
+      return runMobileCommand(cli)
     case 'quality':
     case 'attention':
       return runQualityCommand(cli)

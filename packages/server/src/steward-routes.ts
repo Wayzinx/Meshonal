@@ -67,6 +67,8 @@ import type { SshDeviceManager } from './team-ssh.js'
 import { listSpaceDevices } from './team-device-routes.js'
 import * as teamHub from './team-hub.js'
 
+import type { MobilePushNotification } from './mobile-push.js'
+
 export interface StewardRouteDeps {
   spacesDir?: string
   projectDir?: string
@@ -75,6 +77,8 @@ export interface StewardRouteDeps {
   sshDevices?: SshDeviceManager
   /** 账号级设备（docs/design/46 §5）：个人管家里的设备会话用；总管不接。 */
   accountDevices?: AccountDevices
+  /** 手机端可选推送回调（docs/design/47）：仅个人管家回合完成/失败/提案时触发。 */
+  onMobileNotify?: (userId: string, event: MobilePushNotification) => void | Promise<void>
   serverCommands?: CommandRegistry
   onLeadMention?: (
     dir: string,
@@ -442,8 +446,37 @@ export function registerStewardRoutes(
     response.writeHead(204).end()
     return STREAMING
   })
-  route('POST', '/threads', async ({ request }, { agent }) => {
+  const notifyTurn = (userId: string, thread: import('@meshonal/core').StewardThread, done: Promise<import('@meshonal/core').StewardMessage>) => {
+    if (!('onMobileNotify' in deps) || !deps.onMobileNotify) return
+    const emit = deps.onMobileNotify
+    const label = thread.runtime?.device ? '设备 Agent' : '个人管家'
+    void done.then((reply) => {
+      if (closed || reply.status === 'stopped') return
+      if (reply.status === 'error') {
+        void Promise.resolve(emit(userId, { kind: 'reply_error', threadId: thread.id, title: label, body: '本轮回复未完成，打开查看原因' })).catch(() => undefined)
+        return
+      }
+      if (reply.proposalIds?.length) {
+        void Promise.resolve(emit(userId, {
+          kind: 'proposal_pending',
+          threadId: thread.id,
+          title: '有新的管家提案待确认',
+          body: '打开查看并决定是否批准',
+          proposalId: reply.proposalIds[0],
+        })).catch(() => undefined)
+        return
+      }
+      void Promise.resolve(emit(userId, {
+        kind: 'reply_done',
+        threadId: thread.id,
+        title: label,
+        body: '有新回复，打开查看',
+      })).catch(() => undefined)
+    }).catch(() => undefined)
+  }
+  route('POST', '/threads', async ({ request }, { agent, by, shared }) => {
     const result = await agent.post((await body(request)) as unknown as StewardPostRequest)
+    if (!shared) notifyTurn(stewardUserId(by.id), result.thread, result.done)
     return { thread: result.thread, message: result.message }
   })
   route('GET', '/threads/:id', async ({ params }, { store }) => ({
@@ -456,9 +489,11 @@ export function registerStewardRoutes(
   route(
     'POST',
     '/threads/:id/messages',
-    async ({ request, params }, { agent }) =>
-      (await agent.post((await body(request)) as unknown as StewardPostRequest, params.id!))
-        .message,
+    async ({ request, params }, { agent, by, shared }) => {
+      const result = await agent.post((await body(request)) as unknown as StewardPostRequest, params.id!)
+      if (!shared) notifyTurn(stewardUserId(by.id), result.thread, result.done)
+      return result.message
+    },
   )
   route('POST', '/threads/:id/stop', async ({ params }, { agent, store }) => {
     await store.thread(params.id!)

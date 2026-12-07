@@ -16,6 +16,7 @@ export interface AuthHttpOptions {
   /** 空间成员表；空间不存在时 undefined */
   members(spaceId: string): Promise<SpaceMember[] | undefined>
   local(request: IncomingMessage): boolean
+  onAccountDisabled?(): void
 }
 
 const STATUS: Record<AuthErrorCode, number> = {
@@ -205,7 +206,9 @@ export function createAuthHttp(options: AuthHttpOptions) {
       const input = await body(request)
       if (typeof input.disabled !== 'boolean') throw new HttpError(400, '需要 disabled: true / false')
       if (toggle[0] === user.id && input.disabled) throw new HttpError(409, '不能停用自己')
-      json(response, service.publicUser(await service.setDisabled(toggle[0]!, input.disabled)))
+      const updated = await service.setDisabled(toggle[0]!, input.disabled)
+      if (updated.disabled) options.onAccountDisabled?.()
+      json(response, service.publicUser(updated))
       return true
     }
 
