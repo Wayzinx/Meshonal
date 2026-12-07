@@ -4,15 +4,13 @@ import type { WorkspaceStore } from '../interfaces.js'
 import type { ArtifactRef, ContextItem, InputSpec } from '../types.js'
 import { assertNoSymlinks } from '../store/fs-utils.js'
 import { assertArtifactPath, runDir } from '../store/paths.js'
-import { matchGlob } from '../util/glob.js'
 import { sha256 } from '../util/hash.js'
-import { estimateTokens } from '../util/tokens.js'
+import { decideInputs, inputLabel, type InputDecision, type PromptInput } from './context-inputs.js'
 
-export async function assembleInputs(store: WorkspaceStore, workspace: string, refs: ArtifactRef[], specs: InputSpec[], room: number) {
+export async function assembleInputs(store: WorkspaceStore, workspace: string, refs: ArtifactRef[], specs: InputSpec[], limits: Parameters<typeof decideInputs>[2]) {
   const records = new Map((refs.length ? await store.listArtifacts(workspace) : []).map(record => [record.path, record]))
-  const items: ContextItem[] = [], inline: string[] = [], index: string[] = []
+  const frozen: Array<{ input: PromptInput; bytes: Buffer }> = []
   const files: Array<{ path: string; version: number; sha256: string }> = []
-  const deferred: Array<{ path: string; bytes: Buffer }> = []
   for (const ref of refs) {
     const path = assertArtifactPath(ref.path)
     const record = records.get(path)
@@ -22,22 +20,27 @@ export async function assembleInputs(store: WorkspaceStore, workspace: string, r
     if (!bytes || sha256(bytes) !== version.sha256) throw new Error(`冻结输入缺失或校验失败：${path} v${ref.version}`)
     files.push({ path, version: version.version, sha256: version.sha256 })
     const final = record?.final?.version === version.version ? record.final : undefined
-    const title = final ? `${path}（最终版 v${version.version}）` : path
-    const label = final ? `${path}@v${version.version} [最终版${final.slot ? `·${final.slot}` : ''}]` : `${path}@${version.version}`
-    const tokens = estimateTokens(bytes)
-    const onDemand = specs.some(spec => spec.inline === false && matchGlob(spec.path, path))
-    const included = !onDemand && tokens <= room
-    items.push({ id: `artifact-${items.length}`, source: 'artifact', title, ref: path, tokens, included,
-      ...(!included ? { reason: onDemand ? '声明为按需读取，只给路径' : '超出上下文预算，只给路径' } : {}) })
+    frozen.push({ input: { path, version: version.version, text: bytes.toString(), isFinal: Boolean(final), finalSlot: final?.slot }, bytes })
+  }
+  const items: ContextItem[] = [], inline: string[] = [], index: InputDecision[] = []
+  const inlinePaths: string[] = [], versions: string[] = []
+  const deferred: Array<{ path: string; bytes: Buffer }> = []
+  for (const [position, placement] of decideInputs(frozen.map(({ input }) => input), specs, limits).entries()) {
+    const { input, tokens, inline: included, reason } = placement
+    const { path, version, isFinal } = input
+    const label = `${path}（${inputLabel(input)}）`
+    versions.push(label)
+    items.push({ id: `artifact-${position}`, source: 'artifact', title: isFinal ? `${path}（最终版 v${version}）` : path,
+      ref: path, tokens, included, ...(reason ? { reason } : {}) })
     if (included) {
-      room -= tokens
-      inline.push(`${label}：\n${bytes.toString()}`)
+      inline.push(`${label}全文：\n${input.text}`)
+      inlinePaths.push(path)
     } else {
-      deferred.push({ path, bytes })
-      index.push(`${label}（约 ${tokens} token）`)
+      deferred.push({ path, bytes: frozen[position]!.bytes })
+      index.push(placement)
     }
   }
-  return { items, inline, index, files, deferred }
+  return { items, inline, inlinePaths, versions, index, files, deferred, hasFinal: frozen.some(({ input }) => input.isFinal) }
 }
 
 // 独立目录避免并发节点、重试和后来的草稿改写同一份输入；不把整个对象库存挂给执行器。

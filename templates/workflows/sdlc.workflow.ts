@@ -15,7 +15,7 @@ import { execFile } from 'node:child_process'
 import { readdir, writeFile, mkdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
-import { agent, defineWorkflow, gate, human, judge, loop, planner, script, type NodeContext, type JudgeVerdict } from '@meshonal/core'
+import { agent, defineWorkflow, gate, human, judge, loop, planner, script, type NodeContext, type JudgeVerdict, type PlannedItem } from '@meshonal/core'
 
 const execute = promisify(execFile)
 
@@ -40,6 +40,17 @@ async function readCases(ctx: NodeContext): Promise<CaseFile[]> {
     if (text) cases.push(JSON.parse(text) as CaseFile)
   }
   return cases
+}
+
+const texts = (value: unknown): string[] => (Array.isArray(value) ? value : [value]).filter((entry): entry is string => typeof entry === 'string' && entry.trim() !== '').map((entry) => entry.trim())
+
+/** 规划写进 params 的任务说明：要改的文件、相关上下文、范围外、完成判据；没写的项不出现。目标走节点 goal，由引擎放在任务前面。 */
+function taskBrief(item: PlannedItem): string {
+  const line = (label: string, key: string, separator: string) => {
+    const values = texts(item.params?.[key])
+    return values.length ? `${label}${values.join(separator)}` : ''
+  }
+  return [line('要改的文件：', 'paths', '、'), line('相关上下文：', 'context', '；'), line('不在本任务范围：', 'outOfScope', '；'), line('完成判据：\n- ', 'done', '\n- ')].filter(Boolean).join('\n')
 }
 
 async function readSummary(ctx: NodeContext): Promise<CaseSummary> {
@@ -199,9 +210,10 @@ export default defineWorkflow({
       needs: ['freeze'],
       maxItems: 12,
       allowedRoles: ['dev'],
-      prompt: '读 spec/spec.md 和 design/，把实现拆成可独立交付的任务（每个任务半天内能完成），给出 key、title、dependsOn 和 role。',
+      prompt: '读 spec/spec.md 和 design/，把实现拆成可独立交付的任务（每个任务半天内能完成），给出 key、title、dependsOn 和 role，并在 params 里写这一条的任务说明：goal（一两句话：这一条要达成什么）；paths（要新增或修改的文件）；context（要看的契约字段、设计章节和已有代码位置）；done（可核查的完成判据，字符串数组）；outOfScope（容易顺手改但不属于这一条的内容，没有就省略）。执行者只看得到这份说明和输入文件，看不到你的拆分思路：写到他不用回头问就能开工。',
       expand: (item) => [
-        agent({ id: 'code', title: `实现：${item.title}`, role: item.role ?? 'dev', inputs: [{ path: 'spec/spec.md' }, { path: 'design/**' }], outputs: [{ path: `tasks/${item.key}.md`, kind: 'task' }], prompt: `实现任务 ${item.key}「${item.title}」。完成后在 tasks/${item.key}.md 写改动摘要和自测结果。` }),
+        agent({ id: 'code', title: `实现：${item.title}`, role: item.role ?? 'dev', goal: texts(item.params?.goal)[0], inputs: [{ path: 'spec/spec.md' }, { path: 'design/**' }], outputs: [{ path: `tasks/${item.key}.md`, kind: 'task' }],
+          prompt: [`实现任务 ${item.key}「${item.title}」。`, taskBrief(item), `完成后在 tasks/${item.key}.md 写改动摘要和自测结果${texts(item.params?.done).length ? '（逐条对应完成判据）' : ''}。`].filter(Boolean).join('\n') }),
         agent({ id: 'review', title: `评审：${item.title}`, role: 'reviewer', needs: ['code'], inputs: [{ path: `tasks/${item.key}.md` }], outputs: [{ path: `reports/review-${item.key}.md`, kind: 'review' }], prompt: `评审任务 ${item.key} 的代码改动：正确性、冗余、可读性、是否复用存量能力。只写评审意见，不改代码。` }),
       ],
     }),

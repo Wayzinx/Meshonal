@@ -7,7 +7,7 @@ import { agent, defineWorkflow, script } from '../dsl.js'
 import { initProject } from '../store/project.js'
 import { evalSkillTrigger, runSkillEval } from './skill-eval.js'
 import { runNodeSandboxEval } from './node-replay.js'
-import { runWorkflowBenchmark } from './workflow-bench.js'
+import { benchConfig, runWorkflowBenchmark } from './workflow-bench.js'
 
 async function removeWritable(dir: string): Promise<void> {
   try {
@@ -209,4 +209,34 @@ describe('P2：端到端 Multi-Agent Workflow 基准评测', () => {
     expect(report.workflowMetrics.hollowRate).toBe(0)
     expect(report.workflowMetrics.avgTokens).toBe(150)
   })
+})
+
+it('同一批用例换一组配置再跑即可 A/B：默认大输入只进清单，contextInline 调大后附全文，两组的 recipe 不同', async () => {
+  const prompts: string[] = []
+  const workflow = defineWorkflow({ id: 'inline-ab', title: '内联 A/B', version: '1', stages: [], nodes: [
+    agent({ id: 'dev', title: '编码', role: 'dev', inputs: [{ path: 'inputs/prd.md' }], prompt: '按需求实现' }),
+  ] })
+  const profiles: Record<string, AgentProfile> = { dev: { role: 'dev', title: 'dev', description: '', instructions: '', harness: { harness: 'mock' }, skills: [], writeScope: ['**'] } }
+  const mock: HarnessAdapter = { id: 'mock', displayName: 'mock', available: async () => ({ ok: true }), run: async (req) => { prompts.push(req.prompt); return { ok: true, finalText: 'done' } } }
+  const prd = `# 大需求\n${'需'.repeat(5000)}`
+  const cases = [{ id: 'ab-1', title: '大需求', input: { title: '大需求', prd }, grader: { deterministic: [{ kind: 'field_assert' as const, path: 'runStatus', op: 'equals' as const, value: 'succeeded' }] } }]
+  const baseline = await runWorkflowBenchmark({ workflow, profiles, harnesses: { mock }, cases })
+  const greedy = await runWorkflowBenchmark({ workflow, profiles, harnesses: { mock }, cases, config: { contextInline: { maxTokens: 1_000_000, maxFileTokens: 1_000_000 } } })
+  expect(prompts).toHaveLength(2)
+  expect(prompts[0]).not.toContain('需'.repeat(5000))
+  expect(prompts[0]).toMatch(/inputs\/prd\.md（v1，约 \d+ token）：大需求/)
+  expect(prompts[1]).toContain('需'.repeat(5000))
+  expect(baseline.workflowMetrics.deliveryPassAt1).toBe(1)
+  expect(greedy.run.targetRecipeKey).not.toBe(baseline.run.targetRecipeKey)
+})
+
+it('基准沿用的空间配置只取影响执行的项，不带仓库、成员和 Lead，返回副本', () => {
+  const space = {
+    project: { name: '空间' }, workflows: [], repos: [{ id: 'app', path: 'repos/app', defaultBranch: 'main' }], members: [{ id: 'alice', name: 'Alice', role: 'owner' as const }],
+    lead: { maxHops: 3 }, roles: { dev: { harness: 'codex' } }, retry: { transientBackoffMs: [1000] }, contextInline: { maxTokens: 0 },
+  }
+  const inherited = benchConfig(space)
+  expect(inherited).toEqual({ roles: { dev: { harness: 'codex' } }, retry: { transientBackoffMs: [1000] }, contextInline: { maxTokens: 0 } })
+  inherited.retry!.transientBackoffMs!.push(2000)
+  expect(space.retry.transientBackoffMs).toEqual([1000])
 })

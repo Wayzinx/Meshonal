@@ -11,13 +11,14 @@ import { writeFileAtomic } from '../store/fs-utils.js'
 import { mkdir } from 'node:fs/promises'
 import { dirname, join, relative } from 'node:path'
 import type { EngineDeps } from '../interfaces.js'
-import type { Actor, AgentNodeDef, ContextItem, EventPayloads, EventType, HarnessEvent, HarnessRequest, HarnessResult, NodeContext, NodeDef, NodeState, RunState, InvocationEnd, ModelConfig, Usage } from '../types.js'
+import type { Actor, AgentNodeDef, ContextItem, EventPayloads, EventType, FailureRecord, HarnessEvent, HarnessRequest, HarnessResult, NodeContext, NodeDef, NodeState, RunState, InvocationEnd, ModelConfig, Usage } from '../types.js'
 import { estimateTokens } from '../util/tokens.js'
 import { addUsage } from '../insights/usage.js'
 import { assertNoSymlinks } from '../store/fs-utils.js'
 import { runDir } from '../store/paths.js'
 import { createKnowledgeRouter } from '../knowledge/router.js'
-import { runStructured } from './structured.js'
+import { runStructured, structuredFormat } from './structured.js'
+import { inlineLimits, manifestLine } from './context-inputs.js'
 import { collectSecrets, createRedactor, redactValue } from '../util/redact.js'
 import { Semaphore } from './process.js'
 import { WriteGuard } from './guard.js'
@@ -73,7 +74,11 @@ export async function callHarness(host: HarnessHost, node: AgentNodeDef, ctx: No
     const selection = { config: stores.config, profiles, harnesses }
     const base = selectHarness(node.role, node.harness, selection, host.override)
     const task = typeof node.prompt === 'function' ? await node.prompt(ctx) : node.prompt
-    const retryNote = [ns.error ? `上一次失败原因：${ns.error}` : '', ctx.feedback ? `上一次评审未通过，意见如下：${ctx.feedback}` : ''].filter(Boolean).join('\n')
+    // 只有图里的 agent 节点重试时自动续会话；评审、规划、判决等借用节点定义的调用照旧每次新开
+    const resumeAfter = node.session === 'resume' || !producesOutputs ? undefined : resumableFailure(ns)
+    // 人工或 Lead 发起的重试会清掉 ns.error，续会话时原因从失败记录里补，否则 agent 不知道这一轮要补什么
+    const failureNote = ns.error ?? resumeAfter?.message
+    const retryNote = [failureNote ? `上一次失败原因：${failureNote}` : '', ctx.feedback ? `上一次评审未通过，意见如下：${ctx.feedback}` : ''].filter(Boolean).join('\n')
     const items: ContextItem[] = []
     const add = (source: ContextItem['source'], title: string, text: string, ref?: string) => {
       items.push({ id: `${source}-${items.length}`, source, title, ref, tokens: estimateTokens(text), included: true })
@@ -119,12 +124,14 @@ export async function callHarness(host: HarnessHost, node: AgentNodeDef, ctx: No
     if (recalled?.lessons.length) await host.emit('lesson.recalled', { ids: recalled.lessons.map((lesson) => lesson.id), holdout: recalled.holdout, tokens: recalled.tokens }, node.id)
     const schema = completionSchema(node.resultSchema, node.completion)
     const completion = completionPrompt(node.completion)
-    add('prompt', node.title, [task, completion, retryNote].filter(Boolean).join('\n'))
+    // 节点目标原本只给界面看；执行者同样需要知道这一步为什么做、做到什么程度
+    const brief = [node.goal && !task.includes(node.goal) ? `目标：${node.goal}` : '', task].filter(Boolean).join('\n')
+    add('prompt', node.title, [brief, completion, retryNote].filter(Boolean).join('\n'))
     const budgetTokens = stores.config.contextBudgetTokens ?? 200000
-    // 输入按声明顺序内联，放不下的只给路径让 agent 自己读：全文硬塞会让整个提示超出 harness 的上下文窗口。
-    // 只用一半预算：另一半留给 harness 自带的系统提示与工具、运行中读的文件
+    // 留下一半预算给 harness 的系统提示、工具和运行中读取的文件。
     const room = Math.floor(budgetTokens / 2) - items.reduce((sum, item) => sum + item.tokens, 0)
-    const inputs = await assembleInputs(stores.workspaces, ctx.requirementId, identity.snapshot ? [] : ns.inputs ?? [], node.inputs ?? [], room)
+    const inputs = await assembleInputs(stores.workspaces, ctx.requirementId, identity.snapshot ? [] : ns.inputs ?? [],
+      node.inputs ?? [], { room, ...inlineLimits(stores.config) })
     items.push(...inputs.items)
     let stagedDir: string | undefined
     const confirmedNodes = new Set(Object.values(host.state.nodes)
@@ -280,23 +287,39 @@ export async function callHarness(host: HarnessHost, node: AgentNodeDef, ctx: No
         if (index === chain.length - 1 && await waitAndRestart()) index = -1
         continue
       }
-      const resume = node.session === 'resume' && harness.capabilities?.resume
-      const history = node.session === 'resume' && !resume
+      const continuing = node.session === 'resume' || resumeAfter !== undefined
+      const sessionId = continuing && harness.capabilities?.resume && ns.sessionRef?.harness === harness.id ? ns.sessionRef.sessionId : undefined
+      // 产物清单只对自己交产出的 agent 节点有意义；评审作者的提示词里已经有评审对象和意见
+      const history = producesOutputs && node.session === 'resume' && !harness.capabilities?.resume
         ? `该 harness 不支持续聊，本次使用新会话。上一轮产物清单：\n${priorOutputs.length ? priorOutputs.map((ref) => `${ref.workspace}/${ref.path} (version ${ref.version ?? 'latest'})`).join('\n') : '（无已登记产物）'}` : ''
-      const format = schema ? harness.capabilities?.structuredOutput ? `最终结果按要求的结构返回（满足：${JSON.stringify(schema)}）` : `最后输出一个 \`\`\`json 代码块，满足：${JSON.stringify(schema)}` : ''
+      const format = schema ? structuredFormat(schema, harness.capabilities?.structuredOutput) : ''
       const remote = harness.id.startsWith('remote:')
       if (!remote && inputs.deferred.length) stagedDir ??= await stageInputs(stores.meshonalDir, ctx.runId, inputs.deferred)
       const snapshot = identity.snapshot
       const inputDir = !remote && (snapshot ? join(stores.meshonalDir, snapshot.dir, 'files') : stagedDir)
       const location = remote ? '按文末「远端下发输入文件」的本机路径读取' : `冻结输入目录：${inputDir}`
-      const index = inputs.index.length ? `按需读取（${location}，不要读公共存放区的当前副本）：\n${inputs.index.join('\n')}` : ''
+      const inputIndex = inputs.index.length ? `以下输入没有附全文，按任务需要自己读（${location}，不要读公共存放区的当前副本）：\n${inputs.index.map(item => manifestLine(inputDir || '', item)).join('\n')}` : ''
       const workspace = remote ? '交付位置见设备下发的产物目录' : `公共存放区：${ctx.workspaceDir}`
-      const delivery = snapshot ? remote ? `只评审下发的冻结材料：${location}` : snapshotPrompt(stores.meshonalDir, snapshot)
+      const deliveryPrompt = snapshot ? remote ? `只评审下发的冻结材料：${location}` : snapshotPrompt(stores.meshonalDir, snapshot)
         : `${workspace}，需要产出的文件：${(node.outputs ?? []).map(o => o.path).join(', ')}，写权限：角色 ${JSON.stringify(profile.writeScope)} 与节点 ${JSON.stringify(node.writeScope ?? profile.writeScope)} 的交集；运行脚本、测试生成的文件也算你的写入，写到范围外会判越界。`
-      const requestPrompt = [task, delivery, decisionsText, skills, ...summaries, lessonText, ...inputs.inline, index, knowledgeTools, completion, format, history, retryNote].filter(Boolean).join('\n\n')
+      const finalNote = inputs.hasFinal ? '标为最终版的文档已定稿，以这些版本为准。' : ''
+      const attachedNote = inputs.inlinePaths.length ? `上文已附全文的输入（${inputs.inlinePaths.join(', ')}）不用为了了解内容再读文件，要修改时照常先读。` : ''
+      const fullPrompt = [skills, ...summaries, lessonText, finalNote, ...inputs.inline, attachedNote, inputIndex,
+        decisionsText, deliveryPrompt, brief, knowledgeTools, completion, format, history, retryNote].filter(Boolean).join('\n\n')
+      const versions = inputs.versions.length ? `当前输入版本：${inputs.versions.join('、')}；和之前看到的不同时以这里为准，重新读变化的文件。` : ''
+      const requestPrompt = sessionId ? ['这是同一会话的下一轮：之前的写权限和约束仍然有效。', versions, inputIndex,
+        snapshot ? deliveryPrompt : '', brief, decisionsText, completion, format, retryNote].filter(Boolean).join('\n\n') : fullPrompt
       if (history) {
         const historyItem: ContextItem = { id: `history-${index}`, source: 'history', title: '上一轮产物清单', tokens: estimateTokens(history), included: true }
         const resumedContext = { ...context, at: host.timestamp(), items: [...items, historyItem], totalTokens: context.totalTokens + historyItem.tokens }
+        await stores.runs.saveContext(host.state.runId, resumedContext)
+        await host.emit('context.assembled', resumedContext, node.id)
+      } else if (sessionId) {
+        // 账本如实记：起始上下文在原会话历史里，这一轮只重发角色说明和任务
+        const resent = (item: ContextItem) => item.source === 'role' || (item.source === 'prompt' && item.title === node.title)
+        const resumedItems: ContextItem[] = [...items.map((item) => resent(item) || !item.included ? item : { ...item, included: false, reason: '已在原会话历史里，本轮不重发' }),
+          { id: `history-${index}`, source: 'history', title: `续用原会话 ${sessionId}`, tokens: 0, included: true, reason: '历史 token 以 harness 报告的用量为准' }]
+        const resumedContext = { ...context, at: host.timestamp(), items: resumedItems, totalTokens: resumedItems.filter((item) => item.included).reduce((sum, item) => sum + item.tokens, 0) }
         await stores.runs.saveContext(host.state.runId, resumedContext)
         await host.emit('context.assembled', resumedContext, node.id)
       }
@@ -306,18 +329,21 @@ export async function callHarness(host: HarnessHost, node: AgentNodeDef, ctx: No
         modelConfig: modelConfig ? { price: modelConfig.price, contextWindow: modelConfig.contextWindow } : undefined,
         systemAppend: profile.instructions, timeoutMs: node.timeoutMs,
         resultSchema: harness.capabilities?.structuredOutput ? schema : undefined,
-        sessionId: resume && ns.sessionRef?.harness === harness.id ? ns.sessionRef.sessionId : undefined,
+        sessionId,
         readOnly: identity.snapshot ? true : undefined,
         tools: { writeScope: identity.snapshot ? [] : writeScope, allowBash: !identity.snapshot && profile.allowBash === true },
         signal: node.timeoutMs ? AbortSignal.any([host.signal, AbortSignal.timeout(node.timeoutMs)]) : host.signal,
       }
       let repairStarted = false
       let callFailure: unknown
+      // 本次调用里 agent 是否已经开始干活（回复或调用工具）：没开始就失败，多半是原会话续不上
+      let progressed = false
       const mailbox = nodeSession(stores, ctx.runId, node.id)
       let delivery: Awaited<ReturnType<typeof mailbox.close>>
       let correcting = false
       const invokeOnce = async (request: HarnessRequest, repair = 0, dialogue = false): Promise<HarnessResult> => {
         repairStarted ||= repair > 0
+        progressed = false
         const requestPrompt = request.prompt
         let callUsage: Usage | undefined
         const transcript = join(runDir(stores.meshonalDir, host.state.runId), 'transcripts', `${node.id}.jsonl`)
@@ -403,6 +429,7 @@ export async function callHarness(host: HarnessHost, node: AgentNodeDef, ctx: No
         let eventError: unknown
         const redactBridge = <T>(value: T): T => redactValue(value, createRedactor(collectSecrets({ ...request, env })))
         const onEvent = (event: HarnessEvent): void => {
+          if (event.type === 'tool_call' || (event.type === 'message' && event.role === 'assistant')) progressed = true
           event = redactBridge(event)
           const receivedAt = Date.now()
           eventChain = eventChain.then(async () => {
@@ -600,16 +627,29 @@ export async function callHarness(host: HarnessHost, node: AgentNodeDef, ctx: No
             sessionId: resumable ? ns.sessionRef!.sessionId : undefined })
         }
       }
+      // 原会话续不上（过期、换了机器或目录）时改用新会话重发完整上下文，不因续接失败判节点失败
+      const invokeFirst = async (request: HarnessRequest, repair = 0): Promise<HarnessResult> => {
+        if (!request.sessionId || repair) return invokeWithDialogue(request, repair)
+        try { return await invokeWithDialogue(request, repair) } catch (error) {
+          const message = error instanceof Error ? error.message : String(error)
+          if (progressed || correcting || error !== callFailure || request.signal?.aborted || harnessEnvFailure(message)) throw error
+          await host.emit('log', { level: 'warn', message: `续接原会话 ${request.sessionId} 失败，改用新会话重发完整上下文：${message.slice(0, 300)}` }, node.id)
+          const resent = { ...context, at: host.timestamp() }
+          await stores.runs.saveContext(host.state.runId, resent)
+          await host.emit('context.assembled', resent, node.id)
+          return invokeWithDialogue({ ...request, sessionId: undefined, prompt: fullPrompt })
+        }
+      }
       try {
         const invokeStartedAt = Date.now()
         const result = schema ? await runStructured(harness, request, schema, {
           repairs: stores.config.output?.repairs,
           repairNote: completion || undefined,
-          invoke: invokeWithDialogue,
+          invoke: invokeFirst,
           validate: data => [...completionErrors(node.completion ?? [], data), ...(validateOutput?.(data) ?? [])],
           onInvalid: event => host.emit('output.invalid', event, node.id, actor),
           onRepaired: event => host.emit('output.repaired', event, node.id, actor),
-        }) : await invokeWithDialogue(request)
+        }) : await invokeFirst(request)
         await recordHarnessSuccess(stores.meshonalDir, circuitTarget, Date.now() - invokeStartedAt)
         if (resolvedTarget.provider !== circuitTarget.provider || resolvedTarget.model !== circuitTarget.model) {
           await recordHarnessSuccess(stores.meshonalDir, resolvedTarget, Date.now() - invokeStartedAt)
@@ -648,6 +688,17 @@ export async function callHarness(host: HarnessHost, node: AgentNodeDef, ctx: No
     throw new Error(kind ? withEnvHint(message, kind, soonestReset()) : message)
   }
   return acquireSlot ? host.semaphore.use(invoke) : invoke()
+}
+
+const RESUMABLE_FAILURES = new Set(['completion.unmet', 'output.missing', 'output.invalid'])
+
+/**
+ * 上一次执行只是没做完（完成标准未满足、缺产物、结构化结果不合格）时续原会话：读过的代码、试过的路都还在；
+ * 超时、报错、同样的失败再次出现、中间成功过一次时换新会话，免得在坏掉或过时的上下文里打转。
+ */
+function resumableFailure(ns: NodeState): FailureRecord | undefined {
+  const last = [...ns.failures ?? []].sort((a, b) => a.lastAt.localeCompare(b.lastAt)).at(-1)
+  return last && last.attempt === ns.attempts - 1 && last.count === 1 && RESUMABLE_FAILURES.has(last.code) ? last : undefined
 }
 
 /** harness 报了 token 没报成本（或接别家 API 时丢掉了不可信的成本）时，按模型别名登记的价格算。 */

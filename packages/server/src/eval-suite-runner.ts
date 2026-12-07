@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import {
+  benchConfig,
   compareSuiteRuns,
   createSimpleTrace,
   discoverBoundSuites,
@@ -18,6 +19,7 @@ import {
   loadSuiteCasesJsonl,
   loadSuiteManifest,
   loadSuiteRun,
+  mergeConfigPatch,
   readSkillMeta,
   recordChangeEvent,
   runEvalSuite,
@@ -36,6 +38,7 @@ import {
   type EvalSuiteKind,
   type EvalSuiteManifest,
   type EvalSuiteRun,
+  type MeshonalConfig,
   type NodeSandboxCase,
   type ProjectStores,
   type SkillTriggerCase,
@@ -46,6 +49,7 @@ import {
   type Actor,
 } from '@meshonal/core'
 import { stewardModel } from './knowledge-runtime.js'
+import { attachLessons } from './commands.js'
 import { HttpError, safeId } from './http.js'
 import { validateWebSuiteCases } from './eval-suite-policy.js'
 import { atomicWrite } from './space.js'
@@ -88,6 +92,8 @@ export interface RunSuiteJobInput {
   triggeredBy?: string
   changeEventId?: string
   policy?: { minPassPowK?: number; maxRegressionCases?: number }
+  /** 只用于 workflow 套件：在沿用的空间配置上临时改上下文策略，同一批用例跑两组即可 A/B（docs/design/07）。 */
+  config?: Pick<MeshonalConfig, 'contextInline' | 'contextBudgetTokens'>
 }
 
 export interface EvalSuiteOverviewItem {
@@ -410,6 +416,7 @@ export async function startEvalSuiteJob(
   ])
   validateWebSuiteCases(suiteCases)
   const kind = inferKind(suiteId, manifest, existingRuns[0])
+  if (input.config && kind !== 'workflow') throw new HttpError(400, '只有 workflow 套件能临时覆盖配置')
   const suiteTitle = manifest?.title ?? existingRuns[0]?.suiteTitle ?? suiteId
   const baseline = input.baselineRunId ? existingRuns.find(run => run.id === input.baselineRunId) : existingRuns[0]
   if (input.baselineRunId && !baseline) throw new HttpError(404, `基线评测运行不存在：${input.baselineRunId}`)
@@ -503,6 +510,7 @@ export async function startEvalSuiteJob(
         const workflowId = input.workflowId ?? manifest?.config?.workflowId ?? firstInputWf
         setProgress(0, suiteCases.length * repeats, `正在隔离执行工作流 ${workflowId ?? '(默认)'}`)
         const [deps, workflow] = await Promise.all([resolveRuntime(stores), resolveWorkflowDefinition(stores, workflowId)])
+        attachLessons(stores)
         const wfCases: WorkflowBenchCase[] = suiteCases.map((c) => ({
           ...c,
           input: {
@@ -520,11 +528,14 @@ export async function startEvalSuiteJob(
           profiles: deps.profiles,
           harnesses: deps.harnesses,
           cases: wfCases,
-          targetLabel: input.targetLabel ?? `${workflow.id}@${workflow.version}`,
+          targetLabel: input.targetLabel ?? [`${workflow.id}@${workflow.version}`, input.config && JSON.stringify(input.config)].filter(Boolean).join(' · '),
           repeats,
           concurrency,
           autoApprove: true,
           outDir: dir,
+          config: mergeConfigPatch(benchConfig(stores.config), input.config ?? {}) as Partial<MeshonalConfig>,
+          runtime: { sandbox: deps.sandbox, skillsDir: deps.skillsDir, bridge: deps.bridge },
+          lessons: stores.lessons && { store: stores.lessons, config: stores.config.lessons },
         })
         candidateRun = report.run
         job.workflowMetrics = report.workflowMetrics

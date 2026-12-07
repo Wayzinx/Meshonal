@@ -56,9 +56,21 @@ import {
   listSuiteJobs,
   startEvalSuiteJob,
   suitesRoot,
+  type RunSuiteJobInput,
 } from './eval-suite-runner.js'
+import { contextSettings } from './space.js'
 
 export type EvalRuntimeResolver = (stores: ProjectStores) => EngineDeps | Promise<EngineDeps>
+
+/** 评测只能临时改上下文策略；模型、provider、沙箱要走配置修改，否则能绕过审计把密钥发到别的地址或放宽隔离。 */
+function benchOverride(value: unknown): RunSuiteJobInput['config'] {
+  if (value === undefined) return undefined
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new HttpError(400, 'config 必须是对象')
+  const config = value as Record<string, unknown>
+  if (Object.keys(config).some((key) => key !== 'contextInline' && key !== 'contextBudgetTokens')) throw new HttpError(400, '评测只能临时覆盖 contextInline、contextBudgetTokens')
+  contextSettings(config, config)
+  return config
+}
 export function registerEvalRoutes(register: (method: string, path: string, handler: Handler) => void, resolveRuntime: EvalRuntimeResolver, options: M3Callbacks = {}): void {
   const { execute } = commandExecutor({ ...options, resolveRuntime })
   const write = (id: string, fixed: (params: Record<string, string>) => Record<string, unknown> = () => ({})): Handler => async ({ stores, request, params }) => {
@@ -181,6 +193,7 @@ export function registerEvalRoutes(register: (method: string, path: string, hand
       baselineRunId: typeof input.baselineRunId === 'string' && input.baselineRunId.trim() ? safeId(input.baselineRunId.trim()) : undefined,
       autoEnqueueAnnotations: input.autoEnqueueAnnotations === true,
       triggeredBy: actorLabel(by),
+      config: benchOverride(input.config),
     })
   })
   add('GET', '/api/eval/suites/:suiteId/runs', async ({ stores, params }) => {

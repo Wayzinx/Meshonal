@@ -15,6 +15,8 @@ it('打回重做的评审意见只说第几轮、几位评审、几个问题', (
   ] })
   expect(briefReviewFeedback(feedback)).toBe('第 3 轮评审：2 位评审提了 3 个问题（major 2、minor 1）。')
   expect(briefReviewFeedback('请补充边界条件')).toBe('请补充边界条件')
+  expect(briefReviewFeedback('\n第 2 轮评审未通过：1 位评审提了 1 个问题（major 1）。\n【qa：request_changes】缺边界\n- Q1 [major]：缺少空输入用例'))
+    .toBe('第 2 轮评审未通过：1 位评审提了 1 个问题（major 1）。')
 })
 
 it('判决交人：每条一行写对象、类别和理由，超过 6 条只列前 6 条', () => {

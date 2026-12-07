@@ -103,6 +103,7 @@ it('三轮用完打回上游，保留历史、注入反馈；再次超限交人'
   expect(state.status).toBe('waiting_human')
   expect(state.nodes.write?.reworks).toBe(1)
   expect(feedback).toHaveLength(2); expect(feedback[1]).toContain('缺少空名字规则')
+  expect(feedback[1]).toMatch(/^第 3 轮评审未通过：1 位评审提了 1 个问题（major 1）。\n【r1：request_changes】补充空名字规则\n- I1（ISS-\d+） \[major\]：缺少空名字规则$/)
   const events = await f.stores.events.read(state.runId, { types: ['rework.started'] })
   expect(events).toHaveLength(1)
   expect(events[0]?.data).toMatchObject({ reset: ['write', 'middle', 'review'] })

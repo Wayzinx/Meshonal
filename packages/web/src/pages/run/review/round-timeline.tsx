@@ -15,8 +15,8 @@ export function reworkReason(rework?: Rework, exhausted?: Exhausted): string {
 }
 
 /**
- * 打回反馈的一行摘要。真实引擎把评审轮次序列化成 JSON 放进 feedback（{ round, records: [{ reviewer, summary, issues }] }），
- * 这时取第一个带问题的评审者"评审者：问题"；普通文本取第一行。
+ * 打回反馈的一行摘要。引擎写的是文本，首行就是"第几轮、几位评审、几个问题"的摘要，取第一行；
+ * 旧运行存的是 JSON（{ round, records: [{ reviewer, summary, issues }] }），这时取第一个带问题的评审者"评审者：问题"。
  */
 export function feedbackLine(feedback?: string): string | undefined {
   if (!feedback) return undefined

@@ -193,9 +193,24 @@ export function projectCommands(stores: ProjectStores, handlers: CommandHandlers
 }
 /** 改空间配置时要向写权限守卫登记的路径：配置文件本身（含临时文件与锁）和空间审计日志。 */
 export const CONFIG_WRITE_PATHS = ['meshonal.config.json*', '.meshonal/space-events.jsonl*']
+/** 配置补丁能改的顶层键，管家提案（steward-config-patch.ts）用同一份。 */
+export const CONFIG_PATCH_KEYS = new Set(['project', 'members', 'repos', 'roles', 'models', 'providers', 'budget', 'lead', 'route', 'retry', 'lessons', 'steward', 'knowledgeDefaults', 'contextBudgetTokens', 'contextInline', 'sandbox'])
+const tokenCount = (value: unknown, name: string, min: number): void => {
+  if (!Number.isSafeInteger(value) || (value as number) < min) throw new HttpError(400, `${name} 必须是${min > 0 ? '正' : '非负'}整数`)
+}
+/** 和仓库一样只查补丁碰到的项，旧配置不因规则变严挡住其他修改。contextInline 可以填 0：不自动附全文，只给清单。 */
+export function contextSettings(patch: Record<string, unknown>, next: Partial<Config>): void {
+  if (Object.hasOwn(patch, 'contextBudgetTokens') && next.contextBudgetTokens !== undefined) tokenCount(next.contextBudgetTokens, 'contextBudgetTokens', 1)
+  if (!Object.hasOwn(patch, 'contextInline') || next.contextInline === undefined) return
+  const inline: unknown = next.contextInline
+  if (!inline || typeof inline !== 'object' || Array.isArray(inline)) throw new HttpError(400, 'contextInline 必须是对象')
+  for (const [key, value] of Object.entries(inline)) {
+    if (key !== 'maxTokens' && key !== 'maxFileTokens') throw new HttpError(400, 'contextInline 只能设置 maxTokens、maxFileTokens')
+    tokenCount(value, `contextInline.${key}`, 0)
+  }
+}
 export async function patchConfig(stores: ProjectStores, patch: Record<string, unknown>, author: Actor, reason: string): Promise<Config> {
-  const allowed = new Set(['project', 'members', 'repos', 'roles', 'models', 'providers', 'budget', 'lead', 'route', 'retry', 'lessons', 'steward', 'knowledgeDefaults', 'contextBudgetTokens', 'sandbox'])
-  if (Object.keys(patch).some((key) => !allowed.has(key))) throw new HttpError(400, '配置包含不允许修改的键')
+  if (Object.keys(patch).some((key) => !CONFIG_PATCH_KEYS.has(key))) throw new HttpError(400, '配置包含不允许修改的键')
   if (patch.project !== undefined && (!patch.project || typeof patch.project !== 'object' || Array.isArray(patch.project) || Object.keys(patch.project).some((key) => !['name', 'description', 'color'].includes(key)))) throw new HttpError(400, 'project 只能修改 name、description、color')
   const merge = (current: unknown, value: unknown): unknown => {
     if (!value || typeof value !== 'object' || Array.isArray(value)) return structuredClone(value)
@@ -213,6 +228,7 @@ export async function patchConfig(stores: ProjectStores, patch: Record<string, u
     text(next.project?.name, 'project.name')
     for (const key of ['description', 'color'] as const) if (next.project[key] !== undefined) text(next.project[key], `project.${key}`, true)
     if (next.members !== undefined) next.members = members(next.members)
+    contextSettings(patch, next)
     if (next.repos !== undefined) {
       if (!Array.isArray(next.repos)) throw new HttpError(400, 'repos 必须是数组')
       next.repos = next.repos.map((value) => repoBinding(value as unknown as Record<string, unknown>))

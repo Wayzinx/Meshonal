@@ -14,7 +14,7 @@ import {
   TrendingUp,
 } from 'lucide-react'
 import type { EvalChangeEvent, EvalSuiteComparison, EvalSuiteKind, EvalSuiteRun } from '@meshonal/core'
-import { useAsync, useSource, type EvalSuiteJob, type EvalSuiteOverview } from '../../api'
+import { useAsync, useSource, type EvalSuiteJob, type EvalSuiteOverview, type StartEvalSuiteJobRequest } from '../../api'
 import { Dialog, EmptyState, ErrorState, Segmented, SelectMenu, Skeleton, toast } from '../../components/ui'
 import { fmtDuration, fmtRelative, fmtTokens } from '../../lib/format'
 import { AnnotationQueuePanel } from './annotation-queue-panel'
@@ -25,6 +25,14 @@ import './suites-tab.css'
 const pct = (v: number) => `${(v * 100).toFixed(1)}%`
 const signPct = (v: number) => `${v >= 0 ? '+' : ''}${(v * 100).toFixed(1)}pp`
 const signRatio = (v?: number) => (v === undefined ? '—' : `${v >= 0 ? '+' : ''}${(v * 100).toFixed(0)}%`)
+
+/** workflow 套件的上下文策略 A/B（docs/design/07）：先沿用空间配置跑一轮当基线，再换一档对比。 */
+const CONTEXT_PRESETS = {
+  space: { label: '沿用空间配置', config: undefined },
+  full: { label: '全部内联（旧策略，对照组）', config: { contextInline: { maxTokens: 1_000_000, maxFileTokens: 1_000_000 } } },
+  manifest: { label: '只给清单（输入全部按需读取）', config: { contextInline: { maxTokens: 0, maxFileTokens: 0 } } },
+} satisfies Record<string, { label: string; config: StartEvalSuiteJobRequest['config'] }>
+type ContextPreset = keyof typeof CONTEXT_PRESETS
 
 const KIND_LABEL: Record<string, string> = {
   workflow: 'Workflow 端到端',
@@ -199,6 +207,7 @@ export function SuitesTab() {
   const [runRepeats, setRunRepeats] = useState(1)
   const [runOffline, setRunOffline] = useState(true)
   const [runSkillMode, setRunSkillMode] = useState<'with_vs_without' | 'version_compare'>('with_vs_without')
+  const [runContext, setRunContext] = useState<ContextPreset>('space')
   const [runAutoSample, setRunAutoSample] = useState(true)
   const [startingRun, setStartingRun] = useState(false)
 
@@ -272,6 +281,7 @@ export function SuitesTab() {
     setRunRepeats(current.manifest?.config?.repeats ?? 1)
     setRunOffline(current.manifest?.config?.offline ?? current.kind === 'steward')
     setRunSkillMode(current.manifest?.config?.skillMode ?? 'with_vs_without')
+    setRunContext('space')
     setRunAutoSample(true)
     setRunOpen(true)
   }
@@ -285,6 +295,7 @@ export function SuitesTab() {
         repeats: runRepeats,
         offline: current.kind === 'steward' ? runOffline : undefined,
         mode: current.kind === 'skill' ? runSkillMode : undefined,
+        config: current.kind === 'workflow' ? CONTEXT_PRESETS[runContext].config : undefined,
         autoEnqueueAnnotations: runAutoSample,
       })
       setActiveJob(job)
@@ -673,6 +684,13 @@ export function SuitesTab() {
                   { value: 'with_vs_without', label: '有无该 Skill 配对增益（with vs without）' },
                   { value: 'version_compare', label: '新旧版本对比（version_compare）' },
                 ]} />
+            </label>
+          )}
+          {current!.kind === 'workflow' && (
+            <label>
+              <span className="field-label">上下文策略（A/B）</span>
+              <SelectMenu ariaLabel="上下文策略" value={runContext} fullWidth onChange={setRunContext}
+                options={Object.entries(CONTEXT_PRESETS).map(([value, preset]) => ({ value: value as ContextPreset, label: preset.label }))} />
             </label>
           )}
           <label className="st-check-row">

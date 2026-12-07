@@ -3,6 +3,7 @@ import ts from 'typescript'
 import { expect, it } from 'vitest'
 import type { NodeContext } from '../types.js'
 import workflow from '../../../../templates/workflows/meshonal-standard.workflow.js'
+import { expandTask } from '../../../../templates/workflows/meshonal-standard.hooks.js'
 
 it('作者版模板满足受限子集；除 M5 职责与依据外与示例一致', async () => {
   const source = await readFile(new URL('../../../../templates/workflows/meshonal-standard.workflow.ts', import.meta.url), 'utf8')
@@ -59,4 +60,12 @@ it('fix-code 只内联路由给自己的失败项，证据与历史判决按需�
   expect(prompt).toContain('禁止改用例与测试'); expect(prompt).toContain('tasks/repair.diff')
   expect(prompt).toContain('C1：边界值错误'); expect(prompt).toContain('evidence/C1/result.json'); expect(prompt).toContain('核对解析分支')
   expect(prompt).not.toContain('C2')
+})
+
+it('规划条目的任务说明渲染进实现节点：目标走 goal，文件、上下文、范围外、完成判据进提示词，没写的项不出现', () => {
+  const [code] = expandTask({ key: 'T1', title: '下单接口', params: { goal: '重复下单幂等', paths: ['src/order.ts'], context: 'design/contracts.json 的 createOrder', done: ['重复请求返回同一订单号', '单测覆盖并发'], outOfScope: '不改支付回调' } })
+  expect(code).toMatchObject({ goal: '重复下单幂等', prompt: ['实现任务 T1「下单接口」，仓库 app。', '要改的文件：src/order.ts', '相关上下文：design/contracts.json 的 createOrder', '不在本任务范围：不改支付回调',
+    '完成判据：', '- 重复请求返回同一订单号', '- 单测覆盖并发', '在 tasks/T1.md 写改动说明与逐条对应完成判据的自测证据，并把本任务统一 diff 写到 tasks/T1.diff。'].join('\n') })
+  expect(expandTask({ key: 'T2', title: '改文案' })[0]).toMatchObject({ goal: '实现任务并提供改动与自测证据',
+    prompt: '实现任务 T2「改文案」，仓库 app。\n在 tasks/T2.md 写改动说明与自测证据，并把本任务统一 diff 写到 tasks/T2.diff。' })
 })

@@ -69,6 +69,7 @@ import type {
   EvalSuiteRun,
   JudgeCalibrationReport,
   JudgeCalibrationSample,
+  MeshonalConfig,
   NodeScorecard,
   SkillTriggerCase,
   SkillTriggerReport,
@@ -168,6 +169,8 @@ export interface StartEvalSuiteJobRequest {
   offline?: boolean
   baselineRunId?: string
   autoEnqueueAnnotations?: boolean
+  /** 只对 workflow 套件：在沿用的空间配置上临时改上下文策略，做 A/B（docs/design/07）。 */
+  config?: Pick<MeshonalConfig, 'contextInline' | 'contextBudgetTokens'>
 }
 
 /** GET /api/eval/suites 单条套件摘要（docs/design/34）。 */

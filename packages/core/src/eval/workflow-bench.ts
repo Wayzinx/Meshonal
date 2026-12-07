@@ -1,8 +1,10 @@
 import { cp, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import type { AgentProfile, HarnessAdapter, WorkflowDefinition } from '../types.js'
+import type { AgentProfile, HarnessAdapter, MeshonalConfig, WorkflowDefinition } from '../types.js'
+import type { EngineDeps, LessonRecall, LessonStore } from '../interfaces.js'
 import { createEngine } from '../engine/index.js'
+import { createLessonRecall } from '../lessons/recall.js'
 import { buildExecutionTrace } from '../insights/execution-trace.js'
 import { eventMetrics } from '../insights/event-metrics.js'
 import { initProject } from '../store/project.js'
@@ -41,6 +43,26 @@ export interface WorkflowBenchOptions {
   judge?: RubricJudgeFn
   judgeModel?: string
   outDir?: string
+  /** 临时项目的配置，通常是 benchConfig(空间配置) 再叠加要比较的改动：同一批用例分别跑两组即可 A/B（docs/design/07）。 */
+  config?: Partial<MeshonalConfig>
+  /** 空间运行时里不绑定项目目录的部分，照真实运行传入。仓库管理器不传，临时项目不能碰真实仓库。 */
+  runtime?: Pick<EngineDeps, 'sandbox' | 'skillsDir' | 'bridge'>
+  /**
+   * 空间经验库：照真实运行召回，但不回写成败——评测失败两次就会让真实经验退役；
+   * 也不留对照组，两组 A/B 注入同样的经验。
+   */
+  lessons?: { store: LessonStore; config?: MeshonalConfig['lessons'] }
+}
+
+/**
+ * 基准从空间配置里沿用的部分，让用例和真实运行用同样的角色路由、模型、重试、预算、沙箱、协议桥和上下文策略。
+ * 没写 harness 的角色档案靠 roles 路由，不带就会落到 mock。仓库、成员、Lead、自动化、知识库、
+ * 配额守卫和跨运行预算策略不带：临时项目不能指向真实仓库，后几项依赖空间自己的账本。经验库另走 lessons 只读召回。
+ */
+const INHERITED_CONFIG = ['roles', 'models', 'providers', 'retry', 'output', 'budget', 'sandbox', 'bridge', 'contextBudgetTokens', 'contextInline'] as const
+
+export function benchConfig(config: MeshonalConfig): Partial<MeshonalConfig> {
+  return structuredClone(Object.fromEntries(INHERITED_CONFIG.filter((key) => config[key] !== undefined).map((key) => [key, config[key]])))
 }
 
 export interface WorkflowBenchMetrics {
@@ -76,7 +98,11 @@ export async function runWorkflowBenchmark(options: WorkflowBenchOptions): Promi
   const recipeKey = sha256(canonicalJson({
     workflow: { id: options.workflow.id, version: options.workflow.version, nodes: options.workflow.nodes.map((n) => ({ id: n.id, kind: n.kind, needs: n.needs })) },
     profiles: Object.fromEntries(Object.entries(options.profiles).map(([k, v]) => [k, { harness: v.harness, skills: v.skills }])),
+    ...(options.config && Object.keys(options.config).length ? { config: options.config } : {}),
   })).slice(0, 16)
+
+  const recall = options.lessons && createLessonRecall({ store: options.lessons.store, config: { ...options.lessons.config, holdoutPercent: 0 } })
+  const lessons: LessonRecall | undefined = recall && { recall: recall.recall, record: async () => [] }
 
   const tempDirs: string[] = []
   const perTrialWfStats: Array<{ activeMs: number; waitMs: number; humanInterventions: number; loopIterations: number; hollow: boolean }> = []
@@ -100,6 +126,7 @@ export async function runWorkflowBenchmark(options: WorkflowBenchOptions): Promi
         }
 
         const stores = await initProject(projectDir, { name: `bench-${tc.id}` })
+        Object.assign(stores.config, options.config)
         const reqId = tc.input.requirementId ?? 'REQ-001'
         await stores.workspaces.createRequirement({ id: reqId, title: tc.input.title })
         await stores.workspaces.writeArtifact({
@@ -117,6 +144,8 @@ export async function runWorkflowBenchmark(options: WorkflowBenchOptions): Promi
             profiles: options.profiles,
             harnesses: options.harnesses,
             knowledge: [],
+            ...options.runtime,
+            lessons,
           },
           { autoApprove: options.autoApprove ?? true },
         )

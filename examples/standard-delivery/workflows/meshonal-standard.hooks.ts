@@ -33,13 +33,24 @@ export async function freezeBaseline(ctx: NodeContext) {
   const tests = await cases(ctx)
   await put(ctx, 'decisions/baseline.json', JSON.stringify({ runId: ctx.runId, frozenAt: new Date().toISOString(), cases: tests.map((test) => test.id) }, null, 2))
 }
+const texts = (value: unknown): string[] => (Array.isArray(value) ? value : [value]).filter((entry): entry is string => typeof entry === 'string' && entry.trim() !== '').map((entry) => entry.trim())
+// 规划写进 params 的任务说明：要改的文件、相关上下文、范围外、完成判据；没写的项不出现。目标走节点 goal，由引擎放在任务前面
+export function taskBrief(item: PlannedItem): string {
+  const line = (label: string, key: string, separator: string) => {
+    const values = texts(item.params?.[key])
+    return values.length ? `${label}${values.join(separator)}` : ''
+  }
+  return [line('要改的文件：', 'paths', '、'), line('相关上下文：', 'context', '；'), line('不在本任务范围：', 'outOfScope', '；'), line('完成判据：\n- ', 'done', '\n- ')].filter(Boolean).join('\n')
+}
 export function expandTask(item: PlannedItem) {
   const repo = String(item.params?.repo ?? 'app')
+  const [goal] = texts(item.params?.goal)
+  const evidence = texts(item.params?.done).length ? '改动说明与逐条对应完成判据的自测证据' : '改动说明与自测证据'
   return [
-    agent({ id: 'code', title: `实现：${item.title}`, role: item.role ?? 'dev', repo, owner: 'rd', goal: '实现任务并提供改动与自测证据', completion: ['任务改动与自测结果均有可核查证据'],
+    agent({ id: 'code', title: `实现：${item.title}`, role: item.role ?? 'dev', repo, owner: 'rd', goal: goal ?? '实现任务并提供改动与自测证据', completion: ['任务改动与自测结果均有可核查证据'],
       inputs: [{ path: 'spec/prd.md' }, { path: 'design/**' }],
       outputs: [{ path: `tasks/${item.key}.md`, kind: 'task' }, { path: `tasks/${item.key}.diff`, kind: 'code-change' }],
-      prompt: `实现任务 ${item.key}「${item.title}」，仓库 ${repo}。在 tasks/${item.key}.md 写改动说明与自测证据，并把本任务统一 diff 写到 tasks/${item.key}.diff。` }),
+      prompt: [`实现任务 ${item.key}「${item.title}」，仓库 ${repo}。`, taskBrief(item), `在 tasks/${item.key}.md 写${evidence}，并把本任务统一 diff 写到 tasks/${item.key}.diff。`].filter(Boolean).join('\n') }),
     review({ id: 'review-code', title: `代码评审：${item.title}`, needs: ['code'], target: { code: { repo } },
       author: { role: item.role ?? 'dev' }, reviewers: [{ role: 'reviewer', focus: '逻辑与写法；审查 diff 与契约', checklist: ['实现字段与接口契约一致', '异常与边界行为有验证依据', '改动复用既有公共能力', '没有更简单直接的写法：无冗余、死代码和无意义的防御性判断', '命名、结构与仓库现有代码一致', '风险与回滚路径明确'] }],
       maxRounds: 3, humanSignoff: true, onExhausted: { rework: 'code', maxReworks: 1 } }),

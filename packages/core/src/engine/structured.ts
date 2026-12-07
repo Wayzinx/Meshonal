@@ -16,12 +16,20 @@ export interface StructuredOptions {
   invoke?: (request: HarnessRequest, repair: number) => Promise<HarnessResult>
 }
 
+/**
+ * 原生结构化输出时 schema 由 harness 交给模型（Claude Code 的 StructuredOutput 工具、Codex 的 output schema），
+ * 提示词里只提一句，不再把整份 schema 贴一遍；不支持时才把 schema 写进提示词，让模型输出 json 代码块。
+ */
+export function structuredFormat(schema: Record<string, unknown>, native: boolean | undefined): string {
+  return native ? '完成后按要求的结构返回最终结果。' : `最后输出一个闭合的 json 代码块，满足：${JSON.stringify(schema)}`
+}
+
 export async function runStructured(harness: HarnessAdapter, request: HarnessRequest, schema: Record<string, unknown>, options: StructuredOptions = {}): Promise<HarnessResult & { data: unknown }> {
   const repairs = options.repairs ?? 2
   const redact = createRedactor(collectSecrets(request))
   const resultSchema = harness.capabilities?.structuredOutput ? schema : undefined
-  const format = harness.capabilities?.structuredOutput ? `最终结果按要求的结构返回（满足：${JSON.stringify(schema)}）` : `最后输出一个闭合的 json 代码块，满足：${JSON.stringify(schema)}`
-  let current = { ...request, resultSchema, prompt: request.prompt.includes(JSON.stringify(schema)) ? request.prompt : `${request.prompt}\n${format}` }
+  const format = structuredFormat(schema, harness.capabilities?.structuredOutput)
+  let current = { ...request, resultSchema, prompt: request.prompt.includes(format) ? request.prompt : `${request.prompt}\n${format}` }
   let usage = { inputTokens: 0, outputTokens: 0 }
   const invoke = options.invoke ?? ((req: HarnessRequest) => harness.run(req, options.onEvent ?? (() => {})))
   for (let attempt = 0; ; attempt++) {

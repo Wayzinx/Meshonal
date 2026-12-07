@@ -205,9 +205,9 @@ export interface InputSpec {
   /** 默认 true：若匹配产物已标记最终版，自动读取最终版而非未定稿草稿；设为 false 时强制读最新。 */
   preferFinal?: boolean
   /**
-   * 默认 true：内容内联进节点的起始上下文。设为 false 时只给路径和体积，由 agent 按需读取其中用得到的部分。
-   * 用于体积大但每次只用一小部分的产物（整份用例矩阵、执行日志）：起始上下文在会话里的每一次模型请求都会重发，
-   * 内联一份 6 万 token 的矩阵、跑 60 步，就是 360 万 token 花在重复携带上。版本冻结、追溯和失效传播不受影响。
+   * 不写时自动：小文件附全文（单份与合计额度见 MeshonalConfig.contextInline），其余只进清单，由 agent 按需读取。
+   * true：放得下就附全文（只受上下文预算一半的硬上限约束）；false：只给路径和体积。
+   * 起始上下文在会话里的每一次模型请求都会重发，附了全文 agent 也常常再读一遍；版本冻结、追溯和失效传播不受影响。
    */
   inline?: boolean
 }
@@ -338,7 +338,11 @@ export interface AgentNodeDef extends BaseNodeDef {
   writeScope?: string[]
   /** 知识：旧写法为预取查询数组（等价于 { prefetch, mode: 'prefetch' }）；新写法见 KnowledgeNodeSpec（docs/design/23）。 */
   knowledge?: KnowledgeQuery[] | KnowledgeNodeSpec
-  /** fresh：每次新会话（默认）；resume：续上一次同节点会话。 */
+  /**
+   * fresh（默认）：每次执行开新会话；只有上一次执行首次因完成标准未满足、缺产出或结构化结果不合格而失败时，
+   * 重试接着那次会话补做（同一 harness 且支持续聊），同样的失败再出现或其他失败仍开新会话。
+   * resume：总是续上一次同节点会话。
+   */
   session?: 'fresh' | 'resume'
   /** 让 agent 以 JSON 输出结构化结果。 */
   resultSchema?: Record<string, unknown>
@@ -865,6 +869,8 @@ export interface FailureRecord {
   count: number
   firstAt: Timestamp
   lastAt: Timestamp
+  /** 最近一次出现在节点第几次执行（NodeState.attempts）：判断上一次执行是不是以这个失败结束。 */
+  attempt?: number
   message?: string
 }
 
@@ -1784,6 +1790,11 @@ export interface MeshonalConfig {
   }
   /** 上下文预算（token），超过即在账本里标红并触发策略。 */
   contextBudgetTokens?: number
+  /**
+   * 没声明 inline 的输入自动附全文的额度：单份不超过 maxFileTokens（默认 3000），合计不超过 maxTokens（默认 12000），
+   * 其余只列清单。两项都调到上下文预算一半以上即回到全部内联，用于 A/B 评测。
+   */
+  contextInline?: { maxTokens?: number; maxFileTokens?: number }
   /** 插件：npm 包名或相对路径。 */
   plugins?: string[]
   /** 额外注册的 harness（声明式 CLI 适配等）。 */

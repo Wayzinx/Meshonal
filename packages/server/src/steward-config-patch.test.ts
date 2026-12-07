@@ -23,3 +23,13 @@ it('写入锁内用磁盘配置校验基线：内存快照过期也不能删除�
   await stewardConfigPatch(stores, input, { type: 'human', id: 'alice' }, '测试')
   expect(JSON.parse(await readFile(file, 'utf8')).members.map((m: { id: string }) => m.id)).toEqual(['alice', 'carol', 'bob'])
 })
+it('管家提案和直接改配置共用键表与上下文校验', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'steward-config-context-'))
+  roots.push(root)
+  const stores = await initProject(root, { name: '测试' })
+  const propose = (patch: Record<string, unknown>) => stewardConfigPatch(stores, { patch, baseHash: sha256(canonicalJson(patchedConfig(stores.config, patch))) }, { type: 'human', id: 'alice' }, '测试')
+  await propose({ contextInline: { maxTokens: 20000 } })
+  expect(JSON.parse(await readFile(join(root, 'meshonal.config.json'), 'utf8')).contextInline).toEqual({ maxTokens: 20000 })
+  await expect(propose({ contextInline: { maxTokens: -5 } })).rejects.toMatchObject({ status: 400 })
+  await expect(propose({ workflows: [] })).rejects.toMatchObject({ status: 400 })
+})

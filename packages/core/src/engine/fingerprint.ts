@@ -47,6 +47,7 @@ export async function recordFailure(ns: NodeState, code: string, target: string 
   }
   failure.count++
   failure.lastAt = at
+  failure.attempt = ns.attempts
   failure.message = message
   return failure
 }

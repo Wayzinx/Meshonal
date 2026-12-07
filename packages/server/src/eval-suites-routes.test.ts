@@ -4,7 +4,8 @@ import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { afterEach, expect, it } from 'vitest'
-import { createSimpleTrace, initProject, runEvalSuite } from '@meshonal/core'
+import { createSimpleTrace, initProject, parseRoleProfile, runEvalSuite, type HarnessAdapter, type SandboxProvider, type SandboxSpec } from '@meshonal/core'
+import { attachLessons } from './commands.js'
 import { registerEvalRoutes } from './eval-routes.js'
 import { notifyEvalChange, startEvalSuiteJob, waitSuiteJob } from './eval-suite-runner.js'
 import { createRouter } from './router.js'
@@ -203,4 +204,65 @@ it('P3 服务端全闭环：新建套件、Dataset CRUD、Web 一键执行 Skill
   await waitSuiteJob(stores, incomparable.id)
   const outcomes = await call('GET', '/api/eval/change-events') as Array<{ id: string; matchedSuites: unknown[] }>
   expect(outcomes.find(e => e.id === stChange!.id)?.matchedSuites).toContainEqual(expect.objectContaining({ suiteId: 'steward-smoke', status: 'inconclusive', gatePassed: false }))
+})
+
+it('workflow 基准沿用空间的角色路由、上下文策略和沙箱，可按次临时覆盖上下文策略；覆盖只收上下文两项且只对 workflow 套件', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-eval-bench-config-'))
+  roots.push(root)
+  const stores = await initProject(root)
+  // 档案没写 harness，要靠空间 roles 路由到 probe，否则会落到 mock；空间设成只给清单不附全文
+  stores.config.roles = { dev: { harness: 'probe' } }
+  stores.config.contextInline = { maxTokens: 0, maxFileTokens: 0 }
+  // 空间里这条试用经验在真实运行中全部进对照组；基准照样注入，且不回写成败
+  stores.config.lessons = { holdoutPercent: 100 }
+  attachLessons(stores)
+  const lesson = await stores.lessons!.upsert({ id: 'lesson-scope', title: '写权限边界提醒', body: '只写 report.md，不碰需求目录以外的文件', trigger: { roles: ['dev'], preventive: true },
+    status: 'tentative', source: { kind: 'human' }, stats: { recalled: 0, helped: 0, hurt: 0 } }, { type: 'human', id: 'alice' }, '测试')
+  await mkdir(stores.paths.workflows, { recursive: true })
+  await writeFile(join(stores.paths.workflows, 'bench.workflow.mjs'), `export default ${JSON.stringify({ id: 'bench', title: '基准', version: '1', stages: [], nodes: [
+    { kind: 'agent', session: 'fresh', id: 'write', title: '写报告', role: 'dev', prompt: '按需求写报告', inputs: [{ path: 'inputs/prd.md' }] },
+  ] })}\n`)
+  const prompts: string[] = []
+  const probe: HarnessAdapter = { id: 'probe', displayName: 'probe', available: async () => ({ ok: true }), run: async (req) => { prompts.push(req.prompt); return { ok: true, finalText: '完成' } } }
+  const specs: SandboxSpec[] = []
+  const sandbox: SandboxProvider = { id: 'probe-sandbox', available: async () => ({ ok: true }), create: async (spec) => {
+    specs.push(spec)
+    return { id: `sb-${specs.length}`, provider: 'probe-sandbox', spec, spawn: () => { throw new Error('探针沙箱不启动进程') }, exec: async () => ({ code: 0, stdout: '', stderr: '' }), hostPath: (path) => path, dispose: async () => {} }
+  } }
+  const router = createRouter<Handler>()
+  registerEvalRoutes((method, path, handler) => router.add(method, path, handler), async () => ({ stores, profiles: { dev: parseRoleProfile('写报告', 'dev') }, harnesses: { probe }, knowledge: [], sandbox }))
+  const call = async (method: string, path: string, payload?: unknown) => {
+    const url = new URL(path, 'http://localhost')
+    const matched = router.match(method, url.pathname)
+    if (!matched) throw new Error(`404 ${method} ${path}`)
+    return matched.handler({ stores, request: fakeRequest(method, path, payload), response: {} as ServerResponse, url, params: matched.params })
+  }
+  const run = async (payload: Record<string, unknown>) => {
+    const job = await call('POST', '/api/eval/suites/bench-ab/run', payload) as { id: string }
+    await waitSuiteJob(stores, job.id)
+    return await call('GET', `/api/eval/suites/jobs/${job.id}`) as { status: string; error?: string }
+  }
+  await call('POST', '/api/eval/suites', { id: 'bench-ab', title: '内联 A/B', kind: 'workflow', config: { workflowId: 'bench' } })
+  await call('PUT', '/api/eval/suites/bench-ab/cases', { cases: [{ id: 'c1', title: '写报告', input: { title: '报告', prd: '# 需求\n正文独有标记 Q7' }, grader: { deterministic: [] } }] })
+
+  const inherited = await run({})
+  expect(inherited.status, inherited.error).toBe('succeeded')
+  expect(prompts).toHaveLength(1)
+  expect(prompts[0]).toContain('inputs/prd.md')
+  expect(prompts[0]).not.toContain('正文独有标记')
+  expect(prompts[0]).toContain(lesson.body)
+  expect(specs.length).toBeGreaterThan(0)
+
+  const override = { contextInline: { maxTokens: 100000, maxFileTokens: 100000 } }
+  const inline = await run({ config: override })
+  expect(inline.status, inline.error).toBe('succeeded')
+  expect(prompts[1]).toContain('正文独有标记 Q7')
+  const runs = await call('GET', '/api/eval/suites/bench-ab/runs') as Array<{ targetLabel: string }>
+  expect(runs.map((item) => item.targetLabel)).toContain(`bench@1 · ${JSON.stringify(override)}`)
+
+  for (const config of [{ providers: { evil: { protocol: 'openai-chat', baseURL: 'https://example.invalid' } } }, { sandbox: { provider: 'local' } }, { contextInline: { maxTokens: -1 } }, { contextInline: { extra: 1 } }, { contextBudgetTokens: 0 }, []])
+    await expect(call('POST', '/api/eval/suites/bench-ab/run', { config }), JSON.stringify(config)).rejects.toMatchObject({ status: 400 })
+  await expect(call('POST', '/api/eval/suites/steward-x/run', { config: { contextBudgetTokens: 1000 } })).rejects.toMatchObject({ status: 400 })
+  expect(prompts).toHaveLength(2)
+  expect(await stores.lessons!.get(lesson.id)).toMatchObject({ status: 'tentative', stats: { recalled: 0, helped: 0, hurt: 0 } })
 })

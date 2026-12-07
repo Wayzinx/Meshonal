@@ -22,10 +22,13 @@ export function briefError(text: string, max = 200): string {
   return clip(text.replace(/\s+/g, ' ').trim(), max)
 }
 
-/** 打回重做带的评审意见：{ round, records: [{ reviewer, issues: [{ severity }] }] } 换成"第几轮、几位评审、几个问题"。 */
+/**
+ * 打回重做带的评审意见只说"第几轮、几位评审、几个问题"：现在的意见首行就是这句摘要，下面是逐条意见；
+ * 旧运行存的是 { round, records: [{ reviewer, issues: [{ severity }] }] } JSON，照样换算。
+ */
 export function briefReviewFeedback(feedback: string): string {
   const value = parse(feedback) as { round?: unknown; records?: Array<{ reviewer?: unknown; issues?: Array<{ severity?: unknown }> }> } | undefined
-  if (!value || !Array.isArray(value.records)) return clip(feedback.replace(/\s+/g, ' ').trim(), 200)
+  if (!value || !Array.isArray(value.records)) return clip((feedback.split('\n').find((line) => line.trim()) ?? '').trim(), 200)
   const issues = value.records.flatMap((r) => (Array.isArray(r.issues) ? r.issues : []))
   const bySeverity = new Map<string, number>()
   for (const issue of issues) {

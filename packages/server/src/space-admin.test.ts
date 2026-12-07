@@ -85,6 +85,21 @@ it('服务端命令表 reason / actor、单空间限制；配置 merge patch 验
   const logs = await readFile(join(stores.meshonalDir, 'space-events.jsonl'), 'utf8')
   expect(logs).toContain('config.patch')
 })
+it('上下文配置补丁：contextInline 两项可为 0，负数、小数、多余键和非对象拒绝；contextBudgetTokens 须为正整数；只查补丁碰到的项', async () => {
+  const spacesDir = await root(), registry = createServerCommandRegistry({ spacesDir })
+  expect((await registry.run('space.create', { id: 'ctx', name: '上下文', template: 'blank' }, { actor: author, reason })).ok).toBe(true)
+  const stores = await openProject(join(spacesDir, 'ctx')), commands = projectCommands(stores)
+  const patch = async (value: Record<string, unknown>) => (await commands.run('config.patch', { patch: value }, { actor: author, reason })).ok
+  expect(await patch({ contextInline: { maxTokens: 0, maxFileTokens: 2000 }, contextBudgetTokens: 150000 })).toBe(true)
+  expect((await openProject(stores.projectDir)).config).toMatchObject({ contextInline: { maxTokens: 0, maxFileTokens: 2000 }, contextBudgetTokens: 150000 })
+  for (const value of [{ contextInline: { maxTokens: -1 } }, { contextInline: { maxFileTokens: 1.5 } }, { contextInline: { other: 1 } }, { contextInline: 3000 }, { contextBudgetTokens: 0 }, { contextBudgetTokens: '9000' }])
+    expect(await patch(value), JSON.stringify(value)).toBe(false)
+  expect(await patch({ contextInline: null })).toBe(true)
+  expect((await openProject(stores.projectDir)).config.contextInline).toBeUndefined()
+  const file = join(stores.projectDir, 'meshonal.config.json')
+  await writeFile(file, JSON.stringify({ ...JSON.parse(await readFile(file, 'utf8')), contextBudgetTokens: '手改的坏值' }))
+  expect(await patch({ project: { description: '旧坏值不挡别的修改' } })).toBe(true)
+})
 it.each([
   [undefined, undefined],
   [' \t\n', ' '],

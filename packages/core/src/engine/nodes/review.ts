@@ -1,5 +1,5 @@
 import type { AttentionItem } from '../../interfaces.js'
-import type { AgentNodeDef, ArtifactRef, NodeContext, ReviewNodeDef, ReviewRecord, ReviewResponse, ReviewRound, ReviewIssueEntry, Checkpoint, ReviewerSpec, EventPayloads, SnapshotManifest } from '../../types.js'
+import type { AgentNodeDef, ArtifactRef, NodeContext, NodeState, ReviewNodeDef, ReviewRecord, ReviewResponse, ReviewRound, ReviewIssueEntry, Checkpoint, ReviewerSpec, EventPayloads, SnapshotManifest } from '../../types.js'
 import type { Entry } from '../graph.js'
 import type { Runtime } from '../runtime.js'
 import { safeNodeName, saveWorktreeDiff } from '../execution.js'
@@ -28,6 +28,8 @@ export interface ReviewProgress {
   history?: ReviewRound[]
   humanFeedback?: string
   restartAfterRevision?: boolean
+  /** 作者最近一次修改用的会话，下一轮修改接着它。 */
+  authorSession?: NodeState['sessionRef']
   rounds: ReviewRound[]
   phase: 'review' | 'revise' | 'signoff' | 'exhausted' | 'decision' | 'done'
 }
@@ -81,21 +83,51 @@ function summaryStatus(progress: ReviewProgress): string {
   }
 }
 
-async function invoke(host: Runtime, node: ReviewNodeDef, ctx: NodeContext, role: string, harness: AgentNodeDef['harness'], prompt: string, schema: Record<string, unknown>, writeScope?: string[], capture?: CaptureContext, validateOutput?: (data: unknown) => string[]): ReturnType<typeof callHarness> {
+interface InvokeOptions {
+  writeScope?: string[]
+  capture?: CaptureContext
+  validateOutput?: (data: unknown) => string[]
+  /** 作者修改时续用的会话：写出评审对象的上游节点的会话，或上一轮修改的会话。 */
+  resume?: NodeState['sessionRef']
+  /** 作者在来源节点的 worktree 里改：改的是那份代码，续会话也要求目录一致。 */
+  cwd?: string
+}
+
+async function invoke(host: Runtime, node: ReviewNodeDef, ctx: NodeContext, role: string, harness: AgentNodeDef['harness'], prompt: string, schema: Record<string, unknown>, options: InvokeOptions = {}): Promise<Awaited<ReturnType<typeof callHarness>> & { sessionRef?: NodeState['sessionRef'] }> {
   const ns = host.state.nodes[node.id]!
-  // 每个角色使用独立临时状态，绝不把上一位评审者的 sessionRef 传给下一位。
   const sources = !Array.isArray(node.target) ? Object.values(host.state.nodes).filter((state) => state.worktree?.repo === (node.target as { code: { repo: string } }).code.repo
     && (!ctx.item || host.graph.get(state.id)?.item?.key === ctx.item.key)) : []
-  const session = { ...ns, worktree: undefined, sessionRef: undefined, usage: undefined }
-  if (sources[0]?.worktree) ctx = { ...ctx, projectDir: sources[0].worktree.path }
+  // 每次调用用独立临时状态：评审者之间绝不串会话，只有作者显式续用自己的会话。
+  const session = { ...ns, worktree: undefined, sessionRef: options.resume, usage: undefined }
+  const cwd = options.cwd ?? sources[0]?.worktree?.path
+  if (cwd) ctx = { ...ctx, projectDir: cwd }
   if (sources.length > 1) prompt += `\n工作树：${JSON.stringify(sources.map((state) => ({ nodeId: state.id, ...state.worktree })))}`
   try {
-    const result = await callHarness(host, { ...node, kind: 'agent', role, harness, prompt, resultSchema: schema, session: 'fresh', writeScope }, ctx, session, true, sources.map((state) => state.worktree!.path), capture, validateOutput)
-    if (writeScope === undefined) for (const source of sources) await saveWorktreeDiff(host, source.id, source, undefined, result.actor)
-    return result
+    const result = await callHarness(host, { ...node, kind: 'agent', role, harness, prompt, resultSchema: schema, session: options.resume ? 'resume' : 'fresh', writeScope: options.writeScope },
+      ctx, session, true, sources.map((state) => state.worktree!.path), options.capture, options.validateOutput)
+    if (options.writeScope === undefined) for (const source of sources) await saveWorktreeDiff(host, source.id, source, undefined, result.actor)
+    return { ...result, sessionRef: session.sessionRef }
   } finally {
     if (session.usage) ns.usage = addUsage(ns.usage ?? { inputTokens: 0, outputTokens: 0 }, session.usage)
   }
+}
+
+/** 写出评审对象的上游 agent：在 needs 里、和作者同角色且只有一个；找不到就让作者开新会话。 */
+function authorSource(host: Runtime, node: ReviewNodeDef): NodeState | undefined {
+  const ids = (node.needs ?? []).filter((id) => {
+    const def = host.graph.get(id)?.def
+    return def?.kind === 'agent' && def.role === node.author.role
+  })
+  return ids.length === 1 ? host.state.nodes[ids[0]!] : undefined
+}
+
+/** 给作者看的评审意见：评审人、问题 id、严重度、位置、描述与建议；时间、调用 id、指纹这类审计字段不进提示词。 */
+export function reviewNotes(records: ReviewRecord[]): string {
+  return records.map((record) => [
+    `【${record.reviewer}${record.arbiter ? '（裁决）' : ''}：${record.verdict}${record.score === undefined ? '' : `，${record.score} 分`}】${record.summary}`,
+    ...record.issues.map((issue) => `- ${issue.id}${issue.key ? `（${issue.key}）` : ''} [${issue.severity}]${issue.location ? ` ${issue.location}` : ''}：${issue.title ? `${issue.title}。` : ''}${issue.description}${issue.suggestion ? `；建议：${issue.suggestion}` : ''}`),
+    ...(record.previous ?? []).filter((item) => item.status === 'still_open').map((item) => `- 上一轮的 ${item.key} 仍未解决${item.note ? `：${item.note}` : ''}`),
+  ].join('\n')).join('\n\n')
 }
 
 export async function run(host: Runtime, entry: Entry, ctx: NodeContext): Promise<void> {
@@ -202,7 +234,7 @@ export async function run(host: Runtime, entry: Entry, ctx: NodeContext): Promis
             issuePrompt(progress.issues ?? []), arbiter ? `全部评审记录：${JSON.stringify(round.records)}` : '',
             prior ? `上一轮作者回应：${JSON.stringify(prior.responses)}` : '',
           ].filter(Boolean).join('\n')
-          const result = await invoke(host, node, ctx, reviewer.role, reviewer.harness, prompt, REVIEW_SCHEMA, [], { role: arbiter ? 'arbiter' : 'reviewer', checkpointId: point.id, snapshot })
+          const result = await invoke(host, node, ctx, reviewer.role, reviewer.harness, prompt, REVIEW_SCHEMA, { writeScope: [], capture: { role: arbiter ? 'arbiter' : 'reviewer', checkpointId: point.id, snapshot } })
           const value = structuredClone(result.data) as ReviewRecord
           if (value.score !== undefined && !Number.isFinite(value.score)) throw new Error('评审分数必须是有限数值')
           if (value.issues.some(issue => !issue.id.trim()) || new Set(value.issues.map(issue => issue.id)).size !== value.issues.length) throw new Error('评审问题 ID 必须非空且唯一')
@@ -248,15 +280,25 @@ export async function run(host: Runtime, entry: Entry, ctx: NodeContext): Promis
     } else if (progress.phase === 'revise') {
       const round = progress.rounds.at(-1)!
       const extra = typeof node.author.prompt === 'function' ? await node.author.prompt(ctx) : node.author.prompt
-      const prompt = `按第 ${round.round} 轮意见修改产物，每个问题恰好一条 responses：reviewer 填评审人，issueId 填该问题的 id 字段（不是 key），round 填 ${round.round}。\n只有问题是“评审员看不到某份已存在的材料”时才填 needsReferences：本需求存放区相对路径或 glob，本次全部回应合计最多 50 条；引擎校验后加入后续评审只读快照。不能修复的问题如实填 deferred 或 declined。\n${JSON.stringify(round.records)}\n${extra ?? ''}\n人工意见：${progress.humanFeedback ?? ''}`
+      const prompt = [`按第 ${round.round} 轮评审意见修改产物。每个问题恰好一条 responses：reviewer 填【】里的评审人，issueId 填问题行开头的 id（不是括号里的系统编号），round 填 ${round.round}。`,
+        '只有问题是“评审员看不到某份已存在的材料”时才填 needsReferences：本需求存放区相对路径或 glob，本次全部回应合计最多 50 条；引擎校验后加入后续评审只读快照。不能修复的问题如实填 deferred 或 declined。',
+        reviewNotes(round.records), extra ?? '', progress.humanFeedback ? `人工意见：${progress.humanFeedback}` : ''].filter(Boolean).join('\n')
       const point = await scheduleCheckpoint(host, node.id, 'author', `author:${node.author.role}`, ['按评审意见逐条回应并修改产物'], round.revision, round.round)
       let result: Awaited<ReturnType<typeof invoke>>
       try {
-        result = await invoke(host, node, ctx, node.author.role, node.author.harness, prompt, RESPONSES_SCHEMA, undefined, { role: 'author', checkpointId: point.id }, data => {
-          const value = data as { responses: ReviewResponse[] }
-          value.responses = normalizeResponses(round.records, value.responses, round.round)
-          return responseErrors(round.records, value.responses, round.round)
+        const source = authorSource(host, node)
+        // 作者接着自己的会话改：首轮续写出产物的上游节点，之后续上一轮修改，读过的材料和做过的取舍都还在
+        result = await invoke(host, node, ctx, node.author.role, node.author.harness, prompt, RESPONSES_SCHEMA, {
+          capture: { role: 'author', checkpointId: point.id },
+          validateOutput: data => {
+            const value = data as { responses: ReviewResponse[] }
+            value.responses = normalizeResponses(round.records, value.responses, round.round)
+            return responseErrors(round.records, value.responses, round.round)
+          },
+          resume: progress.authorSession ?? source?.sessionRef,
+          cwd: source?.worktree?.path,
         })
+        progress.authorSession = result.sessionRef
         const responses = normalizeResponses(round.records, (result.data as { responses: ReviewResponse[] }).responses, round.round)
         assertResponses(round.records, responses, round.round)
         const requested = [...new Set(responses.flatMap(response => response.needsReferences ?? []))]
@@ -333,9 +375,17 @@ function exhaustedAsk(node: ReviewNodeDef, progress: ReviewProgress): string {
   return `${why}。评审：${node.title}。${issues.length ? `未关闭问题：${issues.join('；')}。` : ''}请裁决：放行（带遗留问题）/ 打回 / 终止。`
 }
 
+/** 打回重做的意见：首行是摘要（界面、群消息只展示这一行），下面是给重做节点逐条处理的评审意见和作者当时的回应。 */
 function feedback(progress: ReviewProgress): string {
   const round = progress.rounds.at(-1)
-  return JSON.stringify({ round: round?.round, records: round?.records.map(({ reviewer, summary, issues }) => ({ reviewer, summary, issues })), responses: round?.responses })
+  if (!round) return ''
+  const issues = round.records.flatMap((record) => record.issues)
+  const counts = new Map<string, number>()
+  for (const issue of issues) counts.set(issue.severity, (counts.get(issue.severity) ?? 0) + 1)
+  const severities = [...counts].map(([severity, count]) => `${severity} ${count}`).join('、')
+  const responses = round.responses.map((response) => `- ${response.reviewer} ${response.issueId}：${response.action}，${response.note}`)
+  return [`第 ${round.round} 轮评审未通过：${round.records.length} 位评审提了 ${issues.length} 个问题${severities ? `（${severities}）` : ''}。`,
+    reviewNotes(round.records), responses.length ? `作者当时的回应：\n${responses.join('\n')}` : ''].filter(Boolean).join('\n')
 }
 
 export async function answerReview(host: Runtime, entry: Entry, item: AttentionItem): Promise<void> {

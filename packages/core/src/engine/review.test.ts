@@ -188,7 +188,11 @@ it('声明 inline: false 的输入即使放得下也只给路径和体积，版�
   expect(state.status).toBe('succeeded')
   expect(prompt).toContain('规格要点')
   expect(prompt).not.toContain('矩阵里的一条用例')
-  expect(prompt).toMatch(/cases\/case-matrix\.json@1（约 \d+ token）/)
+  expect(prompt).toContain('以下输入没有附全文，按任务需要自己读')
+  expect(prompt).toContain('冻结输入目录：')
+  expect(prompt).not.toContain(`- ${join(stores.workspaces.dir(requirementId), 'cases/case-matrix.json')}`)
+  expect(prompt).toMatch(/case-matrix\.json（v1，约 \d+ token）：JSON 字段：cases/)
+  expect(prompt).toContain('上文已附全文的输入（spec.md）不用为了了解内容再读文件')
   expect(prompt).not.toContain('需要读的文件')
   const [snapshot] = (await stores.runs.getContext(state.runId, 'read')).snapshots
   expect(snapshot?.items.find((item) => item.ref === 'cases/case-matrix.json')).toMatchObject({ included: false, reason: '声明为按需读取，只给路径' })
@@ -206,7 +210,7 @@ it.each([true, false])('按需读取命中最终版，而不是同路径新草�
   const mock: HarnessAdapter = { id: 'mock', displayName: 'mock', available: async () => ({ ok: true }), run: async req => {
     const dir = req.env!.MESHONAL_FROZEN_INPUT_DIR!
     expect(req.prompt).toContain(`冻结输入目录：${dir}`)
-    expect(req.prompt).toContain('spec/limits.md@v1 [最终版')
+    expect(req.prompt).toMatch(/spec\/limits\.md（v1 最终版(?:·[^，]+)?，约 \d+ token）/)
     expect(req.prompt).not.toMatch(/limit=(10|20)/)
     expect(await readFile(join(dir, path), 'utf8')).toBe('limit=10')
     expect(await readFile(join(stores.workspaces.dir(workspace), path), 'utf8')).toBe('limit=20')
@@ -235,12 +239,49 @@ it('输入超出上下文预算时按声明顺序内联，放不下的只给路�
   expect(state.status).toBe('succeeded')
   expect(prompt).toContain('规格要点')
   expect(prompt).not.toContain('大'.repeat(100))
-  expect(prompt).toContain('evidence/big.log@1')
   expect(prompt).toContain('冻结输入目录：')
+  expect(prompt).toMatch(/evidence\/big\.log（v1，约 \d+ token）：大{60}(?:\n|$)/)
   const [snapshot] = (await stores.runs.getContext(state.runId, 'read')).snapshots
   expect(snapshot?.items.find((item) => item.ref === 'evidence/big.log')).toMatchObject({ included: false, reason: '超出上下文预算，只给路径' })
   expect(snapshot?.items.find((item) => item.ref === 'spec.md')).toMatchObject({ included: true })
   expect(snapshot!.totalTokens).toBeLessThanOrEqual(200)
+})
+
+it('没声明 inline 时只附小文件：大文件和超出合计额度的进清单，inline: true 照附，调大额度回到全部内联', async () => {
+  const { stores, requirementId } = await fixture()
+  const author = { type: 'system' as const, id: 'fixture' }
+  const write = (path: string, content: string) => stores.workspaces.writeArtifact({ ref: { workspace: requirementId, path }, content, kind: 'input', author })
+  await write('spec.md', '# 规格\n规格要点')
+  await write('design/big.md', `# 系分全文\n${'设'.repeat(5000)}`)
+  await write('notes/a.md', `# 备注A\n${'甲'.repeat(2000)}`)
+  await write('notes/b.md', `# 备注B\n${'乙'.repeat(2000)}`)
+  await write('contract.md', `# 契约\n${'约'.repeat(4000)}`)
+  const prompts: string[] = []
+  const mock: HarnessAdapter = { id: 'mock', displayName: 'mock', available: async () => ({ ok: true }), run: async (req) => { prompts.push(req.prompt); return { ok: true, finalText: '完成' } } }
+  const inputs = [{ path: 'spec.md' }, { path: 'design/**' }, { path: 'notes/**' }, { path: 'contract.md', inline: true }]
+  stores.config.contextInline = { maxTokens: 3000 }
+  const state = await createEngine({ stores, profiles: { dev: profile }, harnesses: { mock }, knowledge: [] })
+    .start({ requirementId, workflow: workflow([agent({ id: 'read', title: '读输入', role: 'dev', prompt: '实现', inputs })]) })
+  expect(state.status).toBe('succeeded')
+  const [snapshot] = (await stores.runs.getContext(state.runId, 'read')).snapshots
+  const item = (ref: string) => snapshot?.items.find((entry) => entry.ref === ref)
+  expect(item('spec.md')).toMatchObject({ included: true })
+  expect(item('design/big.md')).toMatchObject({ included: false, reason: '体积超过自动内联上限，只给路径' })
+  expect(item('notes/a.md')).toMatchObject({ included: true })
+  expect(item('notes/b.md')).toMatchObject({ included: false, reason: '超出自动内联额度，只给路径' })
+  expect(item('contract.md')).toMatchObject({ included: true })
+  expect(prompts[0]).toContain('规格要点')
+  expect(prompts[0]).toContain('约'.repeat(4000))
+  expect(prompts[0]).not.toContain('设'.repeat(100))
+  expect(prompts[0]).toMatch(/design\/big\.md（v1，约 \d+ token）：系分全文/)
+  expect(prompts[0]).toMatch(/notes\/b\.md（v1，约 \d+ token）：备注B/)
+
+  stores.config.contextInline = { maxTokens: 100000, maxFileTokens: 100000 }
+  const greedy = await createEngine({ stores, profiles: { dev: profile }, harnesses: { mock }, knowledge: [] })
+    .start({ requirementId, workflow: workflow([agent({ id: 'read', title: '读输入', role: 'dev', prompt: '实现', inputs })]) })
+  expect(greedy.status).toBe('succeeded')
+  expect(prompts[1]).toContain('设'.repeat(5000))
+  expect(prompts[1]).not.toContain('以下输入没有附全文')
 })
 
 it('harness 按 available 和可重试错误降级，知识与实时事件落盘且审计链有效', async () => {
