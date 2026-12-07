@@ -58,12 +58,15 @@ async function init(): Promise<string> {
 }
 
 async function runtimeProject(nodes: string): Promise<string> {
-  const dir = await init()
+  const dir = await temp()
+  // 这些用例覆盖运行时命令，项目初始化与需求创建各有独立的 CLI 回归。
+  const stores = await initProject(dir, { name: 'test', layout: 'legacy' })
+  await writeFile(join(stores.paths.agents, 'dev.md'), '---\nharness: mock\nwriteScope: [".meshonal/workspaces/**/tasks/**"]\n---\n开发角色')
   await writeFile(join(dir, 'package.json'), JSON.stringify({ type: 'module' }))
   await symlink(deps, join(dir, 'node_modules'), 'dir')
-  await writeFile(join(dir, 'meshonal.config.json'), JSON.stringify({ project: { name: 'test' }, workflows: [] }))
+  await writeFile(join(dir, 'meshonal.config.json'), JSON.stringify({ ...stores.config, workflows: [] }))
   await writeFile(join(dir, 'custom.workflow.ts'), `import { defineWorkflow } from '@meshonal/core'\nexport default defineWorkflow({ id: 'custom', title: '自定义', version: '1', stages: [{id:'build',title:'构建'}], nodes: ${nodes} })\n`)
-  await json(dir, ['req', 'new', 'test'])
+  await stores.workspaces.createRequirement({ title: 'test' })
   return dir
 }
 
@@ -336,10 +339,11 @@ it('audit 检出直接修改及未登记的逐条证据，重复扫描去重；w
     { id: 'after', kind: 'script', title: '下游', stage: 'build', needs: ['read'], run: async () => {} }
   ]`)
   const source = join(dir, 'input.txt')
-  await writeFile(source, 'v1')
-  await json(dir, ['ws', 'put', 'REQ-001', 'spec.md', source])
-  const run = await json<State>(dir, ['run', 'custom.workflow.ts', '--req', 'REQ-001'])
   const stores = await openProject(dir)
+  await stores.workspaces.writeArtifact({
+    ref: { workspace: 'REQ-001', path: 'spec.md' }, content: 'v1', kind: 'input', author: { type: 'system', id: 'fixture' },
+  })
+  const run = await json<State>(dir, ['run', 'custom.workflow.ts', '--req', 'REQ-001'])
   const workspace = stores.workspaces.dir('REQ-001')
   await writeFile(join(workspace, 'spec.md'), 'bypassed')
   await mkdir(join(workspace, 'evidence/TC-1'), { recursive: true })
