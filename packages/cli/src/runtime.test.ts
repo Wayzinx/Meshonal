@@ -19,7 +19,19 @@ async function fixture(config: Partial<MeshonalConfig> = {}) {
   await configure(dir, config)
   return dir
 }
-async function configure(dir: string, config: Partial<MeshonalConfig>) { await writeFile(join(dir, 'meshonal.config.json'), JSON.stringify({ ...empty, ...config })) }
+async function configure(dir: string, config: Partial<MeshonalConfig>) {
+  // doctor 会探测可执行文件，包括用户级安装目录中的 agy 和应用包中的 dsh。
+  const missingCommand = join(dir, 'missing-agent')
+  await writeFile(join(dir, 'meshonal.config.json'), JSON.stringify({
+    ...empty,
+    ...config,
+    harnessOverrides: {
+      antigravity: { command: missingCommand },
+      dsh: { command: missingCommand },
+      ...config.harnessOverrides,
+    },
+  }))
+}
 async function cli(dir: string, args: string[]) {
   const output: string[] = []
   const errors: string[] = []
