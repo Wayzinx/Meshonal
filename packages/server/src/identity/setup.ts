@@ -142,7 +142,9 @@ export async function createLoginSetup({ root, service, publicUrl, env, local, g
         token = await withFileLock(join(root, '.setup'), async () => {
           await service.store.load()
           if (!await service.setupOwner()) throw new HttpError(409, '另一个配置已生效，请刷新页面')
-          const credential = newToken(), entry = { ...scope, connectionId: credential }
+          // 凭据库要求连接 ID 以字母或数字开头，base64url 令牌也可能以 - 或 _ 开头。
+          const credential = `setup-${newToken()}`
+          const entry = { ...scope, connectionId: credential }
           await vault.setPat({ ...entry, token: JSON.stringify(draft.app) })
           try { return await service.activateSetup(draft.provider, { id: draft.app.id, credential }, profile, draft.owner, request.headers['user-agent']) }
           catch (error) { await vault.revoke(entry).catch(() => undefined); throw error }

@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { initProject } from '@meshonal/core'
 import { afterEach, expect, it, vi } from 'vitest'
 import { createServer, type RunningServer } from '../index.js'
+import * as identityStore from './store.js'
 
 let server: RunningServer | undefined
 let dir: string | undefined
@@ -15,6 +16,8 @@ afterEach(async () => {
 })
 
 it('网页首次配置：需要运维配置码及同源，只有 OAuth 成功才原子认领 owner 并启用；重启仍有效', async () => {
+  const randomToken = identityStore.newToken
+  vi.spyOn(identityStore, 'newToken').mockImplementation(() => `_${randomToken().slice(1)}`)
   for (const key of Object.keys(process.env)) if (/^MESHONAL_AUTH_|^MESHONAL_(PUBLIC_URL|IDENTITY_GATEWAY_TOKEN|VAULT_MASTER_KEY)$/.test(key)) vi.stubEnv(key, undefined)
   dir = await mkdtemp(join(tmpdir(), 'meshonal-login-setup-'))
   const projectDir = join(dir, 'alpha')
