@@ -5,6 +5,7 @@ import type { Runtime } from '../runtime.js'
 import { safeNodeName, saveWorktreeDiff } from '../execution.js'
 import { callHarness } from '../harness.js'
 import { collectOutputs, resolveInputs } from '../artifacts.js'
+import { systemWrite } from '../guard.js'
 import { addUsage } from '../../insights/usage.js'
 import { sha256 } from '../../util/hash.js'
 import { system } from '../actor.js'
@@ -35,7 +36,8 @@ export interface ReviewProgress {
 }
 
 async function saveArtifact(host: Runtime, node: ReviewNodeDef, path: string, content: string, inputs: ArtifactRef[], actor = system): Promise<void> {
-  const ref = await host.guard.system(host.workspacePaths([path]), () => host.deps.stores.workspaces.writeArtifact({
+  const { stores } = host.deps
+  const ref = await systemWrite(stores.projectDir, host.workspacePaths([path]), () => stores.workspaces.writeArtifact({
     ref: { workspace: host.state.requirementId, path }, content, kind: 'review', author: actor,
     reason: node.title, derivedFrom: inputs, producedBy: Object.assign({ runId: host.state.runId, nodeId: node.id }, actor.type === 'agent' ? { invocationId: actor.invocationId } : {}),
   }))

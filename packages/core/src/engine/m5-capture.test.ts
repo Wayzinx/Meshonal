@@ -154,21 +154,31 @@ it('问题台账可回读，人工 resolved 记 waived 而不是 verified_fixed'
   expect((await reviewDetail(f.stores, state.runId, 'review'))?.facets?.open.major).toBe(0)
 })
 
-it('门禁三态区分非零退出、抛错、超时和 rubric 解析失败', async () => {
+it('门禁三态区分零退出、非零退出、抛错和 rubric 解析失败', async () => {
   const f = await fixture(async () => ({ ok: true, finalText: '不是结构化结果' }))
   const state = await createEngine(f.deps).start({ requirementId: f.requirementId, workflow: workflow([
-    gate({ id: 'gate', title: '门禁', timeoutMs: 200, checks: [
+    gate({ id: 'gate', title: '门禁', checks: [
       { id: 'pass', kind: 'command', run: 'exit 0' }, { id: 'fail', kind: 'command', run: 'exit 2' },
       { id: 'throw', kind: 'function', fn: async () => { throw new Error('检查崩溃') } },
-      { id: 'timeout', kind: 'command', run: 'sleep 10' }, { id: 'rubric', kind: 'rubric', role: 'r1', rubric: '1. 正确\n2. 完整', threshold: 80 },
+      { id: 'rubric', kind: 'rubric', role: 'r1', rubric: '1. 正确\n2. 完整', threshold: 80 },
     ] }),
   ]) })
   const events = await f.stores.events.read(state.runId, { types: ['gate.result'] })
   const checks = (events[0]!.data as EventPayloads['gate.result']).checks
-  expect(checks.map(check => check.status)).toEqual(['pass', 'fail', 'error', 'error', 'error'])
+  expect(checks.map(check => check.status)).toEqual(['pass', 'fail', 'error', 'error'])
   expect(checks.every(check => !!check.checkpointId)).toBe(true)
   const quality = await nodeQuality(f.stores, state.runId, 'gate')
   expect(quality.checkpoints.at(-1)).toMatchObject({ duties: ['正确', '完整'], status: 'error', gate: { pass: false, status: 'error' } })
+})
+
+it('门禁命令超过时限记录 error', async () => {
+  const f = await fixture(async () => { throw new Error('命令门禁不应调用模型') })
+  const state = await createEngine(f.deps).start({ requirementId: f.requirementId, workflow: workflow([
+    gate({ id: 'gate', title: '超时门禁', timeoutMs: 200, checks: [{ id: 'timeout', kind: 'command', run: 'sleep 10' }] }),
+  ]) })
+  const [event] = await f.stores.events.read(state.runId, { types: ['gate.result'] })
+  const { checks } = event!.data as EventPayloads['gate.result']
+  expect(checks).toEqual([expect.objectContaining({ id: 'timeout', status: 'error', checkpointId: expect.any(String) })])
 })
 
 it('代码快照取当时的工作区（含未提交、未跟踪的改动，不含同步的技能），绑定游离提交，不动 worktree，也不混入后来的改动', async () => {
