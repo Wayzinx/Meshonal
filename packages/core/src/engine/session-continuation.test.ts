@@ -1,9 +1,9 @@
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
-import { writeFile } from 'node:fs/promises'
 import { agent, review } from '../dsl.js'
+import { setArtifactFinal } from '../store/fs-workspace.js'
 import { initProject } from '../store/project.js'
 import type { AgentProfile, HarnessAdapter, HarnessRequest, HarnessResult, NodeDef, WorkflowDefinition } from '../types.js'
 import { createEngine } from './index.js'
@@ -63,6 +63,29 @@ it('人工重试也接着原会话并从失败记录补上原因；之后成功�
   expect(calls[2]!.sessionId).toBeUndefined()
   expect(calls[2]!.prompt).toContain(SPEC)
   expect(calls[2]!.prompt).not.toContain('上一次失败原因')
+})
+
+it('续聊不重发原本内联的规格，但能读到新的定稿而非工作区草稿', async () => {
+  const { stores, requirementId: workspace, deps, calls } = await fixture(async () => reply(calls.length > 1, 's1'))
+  const definition = workflow([node()])
+  const first = await createEngine(deps).start({ requirementId: workspace, workflow: definition })
+  expect(first.nodes.a?.status).toBe('failed')
+  expect(calls[0]!.prompt).toContain(SPEC)
+  const path = 'spec.md', ref = { workspace, path }, author = { type: 'system' as const, id: 'fixture' }
+  const v2 = await stores.workspaces.writeArtifact({ ref, kind: 'input', content: '第二版定稿正文', author })
+  await setArtifactFinal(stores, { ...v2, actor: author })
+  await stores.workspaces.writeArtifact({ ref, kind: 'input', content: '第三版未批准草稿', author })
+
+  const retried = await createEngine(deps).retry(first.runId, definition)
+  expect(retried.nodes.a?.status).toBe('succeeded')
+  const call = calls[1]!
+  const dir = call.env!.MESHONAL_FROZEN_INPUT_DIR!
+  expect(call.sessionId).toBe('s1')
+  expect(call.prompt).toContain(`${join(dir, path)}（v2 最终版`)
+  expect(call.prompt).not.toContain('第二版定稿正文')
+  expect(await readFile(join(dir, path), 'utf8')).toBe('第二版定稿正文')
+  expect(await readFile(join(stores.workspaces.dir(workspace), path), 'utf8')).toBe('第三版未批准草稿')
+  expect(call.sandbox?.spec.mounts).toContainEqual({ source: dir, target: dir, mode: 'ro' })
 })
 
 it('报错类失败重试开新会话，带上失败原因和完整上下文', async () => {

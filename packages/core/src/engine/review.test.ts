@@ -186,6 +186,7 @@ it('声明 inline: false 的输入即使放得下也只给路径和体积，版�
   const state = await createEngine({ stores, profiles: { dev: profile }, harnesses: { mock }, knowledge: [] })
     .start({ requirementId, workflow: workflow([agent({ id: 'read', title: '读输入', role: 'dev', prompt: '执行用例', inputs: [{ path: 'cases/case-matrix.json', inline: false }, { path: 'spec.md' }] })]) })
   expect(state.status).toBe('succeeded')
+  expect(prompt.startsWith('执行用例\n')).toBe(true)
   expect(prompt).toContain('规格要点')
   expect(prompt).not.toContain('矩阵里的一条用例')
   expect(prompt).toContain('以下输入没有附全文，按任务需要自己读')

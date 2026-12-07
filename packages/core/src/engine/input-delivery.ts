@@ -23,24 +23,26 @@ export async function assembleInputs(store: WorkspaceStore, workspace: string, r
     frozen.push({ input: { path, version: version.version, text: bytes.toString(), isFinal: Boolean(final), finalSlot: final?.slot }, bytes })
   }
   const items: ContextItem[] = [], inline: string[] = [], index: InputDecision[] = []
-  const inlinePaths: string[] = [], versions: string[] = []
+  const inlinePaths: string[] = []
+  const frozenFiles: Array<{ path: string; label: string; bytes: Buffer }> = []
   const deferred: Array<{ path: string; bytes: Buffer }> = []
   for (const [position, placement] of decideInputs(frozen.map(({ input }) => input), specs, limits).entries()) {
     const { input, tokens, inline: included, reason } = placement
     const { path, version, isFinal } = input
     const label = `${path}（${inputLabel(input)}）`
-    versions.push(label)
+    const file = { path, label: inputLabel(input), bytes: frozen[position]!.bytes }
+    frozenFiles.push(file)
     items.push({ id: `artifact-${position}`, source: 'artifact', title: isFinal ? `${path}（最终版 v${version}）` : path,
       ref: path, tokens, included, ...(reason ? { reason } : {}) })
     if (included) {
       inline.push(`${label}全文：\n${input.text}`)
       inlinePaths.push(path)
     } else {
-      deferred.push({ path, bytes: frozen[position]!.bytes })
+      deferred.push(file)
       index.push(placement)
     }
   }
-  return { items, inline, inlinePaths, versions, index, files, deferred, hasFinal: frozen.some(({ input }) => input.isFinal) }
+  return { items, inline, inlinePaths, index, files, deferred, frozenFiles, hasFinal: frozen.some(({ input }) => input.isFinal) }
 }
 
 // 独立目录避免并发节点、重试和后来的草稿改写同一份输入；不把整个对象库存挂给执行器。

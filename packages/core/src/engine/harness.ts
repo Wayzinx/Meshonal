@@ -134,6 +134,7 @@ export async function callHarness(host: HarnessHost, node: AgentNodeDef, ctx: No
       node.inputs ?? [], { room, ...inlineLimits(stores.config) })
     items.push(...inputs.items)
     let stagedDir: string | undefined
+    let resumedInputDir: string | undefined
     const confirmedNodes = new Set(Object.values(host.state.nodes)
       .filter((item) => item.status === 'succeeded' && host.graph?.get(item.id)?.def.kind === 'human').map((item) => item.id))
     const decisions = new Map(confirmedNodes.size ? (await stores.attention.list({ requirementId: ctx.requirementId }))
@@ -294,9 +295,16 @@ export async function callHarness(host: HarnessHost, node: AgentNodeDef, ctx: No
         ? `该 harness 不支持续聊，本次使用新会话。上一轮产物清单：\n${priorOutputs.length ? priorOutputs.map((ref) => `${ref.workspace}/${ref.path} (version ${ref.version ?? 'latest'})`).join('\n') : '（无已登记产物）'}` : ''
       const format = schema ? structuredFormat(schema, harness.capabilities?.structuredOutput) : ''
       const remote = harness.id.startsWith('remote:')
-      if (!remote && inputs.deferred.length) stagedDir ??= await stageInputs(stores.meshonalDir, ctx.runId, inputs.deferred)
+      if (!remote) {
+        // 续聊不重发内联正文；即使原本会内联，这一轮也得能读到重新冻结的版本。
+        if (sessionId && inputs.frozenFiles.length) {
+          resumedInputDir ??= await stageInputs(stores.meshonalDir, ctx.runId, inputs.frozenFiles)
+        } else if (inputs.deferred.length) {
+          stagedDir ??= await stageInputs(stores.meshonalDir, ctx.runId, inputs.deferred)
+        }
+      }
       const snapshot = identity.snapshot
-      const inputDir = !remote && (snapshot ? join(stores.meshonalDir, snapshot.dir, 'files') : stagedDir)
+      const inputDir = remote ? undefined : snapshot ? join(stores.meshonalDir, snapshot.dir, 'files') : sessionId ? resumedInputDir : stagedDir
       const location = remote ? '按文末「远端下发输入文件」的本机路径读取' : `冻结输入目录：${inputDir}`
       const inputIndex = inputs.index.length ? `以下输入没有附全文，按任务需要自己读（${location}，不要读公共存放区的当前副本）：\n${inputs.index.map(item => manifestLine(inputDir || '', item)).join('\n')}` : ''
       const workspace = remote ? '交付位置见设备下发的产物目录' : `公共存放区：${ctx.workspaceDir}`
@@ -304,11 +312,11 @@ export async function callHarness(host: HarnessHost, node: AgentNodeDef, ctx: No
         : `${workspace}，需要产出的文件：${(node.outputs ?? []).map(o => o.path).join(', ')}，写权限：角色 ${JSON.stringify(profile.writeScope)} 与节点 ${JSON.stringify(node.writeScope ?? profile.writeScope)} 的交集；运行脚本、测试生成的文件也算你的写入，写到范围外会判越界。`
       const finalNote = inputs.hasFinal ? '标为最终版的文档已定稿，以这些版本为准。' : ''
       const attachedNote = inputs.inlinePaths.length ? `上文已附全文的输入（${inputs.inlinePaths.join(', ')}）不用为了了解内容再读文件，要修改时照常先读。` : ''
-      const fullPrompt = [skills, ...summaries, lessonText, finalNote, ...inputs.inline, attachedNote, inputIndex,
-        decisionsText, deliveryPrompt, brief, knowledgeTools, completion, format, history, retryNote].filter(Boolean).join('\n\n')
-      const versions = inputs.versions.length ? `当前输入版本：${inputs.versions.join('、')}；和之前看到的不同时以这里为准，重新读变化的文件。` : ''
-      const requestPrompt = sessionId ? ['这是同一会话的下一轮：之前的写权限和约束仍然有效。', versions, inputIndex,
-        snapshot ? deliveryPrompt : '', brief, decisionsText, completion, format, retryNote].filter(Boolean).join('\n\n') : fullPrompt
+      const fullPrompt = [brief, deliveryPrompt, decisionsText, completion, finalNote, ...inputs.inline, attachedNote, inputIndex,
+        skills, ...summaries, lessonText, knowledgeTools, format, history, retryNote].filter(Boolean).join('\n\n')
+      const versions = sessionId && inputs.frozenFiles.length ? `当前冻结输入（${location}；版本和之前不同时按此清单重读，不要读公共存放区的当前副本）：\n${inputs.frozenFiles.map(file => `- ${join(inputDir ?? '', file.path)}（${file.label}）`).join('\n')}` : ''
+      const requestPrompt = sessionId ? ['这是同一会话的下一轮：仍须遵守本节点的约束。', brief, deliveryPrompt, versions,
+        decisionsText, completion, format, retryNote].filter(Boolean).join('\n\n') : fullPrompt
       if (history) {
         const historyItem: ContextItem = { id: `history-${index}`, source: 'history', title: '上一轮产物清单', tokens: estimateTokens(history), included: true }
         const resumedContext = { ...context, at: host.timestamp(), items: [...items, historyItem], totalTokens: context.totalTokens + historyItem.tokens }

@@ -330,7 +330,7 @@ describe('预算、派发与挂点', () => {
     expect(f.calls[1]?.prompt.split('\n\n上一次失败原因：')[0]).toBe(f.calls[0]?.prompt)
     expect(f.calls[0]?.systemAppend).toBe('角色 dev')
     expect(f.calls[0]!.prompt.indexOf('技能清单')).toBeLessThan(f.calls[0]!.prompt.indexOf('经验：'))
-    expect(f.calls[0]!.prompt.indexOf('经验：')).toBeLessThan(f.calls[0]!.prompt.indexOf('实现功能'))
+    expect(f.calls[0]!.prompt.startsWith('实现功能\n')).toBe(true)
     expect((await f.stores.runs.getContext(state.runId, 'a')).snapshots[0]?.items.some((item) => item.source === 'lesson')).toBe(true)
     expect(record).toHaveBeenCalledTimes(1)
     expect(record).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'hurt' }))
