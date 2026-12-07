@@ -107,6 +107,24 @@ it('remote mirror uses a working checkout as share source', async () => {
   expect(await readFile(join(two.path, 'node_modules/dependency'), 'utf8')).toBe('cached')
 })
 
+it('重新挂载自己的分支不强占其它检出，引导失败也保留原提交', async () => {
+  const repos = manager(), input = { repoId: 'app', runId: 'run', nodeId: 'task' }
+  const tree = await repos.createWorktree(input)
+  await writeFile(join(tree.path, 'file.txt'), 'progress\n')
+  const head = await repos.commit!(tree.path, 'previous round')
+  const restore = { ...input, base: `refs/heads/${tree.branch}` }
+  const moved = join(root, 'previous-checkout')
+  await git(join(root, 'repo'), 'worktree', 'move', tree.path, moved)
+  await expect(repos.createWorktree(restore)).rejects.toThrow()
+  expect(await git(moved, 'rev-parse', 'HEAD')).toBe(head)
+  await git(join(root, 'repo'), 'worktree', 'remove', moved)
+  const broken = createRepoManager({ projectDir: root, meshonalDir: join(root, '.meshonal'), repos: [{ ...repos.list()[0]!, bootstrap: 'exit 1' }] })
+  await expect(broken.createWorktree(restore)).rejects.toThrow('退出码 1')
+  expect(await git(join(root, 'repo'), 'rev-parse', restore.base)).toBe(head)
+  const restored = await repos.createWorktree(restore)
+  expect(restored).toMatchObject({ base: head, branch: tree.branch, path: tree.path })
+})
+
 it('bootstrap failure includes the final 40 lines and cleans failed worktree for retry', async () => {
   const config = { id: 'app', path: 'repo', defaultBranch: 'main', bootstrap: 'i=1; while [ "$i" -le 50 ]; do echo "line-$i"; i=$((i+1)); done; echo error-tail >&2; exit 7' }
   const repos = createRepoManager({ projectDir: root, meshonalDir: join(root, '.meshonal'), repos: [config] })

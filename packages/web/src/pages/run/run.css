@@ -18,6 +18,9 @@
   border-bottom: 1px solid var(--border);
   background: var(--bg);
 }
+.run-page[data-view='sessions'] .run-header {
+  padding: 8px 18px;
+}
 .run-title-row {
   display: flex;
   flex-wrap: wrap;

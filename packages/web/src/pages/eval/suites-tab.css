@@ -130,7 +130,7 @@
   gap: 6px;
   font-size: 12px;
 }
-.st-compare-pick select {
+.st-compare-pick .ui-select-menu {
   height: 28px;
   font-size: 12px;
   padding: 0 8px;

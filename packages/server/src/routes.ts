@@ -8,6 +8,7 @@ import { runtimeRoutes, type RuntimeCallbacks } from './runtime-routes.js'
 import { qualityRoutes } from './quality-routes.js'
 import { rsiRoutes } from './rsi-routes.js'
 import { runInsightRoutes } from './run-insight-routes.js'
+import { nodeSessionRoutes } from './node-session-routes.js'
 import { governanceRoutes } from './governance-routes.js'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { isUtf8 } from 'node:buffer'
@@ -60,6 +61,7 @@ export function routes(connections: Set<() => void>, onAnswer?: (item: Attention
   goalRoutes(add, catalog)
   rsiRoutes(add)
   runInsightRoutes(add)
+  nodeSessionRoutes(add, { resolveRuntime: catalog.resolveRuntime, connections })
   registerKnowledgeRoutes(add, { connections })
   crudRoutes(add, catalog)
   spaceRoutes(add, connections, onLeadMention, catalog)

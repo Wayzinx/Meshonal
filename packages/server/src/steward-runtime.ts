@@ -1,7 +1,7 @@
 import { AsyncResource } from 'node:async_hooks'
 import { harnessAvailability } from './harness-availability.js'
-import { providerProtocols, resolvePairing, resolveHarnessSelector, resolveSecret, StewardError, type BridgeRoute, type HarnessAdapter, type ProviderBridge, type StewardDeps, type StewardPrefs, type StewardRuntimeChoice } from '@meshonal/core'
-import { createHarnesses, createProvider, providerConfig, createRedactor } from '@meshonal/harness'
+import { providerProtocols, resolvePairing, resolveHarnessSelector, resolveSecret, StewardError, type BridgeRoute, type HarnessAdapter, type HarnessEvent, type ProviderBridge, type StewardDeps, type StewardPrefs, type StewardRuntimeChoice, type ToolSpec } from '@meshonal/core'
+import { createHarnesses, createProvider, providerConfig, createRedactor, openMcpCli, type McpCli } from '@meshonal/harness'
 import type { StewardMcp } from './steward-mcp.js'
 
 export function stewardRuntime(deps: StewardDeps, userId: string, mcp: StewardMcp, url: () => string,
@@ -25,8 +25,8 @@ export function stewardRuntime(deps: StewardDeps, userId: string, mcp: StewardMc
     const adapters = harnesses({ config, projectDir: stores?.projectDir })
     const choices: StewardRuntimeChoice[] = []
     for (const [id, adapter] of Object.entries(adapters)) {
-      // 管家靠 MCP 调 Meshonal 的工具：外部 harness 只列能接 MCP 的
-      if (id !== 'native' && !adapter.capabilities?.mcp) continue
+      // 管家的工具：能接 MCP 的走 MCP，接不了的改用命令行（meshonal-tools），所以外部 harness 都能选；mock 只给测试用
+      if (id === 'mock') continue
       const availability: Awaited<ReturnType<HarnessAdapter['available']>> = id === 'native' ? { ok: true } : await harnessAvailability(config, stores?.projectDir, adapter)
       // 外部 harness 总能用自己的登录跑（自带模型）；能换 provider 的再列出空间里配的每个模型
       const own = [[undefined, undefined] as const]
@@ -69,7 +69,6 @@ export function stewardRuntime(deps: StewardDeps, userId: string, mcp: StewardMc
       try { resolved = resolveHarnessSelector({ ...selected, harness: selected.harness ?? 'native' }, config, adapters, bridge) }
       catch (error) { throw new StewardError(400, (error as Error).message) }
       const { harness: adapter, model: modelId, modelConfig, provider, pairing } = resolved
-      if (adapter.id !== 'native' && !adapter.capabilities?.mcp) throw new StewardError(400, '这个 harness 不支持管家的 MCP 工具')
       const availability = adapter.id === 'native' ? { ok: true } : await harnessAvailability(config, stores.projectDir, adapter)
       if (!availability.ok) throw new StewardError(400, `${adapter.displayName} 未安装或不可用，请安装后重新选择`)
       if (!provider && 'ownReady' in availability && availability.ownReady === false) throw new StewardError(400, availability.ownReason ?? '自带账号未就绪')
@@ -90,7 +89,9 @@ export function stewardRuntime(deps: StewardDeps, userId: string, mcp: StewardMc
       }
       return { run: async turn => {
         const grant = mcp.issue({ userId: deps.actingUser?.() ?? userId, threadId: turn.threadId, specs: turn.specs, call: AsyncResource.bind(turn.call) })
+        const server = { name: 'meshonal', url: url(), headers: { Authorization: `Bearer ${grant.token}` } }
         let route: BridgeRoute | undefined
+        let cli: McpCli | undefined
         // 还在出事件（想、调工具、写字）就一直等；连续 STEWARD_IDLE_MS 没动静才算卡住
         const idle = new AbortController()
         let quiet: ReturnType<typeof setTimeout> | undefined
@@ -106,11 +107,14 @@ export function stewardRuntime(deps: StewardDeps, userId: string, mcp: StewardMc
             route = await bridge.open(connection!, pairing.protocol!, { model: modelId, ...(selected.effort ? { effort: selected.effort } : {}), ...(config.bridge?.privacy ? { privacy: config.bridge.privacy } : {}) })
             connection = route.provider
           }
-          const result = await adapter.run({ prompt: history, systemAppend: turn.messages.filter(message => message.role === 'system').map(message => message.content).join('\n\n'),
+          // 接不了 MCP 的 harness：同一套工具包成一条本轮有效的命令，用法写进系统提示
+          if (!adapter.capabilities?.mcp) cli = await openMcpCli(server)
+          const system = turn.messages.filter(message => message.role === 'system').map(message => message.content)
+          const result = await adapter.run({ prompt: history, systemAppend: [...system, ...(cli ? [cliGuide(cli.command, turn.specs)] : [])].join('\n\n'),
             cwd: stores.projectDir, model: modelId, modelConfig, effort: selected.effort, provider: connection, ...(route ? { env: route.env } : {}),
             readOnly: true, timeoutMs: STEWARD_TIMEOUT_MS, signal: turn.signal ? AbortSignal.any([turn.signal, idle.signal]) : idle.signal,
-            mcpServers: [{ name: 'meshonal', url: url(), headers: { Authorization: `Bearer ${grant.token}` } }],
-          }, event => { touch(); turn.onEvent(event) })
+            ...(cli ? {} : { mcpServers: [server] }),
+          }, event => { touch(); if (!cli || !viaCli(event, cli.command)) turn.onEvent(event) })
           if (result.ok) return result.finalText
           const stalled = idle.signal.aborted && !turn.signal?.aborted
           // 回复已经写出来、进程却没按时退出（CLI 收尾卡住）：把写好的内容交给人，说明可能不完整，不整条判失败
@@ -121,10 +125,29 @@ export function stewardRuntime(deps: StewardDeps, userId: string, mcp: StewardMc
           if (error instanceof StewardError) throw error
           const reason = createRedactor([grant.token, ...Object.values(route?.env ?? {})])(error instanceof Error ? error.message : String(error))
           throw new StewardError(502, failureText(adapter.displayName, reason))
-        } finally { clearTimeout(quiet); grant.revoke(); await route?.close().catch(() => undefined) }
+        } finally { clearTimeout(quiet); grant.revoke(); await route?.close().catch(() => undefined); await cli?.close().catch(() => undefined) }
       } }
     },
   }
+}
+
+/** 命令行版工具的用法：工具清单只列名字和第一句说明，参数让 agent 用 list 自己查，免得系统提示太长。 */
+export function cliGuide(command: string, specs: ToolSpec[]): string {
+  const bin = /^[\w./-]+$/.test(command) ? command : JSON.stringify(command)
+  return [
+    '## Meshonal 工具（命令行）',
+    '这个运行环境接不了 MCP，Meshonal 的工具改用命令行调用，只在这一轮有效：',
+    `- 看所有工具和参数：\`${bin} list\``,
+    `- 调用：\`${bin} call <工具名> '<JSON 参数>'\`；参数长或带单引号时从 stdin 传：\`${bin} call <工具名> <<'EOF'\` 换行写 JSON 再换行写 \`EOF\``,
+    '输出就是工具结果。查进度、需求、运行、风险这类问题，先调工具拿到证据再回答；命令跑不了就直说查不到，不要编。',
+    '可用工具：',
+    ...specs.map(spec => `- ${spec.name}：${spec.description.split(/(?<=[。.!！?？])|\n/)[0]!.trim()}`),
+  ].join('\n')
+}
+
+/** 调命令行版工具的那次 shell 调用：工具本身经 MCP 回到 call() 已经记过一张卡，这里不再重复记。 */
+function viaCli(event: HarnessEvent, command: string): boolean {
+  return event.type === 'tool_call' && event.input.includes(command)
 }
 
 /**

@@ -17,6 +17,7 @@
  *   sub-floor-font 违规：CSS 字号小于 11px（违背 DESIGN.md 11px 下限规则）。
  *   nonstandard-weight 违规：CSS 字重不是整百档（IBM Plex 只加载静态 400 / 500 / 600，中间档会导致跨端抖动或伪粗体）。
  *   srgb-color-mix 违规：color-mix 使用 srgb / oklab，请统一用 oklch 保持深浅主题插值一致。
+ *   native-select  违规：业务原生 select / datalist；单选用 SelectMenu，输入联想用 SuggestInput。
  *
  * 豁免：在该行或上一行写注释 `ux-audit: ok <原因>`（CSS 用 /* ux-audit: ok <原因> *\/）。
  * 用法：node scripts/ux-audit.mjs [--json] [目录…]；有违规时退出码 1，只有警告时退出码 0。
@@ -24,6 +25,7 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { join, relative, resolve, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import ts from 'typescript'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const args = process.argv.slice(2)
@@ -38,7 +40,7 @@ const findings = []
 function walk(p, out = []) {
   const st = statSync(p)
   if (st.isFile()) {
-    if ((/\.tsx?$/.test(p) && !/\.(test|d)\.tsx?$/.test(p)) || /\.css$/.test(p)) out.push(p)
+    if ((/\.[tj]sx?$/.test(p) && !/\.(test|d)\.[tj]sx?$/.test(p)) || /\.css$/.test(p)) out.push(p)
     return out
   }
   for (const name of readdirSync(p)) {
@@ -205,8 +207,32 @@ function check(file, src) {
   }
 }
 
+// 全量扫描业务源码；语法树不把示例字符串和注释识别为控件。
+function checkNativeSelect(file, src) {
+  if (file.endsWith('.css') || !/\b(?:select|datalist)\b/.test(src)) return
+  const ast = ts.createSourceFile(file, src, ts.ScriptTarget.Latest)
+  const lines = src.split('\n')
+  const visit = node => {
+    let name
+    if ((ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) && ts.isIdentifier(node.tagName)) {
+      name = node.tagName.text
+    } else if (ts.isCallExpression(node) && node.arguments[0] && ts.isStringLiteralLike(node.arguments[0])) {
+      const fn = node.expression
+      if ((ts.isIdentifier(fn) ? fn.text : ts.isPropertyAccessExpression(fn) ? fn.name.text : undefined) === 'createElement') name = node.arguments[0].text
+    }
+    if (name === 'select' || name === 'datalist') {
+      const line = ast.getLineAndCharacterOfPosition(node.getStart(ast)).line + 1
+      findings.push({ file: relative(ROOT, file), line, rule: 'native-select', level: 'error',
+        message: `原生 ${name}：请用 ${name === 'select' ? 'SelectMenu 或 Segmented' : 'SuggestInput'}。`, text: lines[line - 1].trim().slice(0, 80) })
+    }
+    ts.forEachChild(node, visit)
+  }
+  visit(ast)
+}
+
 const files = targets.flatMap((t) => walk(t))
 for (const f of files) check(f, readFileSync(f, 'utf8'))
+for (const f of dirs.length ? files : walk(join(ROOT, 'src'))) checkNativeSelect(f, readFileSync(f, 'utf8'))
 
 // 同一行同一规则只报一次
 const seen = new Set()

@@ -9,7 +9,9 @@ const riskCache = new Map<
 >()
 interface StoredRisk extends Risk {
   lastNotifiedAt?: string
+  lastNotifiedDetail?: string
 }
+const DETAIL_CHANGE_NOTIFY_KINDS = new Set<Risk['kind']>(['repeat-failure', 'gate-failed', 'review-stuck'])
 export function isQuiet(prefs: StewardPrefs, now: Date): boolean {
   if (!prefs.quietHours) return false
   const minute = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`,
@@ -73,8 +75,15 @@ export async function refreshRisks(
         snoozedUntil: old?.snoozedUntil,
         notifiedLevel: old?.notifiedLevel,
         lastNotifiedAt: old?.lastNotifiedAt,
+        lastNotifiedDetail: old?.lastNotifiedDetail,
       }
       const escalated = old?.notifiedLevel === 'medium' && risk.level === 'high'
+      const detailChanged = Boolean(
+        old?.notifiedLevel &&
+        old.state === 'open' &&
+        DETAIL_CHANGE_NOTIFY_KINDS.has(risk.kind) &&
+        risk.detail !== (old.lastNotifiedDetail ?? old.detail),
+      )
       if (
         state === 'open' &&
         !muted.has(risk.spaceId) &&
@@ -83,10 +92,12 @@ export async function refreshRisks(
           old.state === 'resolved' ||
           old.state === 'snoozed' ||
           escalated ||
+          detailChanged ||
           now.getTime() - Date.parse(old.lastNotifiedAt ?? '') >= 86400000)
       ) {
         risk.notifiedLevel = risk.level
         risk.lastNotifiedAt = at
+        risk.lastNotifiedDetail = risk.detail
         await store.feed({ type: 'risk', at, risk, change: escalated ? 'escalated' : 'new' })
         await store.append('metrics.jsonl', {
           at,

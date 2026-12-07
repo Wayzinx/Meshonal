@@ -66,13 +66,13 @@ it('TRAE 逐行公开模型样本保留原 ID，拒绝无法可靠解析的文�
   expect(() => parseTraeModels('')).toThrow('格式')
 })
 
-it('TRAE 没登录：debug models 给空数组、models 不输出，报"多半还没登录"而不是返回空列表', async () => {
+it('TRAE 两个接口都成功但没有模型，仅返回空目录，不推断登录状态', async () => {
   vi.mocked(execFile).mockImplementation(((...args: unknown[]) => {
     const callback = args.findLast((arg): arg is Callback => typeof arg === 'function')
     callback?.(null, (args[1] as string[])[0] === 'debug' ? '{"models":[]}' : '', '')
     return {} as ReturnType<typeof execFile>
   }) as unknown as typeof execFile)
-  await expect(createTraeHarness().listModels!()).rejects.toThrow('多半还没登录')
+  await expect(createTraeHarness().listModels!()).resolves.toEqual([])
 })
 
 it('ACP 会话：读 model 下拉（分组摊平）和思考档；只有老式 models 字段时退回它', () => {

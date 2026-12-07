@@ -22,6 +22,8 @@ import type {
   RunState,
   WorkflowSnapshot,
 } from '../types.js'
+import { sessionWaitPhase } from '../engine/session-wait.js'
+import { normalizeHarnessMessage } from './harness-message.js'
 import { buildRunGraph } from './graph.js'
 import { orderedEvents } from './usage.js'
 
@@ -162,6 +164,7 @@ export function buildExecutionTrace(
     let activeInvocation: TraceInvocation | undefined
     const invocationById = new Map<string, TraceInvocation>()
     const openTools = new Map<string, TraceToolSpan>()
+    let dialogueWaiting = false
     let openWaitStart: number | undefined
     let openRunStart: number | undefined
     let nodeWaitMs = 0
@@ -179,6 +182,7 @@ export function buildExecutionTrace(
     let maxReviewRound = runtime?.round ?? 0
     let peakContextRatio = 0
 
+    const ownerOf = (event: EventEnvelope) => event.actor.type === 'agent' && event.actor.invocationId ? invocationById.get(event.actor.invocationId) : activeInvocation
     const pushSignal = (signal: TraceSignal) => {
       if (activeInvocation) activeInvocation.signals.push(signal)
       else ensureAttempt(currentAttemptNum).signals.push(signal)
@@ -307,7 +311,7 @@ export function buildExecutionTrace(
         }
         case 'harness.started': {
           const data = event.data as EventPayloads['harness.started']
-          const inv = (event.actor.type === 'agent' && event.actor.invocationId ? invocationById.get(event.actor.invocationId) : undefined) ?? activeInvocation
+          const inv = ownerOf(event)
           if (inv) {
             if (data.model) inv.model = data.model
             if (data.contextWindow) inv.contextWindow = data.contextWindow
@@ -316,7 +320,7 @@ export function buildExecutionTrace(
         }
         case 'invocation.finished': {
           const data = event.data as EventPayloads['invocation.finished']
-          const inv = invocationById.get(data.id) ?? activeInvocation
+          const inv = invocationById.get(data.id)
           if (inv) {
             inv.endedAt = event.ts
             inv.durationMs = data.durationMs ?? clampDuration(inv.startedAt, event.ts, runEndMs)
@@ -333,20 +337,17 @@ export function buildExecutionTrace(
               inv.signals.push({ seq: event.seq, ts: event.ts, kind: 'error', tone: 'error', title: `调用失败（${inv.harness}）`, detail: firstLine(data.error, 200) })
             }
           }
-          for (const [k, span] of openTools) {
-            if (k.startsWith(`${data.id}:`)) {
-              span.endedAt = event.ts
-              span.durationMs = clampDuration(span.startedAt, event.ts, runEndMs)
-              span.long = (span.durationMs ?? 0) >= LONG_STEP_MS
-              openTools.delete(k)
-            }
+          // 调用结束不是工具结束回执。保留开始事件，不虚构结束时间、成功状态或耗时。
+          for (const span of inv?.toolSpans ?? []) if (span.seqEnd === undefined) {
+            inv!.signals.push({ seq: span.seqStart, ts: span.startedAt, kind: 'error', tone: 'warn', title: `${span.tool} 没有结束回执` })
+            if (span.callId) openTools.delete(`${data.id}:${span.callId}`)
           }
           if (activeInvocation?.id === data.id) activeInvocation = undefined
           break
         }
         case 'harness.usage': {
           const data = event.data as EventPayloads['harness.usage']
-          const inv = (event.actor.type === 'agent' && event.actor.invocationId ? invocationById.get(event.actor.invocationId) : undefined) ?? activeInvocation
+          const inv = ownerOf(event)
           nodeTokens += (data.inputTokens ?? 0) + (data.outputTokens ?? 0)
           if (inv) {
             inv.contextPeak = Math.max(inv.contextPeak ?? 0, data.inputTokens ?? 0)
@@ -363,25 +364,44 @@ export function buildExecutionTrace(
         }
         case 'harness.message': {
           const data = event.data as EventPayloads['harness.message']
-          const inv = (event.actor.type === 'agent' && event.actor.invocationId ? invocationById.get(event.actor.invocationId) : undefined) ?? activeInvocation
-          if (data.role === 'user') {
+          const inv = ownerOf(event)
+          const normalized = normalizeHarnessMessage(data.role, data.text, event.actor.type)
+          if (normalized.kind === 'human') {
+            pushSignal({ seq: event.seq, ts: event.ts, kind: 'human', tone: 'info', title: `${event.actor.type === 'human' ? event.actor.id : '人工'} 提交纠偏（待投递）`, detail: firstLine(normalized.text, 180) })
+          } else if (normalized.kind === 'prompt') {
             if (inv && !inv.promptPreview) {
-              inv.promptPreview = firstLine(data.text, 160)
+              inv.promptPreview = firstLine(normalized.text, 160)
               inv.promptSeq = event.seq
             }
+          } else if (normalized.kind === 'context_usage') {
+            if (inv) {
+              inv.contextPeak = Math.max(inv.contextPeak ?? 0, normalized.used)
+              if (normalized.size) inv.contextWindow = normalized.size
+              if (inv.contextWindow && inv.contextWindow > 0) {
+                peakContextRatio = Math.max(peakContextRatio, normalized.used / inv.contextWindow)
+              }
+            }
+          } else if (normalized.kind === 'noise') {
+            // 协议心跳/配置告警保留在原始 events.jsonl，不污染结构化轨迹消息。
           } else if (inv) {
-            inv.messages.push({ seq: event.seq, ts: event.ts, role: data.role, text: data.text })
-            if (data.role === 'assistant') {
-              const summary = firstLine(data.text, 180)
+            if (normalized.kind === 'reply') {
+              inv.messages.push({ seq: event.seq, ts: event.ts, role: 'assistant', kind: 'reply', text: normalized.text })
+              const summary = firstLine(normalized.text, 180)
               if (summary) inv.assistantSummary = summary
+            } else if (normalized.kind === 'thought') {
+              inv.messages.push({ seq: event.seq, ts: event.ts, role: 'system', kind: 'thought', text: normalized.text })
+            } else if (normalized.kind === 'plan') {
+              inv.messages.push({ seq: event.seq, ts: event.ts, role: 'system', kind: 'plan', text: normalized.items?.map(i => `${i.status ? `[${i.status}] ` : ''}${i.title}`).join('\n') || normalized.summary })
+            } else {
+              inv.messages.push({ seq: event.seq, ts: event.ts, role: 'system', kind: 'system', text: normalized.text })
             }
           }
           break
         }
         case 'harness.tool_call': {
           const data = event.data as EventPayloads['harness.tool_call']
-          const invId = (event.actor.type === 'agent' ? event.actor.invocationId : undefined) ?? activeInvocation?.id
-          const inv = invId ? invocationById.get(invId) ?? activeInvocation : activeInvocation
+          const inv = ownerOf(event)
+          if (data.ok === false) (inv?.signals ?? ensureAttempt(currentAttemptNum).signals).push({ seq: event.seq, ts: event.ts, kind: 'error', tone: 'error', title: `工具失败：${data.tool}`, detail: firstLine(data.output, 180) })
           const key = `${inv?.id ?? ''}:${data.callId ?? ''}`
           if (data.phase === 'start') {
             const span: TraceToolSpan = {
@@ -492,6 +512,17 @@ export function buildExecutionTrace(
         }
         case 'log': {
           const data = event.data as EventPayloads['log']
+          const phase = sessionWaitPhase(event)
+          if (phase === 'begin') {
+            dialogueWaiting = true
+            openWaitStart = eventMs
+            if (openRunStart !== undefined) { allActiveIntervals.push([openRunStart, eventMs]); nodeActiveMs += eventMs - openRunStart; openRunStart = undefined }
+          } else if (phase === 'end' && dialogueWaiting && openWaitStart !== undefined) {
+            dialogueWaiting = false
+            allWaitIntervals.push({ start: openWaitStart, end: eventMs, nodeId: gNode.id }); nodeWaitMs += eventMs - openWaitStart
+            openWaitStart = undefined; openRunStart = eventMs
+          }
+          if (phase || event.actor.type === 'human' && data.message === '人工已结束节点对话，交还工作流。') pushSignal({ seq: event.seq, ts: event.ts, kind: 'human', tone: 'info', title: data.message })
           if (/切换 harness|熔断跳过/.test(data.message)) {
             if (!nodeEvents.some((e) => e.type === 'invocation.started' && e.seq > event.seq && (e.data as InvocationStart).fallbackIndex > 0)) {
               nodeFallbackCount++
@@ -540,7 +571,8 @@ export function buildExecutionTrace(
     if (guardViolations > 0) {
       addB('guard_violation', 'critical', `触发 ${guardViolations} 次写权限/输出守卫拦截`, { count: guardViolations })
     }
-    if (gNode.status === 'waiting_human' || nodeWaitMs >= HUMAN_WAIT_WARN_MS) {
+    if (dialogueWaiting && gNode.status === 'running') addB('human_wait', 'warn', '节点会话等待回复', { durationMs: nodeWaitMs })
+    else if (gNode.status === 'waiting_human' || nodeWaitMs >= HUMAN_WAIT_WARN_MS) {
       addB('human_wait', gNode.status === 'waiting_human' ? 'critical' : 'warn',
         gNode.status === 'waiting_human' ? `正在等待人工处理（已等 ${fmtShortDuration(nodeWaitMs)}）` : `人工等待耗时 ${fmtShortDuration(nodeWaitMs)}`,
         { durationMs: nodeWaitMs })

@@ -1,5 +1,6 @@
+import { deviceStreamCommand } from '../device-command.js'
 import type { HarnessAdapter, Usage } from '@meshonal/core'
-import { number, object, promptWithInstructions, string } from '../parse.js'
+import { number, object, string } from '../parse.js'
 import type { EventSink, JsonObject, StreamParser } from '../parse.js'
 import { createStreamCliHarness, StreamState } from './stream-cli.js'
 import type { StreamCliOptions } from './stream-cli.js'
@@ -139,7 +140,6 @@ export function createKimiCliHarness(options: KimiCliOptions = {}): HarnessAdapt
   return createStreamCliHarness({
     get env() { return options.env },
     id: 'kimi-cli', displayName: 'Kimi CLI', bin: options.bin ?? 'kimi', parser: createKimiCliParser,
-    command: req => ({ args: ['--print', '-p', promptWithInstructions(req), '--output-format=stream-json',
-      ...(req.model ? ['--model', req.model] : [])] }),
+    command: req => deviceStreamCommand('kimi-cli', req),
   })
 }

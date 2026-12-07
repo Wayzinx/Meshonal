@@ -38,11 +38,25 @@ export class RevisionConflictError extends Error {
   }
 }
 
+export type NodeSessionStreamEvent =
+  | { type: 'snapshot'; thread: import('@meshonal/core').NodeSessionThreadView }
+  | { type: 'turn'; turn: import('@meshonal/core').NodeFollowupTurn }
+  | { type: 'done'; turnId: string; status: import('@meshonal/core').NodeFollowupStatus }
+
 /** M5 接口：运行透明与回退（docs/design/26）、归因可信度（docs/design/21）。路由见 packages/core/src/api.ts 顶部的接口表。 */
 export interface M5Source {
+  runSessions(runId: string): Promise<import('@meshonal/core').RunAgentSessionSummary[]>
+  nodeSession(runId: string, nodeId: string): Promise<import('@meshonal/core').NodeSessionTurn | null>
+  postNodeSession(runId: string, nodeId: string, token: string, input: import('@meshonal/core').NodeSessionInput): Promise<{ seq: number }>
+  nodeSessionThread(runId: string, nodeId: string): Promise<import('@meshonal/core').NodeSessionThreadView>
+  postNodeFollowup(runId: string, nodeId: string, body: { text: string; mode?: import('@meshonal/core').NodeFollowupMode; freshSession?: boolean }): Promise<{ turn: import('@meshonal/core').NodeFollowupTurn }>
+  stopNodeFollowup(runId: string, nodeId: string, turnId: string): Promise<{ stopped: boolean }>
+  subscribeNodeSession(runId: string, nodeId: string, onEvent: (event: NodeSessionStreamEvent) => void): () => void
   // ---- 运行透明与回退
   timeline(runId: string): Promise<RunTimeline>
   runTrace(runId: string): Promise<RunExecutionTrace>
+  runTraceAI(runId: string, nodeId?: string): Promise<import('@meshonal/core').AiTraceProjection>
+  runTraceOtel(runId: string): Promise<{ traceId: string; spans: import('@meshonal/core').OtelSpanRecord[] }>
   nodeChanges(runId: string, nodeId: string): Promise<NodeChanges>
   /** 运行做出来的东西：集成分支、是否已合进默认分支、能直接打开的网页；没有集成工作树时为 null。 */
   runDelivery(runId: string): Promise<RunDelivery | null>

@@ -296,19 +296,20 @@ export function IoTab({ d, requirementId }: { d: NodeDetail; requirementId: stri
 
 type TraceViewMode = 'structured' | 'issues' | 'raw'
 type RawFilter = 'all' | 'talk' | 'tool' | 'engine'
-export function TraceTab({ d, runId, at }: { d: NodeDetail; runId?: string; at?: string }) {
-  const [mode, setMode] = useState<TraceViewMode>(at ? 'raw' : 'structured')
+export function TraceTab({ d, runId, at, seq }: { d: NodeDetail; runId?: string; at?: string; seq?: number }) {
+  const [mode, setMode] = useState<TraceViewMode>(at || seq ? 'raw' : 'structured')
   const [f, setF] = useState<RawFilter>(at ? 'tool' : 'all')
   const traceQ = useAsync((s) => (runId ? s.runTrace(runId) : Promise.resolve(undefined)), [runId ?? '', d.state.id, d.events.length])
   const nodeTrace = useMemo(() => traceQ.data?.nodes.find((n) => n.nodeId === d.state.id), [traceQ.data, d.state.id])
 
   // 从时间视图点进来：定位到最接近那一刻的工具步骤
   const focus = useMemo(() => {
+    if (seq) return seq
     if (!at) return undefined
     const t = Date.parse(at)
     const tools = d.events.filter((e) => e.type === 'harness.tool_call')
     return tools.reduce<EventEnvelope | undefined>((best, e) => (!best || Math.abs(Date.parse(e.ts) - t) < Math.abs(Date.parse(best.ts) - t) ? e : best), undefined)?.seq
-  }, [at, d.events])
+  }, [at, seq, d.events])
   const events = d.events.filter((e) =>
     f === 'all' ? true : f === 'talk' ? e.type === 'harness.message' : f === 'tool' ? e.type === 'harness.tool_call' : !e.type.startsWith('harness.'),
   )
@@ -344,7 +345,7 @@ export function TraceTab({ d, runId, at }: { d: NodeDetail; runId?: string; at?:
           <StructuredNodeTrace
             node={nodeTrace}
             filter={mode === 'issues' ? 'issues' : 'all'}
-            onOpenPrompt={d.prompt ? () => setQuery({ dtab: 'prompt' }) : undefined}
+            onOpenPrompt={s => setQuery({ dtab: 'trace', at: undefined, seq: String(s) })}
           />
         ) : traceQ.loading ? (
           <div style={{ display: 'grid', gap: 10 }}>

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { LoaderCircle, Plus, Trash2 } from 'lucide-react'
 import type { DefectAttribution, DefectConfirmRequest, DefectDetail, DefectOrigin, GraphNode, MissReason } from '@meshonal/core'
 import { invalidate, useSource } from '../../api'
-import { Dialog, toast } from '../../components/ui'
+import { SelectMenu, Dialog, toast } from '../../components/ui'
 import { MISS, MISS_ORDER, ORIGIN, ORIGIN_ORDER } from '../eval/labels'
 
 type Miss = DefectAttribution['missedBy'][number]
@@ -79,45 +79,26 @@ export function ConfirmDialog({ mode, defect, nodes, onClose }: { mode?: 'confir
             <div className="ev-grid">
               <label className="ev-field">
                 <span className="ev-label">引入类别</span>
-                <select className="select input" value={origin} onChange={(e) => setOrigin(e.target.value as DefectOrigin)}>
-                  {ORIGIN_ORDER.map((o) => (
-                    <option key={o} value={o}>
-                      {ORIGIN[o].label}
-                    </option>
-                  ))}
-                </select>
+                <SelectMenu ariaLabel="引入来源" value={origin} fullWidth onChange={nextValue => setOrigin(nextValue as DefectOrigin)}
+                  options={ORIGIN_ORDER.map(o => ({ value: o, label: ORIGIN[o].label }))} />
               </label>
               <label className="ev-field">
                 <span className="ev-label">引入节点</span>
-                <select className="select input" value={introNode} onChange={(e) => setIntroNode(e.target.value)}>
-                  <option value="">（不落到具体节点）</option>
-                  {withCurrent(introNode).map((n) => (
-                    <option key={n.id} value={n.id}>
-                      {n.title} · {n.id}
-                    </option>
-                  ))}
-                </select>
+                <SelectMenu ariaLabel="引入节点" value={introNode} fullWidth onChange={setIntroNode}
+                  options={[
+                    { value: '', label: '（不落到具体节点）' },
+                    ...withCurrent(introNode).map(n => ({ value: n.id, label: `${n.title} · ${n.id}` })),
+                  ]} />
               </label>
             </div>
             <div className="ev-field">
               <span className="ev-label">漏检</span>
               {missed.map((m, i) => (
                 <div key={i} className="df-miss-row">
-                  <select className="select input" value={m.nodeId} onChange={(e) => setMiss(i, { nodeId: e.target.value })} aria-label="漏检节点">
-                    <option value="">选择节点</option>
-                    {withCurrent(m.nodeId).map((n) => (
-                      <option key={n.id} value={n.id}>
-                        {n.title} · {n.id}
-                      </option>
-                    ))}
-                  </select>
-                  <select className="select input" value={m.reason} onChange={(e) => setMiss(i, { reason: e.target.value as MissReason })} aria-label="漏检原因">
-                    {MISS_ORDER.map((r) => (
-                      <option key={r} value={r}>
-                        {MISS[r]}
-                      </option>
-                    ))}
-                  </select>
+                  <SelectMenu ariaLabel="漏检节点" value={m.nodeId} fullWidth onChange={nextValue => setMiss(i, { nodeId: nextValue })}
+                    options={[{ value: '', label: '选择节点' }, ...withCurrent(m.nodeId).map(n => ({ value: n.id, label: `${n.title} · ${n.id}` }))]} />
+                  <SelectMenu ariaLabel="漏检原因" value={m.reason} fullWidth onChange={nextValue => setMiss(i, { reason: nextValue as MissReason })}
+                    options={MISS_ORDER.map(r => ({ value: r, label: MISS[r] }))} />
                   <button type="button" className="btn btn-ghost btn-icon btn-sm" onClick={() => setMissed((l) => l.filter((_, j) => j !== i))} aria-label="删除这条漏检">
                     <Trash2 />
                   </button>

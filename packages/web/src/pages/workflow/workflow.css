@@ -183,11 +183,11 @@
   min-width: 0;
 }
 .wf-list-row > .input,
-.wf-list-row > .select {
+.wf-list-row > .ui-select-menu {
   flex: 1;
   min-width: 0;
 }
-.wf-list-row.cols-2 > .select {
+.wf-list-row.cols-2 > .ui-select-menu {
   flex: 0 0 42%;
 }
 .wf-add-row {

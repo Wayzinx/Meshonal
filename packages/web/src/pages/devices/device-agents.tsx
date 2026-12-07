@@ -7,7 +7,7 @@ import { LINK_HARNESS_LABELS } from './model.js'
 
 const STATE_LABEL: Record<NonNullable<DeviceAgentCapability['state']>, string> = {
   ready: '已就绪',
-  auth_unknown: '已安装',
+  auth_unknown: '登录未确认',
   needs_login: '待登录',
   installing: '安装中',
   missing: '未安装',
@@ -303,7 +303,7 @@ export function DeviceAgentsPanel({
             const name = agent.displayName ?? LINK_HARNESS_LABELS[agent.harness] ?? agent.harness
             const effectiveState: NonNullable<DeviceAgentCapability['state']> =
               activeTaskFor(agent.harness, 'install') ? 'installing'
-                : agent.state ?? (agent.available ? 'ready' : 'error')
+                : agent.state ?? (agent.available ? 'auth_unknown' : 'error')
             const busyModels = Boolean(activeTaskFor(agent.harness, 'list-models'))
             const canAuth = Boolean(agent.login || agent.keys?.length)
             const modelsOpen = Boolean(expandedModels[agent.harness])

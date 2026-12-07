@@ -46,6 +46,23 @@ describe('native loop', () => {
     expect(await readFile(join(cwd, 'source.txt'), 'utf8')).toBe('const enabled = true; retries = 2')
   })
 
+  it('reads and searches the designated frozen input tree without allowing edits or sibling reads', async () => {
+    const cwd = await temp(), parent = await temp(), dir = join(parent, 'inputs'), file = join(dir, 'spec.md')
+    await mkdir(dir); await writeFile(file, 'frozen AC'); await writeFile(join(parent, 'private'), 'not an input')
+    const { harness } = setup([
+      tool('read_file', { path: file }), tool('grep', { path: dir, pattern: 'frozen' }),
+      tool('edit_file', { path: file, old_string: 'frozen', new_string: 'draft' }),
+      tool('read_file', { path: join(parent, 'private') }), end(),
+    ])
+    const events: HarnessEvent[] = []
+    const result = await harness.run({ ...await request(cwd), env: { MESHONAL_FROZEN_INPUT_DIR: dir } }, event => events.push(event))
+    expect(result.ok).toBe(true)
+    expect(events.filter(e => e.type === 'tool_call' && e.phase === 'end')).toMatchObject([
+      { ok: true, output: 'frozen AC' }, { ok: true, output: 'spec.md:1:frozen AC\n' }, { ok: false }, { ok: false },
+    ])
+    expect(await readFile(file, 'utf8')).toBe('frozen AC')
+  })
+
   it('grep retains matches with oversized and binary files in the search scope', async () => {
     const cwd = await temp()
     await writeFile(join(cwd, 'a.txt'), 'needle here')
@@ -153,6 +170,9 @@ describe('native loop', () => {
     const running = harness.run({ ...await request(), signal: controller.signal }, () => {})
     setTimeout(() => controller.abort(), 20)
     expect((await running).error).toContain('cancelled')
+    const externalTimeout = await harness.run({ ...await request(), signal: AbortSignal.timeout(30), timeoutMs: 2_000 }, () => {})
+    expect(externalTimeout.error).toContain('timed out')
+    expect(externalTimeout.error).not.toContain('cancelled')
   })
 
   it('does not call provider when already cancelled', async () => {

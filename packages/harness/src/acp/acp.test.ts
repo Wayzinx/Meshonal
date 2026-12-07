@@ -1,17 +1,23 @@
 import { mkdtemp, readFile, rm, writeFile, symlink, mkdir, link } from 'node:fs/promises'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
+import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { HarnessEvent, HarnessRequest } from '@meshonal/core'
 import { createAcpHarness } from './index.js'
+import { AcpFiles } from './files.js'
 import { ACP_PRESETS, acpCommand } from './presets.js'
 import { runHarnessConformance } from '../testing/conformance.js'
 
 const script = fileURLToPath(new URL('../testing/fake-acp-agent.mjs', import.meta.url))
 const dirs: string[] = []
-afterEach(async () => { await Promise.all(dirs.splice(0).map(dir => rm(dir, { recursive: true, force: true }))) })
+const servers: Array<import('node:http').Server> = []
+afterEach(async () => {
+  await Promise.all(dirs.splice(0).map(dir => rm(dir, { recursive: true, force: true })))
+  await Promise.all(servers.splice(0).map(server => new Promise(resolve => server.close(resolve))))
+})
 async function fixture(scenario: Record<string, unknown> = {}, permissions?: 'allow' | 'reject') {
   const dir = await mkdtemp(join(tmpdir(), 'meshonal-acp-')); dirs.push(dir)
   const cwd = join(dir, 'work'); await mkdir(cwd)
@@ -42,6 +48,16 @@ it('完整握手、消息与工具两拍；上下文不冒充 token 用量，思
   expect(calls[0].params).toMatchObject({ protocolVersion: 1, clientCapabilities: { fs: { readTextFile: true, writeTextFile: true }, terminal: false, session: { compaction: {} } } })
   expect(calls[1].params).toEqual({ cwd: f.cwd, mcpServers: [] })
   expect(() => process.kill(Number(readFileSync(f.pid)), 0)).toThrow()
+})
+
+it('冻结输入即使位于可写 cwd 之下也只允许按行读取', async () => {
+  const f = await fixture(), dir = join(f.cwd, 'frozen'), path = join(dir, 'a.md')
+  await mkdir(dir); await writeFile(path, 'v1\nevidence')
+  const files = await AcpFiles.create({ cwd: f.cwd, prompt: '', env: { MESHONAL_FROZEN_INPUT_DIR: dir } })
+  expect(await files.read(path, 2, 1)).toBe('evidence')
+  await expect(files.write(path, 'v2')).rejects.toThrow()
+  await files.write(join(f.cwd, 'out.md'), 'done')
+  expect(await readFile(path, 'utf8')).toBe('v1\nevidence')
 })
 
 it('available 并发只握手一次并缓存，detail 包含真实 agent 与协议', async () => {
@@ -103,6 +119,20 @@ it('运行超时先取消 prompt，启动前取消不生成进程', async () => 
   expect((await f.messages()).at(-1).method).toBe('session/cancel')
   const g = await fixture(); const controller = new AbortController(); controller.abort()
   expect(await g.run({ signal: controller.signal })).toMatchObject({ ok: false, error: expect.stringContaining('cancelled') })
+  await expect(readFile(g.trace)).rejects.toMatchObject({ code: 'ENOENT' })
+})
+
+it('外层 AbortSignal.timeout 触发时仍按超时而非 cancelled 报告', async () => {
+  const f = await fixture({ hang: true })
+  const result = await f.run({ signal: AbortSignal.timeout(150), timeoutMs: 2_000 })
+  expect(result).toMatchObject({ ok: false, error: expect.stringContaining('timeout') })
+  expect(result.error).not.toContain('cancelled')
+  expect((await f.messages()).at(-1).method).toBe('session/cancel')
+  const g = await fixture()
+  const preTimedOut = new AbortController(); preTimedOut.abort(new DOMException('timed out', 'TimeoutError'))
+  const preResult = await g.run({ signal: preTimedOut.signal })
+  expect(preResult).toMatchObject({ ok: false, error: expect.stringContaining('timeout') })
+  expect(preResult.error).not.toContain('cancelled')
   await expect(readFile(g.trace)).rejects.toMatchObject({ code: 'ENOENT' })
 })
 
@@ -201,7 +231,7 @@ it('越界权限与只读写请求被拒绝，每次权限留痕', async () => {
 
 it('预设命令可覆盖；缺失命令与未知预设明确报错', () => {
   expect(ACP_PRESETS.map(preset => preset.id)).toEqual(['hermes', 'openclaw', 'gemini', 'claude', 'codex', 'opencode', 'qwen', 'kimi', 'goose', 'copilot', 'antigravity'])
-  expect(acpCommand({ id: 'x', kind: 'acp', preset: 'gemini' })).toEqual(ACP_PRESETS.find(p => p.id === 'gemini')!.command)
+  expect(acpCommand({ id: 'x', kind: 'acp', preset: 'gemini', env: { PATH: '' } })).toEqual(ACP_PRESETS.find(p => p.id === 'gemini')!.command)
   expect(acpCommand({ id: 'x', kind: 'acp', preset: 'unknown', command: ['local'] })).toEqual(['local'])
   expect(() => acpCommand({ id: 'x', kind: 'acp', preset: 'unknown' })).toThrow('command')
 })
@@ -304,4 +334,54 @@ it('Claude ACP 的桥地址、NO_PROXY 与令牌进入子进程，回显与事�
   expect(result.ok).toBe(true)
   expect(JSON.parse(result.finalText)).toEqual({ ANTHROPIC_BASE_URL: 'http://127.0.0.1:12345/r/route', ANTHROPIC_AUTH_TOKEN: '[REDACTED]', NO_PROXY: 'old,127.0.0.1,localhost', no_proxy: '127.0.0.1,localhost' })
   expect(JSON.stringify(events)).not.toContain('synthetic-bridge-acp-token')
+})
+
+async function fakeMcp() {
+  const seen: string[] = []
+  const server = createServer(async (request, response) => {
+    let body = ''
+    for await (const chunk of request) body += chunk
+    const message = JSON.parse(body)
+    seen.push(`${request.headers.authorization} ${message.method}`)
+    if (message.id === undefined) { response.writeHead(202).end(); return }
+    const result = message.method === 'tools/call' ? { content: [{ type: 'text', text: '42/50' }] } : {}
+    response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ jsonrpc: '2.0', id: message.id, result }))
+  })
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
+  servers.push(server)
+  return { url: `http://127.0.0.1:${(server.address() as { port: number }).port}/mcp`, seen }
+}
+
+it.each([false, true])('本轮 MCP 服务：没声明 HTTP 的经 stdio 中继，声明了直连；Antigravity 式工具事件记成"服务.工具"（HTTP=%s）', async http => {
+  const mcp = await fakeMcp()
+  const f = await fixture({ mcp: { tool: 'space_status', arguments: { space: 'dl' } }, ...(http ? { capabilities: { mcpCapabilities: { http: true } } } : {}) })
+  const result = await f.run({ readOnly: true, mcpServers: [{ name: 'meshonal', url: mcp.url, headers: { Authorization: 'Bearer secret' } }] })
+  expect(result.ok).toBe(true)
+  expect(JSON.parse(result.finalText)).toMatchObject({ id: 2, result: { content: [{ type: 'text', text: '42/50' }] } })
+  expect(mcp.seen).toEqual(['Bearer secret initialize', 'Bearer secret notifications/initialized', 'Bearer secret tools/call'])
+  const created = (await f.messages()).find(call => call.method === 'session/new')
+  if (http) expect(created.params.mcpServers).toEqual([{ type: 'http', name: 'meshonal', url: mcp.url, headers: [{ name: 'Authorization', value: 'Bearer secret' }] }])
+  else {
+    const [server] = created.params.mcpServers
+    expect(server).toMatchObject({ name: 'meshonal', command: process.execPath, env: [{ name: 'MESHONAL_MCP_SOCKET' }] })
+    expect(JSON.stringify(created)).not.toContain('secret')
+    // 中继随这一轮结束收掉
+    expect(existsSync(server.env[0].value)).toBe(false)
+  }
+  expect(f.events.filter(event => event.type === 'tool_call')).toEqual([
+    expect.objectContaining({ tool: 'meshonal.space_status', input: '{"space":"dl"}', phase: 'start' }),
+    expect.objectContaining({ tool: 'meshonal.space_status', input: '{"space":"dl"}', phase: 'end', ok: true }),
+  ])
+})
+
+it('只读运行里，本轮给的 MCP 服务的工具放行；别的 MCP 和没路径的执行照旧拒绝', async () => {
+  const f = await fixture()
+  const ask = (name: string) => ({ method: 'session/request_permission', params: {
+    toolCall: { toolCallId: `p-${name}`, name, title: `Run ${name}`, kind: 'other', rawInput: { toolSummary: '查' } },
+    options: [{ optionId: 'yes', name: 'Allow', kind: 'allow_once' }, { optionId: 'no', name: 'Reject', kind: 'reject_once' }],
+  } })
+  const result = await f.run({ readOnly: true, mcpServers: [{ name: 'meshonal', url: 'http://127.0.0.1:1/mcp' }],
+    env: { FAKE_ACP_SCENARIO: JSON.stringify({ requests: [ask('mcp_meshonal_space_status'), ask('mcp_other_drop_table')] }) } })
+  expect(JSON.parse(result.finalText).map((reply: { result: { outcome: { optionId: string } } }) => reply.result.outcome.optionId)).toEqual(['yes', 'no'])
+  expect(JSON.stringify(f.events)).toContain('meshonal.space_status')
 })

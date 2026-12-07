@@ -101,8 +101,10 @@ function RunWith({ v, d, set }: { v: AgentRoleView; d: Draft; set: (patch: Parti
   // 跟随默认时显示的是"下一层"：有默认路由就是它，否则内置
   const below = v.effective.source === 'role' ? undefined : v.effective
   const overridden = v.usedBy.filter((u) => u.harness)
+  const roomRoute = v.role === 'lead' ? cq.data?.system.lead : undefined
   return (
     <>
+      {roomRoute && <p className="rf-note">需求群 Lead 当前走系统路由 <span className="mono">{selectorText(roomRoute)}</span>。这里的角色档案不会覆盖群聊路由；要切换群聊模型，请<Link to="/settings?tab=runtime&routing=system">编辑系统角色里的需求 Lead</Link>。</p>}
       <div className="rf-choice" role="radiogroup" aria-label="用什么跑">
         <label className={`rf-radio${!d.own ? ' on' : ''}`}>
           <input type="radio" name="rf-own" checked={!d.own} onChange={() => set({ own: false })} />

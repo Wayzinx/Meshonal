@@ -1,5 +1,6 @@
 import type { RunTimeline } from '../api.js'
 import type { EventEnvelope, EventPayloads, RunState, WorkflowSnapshot } from '../types.js'
+import { sessionWaitPhase } from '../engine/session-wait.js'
 import { buildRunGraph } from './graph.js'
 import { computeIdleGaps } from './execution-trace.js'
 
@@ -29,6 +30,11 @@ export function runTimeline(state: RunState, events: EventEnvelope[], snapshot: 
     for (const event of events.filter(event => event.nodeId === node.id).sort((a, b) => a.seq - b.seq)) {
       if (compact && ['harness.message', 'harness.tool_call', 'harness.started', 'node.finished', 'node.failed'].includes(event.type)) { compact.end = event.ts; compact = undefined }
       switch (event.type) {
+        case 'log': {
+          const phase = sessionWaitPhase(event)
+          if (phase) open(phase === 'begin' ? 'wait' : 'run', event)
+          break
+        }
         case 'node.ready': open('queue', event); break
         case 'node.started': open('run', event); break
         case 'human.requested': open('wait', event, { requestId: (event.data as EventPayloads['human.requested']).requestId }); break
@@ -55,7 +61,7 @@ export function runTimeline(state: RunState, events: EventEnvelope[], snapshot: 
           const invocation = lane.invocations!.find(item => item.id === data.id)
           if (invocation) { invocation.end = event.ts; invocation.outcome = data.outcome; invocation.model = data.reported?.model ?? invocation.model }
           for (const [id, tool] of tools) if (tool.invocationId === data.id) { tool.end = event.ts; tools.delete(id) }
-          invocationId = undefined
+          if (invocationId === data.id) invocationId = undefined
           break
         }
         case 'harness.started': {
@@ -74,14 +80,15 @@ export function runTimeline(state: RunState, events: EventEnvelope[], snapshot: 
         }
         case 'harness.tool_call': {
           const data = event.data as EventPayloads['harness.tool_call']
-          const id = `${invocationId ?? ''}:${data.callId ?? ''}`
+          const owner = event.actor.type === 'agent' ? event.actor.invocationId ?? invocationId : invocationId
+          const id = `${owner ?? ''}:${data.callId ?? event.seq}`
           if (data.phase === 'start') {
-            const segment: Segment = { kind: 'tool', start: event.ts, tool: data.tool, input: data.input, invocationId }
+            const segment: Segment = { kind: 'tool', start: event.ts, tool: data.tool, input: data.input, invocationId: owner }
             tools.set(id, segment); lane.segments.push(segment)
           } else {
             const segment = data.callId ? tools.get(id) : undefined
             if (segment) { segment.end = event.ts; segment.ok = data.ok; tools.delete(id) }
-            else lane.segments.push({ kind: 'tool', start: new Date(Date.parse(event.ts) - (data.durationMs ?? 0)).toISOString(), end: event.ts, tool: data.tool, input: data.input, ok: data.ok, invocationId })
+            else lane.segments.push({ kind: 'tool', start: new Date(Date.parse(event.ts) - (data.durationMs ?? 0)).toISOString(), end: event.ts, tool: data.tool, input: data.input, ok: data.ok, invocationId: owner })
           }
           break
         }

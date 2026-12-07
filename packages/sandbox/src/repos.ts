@@ -1,6 +1,6 @@
 import { access, mkdir, readdir, realpath, lstat } from 'node:fs/promises'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
-import { assertNodeId, assertRunId, sha256, withLock, type RepoBinding, type RepoManager } from '@meshonal/core'
+import { assertNoSymlinks, assertRunId, nodeWorktreePath, withLock, type RepoBinding, type RepoManager } from '@meshonal/core'
 import { collect, launch } from './runtime.js'
 import { bootstrapWorktree } from './bootstrap.js'
 import { releaseWorktreePorts, runWorktreeTeardown } from './checkpoints.js'
@@ -19,12 +19,6 @@ async function git(cwd: string, args: string[], allowed = [0]): Promise<string> 
 }
 
 const IDENTITY = ['-c', 'user.name=Meshonal', '-c', 'user.email=meshonal@localhost']
-
-function safeNode(node: string): string {
-  assertNodeId(node)
-  return /^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$/.test(node)
-    ? node : `${node.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 80)}-${sha256(node).slice(0, 16)}`
-}
 
 export function createRepoManager(options: { projectDir: string; meshonalDir: string; repos: RepoBinding[] }): RepoManager {
   const repos = structuredClone(options.repos)
@@ -84,16 +78,19 @@ export function createRepoManager(options: { projectDir: string; meshonalDir: st
     },
     async createWorktree(input) {
       const repo = binding(input.repoId)
-      assertRunId(input.runId)
-      const node = safeNode(input.nodeId)
-      const path = join(worktrees, input.runId, node)
+      const path = nodeWorktreePath(options.meshonalDir, input.runId, input.nodeId)
       const branch = `meshonal/${input.runId}/${input.nodeId}`
       return withLock(await key(repo), async () => {
-        const latest = await sync(repo)
+        await assertNoSymlinks(options.meshonalDir, path)
+        const existingBranch = !input.merge?.length && input.base === `refs/heads/${branch}`
+        const historical = existingBranch || input.base === `refs/heads/takt/${input.runId}/${input.nodeId}`
+        // 节点自己的历史分支就在绑定仓库中；离线恢复不依赖默认分支或远端可用。
+        const latest = historical ? undefined : await sync(repo)
         await git(source(repo), ['check-ref-format', '--branch', branch])
-        const base = input.base === undefined ? latest : (await git(source(repo), ['rev-parse', '--verify', '--end-of-options', `${input.base}^{commit}`])).trim()
+        const base = input.base === undefined ? latest! : (await git(source(repo), ['rev-parse', '--verify', '--end-of-options', `${input.base}^{commit}`])).trim()
         await mkdir(dirname(path), { recursive: true })
-        await git(source(repo), ['worktree', 'add', '-b', branch, path, base])
+        // 从本节点原分支恢复时不覆盖或强占其它检出；Git 会拒绝仍在使用的分支。
+        await git(source(repo), existingBranch ? ['worktree', 'add', path, branch] : ['worktree', 'add', '-b', branch, path, base])
         try {
           // 依赖多个上游任务时，从第一个上游开出后依次合并其余上游
           for (const commit of input.merge ?? []) {
@@ -117,7 +114,7 @@ export function createRepoManager(options: { projectDir: string; meshonalDir: st
         } catch (cause) {
           // 失败的引导不能留下占用同名分支的半成品，保证再次尝试可以重新创建。
           await git(source(repo), ['worktree', 'remove', '--force', path])
-          await git(source(repo), ['branch', '-D', branch])
+          if (!existingBranch) await git(source(repo), ['branch', '-D', branch])
           throw cause
         }
       })

@@ -1,6 +1,9 @@
-import { resolve } from 'node:path'
+import { basename, resolve } from 'node:path'
 import { createAcpHarness } from './acp/index.js'
-import { acpCommand } from './acp/presets.js'
+import { deviceCatalogCommand, parseDeviceModels } from './device-models.js'
+import { listCliModels } from './model-list.js'
+import { acpCommand, findLocalPreset } from './acp/presets.js'
+import { optionalDeviceAcp } from './device-command.js'
 import type { HarnessAdapter, ModelProvider, MeshonalConfig } from '@meshonal/core'
 import { createGeminiCliHarness } from './adapters/gemini-cli.js'
 import { createCursorAgentHarness } from './adapters/cursor-agent.js'
@@ -56,6 +59,7 @@ export * from './providers/index.js'
 export { createNativeHarness } from './native/index.js'
 export { providerConfig, withProviderPresets } from './providers/presets.js'
 export { collectSecrets, createRedactor } from './redact.js'
+export { acpHttpMcpServer, acpStdioMcpServer, openMcpCli, openMcpRelay, type McpCli, type McpRelay, type McpServer } from './mcp-bridge.js'
 
 export { createAcpHarness } from './acp/index.js'
 export type { AcpOptions } from './acp/index.js'
@@ -74,6 +78,7 @@ export function harnessCommand(harness: HarnessAdapter): string[] | undefined {
 export interface HarnessesOptions {
   /** 仅目录展示使用；不把停用项放回执行注册表。 */
   includeDisabled?: boolean
+  pluginIds?: string[]
   config?: MeshonalConfig
   projectDir?: string
   /** native 使用已实例化的 provider（包括插件工厂）。 */
@@ -119,15 +124,39 @@ export function createHarnesses(options: HarnessesOptions = {}): Record<string, 
     'opencode': createOpenCodeHarness(cliOptions('opencode', options.openCode)),
     pi: createPiHarness(cliOptions('pi', options.pi)),
   }
-  const builtins: Array<[string, string | undefined, string]> = [
-    ['claude-code', options.claudeCode?.bin, 'claude'], ['codex', options.codex?.bin, 'codex'], ['trae', options.trae?.bin, 'traecli'],
-    ['dsh', options.dsh?.bin, options.config?.harnessOverrides?.dsh?.env?.DSH_BIN ?? options.dsh?.env?.DSH_BIN ?? process.env.DSH_BIN ?? 'dsh'],
-    ['gemini-cli', options.geminiCli?.bin, 'gemini'], ['cursor-agent', options.cursorAgent?.bin, 'cursor-agent'],
-    ['qwen-code', options.qwenCode?.bin, 'qwen'], ['kimi-cli', options.kimiCli?.bin, 'kimi'],
-    ['opencode', options.openCode?.bin, 'opencode'], ['pi', options.pi?.bin, 'pi'],
+  // Antigravity 曾经只能作为自定义项接入；已有同名配置的空间继续用自己的命令和权限策略。
+  if (!options.pluginIds?.includes('antigravity') && !options.config?.harnesses?.some(h => h.id === 'antigravity')) {
+    const override = options.config?.harnessOverrides?.antigravity
+    const spec = { id: 'antigravity', kind: 'acp', preset: 'antigravity', displayName: 'Antigravity' } as const
+    const command = override?.command
+      ? [localCommand(override.command), ...(basename(override.command) === 'antigravity-acp' ? [] : ['acp'])]
+      : acpCommand({ ...spec, env: override?.env })
+    harnesses.antigravity = createAcpHarness(lazyEnv({ ...spec, command }, () => ({ ...agentEnv(spec.id), ...override?.env })), { projectDir: options.projectDir })
+    commands.set(harnesses.antigravity, command)
+  }
+  for (const [id, preset] of Object.entries(optionalDeviceAcp)) {
+    if (options.pluginIds?.includes(id) || options.config?.harnesses?.some(h => h.id === id)) continue
+    const override = options.config?.harnessOverrides?.[id]
+    const command = override?.command ? [localCommand(override.command), ...preset.command.slice(1)] : findLocalPreset(id, override?.env?.PATH ?? agentSearchPath())
+    if (!command) continue
+    harnesses[id] = createAcpHarness(lazyEnv({ id, kind: 'acp', preset: id, displayName: preset.name, command } as const,
+      () => ({ ...agentEnv(id), ...override?.env })), { projectDir: options.projectDir })
+    commands.set(harnesses[id], command)
+  }
+  const builtins: Array<[string, { bin?: string; env?: Record<string, string> } | undefined, string]> = [
+    ['claude-code', options.claudeCode, 'claude'], ['codex', options.codex, 'codex'], ['trae', options.trae, 'traecli'],
+    ['dsh', options.dsh, options.config?.harnessOverrides?.dsh?.env?.DSH_BIN ?? options.dsh?.env?.DSH_BIN ?? process.env.DSH_BIN ?? 'dsh'],
+    ['gemini-cli', options.geminiCli, 'gemini'], ['cursor-agent', options.cursorAgent, 'cursor-agent'],
+    ['qwen-code', options.qwenCode, 'qwen'], ['kimi-cli', options.kimiCli, 'kimi'], ['opencode', options.openCode, 'opencode'], ['pi', options.pi, 'pi'],
   ]
-  for (const [id, bin, fallback] of builtins) {
-    commands.set(harnesses[id]!, [localCommand(options.config?.harnessOverrides?.[id]?.command ?? bin ?? fallback)])
+  for (const [id, original, fallback] of builtins) {
+    const effective = cliOptions(id, original)
+    const command = localCommand(effective.bin ?? fallback)
+    commands.set(harnesses[id]!, [command])
+    const catalog = deviceCatalogCommand(id)
+    if (catalog) harnesses[id]!.listModels = catalog.acp
+      ? () => createAcpHarness({ id, kind: 'acp', command: [command, ...catalog.args], env: effective.env }).listModels!()
+      : async () => parseDeviceModels(id, await listCliModels(command, catalog.args, effective.env))
   }
   // 每个 cca 账号一个变体（claude-code.pro / claude-code.max）：各自熔断、能互为降级，选择器里就是两个 harness
   for (const account of discoverClaudeAccounts(options.claudeAccountsDir ?? claudeAccountsDir())) {
@@ -139,10 +168,9 @@ export function createHarnesses(options: HarnessesOptions = {}): Record<string, 
   }
   if (options.config?.harnessOverrides?.['claude-code']?.transport === 'acp') {
     const override = options.config.harnessOverrides['claude-code']!
-    const command = acpCommand({ id: 'claude-code', kind: 'acp', preset: 'claude' })
-    if (override.command) command[0] = localCommand(override.command)
-    harnesses['claude-code'] = createAcpHarness({ id: 'claude-code', displayName: 'Claude Code', kind: 'acp', preset: 'claude',
-      command, env: { ...options.claudeCode?.env, ...override.env } }, { projectDir: options.projectDir })
+    const command = override.command ? [localCommand(override.command)] : acpCommand({ id: 'claude-code', kind: 'acp', preset: 'claude', env: override.env })
+    harnesses['claude-code'] = createAcpHarness(lazyEnv({ id: 'claude-code', displayName: 'Claude Code', kind: 'acp', preset: 'claude', command } as const,
+      () => ({ ...agentEnv('claude-code'), ...options.claudeCode?.env, ...override.env })), { projectDir: options.projectDir })
     commands.set(harnesses['claude-code'], command)
   }
   for (const config of options.config?.harnesses ?? []) {
@@ -150,7 +178,7 @@ export function createHarnesses(options: HarnessesOptions = {}): Record<string, 
     const command = (config.kind === 'acp' ? acpCommand(config) : config.command).map((part, i) => i === 0 ? localCommand(part) : part)
     const adapter = config.kind === 'acp'
       ? createAcpHarness(lazyEnv({ ...config, command }, () => ({ ...agentEnv(config.preset ?? config.id), ...config.env })), { projectDir: options.projectDir })
-      : createCliHarness(config, { projectDir: options.projectDir })
+      : createCliHarness(lazyEnv({ ...config }, () => ({ PATH: agentSearchPath(), ...config.env })), { projectDir: options.projectDir })
     commands.set(adapter, command)
     // defineProperty 避免社区 ID（如 __proto__）触发对象原型 setter。
     Object.defineProperty(harnesses, config.id, {

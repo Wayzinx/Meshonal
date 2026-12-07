@@ -3,9 +3,10 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import type { AcpHarnessConfig, HarnessAdapter, HarnessCapabilities, HarnessRequest, HarnessResult } from '@meshonal/core'
 import { promptWithInstructions, readProviderApiKey } from '../parse.js'
-import { extractJsonBlock } from '../process.js'
+import { extractJsonBlock, isTimeoutAbort } from '../process.js'
 import { parseAcpSessionModels } from '../model-list.js'
 import { collectSecrets, createRedactor, redactValue } from '../redact.js'
+import { acpHttpMcpServer, acpStdioMcpServer, openMcpRelay, type McpRelay } from '../mcp-bridge.js'
 import type { ProviderInjection } from '../provider-injection.js'
 import { AcpClient } from './client.js'
 import { AcpEvents } from './events.js'
@@ -27,8 +28,9 @@ export function createAcpHarness(config: AcpHarnessConfig, options: AcpOptions =
   if (options.projectDir && command[0]!.includes('/') && !command[0]!.startsWith('/')) command[0] = resolve(options.projectDir, command[0]!)
   const providerEnv = config.preset && Object.hasOwn(ACP_PROVIDER_ENV, config.preset) ? ACP_PROVIDER_ENV[config.preset] : undefined
   // 不把 client 侧文件限制当作 agent 自有工具的沙箱保证。
+  // ACP 规定 agent 都要支持 stdio 的 MCP：没声明 HTTP 的经本机中继接入（mcp-bridge.ts），所以 mcp 恒为 true
   const capabilities: HarnessCapabilities = { resume: false, structuredOutput: false, toolEvents: false, toolPhases: false,
-    usage: false, cost: false, compactionEvents: false, customProvider: Boolean(providerEnv), sandbox: false, mcp: false,
+    usage: false, cost: false, compactionEvents: false, customProvider: Boolean(providerEnv), sandbox: false, mcp: true,
     readOnly: false, modelOverride: false, effortOverride: false, ...(providerEnv ? { providerProtocols: providerEnv.protocols } : {}) }
   type Availability = Awaited<ReturnType<HarnessAdapter['available']>>
   let cache: { expires: number; value: Promise<Availability> } | undefined
@@ -90,9 +92,10 @@ export function createAcpHarness(config: AcpHarnessConfig, options: AcpOptions =
       let req: HarnessRequest = base
       let injection: ProviderInjection | undefined
       const redact = createRedactor(collectSecrets(req))
-      const events = new AcpEvents(event => onEvent(redactValue(event, redact)), capabilities)
+      const events = new AcpEvents(event => onEvent(redactValue(event, redact)), capabilities, req.mcpServers?.map(server => server.name))
       let sessionId = req.sessionId
       let client: AcpClient | undefined
+      const relays: McpRelay[] = []
       let timer: ReturnType<typeof setTimeout> | undefined
       let cancellationTimer: ReturnType<typeof setTimeout> | undefined
       const operations = new AbortController()
@@ -108,9 +111,10 @@ export function createAcpHarness(config: AcpHarnessConfig, options: AcpOptions =
           cancellationTimer = setTimeout(() => client?.fail(new Error(`${reason}；agent 未确认取消，将结束进程`)), options.cancelTimeoutMs ?? 1_000)
         } else client?.fail(new Error(reason))
       }
-      const abort = () => cancel('ACP 运行已取消（cancelled）')
+      const timeoutMessage = 'ACP 运行超时（timeout），请增大 timeoutMs 或检查 agent'
+      const abort = () => cancel(isTimeoutAbort(req.signal) ? timeoutMessage : 'ACP 运行已取消（cancelled）')
       try {
-        if (req.signal?.aborted) throw new Error('ACP 启动前已取消（cancelled）')
+        if (req.signal?.aborted) throw new Error(isTimeoutAbort(req.signal) ? timeoutMessage : 'ACP 启动前已取消（cancelled）')
         if (req.provider && !providerEnv) throw new Error('这个 ACP agent 不支持改接模型 API，请在 agent 自身配置中设置')
         if (req.provider && providerEnv && !providerEnv.protocols.includes(req.provider.protocol)) throw new Error('这个 ACP agent 不支持此 provider 协议')
         if (key.name && !key.value) throw new Error(`缺少模型 API 密钥：环境变量 ${key.name} 未设置`)
@@ -134,7 +138,7 @@ export function createAcpHarness(config: AcpHarnessConfig, options: AcpOptions =
           } else events.update(update)
         }, clientRequests(config, operationRequest, files, events, () => sessionId))
         req.signal?.addEventListener('abort', abort, { once: true })
-        timer = setTimeout(() => cancel('ACP 运行超时（timeout），请增大 timeoutMs 或检查 agent'), req.timeoutMs ?? 30 * 60_000)
+        timer = setTimeout(() => cancel(timeoutMessage), req.timeoutMs ?? 30 * 60_000)
         if (req.signal?.aborted) abort()
         const init = await initialize(client)
         const agent = optionalObject(init.agentCapabilities)
@@ -142,7 +146,15 @@ export function createAcpHarness(config: AcpHarnessConfig, options: AcpOptions =
         if (req.sessionId && !capabilities.resume) throw new Error('该 ACP agent 未声明续会话能力，请创建新会话')
         replaying = method === 'session/load'
         const meta = acpSessionMeta(config.preset, req.env)
-        const session = await client.request(method, { cwd: req.cwd, mcpServers: [], ...(req.sessionId ? { sessionId: req.sessionId } : {}), ...withMeta(meta) }, options.handshakeTimeoutMs ?? HANDSHAKE_MS)
+        const http = optionalObject(agent.mcpCapabilities).http === true
+        const mcpServers: Record<string, unknown>[] = []
+        for (const server of req.mcpServers ?? []) {
+          if (http) { mcpServers.push(acpHttpMcpServer(server)); continue }
+          const relay = await openMcpRelay(server)
+          relays.push(relay)
+          mcpServers.push(acpStdioMcpServer(server.name, relay))
+        }
+        const session = await client.request(method, { cwd: req.cwd, mcpServers, ...(req.sessionId ? { sessionId: req.sessionId } : {}), ...withMeta(meta) }, options.handshakeTimeoutMs ?? HANDSHAKE_MS)
         replaying = false
         if (!req.sessionId) sessionId = string(session.sessionId)
         events.configure(session.configOptions ?? events.configOptions)
@@ -191,7 +203,10 @@ export function createAcpHarness(config: AcpHarnessConfig, options: AcpOptions =
         operations.abort()
         clearTimeout(timer); clearTimeout(cancellationTimer)
         req.signal?.removeEventListener('abort', abort)
-        try { await client?.close() } finally { await injection?.cleanup?.() }
+        try { await client?.close() } finally {
+          await Promise.all(relays.map(relay => relay.close()))
+          await injection?.cleanup?.()
+        }
       }
       function result(ok: boolean, error?: string): HarnessResult {
         const finalText = redact(events.finalText)

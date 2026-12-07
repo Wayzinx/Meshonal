@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import type { KnowledgeBaseDetail, KnowledgeIntent, KnowledgeRetrieval } from '@meshonal/core'
 import { Trash2 } from 'lucide-react'
 import { useAsync, useSource } from '../../api'
-import { ReasonDialog, SkeletonText, toast } from '../../components/ui'
+import { SelectMenu, ReasonDialog, SkeletonText, toast } from '../../components/ui'
 import { navigate } from '../../lib/router'
 import { AccessCard } from './settings-access'
 import { INTENTS, autoReason } from './meta'
@@ -107,10 +107,8 @@ export function SettingsTab({ base, reload }: { base: KnowledgeBaseDetail; reloa
             </label>
             <label className="ov-field">
               <span className="ov-field-label">rerank</span>
-              <select className="select" value={form.retrieval.rerank ?? ''} onChange={(e) => setR({ rerank: e.target.value || undefined })}>
-                <option value="">不 rerank</option>
-                <option value="bge-reranker">bge-reranker</option>
-              </select>
+              <SelectMenu ariaLabel="rerank" value={form.retrieval.rerank ?? ''} fullWidth onChange={nextValue => setR({ rerank: nextValue || undefined })}
+                options={[{ value: '', label: '不 rerank' }, { value: 'bge-reranker', label: 'bge-reranker' }]} />
             </label>
           </div>
         )}

@@ -364,29 +364,15 @@ describe('DSH launch and fallback', () => {
 })
 
 describe('DSH availability', () => {
-  it('版本探测和独立账号就绪状态缓存 10 分钟，并发只运行一次', async () => {
+  it('只查版本，不发送推理；不把发现安装当成账号已验证', async () => {
     vi.useFakeTimers()
     mockOutput(fixture)
     const adapter = createDshHarness({ probeTimeoutMs: 37 })
-    expect(await Promise.all([adapter.available(), adapter.available()])).toEqual([{ ok: true, ownReady: true }, { ok: true, ownReady: true }])
-    expect(runProcess).toHaveBeenCalledTimes(2)
-    expect(vi.mocked(runProcess).mock.calls[0]?.[1]).toEqual(['--version'])
-    vi.advanceTimersByTime(10 * 60_000 - 1)
+    expect(await Promise.all([adapter.available(), adapter.available()])).toEqual([{ ok: true }, { ok: true }])
+    expect(vi.mocked(runProcess).mock.calls.map(c => c[1])).toEqual([['--version']])
+    vi.advanceTimersByTime(10 * 60_000)
     await adapter.available()
-    expect(runProcess).toHaveBeenCalledTimes(2)
-    vi.advanceTimersByTime(1)
-    await adapter.available()
-    expect(runProcess).toHaveBeenCalledTimes(4)
-  })
-
-  it.each(['event', 'stderr', 'timeout'])('账号 %s 失败不挡住外部 API，可执行文件仍可用', async kind => {
-    mockOutput(kind === 'event' ? loginError : '', kind === 'event' ? {} : { ok: false, error: kind === 'stderr' ? 'ACCOUNT_SIGN_IN_REQUIRED' : 'timeout' })
-    vi.mocked(runProcess).mockResolvedValueOnce(success)
-    const adapter = createDshHarness()
-    const expected = { ok: true, ownReady: false, ownReason: kind === 'timeout' ? 'timeout' : '需要先登录 DeepSeek 账号' }
-    expect(await adapter.available()).toEqual(expected)
-    expect(await adapter.available()).toEqual(expected)
-    expect(runProcess).toHaveBeenCalledTimes(2)
+    expect(vi.mocked(runProcess).mock.calls.map(c => c[1])).toEqual([['--version'], ['--version']])
   })
 
   it('没配 API Key（MISSING_CREDENTIAL）说人话，其余 JSON 报错只留 message', () => {
@@ -415,6 +401,6 @@ describe('DSH availability', () => {
     await adapter.available()
     vi.stubEnv('DSH_BIN', '/changed/dsh')
     await adapter.available()
-    expect(vi.mocked(runProcess).mock.calls.map(call => call[0])).toEqual(['dsh', 'dsh', '/changed/dsh', '/changed/dsh'])
+    expect(vi.mocked(runProcess).mock.calls.map(call => call[0])).toEqual(['dsh', '/changed/dsh'])
   })
 })

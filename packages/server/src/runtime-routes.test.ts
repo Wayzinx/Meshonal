@@ -59,6 +59,16 @@ it('读视图预设、owner 权限、400 字段错误、409 与空密钥体约�
   expect((await f.request('/api/space/runtime', 'PATCH', { baseRevision: initial.revision, reason: 'stale', roles: {} })).status).toBe(409)
 })
 
+it('已有同名 Antigravity 配置可继续编辑，移除时角色可改用自动注册项', async () => {
+  const f = await fixture()
+  const custom = { id: 'antigravity', kind: 'acp', command: ['/custom/sidecar'], permissions: 'reject' } as const
+  await writeFile(join(f.stores.projectDir, 'meshonal.config.json'), JSON.stringify({ ...f.config, harnesses: [custom] }))
+  expect((await f.patch({ roles: { dev: { harness: 'antigravity' } } })).status).toBe(200)
+  expect((await f.view()).harnesses).toContainEqual(custom)
+  expect((await f.patch({ harnesses: { antigravity: null } })).status).toBe(200)
+  expect((await f.view()).roles.dev?.harness).toBe('antigravity')
+})
+
 it('本机密钥不回传；列模型零计费、model 门禁与一次请求；管家消费同一解析函数', async () => {
   const f = await fixture()
   const provider = await fakeProvider()

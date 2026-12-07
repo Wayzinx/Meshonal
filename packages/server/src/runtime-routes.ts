@@ -1,7 +1,7 @@
 import { clearHarnessAvailability } from './harness-availability.js'
 import { assertSecretName, harnessSelectors, patchRuntimeConfig, providerProtocols, readRuntimeConfig, RuntimeConfigError, selectHarness, setLocalSecret, systemWrite, validateHarnessSelector,
   type EngineDeps, type ProviderBridge, type ProjectStores, type RuntimeConfig, type RuntimeTestRequest, type MeshonalConfig } from '@meshonal/core'
-import { ACP_PRESETS, PROVIDER_PRESETS, createHarnesses, providerConfig, collectSecrets, createRedactor, withProviderPresets } from '@meshonal/harness'
+import { ACP_PRESETS, PROVIDER_PRESETS, optionalAcp, createHarnesses, providerConfig, collectSecrets, createRedactor, withProviderPresets } from '@meshonal/harness'
 import { actor, authorize, body, HttpError, text } from './http.js'
 import type { Handler } from './routes.js'
 import type { M3Callbacks } from './m3-routes.js'
@@ -73,7 +73,10 @@ export function runtimeRoutes(add: (method: string, path: string, handler: Handl
     authorize(request, stores, 'owner')
     const input = await body(request)
     const runtime = await options.resolveRuntime?.(stores)
-    const builtinHarnesses = Object.keys(createHarnesses())
+    // 设备新增了可发现的预设，也不能抢占空间已有的显式注册。删除同名覆盖后才恢复自动项。
+    const edits: Record<string, unknown> = input.harnesses && typeof input.harnesses === 'object' ? input.harnesses as Record<string, unknown> : {}
+    const existing = new Set(stores.config.harnesses?.filter(h => edits[h.id] !== null).map(h => h.id))
+    const builtinHarnesses = Object.keys(createHarnesses()).filter(id => !(existing.has(id) && (id === 'antigravity' || optionalAcp(id))))
     try {
       await patchRuntimeConfig(stores, input, actor(request, stores), {
         builtinHarnesses,

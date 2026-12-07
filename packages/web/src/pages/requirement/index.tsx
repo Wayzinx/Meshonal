@@ -6,7 +6,7 @@ import { BudgetBar } from '../../components/budget-bar'
 import { StageRail } from '../../components/stage-rail'
 import type { RequirementDetail, RunDetail, RunSummary } from '@meshonal/core'
 import { TierGlyph, TIER_LABEL } from '../../components/tier-glyph'
-import { ErrorState, Skeleton, StatusDot, SuggestionChips, TabPanel, Tabs, toast, useStewardSuggestions } from '../../components/ui'
+import { SelectMenu, ErrorState, Skeleton, StatusDot, SuggestionChips, TabPanel, Tabs, toast, useStewardSuggestions } from '../../components/ui'
 import { Link, navigate, setQuery, useLocation } from '../../lib/router'
 import { NODE_STATUS, runStatusMeta } from '../../lib/status'
 import { ActivityTab } from './activity-tab'
@@ -188,23 +188,9 @@ export function RequirementPage({ id }: { id: string }) {
               主流程
             </span>
             {r && workflows.length > 0 ? (
-              <select
-                className="req-primary-select"
-                aria-label="选择需求主流程"
-                value={primaryWorkflowId ?? ''}
-                disabled={switchingPrimary || r.status === 'archived'}
-                onChange={(e) => void switchPrimaryWorkflow(e.target.value)}
-              >
-                {!primaryWorkflowId && <option value="">未绑定主流程（选择或启动后自动锁定）</option>}
-                {primaryWorkflowId && !workflows.some((w) => w.id === primaryWorkflowId) && (
-                  <option value={primaryWorkflowId}>{primaryWorkflowTitle ?? primaryWorkflowId}</option>
-                )}
-                {workflows.map((w) => (
-                  <option key={w.id} value={w.id}>
-                    {w.title}（{w.id}）
-                  </option>
-                ))}
-              </select>
+              <SelectMenu ariaLabel="选择需求主流程" value={primaryWorkflowId} disabled={switchingPrimary || r.status === 'archived'} className="req-primary-select"
+                placeholder={primaryWorkflowId ? primaryWorkflowTitle : '未绑定主流程（选择或启动后自动锁定）'} onChange={workflowId => void switchPrimaryWorkflow(workflowId)}
+                options={workflows.map(w => ({ value: w.id, label: w.title, description: w.id }))} />
             ) : (
               <span className="req-primary-title truncate">{primaryWorkflowTitle ?? '尚未绑定主流程'}</span>
             )}

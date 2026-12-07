@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import type { KnowledgeBaseDetail, KnowledgeEvalCase, KnowledgeEvalRun, KnowledgeEvalVariant } from '@meshonal/core'
 import { Download, FlaskConical, Play, Wand } from 'lucide-react'
 import { useAsync, useSource } from '../../api'
-import { EmptyState, ErrorState, Segmented, SkeletonRows, toast } from '../../components/ui'
+import { EmptyState, ErrorState, Segmented, SelectMenu, SkeletonRows, toast } from '../../components/ui'
 import { fmtRelative } from '../../lib/format'
 import { setQuery, useLocation } from '../../lib/router'
 import { CaseList } from './eval-cases'
@@ -108,15 +108,8 @@ export function EvalTab({ base }: { base: KnowledgeBaseDetail }) {
         <div className="kb-section-head">
           <h2 className="kb-h2">评测运行</h2>
           {runs.data.length > 0 && (
-            <select className="select kb-run-pick" value={runId} onChange={(e) => setQuery({ run: e.target.value })} aria-label="选择评测运行">
-              {runs.data.map((r) => (
-                <option key={r.id} value={r.id} title={r.id}>
-                  {/* 服务端运行 id 是 eval-<uuid>：下拉里只放时间与变体，完整 id 在 title 里 */}
-                  {fmtRelative(r.startedAt)} · {r.variants.map((v) => v.label).join(' / ')}
-                  {r.comparison ? ` · ${VERDICT_TAG[r.comparison.verdict][0]}` : ''}
-                </option>
-              ))}
-            </select>
+            <SelectMenu size="sm" ariaLabel="选择评测运行" value={runId} onChange={run => setQuery({ run })}
+              options={runs.data.map(r => ({ value: r.id, label: `${fmtRelative(r.startedAt)} · ${r.variants.map(v => v.label).join(' / ')}${r.comparison ? ` · ${VERDICT_TAG[r.comparison.verdict][0]}` : ''}` }))} />
           )}
           <span className="kb-spacer" />
           <button type="button" className="btn btn-sm btn-primary" onClick={() => setDialog({ open: true })}>

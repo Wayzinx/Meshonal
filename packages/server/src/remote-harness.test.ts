@@ -3,7 +3,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { agent, createEngine, defineWorkflow, initProject, openProject, StewardProposals, StewardStore, StewardTools, type AgentProfile, type HarnessEvent, type ProjectStores } from '@meshonal/core'
+import { agent, createEngine, defineWorkflow, initProject, openProject, setArtifactFinal, StewardProposals, StewardStore, StewardTools, type AgentProfile, type HarnessEvent, type ProjectStores } from '@meshonal/core'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createRemoteHarnessResolver, createStewardDeps, enqueueTeamJob, teamJobs, teamNodes } from './index.js'
 import { createRouter } from './router.js'
@@ -165,6 +165,8 @@ describe('多 Agent 设备池、RemoteHarnessAdapter 与管家混合协作', () 
       author: { type: 'human', id: 'dev' },
       reason: '提交需求 PRD',
     })
+    await setArtifactFinal(stores, { workspace: req.id, path: 'inputs/prd.md', version: 1, actor: { type: 'system', id: 'fixture' } })
+    await stores.workspaces.writeArtifact({ ref: { workspace: req.id, path: 'inputs/prd.md' }, kind: 'input', content: '不可派发的 v2 草稿', author: { type: 'system', id: 'fixture' } })
     const profiles: Record<string, AgentProfile> = {
       architect: {
         role: 'architect', title: '架构师', description: '', instructions: '输出设计文档',
@@ -177,7 +179,7 @@ describe('多 Agent 设备池、RemoteHarnessAdapter 与管家混合协作', () 
       nodes: [
         agent({
           id: 'arch', title: '远端架构设计', stage: 'design', role: 'architect',
-          inputs: [{ path: 'inputs/prd.md', kind: 'input' }],
+          inputs: [{ path: 'inputs/prd.md', kind: 'input', inline: false }],
           outputs: [{ path: 'design.md', kind: 'design' }],
           prompt: '读取 PRD 并写出 design.md',
         }),
@@ -192,7 +194,7 @@ describe('多 Agent 设备池、RemoteHarnessAdapter 与管家混合协作', () 
     })
 
     const runPromise = engine.start({ workflow, requirementId: req.id })
-    let claimed: { id: string; claimId: string; harness: string; workspace?: string; inputs?: Array<{ path: string; content: string }>; expectedOutputs?: string[] } | null = null
+    let claimed: { id: string; claimId: string; harness: string; prompt: string; workspace?: string; inputs?: Array<{ path: string; content: string }>; expectedOutputs?: string[] } | null = null
     let pollSeq = 2
     await vi.waitFor(async () => {
       const res = await invokeWorker(workerApi, 'shop', invite.nodeId, 'poll', {
@@ -206,6 +208,9 @@ describe('多 Agent 设备池、RemoteHarnessAdapter 与管家混合协作', () 
     expect(claimed!.harness).toBe('antigravity')
     expect(claimed!.workspace).toBe('worktree')
     expect(claimed!.inputs).toEqual([{ path: 'inputs/prd.md', content: '# PRD\n用远端 Antigravity 生成设计文档' }])
+    expect(claimed!.prompt).toContain('远端下发输入文件')
+    expect(claimed!.prompt).not.toContain('用远端 Antigravity 生成设计文档')
+    expect(claimed!.prompt).not.toContain(stores.projectDir)
     expect(claimed!.expectedOutputs).toEqual(['design.md'])
 
     const streamEvents: HarnessEvent[] = [

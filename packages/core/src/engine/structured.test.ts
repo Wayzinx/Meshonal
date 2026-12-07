@@ -101,7 +101,12 @@ it('pass=false 是真实未完成，不触发修正；缺少检查项才追问',
   const repaired = await fixture([{ ok: true, finalText: '', structured: { checks: [] } }, { ok: true, finalText: '', structured: { checks: [{ id: 'c1', criterion: '完成', pass: true, evidence: 'report' }] } }], { node: { resultSchema: undefined, completion: ['完成'] } })
   expect(repaired.calls).toHaveLength(2)
   expect(repaired.calls[1]!.prompt).toContain('检查项 c1 必须恰好出现一次')
+  expect(repaired.calls[1]!.prompt).toContain('c1: 完成')
   expect(repaired.state.status).toBe('succeeded')
+  const missingBlock = await fixture([{ ok: true, finalText: '忘写 json 块' }, { ok: true, finalText: '```json\n{"checks":[{"id":"c1","criterion":"仅回写评论即可","pass":true,"evidence":"done"}]}\n```' }], { node: { resultSchema: undefined, completion: ['仅回写评论即可'] } })
+  expect(missingBlock.calls).toHaveLength(2)
+  expect(missingBlock.calls[1]!.prompt).toContain('c1: 仅回写评论即可')
+  expect(missingBlock.state.status).toBe('succeeded')
 })
 it('没有数据时报告提取失败，不生成伪造的 node.checks', async () => {
   const f = await fixture([{ ok: true, finalText: '已完成' }], { repairs: 0, node: { resultSchema: undefined, completion: ['完成'] } })

@@ -60,7 +60,7 @@ export function RunsTab({
         <EmptyState
           icon={GitBranch}
           title="还没有运行"
-          body="点页头的「启动主流程」，或在群聊里告诉 Lead（每个需求的协调 Agent）开始，也可以让管家按选好的流程启动第一次运行。"
+          body="点页头的「启动主流程」，或在群聊里告诉 Lead（每个需求的协调 Agent）开始，也可以让总管按选好的流程启动第一次运行。"
           action={reqId ? <Link to={`/req/${reqId}?tab=chat&compose=${encodeURIComponent('@lead 开始')}`} className="btn btn-sm btn-primary">去群聊</Link> : undefined}
           stewardAsk={reqId ? `帮我启动 ${reqId} 的第一次运行` : undefined}
           stewardContext={reqId ? [{ type: 'requirement', id: reqId, label: reqId }] : undefined}

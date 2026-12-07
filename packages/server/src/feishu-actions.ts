@@ -123,7 +123,7 @@ export async function handleFeishuEvent(stores: ProjectStores, memberId: string,
     const live = await openProject(stores.projectDir)
     if (!scope.revision || !scope.chatId || live.projectDir !== stores.projectDir || spaceId(live) !== scope.spaceId ||
         memberId === 'web' || !live.config.members?.some(member => member.id === memberId && member.role !== 'viewer')) {
-      throw new HttpError(403, '仅当前空间成员（member 或更高角色）可以使用群管家。')
+      throw new HttpError(403, '仅当前空间成员（member 或更高角色）可以在群里使用总管。')
     }
     return live
   }
@@ -155,7 +155,7 @@ export async function handleFeishuEvent(stores: ProjectStores, memberId: string,
       return await answerCard(card, token, requestId, by, currentStores, room, ctx.options, urls)
     }
 
-    const message = event.text.trim().replace(/^@管家(?:[\s：:]+|$)/, '').trim()
+    const message = event.text.trim().replace(/^@(?:管家|总管)(?:[\s：:]+|$)/, '').trim()
     if (!message) return text('请告诉我你想讨论什么，或发送「建需求 …」「待办」。')
     if (message.length > 32_000) return text('消息不能超过 32000 个字符。')
     if (ctx.readOnlyFeedback) {

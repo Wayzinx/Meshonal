@@ -82,7 +82,7 @@ export function linkType(url: string): string {
       return ''
     }
   })()
-  if (/meego|bytedance\.net\/.*story/.test(host + url)) return 'meego'
+  if (/meego/.test(host)) return 'meego'
   if (/feishu|larksuite|larkoffice/.test(host)) return 'feishu'
   if (/github/.test(host)) return 'github'
   if (/jira|atlassian/.test(host)) return 'jira'

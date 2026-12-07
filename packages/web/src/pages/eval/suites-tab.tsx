@@ -15,7 +15,7 @@ import {
 } from 'lucide-react'
 import type { EvalChangeEvent, EvalSuiteComparison, EvalSuiteKind, EvalSuiteRun } from '@meshonal/core'
 import { useAsync, useSource, type EvalSuiteJob, type EvalSuiteOverview } from '../../api'
-import { Dialog, EmptyState, ErrorState, Segmented, Skeleton, toast } from '../../components/ui'
+import { Dialog, EmptyState, ErrorState, Segmented, SelectMenu, Skeleton, toast } from '../../components/ui'
 import { fmtDuration, fmtRelative, fmtTokens } from '../../lib/format'
 import { AnnotationQueuePanel } from './annotation-queue-panel'
 import { SuiteCasesPanel } from './suite-cases-panel'
@@ -28,7 +28,7 @@ const signRatio = (v?: number) => (v === undefined ? '—' : `${v >= 0 ? '+' : '
 
 const KIND_LABEL: Record<string, string> = {
   workflow: 'Workflow 端到端',
-  steward: '管家 Super Agent',
+  steward: '管家 / 总管 Super Agent',
   skill: 'Skill 技能',
   node: '写型节点',
   lead: '需求 Lead',
@@ -135,7 +135,7 @@ function ChangeEventsBanner({
     <section className="card st-chg-banner">
       <div className="st-sec-head">
         <h4><ShieldAlert /> 最近变更与回归门禁联动</h4>
-        <span className="faint st-hint">修改 Skill / Workflow / 角色档案或采纳管家提案后自动关联绑定套件</span>
+        <span className="faint st-hint">修改 Skill / Workflow / 角色档案或采纳变更提案后自动关联绑定套件</span>
       </div>
       <div className="st-chg-list">
         {recent.map((ev) => (
@@ -374,12 +374,13 @@ export function SuitesTab() {
           </label>
           <label>
             <span className="field-label">评测对象类型</span>
-            <select className="select input" value={newKind} onChange={(e) => setNewKind(e.target.value as EvalSuiteKind)}>
-              <option value="steward">管家 Super Agent</option>
-              <option value="skill">Skill 技能</option>
-              <option value="workflow">Workflow 端到端</option>
-              <option value="node">写型生产节点</option>
-            </select>
+            <SelectMenu ariaLabel="评测对象类型" value={newKind} fullWidth onChange={nextValue => setNewKind(nextValue as EvalSuiteKind)}
+              options={[
+                { value: 'steward', label: '管家 / 总管 Super Agent' },
+                { value: 'skill', label: 'Skill 技能' },
+                { value: 'workflow', label: 'Workflow 端到端' },
+                { value: 'node', label: '写型生产节点' },
+              ]} />
           </label>
         </div>
         <label>
@@ -441,9 +442,8 @@ export function SuitesTab() {
             options={suites.map((s) => ({ value: s.suiteId, label: `${s.suiteTitle} (${s.runCount})` }))}
           />
         ) : (
-          <select className="select input" value={current!.suiteId} onChange={(e) => { if (e.target.value !== current!.suiteId && canLeaveDraft()) setSuiteId(e.target.value) }} aria-label="选择基准套件">
-            {suites.map((s) => <option key={s.suiteId} value={s.suiteId}>{s.suiteTitle} ({s.runCount})</option>)}
-          </select>
+          <SelectMenu size="sm" ariaLabel="选择基准套件" value={current!.suiteId} onChange={v => { if (canLeaveDraft()) setSuiteId(v) }}
+            options={suites.map(s => ({ value: s.suiteId, label: `${s.suiteTitle} (${s.runCount})` }))} />
         )}
         <span className="faint ev-toolbar-hint">
           {KIND_LABEL[current!.kind] ?? current!.kind} · {current!.caseCount} 条用例
@@ -565,15 +565,13 @@ export function SuitesTab() {
                   <div className="st-compare-pick">
                     <label className="faint">
                       基线
-                      <select className="select input mono" value={baseId} onChange={(e) => setBaseId(e.target.value)}>
-                        {current!.runs.map((r) => <option key={r.id} value={r.id}>{r.targetLabel}</option>)}
-                      </select>
+                      <SelectMenu ariaLabel="基线" value={baseId} fullWidth className="mono" onChange={setBaseId}
+                        options={current!.runs.map(r => ({ value: r.id, label: r.targetLabel }))} />
                     </label>
                     <label className="faint">
                       候选
-                      <select className="select input mono" value={candId} onChange={(e) => setCandId(e.target.value)}>
-                        {current!.runs.map((r) => <option key={r.id} value={r.id}>{r.targetLabel}</option>)}
-                      </select>
+                      <SelectMenu ariaLabel="候选" value={candId} fullWidth className="mono" onChange={setCandId}
+                        options={current!.runs.map(r => ({ value: r.id, label: r.targetLabel }))} />
                     </label>
                   </div>
                 )}
@@ -664,16 +662,17 @@ export function SuitesTab() {
           {current!.kind === 'steward' && (
             <label className="st-check-row">
               <input type="checkbox" checked={runOffline} onChange={(e) => setRunOffline(e.target.checked)} />
-              <span>使用离线确定性模式（不消耗模型 Token；取消勾选则调用当前已配置的管家模型）</span>
+              <span>使用离线确定性模式（不消耗模型 Token；取消勾选则调用当前已配置的总管模型）</span>
             </label>
           )}
           {current!.kind === 'skill' && (
             <label>
               <span className="field-label">技能对比模式</span>
-              <select className="select input" value={runSkillMode} onChange={(e) => setRunSkillMode(e.target.value as 'with_vs_without' | 'version_compare')}>
-                <option value="with_vs_without">有无该 Skill 配对增益（with vs without）</option>
-                <option value="version_compare">新旧版本对比（version_compare）</option>
-              </select>
+              <SelectMenu ariaLabel="技能对比模式" value={runSkillMode} fullWidth onChange={nextValue => setRunSkillMode(nextValue as 'with_vs_without' | 'version_compare')}
+                options={[
+                  { value: 'with_vs_without', label: '有无该 Skill 配对增益（with vs without）' },
+                  { value: 'version_compare', label: '新旧版本对比（version_compare）' },
+                ]} />
             </label>
           )}
           <label className="st-check-row">

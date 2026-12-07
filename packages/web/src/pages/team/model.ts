@@ -10,7 +10,12 @@ export interface TeamDraft {
 }
 
 export const initialDraft: TeamDraft = { mode: 'chat', text: '', workflowId: '', nodeKey: '' }
-export const nodeKey = ({ id, harness }: TeamNode) => JSON.stringify([id, harness])
+export const nodeKey = ({ id, harness }: Pick<TeamNode, 'id' | 'harness'>) => JSON.stringify([id, harness])
+
+export function deviceDraft(query: URLSearchParams): TeamDraft {
+  const id = query.get('device'), harness = query.get('harness')
+  return id && harness ? { ...initialDraft, mode: 'vibe', nodeKey: nodeKey({ id, harness }) } : initialDraft
+}
 
 export function teamPost(draft: TeamDraft, workflows: readonly WorkflowSummary[], nodes: readonly TeamNode[], requestId: string): TeamPost | undefined {
   const text = draft.text.trim()

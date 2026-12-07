@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { afterEach, expect, it, vi } from 'vitest'
 import { initProject, parseFrontmatter, createEngine, defineWorkflow, agent, type AgentRoleView, type MeshonalConfig } from '@meshonal/core'
 import { createServer } from './index.js'
+import { ModelCatalog } from './model-catalog.js'
 const cleanups: Array<() => Promise<unknown>> = []
 afterEach(async () => { for (const cleanup of cleanups.splice(0).reverse()) await cleanup(); vi.unstubAllEnvs() })
 async function fixture() {
@@ -72,6 +73,18 @@ it('保存角色按补全预设后的 provider 与协议桥判断搭配：预设
     const response = await f.put('custom', { harness: { harness, model: 'ds' } })
     expect(response.status, harness).toBe(200)
   }
+})
+
+it('Antigravity 自带目录里的 Neon 不需要模型别名，刷新角色后仍能识别', async () => {
+  const f = await fixture()
+  const { createHarnesses } = await import('@meshonal/harness')
+  const antigravity = createHarnesses({ config: f.stores.config, projectDir: f.dir }).antigravity!
+  const model = { id: 'gemini-4-neon', label: 'Gemini 4 Neon', origin: 'harness' as const }
+  await new ModelCatalog(f.stores.meshonalDir).harness(f.stores.config, { ...antigravity, listModels: async () => [model] })
+  const selected = { harness: 'antigravity', model: model.id, effort: 'xhigh' }
+  const result = await f.put('lead', { harness: selected })
+  expect(result.status).toBe(200)
+  expect(await f.get('lead')).toMatchObject({ effective: { harness: selected, source: 'role' }, problems: [] })
 })
 
 it('在线编辑角色与运行中的写守卫兼容，源码入口同样只允许 owner', async () => {

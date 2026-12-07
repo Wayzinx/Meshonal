@@ -1,5 +1,5 @@
 import { evaluateShellCommand, type AcpHarnessConfig, type HarnessRequest } from '@meshonal/core'
-import { AcpEvents } from './events.js'
+import { AcpEvents, mcpCall } from './events.js'
 import { AcpFiles } from './files.js'
 import { array, object, string, RpcError, type ObjectValue } from './protocol.js'
 
@@ -20,6 +20,15 @@ export function clientRequests(config: AcpHarnessConfig, req: HarnessRequest, fi
         const known = events.calls.get(string(call.toolCallId))
         const tool = { ...known, ...call }
         let allowed = config.permissions !== 'reject' && !req.signal?.aborted
+        // 调用方本轮给的 MCP 服务（管家的工具）由调用方自己把关，不按文件读写判；只认服务名，别的 MCP 照常走下面的规则
+        const mcp = mcpCall(tool, req.mcpServers?.map(server => server.name) ?? [])
+        if (mcp && req.mcpServers?.some(server => server.name === mcp.server)) {
+          const options = array(params.options).map(object)
+          const option = allowed ? options.find(item => item.kind === 'allow_once') : options.find(item => item.kind === 'reject_once')
+          const outcome = option ? { outcome: 'selected', optionId: string(option.optionId) } : { outcome: 'cancelled' }
+          audit = { toolCallId: call.toolCallId, kind: tool.kind, mcp: `${mcp.server}.${mcp.tool}`, allowed: allowed && !!option, outcome }
+          return { outcome }
+        }
         // 不知目标或种类时不猜权限；只读下只放行明确的读/搜/取/思考。
         if (req.readOnly && !['read', 'search', 'fetch', 'think'].includes(String(tool.kind))) allowed = false
         const paths: string[] = []

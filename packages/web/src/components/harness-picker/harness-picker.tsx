@@ -3,12 +3,11 @@ import { Check, ChevronDown, ChevronRight, Search, Settings2 } from 'lucide-reac
 import { BrandIcon } from '../brand/brand-icon'
 import { Link } from '../../lib/router'
 import { Popover, SkeletonRows } from '../ui'
-import { sameModel, type Effort, type PickerHarness, type PickerModel, type PickerValue } from './types'
+import { EFFORT_LABEL, sameModel, type Effort, type PickerHarness, type PickerModel, type PickerValue } from './types'
 import './harness-picker.css'
 
 export { sameModel, type Effort, type PickerGroup, type PickerHarness, type PickerModel, type PickerValue } from './types'
 
-const EFFORT_LABEL: Record<Effort, string> = { low: '低', medium: '中', high: '高', xhigh: '超高', max: '最高' }
 const same = (h: string, m: PickerModel, v?: PickerValue | null) => !!v && v.harness === h && sameModel(m, v)
 
 /** 按钮上的短名：图标 + harness · 模型，推理强度单独一段（名字长了只截名字，强度总看得见）。 */

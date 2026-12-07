@@ -237,6 +237,7 @@ async function runMultiAgentJob(options: {
         outcome = await runner({
           prompt: `${job.prompt}${workspace.promptSuffix}`,
           cwd: workspace.cwd,
+          inputDir: workspace.inputDir,
           model: job.model,
           effort: job.effort,
           sessionId: job.sessionId,

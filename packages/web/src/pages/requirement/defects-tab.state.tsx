@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { LoaderCircle, RefreshCw, SlidersHorizontal } from 'lucide-react'
 import type { Defect, DefectDetail } from '@meshonal/core'
 import { invalidate, RevisionConflictError, useSource } from '../../api'
-import { Dialog, ReasonField, reasonOk, toast } from '../../components/ui'
+import { SelectMenu, Dialog, ReasonField, reasonOk, toast } from '../../components/ui'
 import { setQuery } from '../../lib/router'
 import { RESOLUTION, resolutionOf, VALIDITY, validityOf } from '../eval/labels'
 
@@ -183,14 +183,8 @@ export function StateDialog({ open, onClose, d, others }: { open: boolean; onClo
         {validity === 'duplicate' && (
           <label className="ev-field">
             <span className="ev-label">和哪个缺陷重复</span>
-            <select className="select" value={dup} onChange={(e) => setDup(e.target.value)}>
-              <option value="">选择缺陷</option>
-              {others.map((o) => (
-                <option key={o.id} value={o.id}>
-                  {o.id} · {o.title}
-                </option>
-              ))}
-            </select>
+            <SelectMenu ariaLabel="和哪个缺陷重复" value={dup} fullWidth onChange={setDup}
+              options={[{ value: '', label: '选择缺陷' }, ...others.map(o => ({ value: o.id, label: `${o.id} · ${o.title}` }))]} />
           </label>
         )}
         {validity !== 'not_defect' && validity !== 'duplicate' && <Choice label="处理状态" value={resolution} options={RESOLUTION_OPTS} meta={RESOLUTION} onChange={setResolution} />}

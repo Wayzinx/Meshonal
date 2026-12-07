@@ -1,19 +1,30 @@
-import { buildExecutionTrace, generateGuidedReview, loadRunGraph, nodeChanges, nodeDiff, previewRewind, rewind, runTimeline, type InvocationStart } from '@meshonal/core'
-import { actor, artifactPath, body, relativePath, text } from './http.js'
+import { buildExecutionTrace, exportOtelSpans, fromWorkflowTrace, generateGuidedReview, loadRunGraph, nodeChanges, nodeDiff, previewRewind, projectTraceForAI, rewind, runTimeline, type InvocationStart } from '@meshonal/core'
+import { actor, artifactPath, body, HttpError, relativePath, text } from './http.js'
 import { nodeDetail, run, workflow } from './read-model.js'
 import type { Handler } from './routes.js'
 import { qualityHandler } from './quality-routes.js'
 
 export function runInsightRoutes(register: (method: string, path: string, handler: Handler) => void): void {
   const add: typeof register = (method, path, handler) => register(method, path, qualityHandler(handler))
-  add('GET', '/api/runs/:runId/trace', async ({ stores, params }) => {
+  add('GET', '/api/runs/:runId/trace', async ({ stores, params, url }) => {
     const state = await run(stores, params.runId!)
     const [events, snap, records] = await Promise.all([
       stores.events.read(state.runId),
       workflow(stores, state.runId),
       loadRunGraph(stores, state.runId),
     ])
-    return buildExecutionTrace(state, events, snap, records)
+    const trace = buildExecutionTrace(state, events, snap, records)
+    const format = url.searchParams.get('format') ?? 'human'
+    const nodeParam = url.searchParams.get('nodeId') ?? undefined
+    const nodeId = nodeParam ? relativePath(nodeParam) : undefined
+    if (format === 'human') return trace
+    if (format === 'ai') return projectTraceForAI(trace, { nodeId })
+    if (format === 'canonical') return fromWorkflowTrace(trace, { workflowVersion: snap.version })
+    if (format === 'otel') {
+      const canonical = fromWorkflowTrace(trace, { workflowVersion: snap.version })
+      return { traceId: canonical.traceId, spans: exportOtelSpans(canonical) }
+    }
+    throw new HttpError(400, `不支持的 trace format：${format}（可选 human / ai / otel / canonical）`)
   })
   add('GET', '/api/runs/:runId/timeline', async ({ stores, params }) => {
     const state = await run(stores, params.runId!)

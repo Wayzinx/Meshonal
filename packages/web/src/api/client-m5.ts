@@ -1,9 +1,10 @@
 import { ApiRequestError, qs } from './client'
-import { RevisionConflictError, RewindConflictError, type M5Source } from './source-m5'
+import { RevisionConflictError, RewindConflictError, type M5Source, type NodeSessionStreamEvent } from './source-m5'
 
 interface Http {
   req: <T>(method: string, path: string, body?: unknown) => Promise<T>
   get: <T>(path: string) => Promise<T>
+  subscribe: <T>(path: string, on: (event: T) => void) => () => void
 }
 
 const enc = encodeURIComponent
@@ -19,10 +20,68 @@ function on409<T>(p: Promise<T>, err: (message: string) => Error): Promise<T> {
 }
 
 /** M5 接口的 HTTP 实现（docs/design/21、26）。 */
-export function createM5Http({ req, get }: Http): M5Source {
+export function createM5Http({ req, get, subscribe }: Http): M5Source {
   return {
+    runSessions: (runId) => get(`/runs/${enc(runId)}/sessions`),
+    nodeSession: (runId, nodeId) => get(`${NODE(runId, nodeId)}/session`),
+    postNodeSession: (runId, nodeId, token, input) => req('POST', `${NODE(runId, nodeId)}/session`, { token, ...input }),
+    nodeSessionThread: (runId, nodeId) => get(`${NODE(runId, nodeId)}/session/thread`),
+    postNodeFollowup: (runId, nodeId, body) => req('POST', `${NODE(runId, nodeId)}/session/followup`, body),
+    stopNodeFollowup: (runId, nodeId, turnId) => req('POST', `${NODE(runId, nodeId)}/session/followup/${enc(turnId)}/stop`, {}),
+    subscribeNodeSession: (runId, nodeId, onEvent) => subscribe<NodeSessionStreamEvent>(`${NODE(runId, nodeId)}/session/stream`, onEvent),
     timeline: (runId) => get(`/runs/${enc(runId)}/timeline`),
     runTrace: (runId) => get(`/runs/${enc(runId)}/trace`),
+    runTraceAI: async (runId, nodeId) => {
+      const res = await get<import('@meshonal/core').AiTraceProjection | import('@meshonal/core').RunExecutionTrace>(`/runs/${enc(runId)}/trace${qs({ format: 'ai', nodeId })}`)
+      if (res && 'schema' in res && res.schema === 'meshonal.ai-trace.v1') return res
+      const { projectTraceForAI } = await import('@meshonal/core/ai-trace')
+      return projectTraceForAI(res as import('@meshonal/core').RunExecutionTrace, { nodeId })
+    },
+    runTraceOtel: async (runId) => {
+      const res = await get<{ traceId: string; spans: import('@meshonal/core').OtelSpanRecord[] } | import('@meshonal/core').RunExecutionTrace>(`/runs/${enc(runId)}/trace?format=otel`)
+      if (res && 'spans' in res && Array.isArray(res.spans)) return res
+      const trace = res as import('@meshonal/core').RunExecutionTrace
+      const toNano = (iso?: string) => `${Math.max(0, Math.trunc(iso ? Date.parse(iso) : 0))}000000`
+      return {
+        traceId: `wf:${trace.runId}`,
+        spans: trace.nodes.flatMap((n) => [
+          {
+            traceId: `wf:${trace.runId}`,
+            spanId: `node:${n.nodeId}`,
+            name: `${n.nodeId} (${n.title})`,
+            kind: 'node' as const,
+            startTimeUnixNano: toNano(n.startedAt ?? trace.startedAt),
+            endTimeUnixNano: toNano(n.endedAt ?? trace.endedAt),
+            status: { code: n.status === 'failed' || n.status === 'blocked' ? 'ERROR' as const : n.status === 'succeeded' ? 'OK' as const : 'UNSET' as const, ...(n.error ? { message: n.error } : {}) },
+            attributes: { 'meshonal.node_id': n.nodeId, 'meshonal.kind': n.kind },
+          },
+          ...n.attempts.flatMap((a) => a.invocations.flatMap((inv) => [
+            {
+              traceId: `wf:${trace.runId}`,
+              spanId: `inv:${inv.id}`,
+              parentSpanId: `node:${n.nodeId}`,
+              name: `${inv.role}@${inv.harness}`,
+              kind: 'llm' as const,
+              startTimeUnixNano: toNano(inv.startedAt),
+              endTimeUnixNano: toNano(inv.endedAt ?? inv.startedAt),
+              status: { code: inv.outcome === 'ok' ? 'OK' as const : inv.outcome === 'error' ? 'ERROR' as const : 'UNSET' as const, ...(inv.error ? { message: inv.error } : {}) },
+              attributes: { 'meshonal.node_id': n.nodeId, 'gen_ai.request.model': inv.model },
+            },
+            ...inv.toolSpans.map((t, i) => ({
+              traceId: `wf:${trace.runId}`,
+              spanId: `tool:${inv.id}:${t.callId ?? i}`,
+              parentSpanId: `inv:${inv.id}`,
+              name: t.tool,
+              kind: 'tool' as const,
+              startTimeUnixNano: toNano(t.startedAt),
+              endTimeUnixNano: toNano(t.endedAt ?? t.startedAt),
+              status: { code: t.ok === true ? 'OK' as const : t.ok === false ? 'ERROR' as const : 'UNSET' as const },
+              attributes: { 'meshonal.node_id': n.nodeId, 'meshonal.tool.name': t.tool, 'meshonal.event.seq_start': t.seqStart },
+            })),
+          ])),
+        ]),
+      }
+    },
     nodeChanges: (runId, nodeId) => get(`${NODE(runId, nodeId)}/changes`),
     runDelivery: (runId) => get(`/runs/${enc(runId)}/delivery`),
     nodeDiff: (runId, nodeId, path) => get(`${NODE(runId, nodeId)}/diff${qs({ path })}`),

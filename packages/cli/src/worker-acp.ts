@@ -24,6 +24,7 @@ export interface WorkerHarnessEvent {
 }
 
 export interface AcpRunRequest {
+  inputDir?: string
   command: string[]
   cwd: string
   env: NodeJS.ProcessEnv
@@ -76,6 +77,13 @@ export async function runAcpAgent(req: AcpRunRequest): Promise<AcpRunOutcome> {
   const [bin, ...args] = req.command
   if (!bin) return { status: 'failed', result: 'ACP 启动命令为空。', finalText: '' }
   const root = await realpath(req.cwd)
+  const inputs = req.inputDir ? await realpath(req.inputDir) : undefined
+  async function target(raw: string, write: boolean) {
+    const path = resolve(root, raw)
+    const frozen = inputs && await safeTargetInside(inputs, path)
+    if (frozen) return write ? undefined : frozen
+    return safeTargetInside(root, raw)
+  }
   return new Promise<AcpRunOutcome>((resolveRun) => {
     const child = spawn(bin, args, { cwd: root, env: req.env, shell: false, detached: true, stdio: ['pipe', 'pipe', 'pipe'] })
     let nextId = 1
@@ -160,14 +168,14 @@ export async function runAcpAgent(req: AcpRunRequest): Promise<AcpRunOutcome> {
         const isWrite = /write|edit|delete|execute|shell|terminal/i.test(kind)
         let permitted = Boolean(allow) && !(req.readOnly && isWrite)
         for (const loc of locations) {
-          if (!await safeTargetInside(root, loc)) permitted = false
+          if (!await target(loc, isWrite || kind !== 'read')) permitted = false
         }
         const chosen = permitted ? allow : reject
         reply(id, { outcome: chosen ? { outcome: 'selected', optionId: chosen.optionId } : { outcome: 'cancelled' } })
         return
       }
       if (method === 'fs/read_text_file') {
-        const safe = await safeTargetInside(root, str(params.path) ?? '')
+        const safe = await target(str(params.path) ?? '', false)
         if (!safe) { replyError(id, -32602, '拒绝读取工作目录之外的文件'); return }
         try {
           const content = await readFile(safe, 'utf8')
@@ -177,7 +185,7 @@ export async function runAcpAgent(req: AcpRunRequest): Promise<AcpRunOutcome> {
       }
       if (method === 'fs/write_text_file') {
         if (req.readOnly) { replyError(id, -32602, '只读模式拒绝写文件'); return }
-        const safe = await safeTargetInside(root, str(params.path) ?? '')
+        const safe = await target(str(params.path) ?? '', true)
         if (!safe || typeof params.content !== 'string') { replyError(id, -32602, '拒绝写入工作目录之外的文件'); return }
         try {
           await mkdir(dirname(safe), { recursive: true })

@@ -202,11 +202,11 @@ it('harness 缓存命中、过期后台去重、强制刷新、错误脱敏和 2
   expect((await pending).error).toBe('获取模型超过 20 秒')
 })
 
-it('harness 列出空列表（多半没登录）当失败：给出登录提示，不写缓存，登录后下次就能拿到', async () => {
+it('harness 空列表不代表未登录，不写成功缓存，刷新时重新发现', async () => {
   const { catalog } = await fixture(async () => { throw new Error('不应联网') })
   const listModels = vi.fn(async (): Promise<Array<{ id: string; label: string; origin: 'harness' }>> => [])
   const harness: HarnessAdapter = { id: 'trae', displayName: 'TRAE CLI', available: async () => ({ ok: true }), run: async () => ({ ok: true, finalText: '' }), listModels }
-  expect(await catalog.harness(config(), harness)).toMatchObject({ models: [], source: 'preset', error: 'TRAE CLI 没有列出任何自带模型：多半还没登录，登录后再刷新' })
+  expect(await catalog.harness(config(), harness)).toMatchObject({ models: [], source: 'preset', error: 'TRAE CLI 未返回模型列表；可以使用设备默认模型，或稍后刷新' })
   listModels.mockResolvedValueOnce([{ id: 'GPT-6.2-Sol', label: 'GPT-6.2-Sol', origin: 'harness' }])
   expect(await catalog.harness(config(), harness, true)).toMatchObject({ source: 'live', models: [{ id: 'GPT-6.2-Sol' }] })
 })

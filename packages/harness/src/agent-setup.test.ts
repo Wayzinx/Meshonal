@@ -35,6 +35,20 @@ it('PATH：原 PATH 在前，Meshonal 装的目录和存在的用户级目录补
   expect(agentSearchPath({ ...process.env, PATH: '/usr/bin' }).split(delimiter)).toContain(join(dir, 'bin'))
 })
 
+it('声明式 CLI 的探测和执行都使用设备搜索路径，显式 PATH 仍优先', async () => {
+  const dir = await temp(); await mkdir(join(dir, 'bin')); vi.stubEnv('MESHONAL_AGENTS_DIR', dir)
+  const custom = { id: 'my-cli', kind: 'cli' as const, command: ['my-cli'], output: { format: 'text' as const } }
+  for (const env of [undefined, { PATH: '/explicit/bin' }]) {
+    const h = createHarnesses({ config: { project: { name: 'fixture' }, workflows: [], harnesses: [{ ...custom, env }] } })['my-cli']!
+    for (const check of [() => h.available(), () => h.run({ prompt: 'fixture', cwd: dir }, () => {})]) {
+      await check()
+      const path = vi.mocked(runProcess).mock.calls.at(-1)![2].env?.PATH
+      if (env) expect(path).toBe(env.PATH)
+      else expect(path?.split(delimiter)).toContain(join(dir, 'bin'))
+    }
+  }
+})
+
 it('配方：每个内置 CLI 都有安装方式或手动说明；npm 装进 Meshonal 自己的前缀，脚本只用 https', () => {
   for (const [id, spec] of Object.entries(AGENT_SETUP)) {
     expect(spec.install.length > 0 || Boolean(spec.manual), id).toBe(true)

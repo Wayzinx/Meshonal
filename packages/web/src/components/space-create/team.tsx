@@ -1,6 +1,6 @@
 import { FolderGit2, Plus, UserPlus, X } from 'lucide-react'
 import type { SpaceMember } from '@meshonal/core'
-import { Avatar } from '../ui'
+import { SelectMenu, Avatar } from '../ui'
 import type { MemberRow, RepoRow, SpaceForm } from './model'
 
 let seq = 1
@@ -51,13 +51,8 @@ export function StepTeam({ f, set, me }: { f: SpaceForm; set: (p: Partial<SpaceF
           <div key={m.key} className="sc-row stagger-item">
             <input className="input" value={m.name} onChange={(e) => setMember(m.key, { name: e.target.value })} placeholder="姓名" aria-label="成员姓名" autoFocus={!m.name} />
             <input className="input" type="email" value={m.email} onChange={(e) => setMember(m.key, { email: e.target.value })} placeholder="邮箱（选填）" aria-label="成员邮箱" />
-            <select className="select sc-role" value={m.role} onChange={(e) => setMember(m.key, { role: e.target.value as SpaceMember['role'] })} aria-label="权限">
-              {ROLES.map((r) => (
-                <option key={r.id} value={r.id}>
-                  {r.label}
-                </option>
-              ))}
-            </select>
+            <SelectMenu ariaLabel="权限" value={m.role} fullWidth className="sc-role" onChange={nextValue => setMember(m.key, { role: nextValue as SpaceMember['role'] })}
+              options={ROLES.map(r => ({ value: r.id, label: r.label }))} />
             <button type="button" className="btn btn-ghost btn-icon btn-sm" aria-label="移除成员" title="移除" onClick={() => set({ members: f.members.filter((x) => x.key !== m.key) })}>
               <X />
             </button>

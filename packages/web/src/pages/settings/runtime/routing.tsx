@@ -1,10 +1,10 @@
 import { useMemo, useState } from 'react'
 import { useAsync } from '../../../api'
-import { Link } from '../../../lib/router'
+import { Link, useLocation } from '../../../lib/router'
 import { ArrowDown, Crown, GraduationCap, Pencil, Plus, Signpost, Trash2, X, type LucideIcon } from 'lucide-react'
 import type { HarnessInfo, HarnessSelector, RuntimeConfig, RuntimeSystemRole } from '@meshonal/core'
 import { useRuntimeDraft } from './use-runtime-draft'
-import { EmptyState, ReasonDialog, Segmented, toast, useFlashRows, useStagger } from '../../../components/ui'
+import { EmptyState, ReasonDialog, Segmented, SelectMenu, toast, useFlashRows, useStagger } from '../../../components/ui'
 import { EditorDrawer, EFFORTS, Field, selectorText, type RuntimeApi } from './shared'
 import { BeeGlyph } from '../../../components/identity'
 import { useAccess } from '../access'
@@ -17,7 +17,7 @@ import { harnessMeta } from '../../../lib/harness-meta'
 const SYSTEM: Array<{ id: RuntimeSystemRole; label: string; hint: string; icon: LucideIcon }> = [
   { id: 'lead', label: 'Lead', hint: '需求群里接话、拆任务、派活', icon: Crown },
   { id: 'route', label: '路由判档', hint: '新需求进来时判断走哪一档流程', icon: Signpost },
-  { id: 'steward', label: '管家', hint: '空间管家：查数据、起草改动、转达', icon: BeeGlyph },
+  { id: 'steward', label: '总管', hint: '空间总管：查数据、起草改动、转达', icon: BeeGlyph },
   { id: 'learner', label: '经验提炼', hint: '运行结束后提炼经验条目', icon: GraduationCap },
 ]
 
@@ -63,14 +63,9 @@ export function SelectorFields({ value, onChange, harnesses, compact }: { value:
             <input className="input mono" aria-label="模型 ID" value={value.model ?? ''} placeholder="厂商模型 ID，留空用默认" autoFocus={!compact && typingState} onChange={(e) => onChange({ ...value, model: e.target.value.trim() || undefined, provider: undefined })} />
           </span>
         )}
-        <select className="select mono" aria-label="effort" value={value.effort ?? ''} onChange={(e) => onChange({ ...value, effort: (e.target.value || undefined) as HarnessSelector['effort'] })}>
-          <option value="">effort 默认</option>
-          {efforts.map((x) => (
-            <option key={x} value={x}>
-              {x}
-            </option>
-          ))}
-        </select>
+        <SelectMenu<NonNullable<HarnessSelector['effort']> | ''> className="mono" ariaLabel="effort" value={value.effort ?? ''} placeholder={value.effort}
+          onChange={effort => onChange({ ...value, effort: effort || undefined })}
+          options={[{ value: '', label: 'effort 默认' }, ...efforts.map(effort => ({ value: effort, label: effort }))]} />
         <button type="button" className="btn btn-sm btn-ghost rt-sel-type" onClick={() => setTyping(!typing)}>
           {typing ? '收起' : '手填 ID'}
         </button>
@@ -176,7 +171,8 @@ function SelChips({ s, harnesses }: { s?: HarnessSelector; harnesses: HarnessInf
 /** 默认路由（角色档案没写 harness 时用）+ 系统角色：一行一个，点编辑开抽屉。 */
 export function RoutingCard({ rt, harnesses }: { rt: RuntimeApi; harnesses: HarnessInfo[] }) {
   const cfg = rt.cfg!
-  const [view, setView] = useState<'roles' | 'system'>('roles')
+  const { query } = useLocation()
+  const [view, setView] = useState<'roles' | 'system'>(() => query.get('routing') === 'system' ? 'system' : 'roles')
   const [drawer, setDrawer] = useState<{ open: boolean; target?: Target }>({ open: false })
   const [removing, setRemoving] = useState<string>()
   const roles = useMemo(() => Object.entries(cfg.roles).sort(([a], [b]) => a.localeCompare(b)), [cfg.roles])

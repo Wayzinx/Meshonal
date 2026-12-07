@@ -59,6 +59,8 @@ it('认证失败首错即熔断，同一次运行后续节点直接跳过失效�
 it('识别 Incomplete Codex stream 与 Provider 协议不匹配为环境错误', () => {
   expect(harnessEnvFailure('Incomplete Codex stream: missing terminal turn.completed event')).toBe('服务连接中断')
   expect(harnessEnvFailure('Process timeout after 1800000ms\nProcess terminated by SIGTERM\nsign in\n401')).toBe('调用超时')
+  expect(harnessEnvFailure('ACP 运行超时（timeout），请增大 timeoutMs 或检查 agent\n401 sign in')).toBe('调用超时')
+  expect(harnessEnvFailure('Native request timed out after 30000ms\n401')).toBe('调用超时')
   expect(harnessEnvFailure('Provider request failed; check address, credentials and request configuration')).toBe('Provider 配置或服务不可用')
   expect(harnessEnvFailure('harness codex 不支持 provider 协议 openai-chat（local-gpt）')).toBe('Provider 配置或服务不可用')
 })

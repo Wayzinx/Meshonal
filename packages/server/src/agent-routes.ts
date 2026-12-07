@@ -9,13 +9,15 @@ import { atomicWrite, auditSpace, spaceFile, workflowStore } from './space.js'
 import type { Handler } from './routes.js'
 import type { M3Callbacks } from './m3-routes.js'
 import { actorLabel, notifyEvalChange } from './eval-suite-runner.js'
+import { ModelCatalog } from './model-catalog.js'
+import { modelDeadline } from './model-cache.js'
 
 const roleId = (id: string) => { if (!/^[a-z][a-z0-9-]{0,39}$/.test(id)) throw new HttpError(400, 'role 不合法，请使用小写字母开头的字母、数字或短横线，最多 40 位'); return id }
 const fields = ['title', 'description', 'harness', 'skills', 'knowledge', 'writeScope', 'readScope', 'allowBash'] as const
 
 type AgentRouteOptions = M3Callbacks & { bridge?: ProviderBridge }
 
-async function roleProblems(stores: ProjectStores, profile: ReturnType<typeof parseRoleProfile>, selector: HarnessSelector, options: AgentRouteOptions): Promise<string[]> {
+async function roleProblems(stores: ProjectStores, profile: ReturnType<typeof parseRoleProfile>, selector: HarnessSelector, options: AgentRouteOptions, checkLive = false): Promise<string[]> {
   const errors: string[] = []
   const skills = new Set((await listSkills(stores.paths.skills)).map(s => s.name))
   for (const id of profile.skills) if (!skills.has(id)) errors.push(`skills：技能 ${id} 不存在，请先添加技能`)
@@ -26,13 +28,25 @@ async function roleProblems(stores: ProjectStores, profile: ReturnType<typeof pa
   const harnesses = { ...createHarnesses({ config, projectDir: stores.projectDir }), ...plugins.harnesses }
   try { validateHarnessSelector(selector, config, harnesses, options.bridge) }
   catch (error) { errors.push(`harness：${createRedactor(collectSecrets(undefined, stores.config.providers))((error as Error).message)}，请修改角色配置`) }
-  for (const choice of harnessSelectors(selector)) {
-    if (choice.model && !stores.config.models?.[choice.model] && !Object.values(stores.config.models ?? {}).some(m => m.id === choice.model)) {
-      // 适配器没有列原始模型的协议；已知 CLI 名称可直接使用，其他模型先登记别名。
-      const native = choice.harness === 'claude-code' ? /^(default|sonnet|opus|haiku|claude-[\w.-]+)$/ : choice.harness === 'codex' ? /^(gpt-[\w.-]+|o[134](?:-[\w.-]+)?)$/ : choice.harness === 'gemini-cli' ? /^gemini-[\w.-]+$/ : /$^/
-      if (!native.test(choice.model)) errors.push(`harness.model：模型 ${choice.model} 未配置，请先登记模型别名`)
+  const catalog = new ModelCatalog(stores.meshonalDir)
+  const declared = Object.values(config.models ?? {})
+  const builtinModels = await Promise.all(harnessSelectors(selector).map(async choice => {
+    if (!choice.model || Object.hasOwn(config.models ?? {}, choice.model) || declared.some(model => model.id === choice.model && (!choice.provider || model.provider === choice.provider))) return
+    const harness = harnesses[choice.harness]
+    if (!choice.provider && harness?.listModels) {
+      const cached = await catalog.harness(config, harness, false, true)
+      if (cached.models.some(model => model.id === choice.model && !model.deprecated)) return
+      if (checkLive) {
+        const current = await modelDeadline(() => catalog.harness(config, harness), 3_000).catch(() => undefined)
+        if (current?.models.some(model => model.id === choice.model && !model.deprecated)) return
+      }
     }
-  }
+    const native = choice.harness === 'claude-code' ? /^(default|sonnet|opus|haiku|claude-[\w.-]+)$/ : choice.harness === 'codex' ? /^(gpt-[\w.-]+|o[134](?:-[\w.-]+)?)$/ : choice.harness === 'gemini-cli' ? /^gemini-[\w.-]+$/ : /$^/
+    if (!choice.provider && native.test(choice.model)) return
+    return choice.provider ? `harness.model：模型 ${choice.model} 未配置，请先登记模型别名`
+      : `harness.model：${choice.harness} 的自带目录未确认 ${choice.model}，请刷新模型目录后重试，或选择自带默认模型`
+  }))
+  errors.push(...builtinModels.filter((problem): problem is string => problem !== undefined))
   return errors
 }
 
@@ -108,7 +122,7 @@ export function agentRoutes(add: (method: string, path: string, handler: Handler
       const content = patchFrontmatter(source?.markdown ?? '', patch, input.instructions as string | undefined)
       const profile = parseRoleProfile(content, role)
       const selector = selectHarness(role, undefined, { config: stores.config, profiles: { [role]: profile }, harnesses: {} })
-      const problems = await roleProblems(stores, profile, selector, options)
+      const problems = await roleProblems(stores, profile, selector, options, true)
       if (problems.length) throw new HttpError(400, problems.join('；'))
       await systemWrite(stores.projectDir, [checkedFile.path, `${checkedFile.path}.*.tmp`, '.meshonal/space-events.jsonl*'], async () => {
         await auditSpace(stores, actor(request, stores), reason, `更新角色 ${role}`)

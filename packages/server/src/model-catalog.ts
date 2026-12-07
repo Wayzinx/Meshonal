@@ -110,7 +110,7 @@ export class ModelCatalog {
     return { models: { ...result.models, models: enrich(result.models.models, manual.models) }, embeddings: enrich(result.embeddings, manual.embeddings) }
   }
 
-  async harness(config: MeshonalConfig, harness: HarnessAdapter, refresh = false): Promise<CatalogList> {
+  async harness(config: MeshonalConfig, harness: HarnessAdapter, refresh = false, cachedOnly = false): Promise<CatalogList> {
     if (!harness.listModels) return { models: [], source: 'preset', error: '此 harness 未提供自带模型列表' }
     const override = config.harnessOverrides?.[harness.id]
     if (override?.disabled) return { models: [], source: 'preset', error: '本空间已停用' }
@@ -121,12 +121,17 @@ export class ModelCatalog {
       cache = new ModelCache(join(this.meshonalDir, 'cache/harness-models', `${encodeURIComponent(harness.id)}.json`), (value): value is CatalogModel[] => validModels(value) && value.length > 0, this.now)
       this.harnesses.set(harness.id, cache)
     }
-    const result = await cache.get(sha256(JSON.stringify([harness.id, override?.command, override?.env, custom])), async () => {
+    const fingerprint = sha256(JSON.stringify([harness.id, override?.command, override?.env, custom]))
+    if (cachedOnly) {
+      const cached = await cache.read(fingerprint)
+      return cached?.value ? { models: cached.value, source: 'cache', fetchedAt: cached.fetchedAt } : { models: [], source: 'preset' }
+    }
+    const result = await cache.get(fingerprint, async () => {
       let models: CatalogModel[]
       try { models = JSON.parse(redact(JSON.stringify(await modelDeadline(() => harness.listModels!(), 20_000)))) as CatalogModel[] }
       catch (error) { throw new Error(redact(error instanceof Error ? error.message : '获取自带模型失败').replace(/\s+/g, ' ')) }
-      // 空列表几乎都是没登录：当失败处理（30 秒后重试），不写进 6 小时的缓存，免得登录后还一直只剩"默认"
-      if (!models.length) throw new Error(`${harness.displayName} 没有列出任何自带模型：多半还没登录，登录后再刷新`)
+      // 没有目录不等于没登录；不要长时间缓存空列表，设备配置变化后应能重新发现。
+      if (!models.length) throw new Error(`${harness.displayName} 未返回模型列表；可以使用设备默认模型，或稍后刷新`)
       return models
     }, refresh)
     const { value, ...status } = result

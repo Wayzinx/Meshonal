@@ -1,6 +1,6 @@
+import { deviceStreamCommand } from '../device-command.js'
 import type { HarnessAdapter } from '@meshonal/core'
 import { createClaudeCodeParser } from '../claude-code.js'
-import { promptWithInstructions } from '../parse.js'
 import type { EventSink, StreamParser } from '../parse.js'
 import { createStreamCliHarness } from './stream-cli.js'
 import type { StreamCliOptions } from './stream-cli.js'
@@ -16,9 +16,6 @@ export function createCursorAgentHarness(options: CursorAgentOptions = {}): Harn
     get env() { return options.env },
     id: 'cursor-agent', displayName: 'Cursor Agent', bin: options.bin ?? 'cursor-agent',
     parser: createCursorAgentParser, capabilities: { cost: true },
-    command: req => ({
-      args: ['-p', '--output-format', 'stream-json', ...(req.model ? ['--model', req.model] : [])],
-      stdin: promptWithInstructions(req),
-    }),
+    command: req => deviceStreamCommand('cursor-agent', req),
   })
 }

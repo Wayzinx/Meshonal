@@ -263,7 +263,7 @@ async function pollLocked(stores: ProjectStores, config: GitForgeConfig, options
       if (config.comment && SAFE_ARG_RE.test(number) && SAFE_ARG_RE.test(kind)) {
         const marker = `<!-- meshonal:gitforge:${config.id}:${randomUUID()} -->`
         const safeText = redactSecretLeaks(dispatched.replyText).text.slice(0, 12_000)
-        pending.push({ id, number, kind, memberId, body: `${binding.privateReplies ? safeText : '空间管家已处理这条消息，已在项目空间记录回复。'}\n\n${marker}` })
+        pending.push({ id, number, kind, memberId, body: `${binding.privateReplies ? safeText : '总管已处理这条消息，已在项目空间记录回复。'}\n\n${marker}` })
       }
       seen.add(id)
       repoState.seenIds.push(id)

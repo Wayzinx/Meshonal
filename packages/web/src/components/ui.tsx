@@ -225,6 +225,7 @@ export { Popover, type Placement, type PopoverProps } from './ui/popover'
 export { HoverCard, useHoverCard } from './ui/hover-card'
 export { Menu, type MenuItem } from './ui/menu'
 export { SelectMenu, type SelectMenuOption } from './ui/select-menu'
+export { SuggestInput } from './ui/suggest-input'
 
 // ---------------------------------------------------------------- M4 原语（docs/dev/m4-web.md；用法见 packages/web/OWNERSHIP.md）
 

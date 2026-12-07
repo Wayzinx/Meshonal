@@ -93,7 +93,11 @@ export function repairPrompt(target: string, instruction: string) {
   return function prompt(ctx: NodeContext) {
     const result = ctx.resultOf('judge') as { verdicts?: JudgeVerdict[]; routed?: Record<string, string[]> } | undefined
     const subjects = result?.routed?.[target] ?? []
-    return `${instruction}\n${JSON.stringify((result?.verdicts ?? []).filter((verdict) => subjects.includes(verdict.subject)))}`
+    const verdicts = (result?.verdicts ?? []).filter(verdict => subjects.includes(verdict.subject))
+    if (target !== 'fix-code') return `${instruction}\n${JSON.stringify(verdicts)}`
+    return [instruction, '本轮只处理以下失败用例。按需查对应冻结证据，核对预期与实际后自行定位源码；判决建议不是已验证的根因。',
+      ...verdicts.map(v => `${v.subject}：${v.rationale}\n证据：${v.evidence.join('、') || '见本轮用例证据'}${v.fixHint ? `\n修复线索：${v.fixHint}` : ''}`),
+    ].join('\n')
   }
 }
 export function codeWasFixed(ctx: NodeContext) {

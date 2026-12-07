@@ -40,7 +40,7 @@ it('analyzeSpaceRsi 跨运行挖掘卡点，并支持一键提炼经验、沉淀
   const root = await mkdtemp(join(tmpdir(), 'meshonal-rsi-miner-'))
   roots.push(root)
   const stores = await initProject(root)
-  const req = await stores.workspaces.createRequirement({ title: 'DataLeap 自测' })
+  const req = await stores.workspaces.createRequirement({ title: '接口自测' })
 
   const mock: HarnessAdapter = {
     id: 'mock', displayName: 'mock', available: async () => ({ ok: true }),

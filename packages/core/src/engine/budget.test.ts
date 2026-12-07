@@ -7,6 +7,7 @@ import type { EngineDeps } from '../interfaces.js'
 import type { Actor, EventEnvelope, HarnessAdapter, HarnessRequest, Lesson, NodeDef, WorkflowDefinition } from '../types.js'
 import { initProject } from '../store/project.js'
 import { snapshotWorkflow } from '../store/snapshot.js'
+import { repoManager, rewindGit } from '../insights/changes.js'
 import { createEngine } from './index.js'
 
 const roots: string[] = []
@@ -161,6 +162,21 @@ describe('失败指纹与恢复', () => {
     expect(f.calls).toHaveLength(2)
     expect(resumed.nodes.a?.status).toBe(answer === '终止运行' ? 'cancelled' : 'blocked')
   })
+  it('相同输入上先后遇到不同通用错误不误判为重复失败阻断', async () => {
+    let calls = 0
+    const f = await fixture(async () => {
+      calls++
+      if (calls === 1) return { ok: false, finalText: '', error: 'unexpected status 503 Service Unavailable' }
+      if (calls === 2) return { ok: false, finalText: '', error: 'Worktree path is outside managed run/node directories' }
+      return { ok: true, finalText: '完成' }
+    })
+    const state = await createEngine(f.deps).start({ requirementId: f.requirementId, workflow: workflow([
+      agent({ id: 'a', title: '', role: 'dev', prompt: '', retry: { max: 2 } }),
+    ]) })
+    expect(calls).toBe(3)
+    expect(state.nodes.a?.status).toBe('succeeded')
+    expect(f.events.some((event) => event.type === 'retry.suppressed')).toBe(false)
+  })
   it('失败门禁按检查 id 计数并抑制；自检使用 completion.unmet', async () => {
     const f = await fixture(async () => ({ ok: true, finalText: '', structured: { checks: [{ ...checks[0], pass: false }] } }))
     const state = await createEngine(f.deps).start({ requirementId: f.requirementId, workflow: workflow([
@@ -184,6 +200,43 @@ describe('失败指纹与恢复', () => {
     expect(fixes).toBe(category === 'flaky' ? 4 : 1)
     expect(state.nodes.cycle?.status).toBe('failed')
     expect(f.events.some((event) => event.type === 'retry.suppressed')).toBe(category !== 'flaky')
+  })
+  it('Loop 子节点历史曾触发重复失败抑制，重试后遇到全新阻塞不再误报“同样的失败重复出现”', async () => {
+    let calls = 0
+    const f = await fixture(async () => {
+      calls++
+      if (calls <= 2) return { ok: false, finalText: '', error: '首次重复失败' }
+      return { ok: true, finalText: '完成' }
+    })
+    const def = workflow([loop({
+      id: 'cycle', title: '复测循环', maxIterations: 3, until: () => true,
+      body: [agent({ id: 'work', title: '', role: 'dev', prompt: '', retry: { max: 2 } })],
+    })])
+    const first = await createEngine(f.deps).start({ requirementId: f.requirementId, workflow: def })
+    expect(first.status).toBe('waiting_human')
+    expect((await f.stores.attention.list({ pending: true }))[0]?.ask).toContain('同样的失败重复出现')
+
+    // 重试子节点时触发全新 BlockedError（写入越界，count=1），不应误命中历史 count=2 的旧失败。
+    f.deps.profiles.dev!.writeScope = ['requirements/**']
+    const engine = createEngine({
+      ...f.deps,
+      harnesses: {
+        mock: {
+          id: 'mock',
+          displayName: 'mock',
+          available: async () => ({ ok: true }),
+          run: async () => {
+            await writeFile(join(f.root, 'outside.txt'), 'nope')
+            return { ok: true, finalText: 'done' }
+          },
+        },
+      },
+    })
+    const retried = await engine.retry(first.runId, def, { nodeIds: ['cycle/work'], reason: '换新错误验证' })
+    expect(retried.nodes['cycle/work']?.status).toBe('blocked')
+    expect(retried.nodes.cycle?.status).toBe('failed')
+    expect(retried.status).toBe('failed')
+    expect(await f.stores.attention.list({ pending: true })).toHaveLength(0)
   })
   it('Loop 失败执行没有 judge 也在相同输入第二次时按 onExhausted 提前交人', async () => {
     const f = await fixture()
@@ -293,10 +346,11 @@ describe('预算、派发与挂点', () => {
   })
   it.each([true, false])('worktree bootstrap=%s，失败必须 blocked 且不调用 harness', async (ok) => {
     const f = await fixture()
-    f.deps.repos = { createWorktree: async () => {
-      if (!ok) throw new Error('npm ci 失败')
-      return { path: f.root, base: 'HEAD', branch: 'test', bootstrap: { command: 'bootstrap', shared: ['node_modules'], ok: true, ms: 10 } }
-    }, diff: async () => ({ files: [], patch: '' }), removeWorktree: async () => {}, mirror: async () => ({ path: f.root }) } as unknown as EngineDeps['repos']
+    const repo = join(f.root, 'app'); await mkdir(repo)
+    await rewindGit(repo, ['init', '-b', 'main'])
+    await rewindGit(repo, ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '--allow-empty', '-m', 'base'])
+    f.stores.config.repos = [{ id: 'app', path: 'app', defaultBranch: 'main', bootstrap: ok ? 'true' : 'exit 1' }]
+    f.deps.repos = await repoManager(f.stores)
     const state = await createEngine(f.deps).start({ requirementId: f.requirementId, workflow: workflow([agent({ id: 'a', title: '', role: 'dev', prompt: '', repo: 'app' })]) })
     expect(f.calls).toHaveLength(ok ? 1 : 0)
     expect(state.nodes.a?.status).toBe(ok ? 'succeeded' : 'blocked')

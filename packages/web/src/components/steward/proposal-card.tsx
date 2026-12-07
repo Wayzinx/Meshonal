@@ -4,6 +4,7 @@ import type { Proposal, ProposalStep } from '@meshonal/core'
 import { invalidate, useSource } from '../../api'
 import { toast } from '../ui'
 import { askSteward, previewWorkflowProposal } from '../../lib/ui-store'
+import { useStewardName } from '../../lib/steward-name'
 import { confirmTargetOf, previewFor, ProposalStepView } from './proposal-step'
 import './cards.css'
 import { BeeGlyph } from '../identity'
@@ -58,6 +59,7 @@ function DoneCheck() {
  */
 export function ProposalCard({ proposal, onChange, animate }: { proposal: Proposal; onChange: (p: Proposal) => void; animate?: boolean }) {
   const ds = useSource()
+  const name = useStewardName()
   const [steps, setSteps] = useState<ProposalStep[]>(proposal.steps)
   const [edited, setEdited] = useState(false)
   const [busy, setBusy] = useState<'approve' | 'reject' | 'undo'>()
@@ -106,7 +108,7 @@ export function ProposalCard({ proposal, onChange, animate }: { proposal: Propos
       setRejecting(false)
       clearGhost()
       invalidate()
-      toast('已拒绝提案', { body: reason.trim() ? `原因：${reason.trim()}` : '管家会记住这次的判断' })
+      toast('已拒绝提案', { body: reason.trim() ? `原因：${reason.trim()}` : `${name}会记住这次的判断` })
     } catch (e) {
       toast('操作失败', { tone: 'failed', body: (e as Error).message })
     } finally {
@@ -116,7 +118,7 @@ export function ProposalCard({ proposal, onChange, animate }: { proposal: Propos
   async function undo(target = p) {
     setBusy('undo')
     try {
-      onChange(await ds.undoProposal(target.id, '撤销管家提案'))
+      onChange(await ds.undoProposal(target.id, `撤销${name}提案`))
       setJustApplied(false)
       invalidate()
       toast(`已撤销：${target.title}`, { tone: 'success' })
@@ -173,7 +175,7 @@ export function ProposalCard({ proposal, onChange, animate }: { proposal: Propos
         ))}
       </ol>
       {p.reason && p.status === 'rejected' && <p className="stw-proposal-note">拒绝原因：{p.reason}</p>}
-      {(p.error || p.status === 'stale') && <p className="stw-proposal-note" data-tone="failed">{p.error ?? '批准前基线已经变了，需要管家基于新版本重新生成。'}</p>}
+      {(p.error || p.status === 'stale') && <p className="stw-proposal-note" data-tone="failed">{p.error ?? `批准前基线已经变了，需要${name}基于新版本重新生成。`}</p>}
 
       <div className="expand" data-open={rejecting}>
         <div>
@@ -185,7 +187,7 @@ export function ProposalCard({ proposal, onChange, animate }: { proposal: Propos
                 </button>
               ))}
             </div>
-            <textarea ref={reasonRef} className="textarea" rows={2} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="说说为什么（可选），管家下次会参考" tabIndex={rejecting ? 0 : -1} />
+            <textarea ref={reasonRef} className="textarea" rows={2} value={reason} onChange={(e) => setReason(e.target.value)} placeholder={`说说为什么（可选），${name}下次会参考`} tabIndex={rejecting ? 0 : -1} />
           </div>
         </div>
       </div>
@@ -234,7 +236,7 @@ export function ProposalCard({ proposal, onChange, animate }: { proposal: Propos
         {(p.status === 'stale' || p.status === 'failed') && (
           <button type="button" className="btn btn-sm" onClick={() => askSteward(`基于最新版本重新生成提案「${p.title}」`)}>
             <RotateCcw />
-            让管家重新生成
+            让{name}重新生成
           </button>
         )}
       </footer>

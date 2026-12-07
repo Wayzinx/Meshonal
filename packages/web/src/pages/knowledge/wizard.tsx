@@ -144,7 +144,7 @@ export function CreateWizard({ open, initialKind, onClose, onCreated }: { open: 
               }}
             >
               <BeeGlyph aria-hidden />
-              不确定选哪种？告诉管家要查什么，让它来配
+              不确定选哪种？告诉总管要查什么，让它来配
             </button>
           )}
           {(base || (step === 1 && draft.name.trim())) && step < 5 && (

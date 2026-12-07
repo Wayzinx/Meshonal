@@ -95,7 +95,7 @@ describe.each(cases)('$name 离线解析与真实本地子进程', adapter => {
     const events: HarnessEvent[] = []
     const result = await adapter.create({ bin }).run({ cwd: dir, prompt, model, systemAppend: 'system', resultSchema: {},
       env: { MESHONAL_ADAPTER_TEST: 'injected', MESHONAL_TRANSCRIPT: transcript }, timeoutMs: 10_000 }, e => events.push(e))
-    expect(JSON.parse(await readFile(marker, 'utf8'))).toEqual({ args: [...adapter.args(combined), ...(model ? ['--model', model] : [])],
+    expect(JSON.parse(await readFile(marker, 'utf8'))).toEqual({ args: adapter.name === 'opencode' ? ['run', '--format', 'json', ...(model ? ['--model', model] : []), '--', combined] : [...adapter.args(combined), ...(model ? ['--model', model] : [])],
       stdin: adapter.name === 'cursor-agent' ? combined : '', cwd: await realpath(dir), value: 'injected' })
     expect(result).toMatchObject({ ok: true, exitCode: 0, finalText: answer, sessionId: 's', structured: { done: true }, transcriptPath: transcript })
     expect(await readFile(transcript, 'utf8')).toBe(adapter.lines.map(line => JSON.stringify(line)).join('\n') + '\n')

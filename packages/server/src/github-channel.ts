@@ -95,7 +95,7 @@ export function githubChannel(root: string, app: GithubApp | undefined, spaces: 
       const safeText = typeof message.content.text === 'string' ? redactSecretLeaks(message.content.text).text : ''
       const reply = binding.privateReplies && fresh.private && safeText
         ? safeText.slice(0, 12_000).split('\n').map(line => '    ' + line).join('\n')
-        : '空间管家已处理这条消息，已在项目空间记录回复。'
+        : '总管已处理这条消息，已在项目空间记录回复。'
       await send(fresh.comments, `${reply}\n\n${marker}`)
     }),
   })

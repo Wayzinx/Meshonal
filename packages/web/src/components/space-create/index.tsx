@@ -4,6 +4,7 @@ import { invalidate, useAsync, useSource } from '../../api'
 import { navigate } from '../../lib/router'
 import { spacePath } from '../../lib/space'
 import { askSteward, closeCreateSpace, useCreateSpace } from '../../lib/ui-store'
+import { useStewardName } from '../../lib/steward-name'
 import { Dialog, Kbd, SkeletonText, toast } from '../ui'
 import { StepBasics } from './basics'
 import { SPACE_COLORS, checkId, checkName, initialForm, toRequest, type SpaceForm } from './model'
@@ -161,6 +162,7 @@ export function SpaceCreateDialog() {
 }
 
 function SingleSpaceNote({ hint }: { hint?: string }) {
+  const name = useStewardName()
   const [copied, setCopied] = useState(false)
   return (
     <div className="sc-single">
@@ -185,7 +187,7 @@ function SingleSpaceNote({ hint }: { hint?: string }) {
           </div>
         )}
         <button type="button" className="btn btn-sm sc-single-ask" onClick={() => (closeCreateSpace(), askSteward('帮我把服务切换到多空间模式，并保留现在这个空间'))}>
-          让管家帮我切换
+          让{name}帮我切换
         </button>
       </div>
     </div>

@@ -4,6 +4,7 @@ import type { StewardContextRef } from '@meshonal/core'
 import { currentSpaceId } from '../../lib/space'
 import { useAsync } from '../../api'
 import { askSteward } from '../../lib/ui-store'
+import { useStewardName } from '../../lib/steward-name'
 import './primitives.css'
 import { BeeGlyph } from '../identity'
 
@@ -54,10 +55,11 @@ export function PageHeader({ title, description, sub, actions, suggestions, sugg
 
 /** 管家建议胶囊（页头、空状态、卡片底部都可以用）。 */
 export function SuggestionChips({ items, context, className, onPick }: { items: string[]; context?: StewardContextRef[]; className?: string; onPick?: (text: string) => void }) {
+  const name = useStewardName()
   return (
-    <div className={`suggest-row${className ? ` ${className}` : ''}`} aria-label="让管家帮忙">
+    <div className={`suggest-row${className ? ` ${className}` : ''}`} aria-label={`让${name}帮忙`}>
       {items.slice(0, 3).map((s) => (
-        <button key={s} type="button" className="suggest-chip pressable" onClick={() => (onPick ? onPick(s) : askSteward(s, context))} title={onPick ? '用这个问题开新会话' : '打开管家并预填这个问题'}>
+        <button key={s} type="button" className="suggest-chip pressable" onClick={() => (onPick ? onPick(s) : askSteward(s, context))} title={onPick ? '用这个问题开新会话' : `打开${name}并预填这个问题`}>
           <BeeGlyph aria-hidden />
           <span className="truncate">{s}</span>
         </button>

@@ -9,6 +9,7 @@ const pending = new Map()
 let nextId = 0
 let promptId
 let configOptions = scenario.configOptions ?? []
+let mcpServers = []
 const send = value => process.stdout.write(`${JSON.stringify({ jsonrpc: '2.0', ...value })}\n`)
 const respond = (id, result) => send({ id, result })
 const update = value => send({ method: 'session/update', params: { sessionId, update: value } })
@@ -33,6 +34,7 @@ createInterface({ input: process.stdin }).on('line', async line => {
     respond(id, { protocolVersion: scenario.version ?? 1, agentInfo: { name: 'fake-acp', version: 'test-1' },
       agentCapabilities: scenario.capabilities ?? { loadSession: true, sessionCapabilities: { resume: {} } } })
   } else if (['session/new', 'session/load', 'session/resume'].includes(method)) {
+    mcpServers = params.mcpServers ?? []
     if (method === 'session/load') update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: '历史消息' } })
     respond(id, { ...(method === 'session/new' ? { sessionId } : {}), configOptions, ...(scenario.models ? { models: scenario.models } : {}) })
   } else if (method === 'session/set_model' || method === 'session/close') {
@@ -46,6 +48,18 @@ createInterface({ input: process.stdin }).on('line', async line => {
     if (scenario.rpcError) { send({ id, error: { code: -32000, message: scenario.rpcError } }); return }
     if (scenario.wrongSession) { send({ method: 'session/update', params: { sessionId: 'other', update: { sessionUpdate: 'plan', entries: [] } } }); return }
     if (scenario.hang) { update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'ready' } }); return }
+    if (scenario.mcp) {
+      // 像 Antigravity 那样：自己起 stdio 的 MCP 服务（HTTP 的直接连），调一个工具，按它的写法报 tool_call
+      const server = mcpServers[0]
+      const { tool, arguments: args } = scenario.mcp
+      const call = { name: `mcp_${server.name}_${tool}`, title: `Run mcp_${server.name}_${tool}`, kind: 'other', rawInput: { toolSummary: '查一下', ...args } }
+      update({ sessionUpdate: 'tool_call', toolCallId: 'mcp-1', status: 'in_progress', ...call })
+      const result = await callMcp(server, tool, args)
+      update({ sessionUpdate: 'tool_call_update', toolCallId: 'mcp-1', status: result.error ? 'failed' : 'completed', ...call, rawOutput: result })
+      update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: JSON.stringify(result) } })
+      respond(id, { stopReason: 'end_turn' })
+      return
+    }
     if (scenario.updates) for (const value of scenario.updates) update(value)
     else {
       update({ sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: '思考' } })
@@ -66,3 +80,21 @@ createInterface({ input: process.stdin }).on('line', async line => {
     if (!scenario.ignoreCancel && promptId !== undefined) respond(promptId, { stopReason: 'cancelled' })
   } else send({ id, error: { code: -32601, message: 'unknown' } })
 })
+
+async function callMcp(server, tool, args) {
+  const messages = [{ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} }, { jsonrpc: '2.0', method: 'notifications/initialized' },
+    { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: tool, arguments: args } }]
+  if (server.type === 'http') {
+    const headers = Object.fromEntries(server.headers.map(header => [header.name, header.value]))
+    let reply
+    for (const message of messages) reply = await (await fetch(server.url, { method: 'POST', headers, body: JSON.stringify(message) })).text()
+    return JSON.parse(reply)
+  }
+  const child = spawn(server.command, server.args, { env: { ...process.env, ...Object.fromEntries(server.env.map(item => [item.name, item.value])) }, stdio: ['pipe', 'pipe', 'inherit'] })
+  const replies = createInterface({ input: child.stdout })
+  const done = new Promise(resolve => replies.on('line', line => { const reply = JSON.parse(line); if (reply.id === 2) resolve(reply) }))
+  for (const message of messages) child.stdin.write(`${JSON.stringify(message)}\n`)
+  const reply = await done
+  child.stdin.end()
+  return reply
+}

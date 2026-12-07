@@ -9,6 +9,7 @@ import { NODE_STATUS } from '../../lib/status'
 import { nodeLabel } from './node-label'
 import { ContextTab, GateTab, IoTab, JudgeTab, OverviewTab, PromptTab, TraceTab } from './drawer-tabs'
 import { CompletionTab } from './completion-tab'
+import { NodeSessionTab } from './node-session'
 import { NodeBrief } from './node-brief'
 import { RecipeSection } from './recipe-section'
 import { ReviewTab } from './review/review-tab'
@@ -68,13 +69,17 @@ export function NodeDrawer({ runId, requirementId, nodeId, graphNode, expansions
   const d = q.data ?? (lastData.current?.state.id === nodeId ? lastData.current : undefined)
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setQuery({ node: undefined, dtab: undefined })
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setQuery({ node: undefined, dtab: undefined, seq: undefined, at: undefined })
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
+  const nodeKind = d?.kind ?? graphNode?.kind
+  const sessionMsgCount = d ? d.events.filter((e) => e.type === 'harness.message').length : undefined
+  const showSession = nodeKind === 'agent' || ((nodeKind === 'review' || nodeKind === 'judge') && (Boolean(d?.state.sessionRef) || Boolean(sessionMsgCount)))
   const tabs: TabDef[] = [
     { id: 'overview', label: '概览', icon: ListTree },
+    { id: 'session', label: '节点会话', icon: MessageSquareText, hidden: !showSession, count: sessionMsgCount || undefined },
     { id: 'completion', label: '完成标准', icon: ListChecks, hidden: !d || !(d.completion?.length || d.completionChecks?.length || d.failures?.length), count: d?.completion?.length },
     { id: 'io', label: '输入输出', icon: FileInput, count: d ? d.inputs.length + d.outputs.length : undefined },
     { id: 'trace', label: 'Trace', icon: ScrollText, count: d?.events.length },
@@ -118,18 +123,18 @@ export function NodeDrawer({ runId, requirementId, nodeId, graphNode, expansions
           <button
             className="btn btn-ghost btn-icon btn-sm"
             onClick={() => askSteward(status === 'failed' || status === 'blocked' ? `${title ?? nodeId} 为什么${status === 'failed' ? '失败' : '卡住'}了？该怎么处理？` : `${title ?? nodeId} 现在怎么样了？`, [{ type: 'node', id: nodeId, parent: runId, label: title ?? nodeId }, { type: 'run', id: runId, label: runId }])}
-            aria-label="问管家这个节点"
-            title="问管家这个节点"
+            aria-label="问总管这个节点"
+            title="问总管这个节点"
           >
             <BeeGlyph />
           </button>
-          <button className="btn btn-ghost btn-icon btn-sm" onClick={() => setQuery({ node: undefined, dtab: undefined })} aria-label="关闭" title="关闭（Esc）">
+          <button className="btn btn-ghost btn-icon btn-sm" onClick={() => setQuery({ node: undefined, dtab: undefined, seq: undefined, at: undefined })} aria-label="关闭" title="关闭（Esc）">
             <X />
           </button>
         </div>
         <NodeBrief d={d} graphNode={graphNode} runId={runId} requirementId={requirementId} title={title ?? nodeId} liveTick={liveTick} />
         </TabPanel>
-        <Tabs size="sm" tabs={tabs} value={tab} onChange={(t) => setQuery({ dtab: t === 'overview' ? undefined : t })} />
+        <Tabs size="sm" tabs={tabs} value={tab} onChange={(t) => setQuery({ dtab: t === 'overview' ? undefined : t, seq: undefined, at: undefined })} />
       </div>
       <div className="drawer-body">
         {q.error && !d ? (
@@ -144,9 +149,10 @@ export function NodeDrawer({ runId, requirementId, nodeId, graphNode, expansions
         ) : (
           <TabPanel className="drawer-pane" key={`${nodeId}/${tab}`}>
             {tab === 'overview' && <OverviewTab d={d} runId={runId} requirementId={requirementId} />}
+            {tab === 'session' && <NodeSessionTab key={`${runId}/${nodeId}`} d={d} runId={runId} />}
             {tab === 'completion' && <CompletionTab d={d} runId={runId} requirementId={requirementId} />}
             {tab === 'io' && <IoTab d={d} requirementId={requirementId} />}
-            {tab === 'trace' && <TraceTab d={d} runId={runId} at={query.get('at') ?? undefined} />}
+            {tab === 'trace' && <TraceTab key={query.get('seq')} seq={Number(query.get('seq')) || undefined} d={d} runId={runId} at={query.get('at') ?? undefined} />}
             {tab === 'context' && <ContextTab d={d} />}
             {tab === 'judge' && <JudgeTab d={d} runId={runId} requirementId={requirementId} />}
             {tab === 'gate' && <GateTab d={d} />}

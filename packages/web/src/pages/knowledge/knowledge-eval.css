@@ -107,7 +107,6 @@
 .kb-picked td { background: var(--surface-2); }
 .kb-case-q { font-size: var(--text-ui); }
 .kb-case-refs { font-size: var(--text-meta); max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.kb-run-pick { width: auto; max-width: 420px; height: 28px; }
 .kb-run, .kb-run-live { display: grid; gap: var(--sp-4); }
 .kb-verdict { display: flex; align-items: flex-start; gap: var(--sp-3); padding: var(--sp-3) var(--sp-4); border-radius: var(--r-md); background: var(--t-soft); font-size: var(--text-ui); }
 .kb-verdict p { margin: 4px 0 0; color: var(--text-2); }

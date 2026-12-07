@@ -35,16 +35,18 @@ export class ModelCache<T> {
   constructor(private readonly file: string, private readonly valid: (value: unknown) => value is T,
     private readonly now: () => number = Date.now) {}
 
+  async read(fingerprint: string): Promise<CacheResult<T> | undefined> {
+    try {
+      const entry = JSON.parse(await readFile(this.file, 'utf8')) as Entry<T>
+      if (entry.fingerprint === fingerprint && Number.isFinite(Date.parse(entry.fetchedAt)) && this.valid(entry.value)) return { value: entry.value, fetchedAt: entry.fetchedAt, source: 'cache' }
+    } catch { /* 缓存缺失或损坏时重新发现。 */ }
+  }
+
   async get(fingerprint: string, load: (previous?: T) => Promise<T>, refresh = false): Promise<CacheResult<T>> {
     // 强制刷新时同一项正在拉就直接共用：先去读盘的话，可能读到它写盘前的旧缓存，等它结束再拿旧列表比对，下线标记就丢了
     if (refresh && this.pending?.fingerprint === fingerprint) return this.pending.promise
-    let previous: Entry<T> | undefined
-    try {
-      const entry = JSON.parse(await readFile(this.file, 'utf8')) as Entry<T>
-      if (entry.fingerprint === fingerprint && Number.isFinite(Date.parse(entry.fetchedAt)) && this.valid(entry.value)) previous = entry
-    } catch { /* 缓存缺失或损坏时重新发现。 */ }
-    const cached = previous ? { value: previous.value, fetchedAt: previous.fetchedAt, source: 'cache' as const } : undefined
-    if (!refresh && cached && this.now() - Date.parse(cached.fetchedAt) < MODEL_CACHE_TTL) return cached
+    const cached = await this.read(fingerprint)
+    if (!refresh && cached && this.now() - Date.parse(cached.fetchedAt!) < MODEL_CACHE_TTL) return cached
     if (!refresh && this.failure?.fingerprint === fingerprint && this.now() < this.failure.until) {
       return cached ? { ...cached, error: this.failure.error } : { source: 'preset', error: this.failure.error }
     }
@@ -56,7 +58,7 @@ export class ModelCache<T> {
     if (!this.pending) {
       const promise = Promise.resolve().then(async (): Promise<CacheResult<T>> => {
         try {
-          const value = await load(previous?.value)
+          const value = await load(cached?.value)
           if (!this.valid(value)) throw new Error('列模型响应格式不正确')
           const fetchedAt = new Date(this.now()).toISOString()
           await writeModelCache(this.file, { fingerprint, fetchedAt, value })

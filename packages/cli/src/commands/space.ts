@@ -141,7 +141,10 @@ export async function runSpaceServer(options: import('./serve.js').ServeOptions)
       pending = (async () => {
         const entry = await createLiveProject(await loadRuntime(dir, { warn: console.warn }), (id, presence) => {
           for (const send of listeners.get(`${dir}:${id}`) ?? []) send(presence)
-        }, catalog.invalidate)
+        }, catalog.invalidate, undefined, async input => {
+          if (!server?.requestStewardReview) throw new Error('总管复核入口尚未启动')
+          await server.requestStewardReview(dir, input)
+        })
         ready.set(dir, entry)
         return entry
       })()

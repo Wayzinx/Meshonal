@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { Plus, X } from 'lucide-react'
 import { useAsync } from '../../api'
-import { Segmented } from '../../components/ui'
+import { SelectMenu, Segmented } from '../../components/ui'
 import { Dropzone, ListInput, SecretPicker, type PendingFile } from './fields'
 import { LiveOpsPicker } from './ops-picker'
 import { enumLabel, fieldsOf, HINT, LABEL, parseNumber, setWikiMode, visible, wantsUpload, wikiMode, type Config, type Schema } from './schema-config'
@@ -58,12 +58,8 @@ export function SchemaForm({ kind, schema, value, onChange, files, onFiles, base
 
   const repoSelect = (id: string, v: unknown, put: (v: string) => void) =>
     repoIds.length ? (
-      <select id={id} className="select" value={String(v ?? '')} onChange={(e) => put(e.target.value)}>
-        <option value="">选择本空间的仓库</option>
-        {repoIds.map((r) => (
-          <option key={r}>{r}</option>
-        ))}
-      </select>
+      <SelectMenu ariaLabel="仓库" value={String(v ?? '')} id={id} fullWidth onChange={put}
+        options={[{ value: '', label: '选择本空间的仓库' }, ...repoIds.map(r => ({ value: r, label: r }))]} />
     ) : (
       <input id={id} className="input mono" value={String(v ?? '')} placeholder="仓库 id" onChange={(e) => put(e.target.value)} />
     )

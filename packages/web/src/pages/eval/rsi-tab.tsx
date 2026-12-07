@@ -122,7 +122,7 @@ export function RsiTab() {
             onClick={() => askSteward('请调用 rsi_report 诊断当前空间的全部卡点（框架、路由、流程、Skill、知识库、守卫），并针对最严重的 2 项给出带差异预览的优化提案。')}
           >
             <Zap />
-            让管家发起一轮 RSI 进化提案
+            让总管发起一轮 RSI 进化提案
           </button>
           <span style={{ flex: 1 }} />
           <button type="button" className="btn btn-sm btn-ghost" onClick={q.reload}>
@@ -226,7 +226,7 @@ export function RsiTab() {
                   )}
                   <button type="button" className="btn btn-xs" onClick={() => askSteward(f.stewardPrompt)}>
                     <Zap />
-                    让管家出 Diff 提案
+                    让总管出 Diff 提案
                   </button>
                 </div>
               </article>

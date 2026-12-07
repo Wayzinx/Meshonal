@@ -22,7 +22,7 @@ function ev(seq: number, offsetSec: number, type: EventEnvelope['type'], data: u
 
 const snapshot: WorkflowSnapshot = {
   id: 'selftest',
-  title: 'DataLeap 自测',
+  title: '接口自测',
   version: '0.1.0',
   stages: [{ id: 'prepare', title: '准备' }, { id: 'execute', title: '执行' }],
   nodes: [
@@ -104,6 +104,34 @@ it('buildExecutionTrace 合并配对工具调用、分离 user prompt、识别 f
   const timeline = runTimeline(state, events, snapshot)
   expect(timeline.idleGaps?.length).toBe(1)
   expect(timeline.lanes[0]?.invocations?.[1]?.agentRole).toBe('qa')
+})
+
+it('同名 callId 并发不串线；缺结束回执保留为证据不足，不导出成功', async () => {
+  const { fromWorkflowTrace, exportOtelSpans } = await import('../eval/trace.js')
+  const { gradeOutput } = await import('../eval/graders.js')
+  const { traceEvidence } = await import('./trace-evidence.js')
+  const state: RunState = { runId: 'run-trace-1', requirementId: 'req', workflowId: 'selftest', workflowVersion: '1', status: 'succeeded', startedAt: ev(1, 0, 'log', {}).ts,
+    args: {}, expansions: [], nodes: { prepare: { id: 'prepare', attempts: 1, status: 'succeeded', outputs: [] } } }
+  const start = (id: string) => ({ id, attempt: 1, role: 'producer', fallbackIndex: 0, harness: 'h', model: {}, skills: [] })
+  const a = agentActor('qa', 'h', 'a'), b = agentActor('qa', 'h', 'b')
+  const events = [ev(1, 0, 'invocation.started', start('a'), 'prepare', a), ev(2, 1, 'invocation.started', start('b'), 'prepare', b),
+    ev(3, 2, 'harness.tool_call', { tool: 'read', input: 'v1', phase: 'start', callId: '1' }, 'prepare', a),
+    ev(4, 3, 'harness.tool_call', { tool: 'test', input: 'v2', phase: 'start', callId: '1' }, 'prepare', b),
+    ev(5, 4, 'harness.tool_call', { tool: 'test', input: 'v2', phase: 'end', callId: '1', ok: true }, 'prepare', b),
+    ev(6, 5, 'invocation.finished', { id: 'a', outcome: 'cancelled' }, 'prepare', a),
+    ev(7, 6, 'invocation.finished', { id: 'b', outcome: 'ok' }, 'prepare', b)]
+  const t = buildExecutionTrace(state, events, snapshot)
+  const [first, second] = t.nodes[0]!.attempts[0]!.invocations
+  expect(first!.toolSpans[0]!.endedAt).toBeUndefined()
+  expect(second!.toolSpans[0]).toMatchObject({ seqStart: 4, seqEnd: 5, ok: true })
+  expect(traceEvidence(t).steps).toMatchObject([{ seq: 3, invocationId: 'a' }])
+  expect(traceEvidence(t, 'prepare').steps.map(s => s.seq)).toEqual([3, 5])
+  const trace = fromWorkflowTrace(t)
+  expect(exportOtelSpans(trace).find(s => s.name === 'read')?.status.code).toBe('UNSET')
+  const grade = await gradeOutput({ trace }, { trajectory: [{ kind: 'must_call_tools', tools: ['read'], requireOk: true }, { kind: 'max_tool_errors', max: 0 }] })
+  expect(grade.layers.trajectory.insufficient).toBe(2)
+  expect(grade.outcome).toBe('insufficient')
+  expect(runTimeline(state, events, snapshot).lanes[0]!.segments.filter(s => s.kind === 'tool')).toMatchObject([{ tool: 'read', invocationId: 'a' }, { tool: 'test', invocationId: 'b', ok: true }])
 })
 
 it('groupBoundArtifacts 按优先级目录聚合大量产物', () => {

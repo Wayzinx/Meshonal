@@ -8,7 +8,8 @@ import { assertArtifactPath, assertNodeId, runDir } from '../store/paths.js'
 import { assertNoSymlinks, readFileIfExists, readJsonFile, writeFileAtomic } from '../store/fs-utils.js'
 import { matchGlob } from '../util/glob.js'
 import { sha256 } from '../util/hash.js'
-import { executionAdapters, safeNodeName } from '../engine/execution.js'
+import { executionAdapters } from '../engine/execution.js'
+import { nodeWorktreePath, safeNodeName } from '../engine/node-worktree.js'
 
 const exec = promisify(execFile)
 export async function rewindGit(path: string, args: string[]): Promise<string> {
@@ -123,11 +124,15 @@ export async function nodeChanges(stores: ProjectStores, runId: string, nodeId: 
   const point = (events.at(-1)?.data as EventPayloads['node.started'] | undefined)?.rewindPoint
   if (!point) return { files: [], add: 0, del: 0, rewindBlocked: '旧运行没有回退点，请重新运行节点' }
   const valid = capture?.attempt === state.nodes[nodeId]!.attempts ? capture : undefined
-  const current = await repoChanges(stores, point)
-  const files = valid?.end?.files ?? [...(valid?.dirtyAtStart ? [] : current.files), ...await workspaceChanges(stores, state, nodeId, point)]
+  const expected = nodeWorktreePath(stores.meshonalDir, runId, nodeId)
+  const moved = point.repos?.find(repo => repo.path !== expected)
+  // 历史回退点是不可变证据；展示已冻结的改动，不把旧路径映射到新工作树执行回退。
+  const current = moved ? undefined : await repoChanges(stores, point)
+  const files = valid?.end?.files ?? [...(valid?.dirtyAtStart ? [] : current?.files ?? []), ...await workspaceChanges(stores, state, nodeId, point)]
   let blocked = valid?.dirtyAtStart ? '节点开始前工作树已有外部改动，无法可靠归因仓库差异；请人工处理后重跑' : undefined
   if (!valid?.end && state.nodes[nodeId]!.status !== 'running') blocked = '缺少节点结束时的改动记录，请重新运行节点'
-  if (valid?.end && JSON.stringify(current.repos) !== JSON.stringify(valid.end.repos)) blocked = '工作树在节点结束后已改变，请检查外部改动后重新预览'
+  if (valid?.end && current && JSON.stringify(current.repos) !== JSON.stringify(valid.end.repos)) blocked = '工作树在节点结束后已改变，请检查外部改动后重新预览'
+  if (moved) blocked = `历史工作树不在当前节点的受管目录，不能回退（记录：${moved.path}；当前：${expected}）`
   const artifacts = await stores.workspaces.listArtifacts(state.requirementId)
   const untracked = await stores.workspaces.detectUntracked(state.requirementId)
   for (const file of files.filter(file => file.scope === 'workspace')) {

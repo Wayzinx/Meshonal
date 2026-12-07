@@ -1,7 +1,7 @@
+import { deviceStreamCommand } from '../device-command.js'
 import { qwenProvider } from '../provider-injection.js'
 import type { HarnessAdapter } from '@meshonal/core'
 import { createClaudeCodeParser } from '../claude-code.js'
-import { promptWithInstructions } from '../parse.js'
 import type { EventSink, StreamParser } from '../parse.js'
 import { createStreamCliHarness } from './stream-cli.js'
 import type { StreamCliOptions } from './stream-cli.js'
@@ -18,7 +18,6 @@ export function createQwenCodeHarness(options: QwenCodeOptions = {}): HarnessAda
     get env() { return options.env }, provider: qwenProvider,
     id: 'qwen-code', displayName: 'Qwen Code', bin: options.bin ?? 'qwen',
     parser: createQwenCodeParser, capabilities: { cost: true },
-    command: req => ({ args: ['-p', promptWithInstructions(req), '--output-format', 'stream-json',
-      ...(!req.provider && req.model ? ['--model', req.model] : [])] }),
+    command: req => deviceStreamCommand('qwen-code', req),
   })
 }

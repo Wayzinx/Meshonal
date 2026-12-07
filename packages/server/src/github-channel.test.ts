@@ -93,7 +93,7 @@ it('公开 issue 获取收件回执；无签名、PR、机器人、自回声、�
   expect(outgoing).toHaveLength(0)
   await deliver(event)
   await vi.waitFor(() => expect(outgoing).toHaveLength(1))
-  expect(outgoing[0]).toMatch(/^空间管家已处理/)
+  expect(outgoing[0]).toMatch(/^总管已处理/)
   expect(outgoing[0]).not.toContain('内部项目甲')
   expect(outgoing[0]).not.toContain('设计一下首页')
 })

@@ -88,7 +88,7 @@ export function liveRuntime(initial: ProjectContext) {
 
 export async function createLiveProject(initial: ProjectContext,
   onPresence: Parameters<typeof createProjectLead>[1], invalidate: (projectDir: string) => void,
-  allowlist = goalDriveAllowlist(process.env.MESHONAL_GOAL_DRIVE_ALLOWLIST)) {
+  allowlist = goalDriveAllowlist(process.env.MESHONAL_GOAL_DRIVE_ALLOWLIST), requestStewardReview?: import('@meshonal/core').LeadRuntimeOptions['requestStewardReview']) {
   const runtime = liveRuntime(initial)
   const { context } = runtime
   validateRuntime(context, console.warn)
@@ -103,7 +103,7 @@ export async function createLiveProject(initial: ProjectContext,
       void learnFromRun({ stores: context.stores, runId: state.runId }).catch(() => undefined)
     }
   }
-  lead = await createProjectLead(context, onPresence, { onAttentionHandled, onRunSettled })
+  lead = await createProjectLead(context, onPresence, { onAttentionHandled, onRunSettled, requestStewardReview })
   // 只保留一个事件观察者；旧 Lead 的在途工作继续完成，新消息交给更新后的 Lead。
   const stop = await watchLeadEvents(context, { ...lead,
     onRunEvent: (runId, event) => lead.onRunEvent(runId, event),
@@ -119,6 +119,7 @@ export async function createLiveProject(initial: ProjectContext,
   }
   const wrapLead = (instance: ProjectLead) => ({
     ...instance,
+    onMessage: async (...args: Parameters<ProjectLead['onMessage']>) => { await runtime.refreshProfiles(); return instance.onMessage(...args) },
     onAttention: async (item: AttentionItem) => (await handleRetiredAttention(item)) || instance.onAttention(item),
   })
   driver.start()
@@ -139,7 +140,7 @@ export async function createLiveProject(initial: ProjectContext,
     async prepareRuntime(config: MeshonalConfig) {
       try {
         const prepared = runtime.prepare(config)
-        const nextLead = await createProjectLead(prepared.context, onPresence, { onBeforeAttention: handleRetiredAttention, onAttentionHandled, onRunSettled })
+        const nextLead = await createProjectLead(prepared.context, onPresence, { onBeforeAttention: handleRetiredAttention, onAttentionHandled, onRunSettled, requestStewardReview })
         return () => {
           const old = lead
           prepared.activate()
@@ -162,7 +163,7 @@ export async function createLiveProject(initial: ProjectContext,
 
 export function liveProjects(initial: ProjectContext[],
   onPresence: (dir: string, id: string, presence: import('@meshonal/core').LeadPresence) => void,
-  invalidate: (dir: string) => void) {
+  invalidate: (dir: string) => void, requestStewardReview?: NonNullable<Awaited<ReturnType<typeof createServer>>['requestStewardReview']>) {
   const allowlist = goalDriveAllowlist(process.env.MESHONAL_GOAL_DRIVE_ALLOWLIST)
   const runtimes = new Map<string, Awaited<ReturnType<typeof createLiveProject>>>()
   const loading = new Map<string, Promise<Awaited<ReturnType<typeof createLiveProject>>>>()
@@ -174,7 +175,8 @@ export function liveProjects(initial: ProjectContext[],
     if (!pending) {
       pending = (async () => {
         const context = seeds.get(dir) ?? await loadRuntime(dir, { warn: console.warn })
-        const runtime = await createLiveProject(context, (id, presence) => onPresence(dir, id, presence), invalidate, allowlist)
+        const runtime = await createLiveProject(context, (id, presence) => onPresence(dir, id, presence), invalidate, allowlist,
+          requestStewardReview && (input => requestStewardReview(dir, input)))
         runtimes.set(dir, runtime)
         seeds.delete(dir)
         return runtime
@@ -200,9 +202,13 @@ export async function runServe(options: ServeOptions): Promise<void> {
     : [await loadRuntime(options.project, { warn: console.warn })]
   const listeners = new Map<string, Set<(presence: import('@meshonal/core').LeadPresence) => void>>()
   const catalog = createRuntimeCatalog()
+  let activeServer: Awaited<ReturnType<typeof createServer>> | undefined
   const projects = liveProjects(loaded, (dir, id, presence) => {
     for (const send of listeners.get(`${dir}:${id}`) ?? []) send(presence)
-  }, catalog.invalidate)
+  }, catalog.invalidate, async (dir, input) => {
+    if (!activeServer?.requestStewardReview) throw new Error('总管复核入口尚未启动')
+    await activeServer.requestStewardReview(dir, input)
+  })
   const { runtimes } = projects
   try { await Promise.all(loaded.map(context => projects.ensure(context.stores.projectDir))) }
   catch (error) { await projects.close(); throw error }
@@ -248,7 +254,7 @@ export async function runServe(options: ServeOptions): Promise<void> {
     ...catalog,
   }
   let server: Awaited<ReturnType<typeof createServer>>
-  try { server = await createServer(serverOptions) }
+  try { server = activeServer = await createServer(serverOptions) }
   catch (error) { await projects.close(); throw error }
   if (options.json) printer.data({ url: server.url, projectDir })
   else printer.text(`${printer.colors.green('✔')} meshonal 已启动：${server.url}  ${printer.colors.dim(projectDir)}`)

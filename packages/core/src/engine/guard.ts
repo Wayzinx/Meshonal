@@ -59,8 +59,9 @@ function metadata(file: string, requirements: string): boolean {
   if (/^[^/]+\/(manifest\.json|requirement\.json|comments\.jsonl)(?:\.[\da-f]+\.tmp|\.lock)?$/.test(relative)) return true
   // 质量日志、缓存、渠道投递、目标驱动与 RSI 运行态同属平台元数据；实时同步不归因给正在执行的模型。候选包和快照不豁免。
   return /^\.meshonal\/quality\/(?:log\.jsonl|anchor\.json|cursors\.json|views\/[^/]+\.json|eval-mutations|defect-projections)(?:\.[\da-f]+\.tmp|\.lock)?$/.test(file) ||
-    // space-steward：管家的会话、提案、撤销记录和动态。人在节点执行期间和管家对话、批准提案是常态，不能算到 agent 头上。
-    /^\.meshonal\/(runs|objects|chat|cache|channels|goals|rsi|space-steward)\//.test(file) ||
+    // space-steward：管家的会话、提案、撤销记录和动态；workflow-revisions：流程源码版本快照。
+    // 节点执行期间人、管家或并行 serve 进程同步上述平台元数据属常态，不能算到 agent 头上。
+    /^\.meshonal\/(runs|objects|chat|cache|channels|goals|rsi|space-steward|workflow-revisions)\//.test(file) ||
     /^\.meshonal\/budgets\/ledger\.json(?:\.[\da-f]+\.tmp)?$/.test(file) ||
     /^\.meshonal\/(?:agent-edit|automations\/start|system-write)\.lock$/.test(file) ||
     /^\.meshonal\/attention\.jsonl(?:\.[\da-f]+\.tmp|\.lock)?$/.test(file) ||

@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { Bell, BellOff, Eye, Plus } from 'lucide-react'
 import type { SpaceSummary, StewardPrefs, StewardRuntimeChoice } from '@meshonal/core'
-import { Chips, Segmented, toast } from '../../components/ui'
+import { SelectMenu, Chips, Segmented, toast } from '../../components/ui'
 
 type Watch = 'watch' | 'normal' | 'mute'
 
@@ -49,7 +49,10 @@ export function PrefsForm({ prefs, onChange, spaces, choices, shared = false }: 
   const harness = prefs.harness?.harness ?? def?.harness ?? 'native'
   const model = prefs.harness ? prefs.harness.model : def?.model
   const harnesses = harnessOptions(choices)
-  const models = choices.filter((c) => c.harness === harness && c.model)
+  const provider = prefs.harness ? prefs.harness.provider : def?.provider
+  const modelKey = (model: string, provider?: string) => JSON.stringify([model, provider])
+  const models = new Map(choices.flatMap(choice => choice.harness === harness && choice.model ? [[modelKey(choice.model, choice.provider), { ...choice, model: choice.model }] as const] : []))
+  const selectedModel = model ? modelKey(model, provider) : ''
 
   return (
     <div className="stwp-form">
@@ -118,43 +121,28 @@ export function PrefsForm({ prefs, onChange, spaces, choices, shared = false }: 
       </Field>
 
       <Field label="默认空间" hint="新建需求没指定空间时建在这里">
-        <select className="select" value={prefs.defaultSpace ?? ''} onChange={(e) => set({ defaultSpace: e.target.value || undefined })}>
-          <option value="">不指定（每次问我）</option>
-          {spaces.map((s) => (
-            <option key={s.id} value={s.id}>
-              {s.name}（{s.id}）
-            </option>
-          ))}
-        </select>
+        <SelectMenu ariaLabel="默认空间" value={prefs.defaultSpace ?? ''} fullWidth onChange={nextValue => set({ defaultSpace: nextValue || undefined })}
+          options={[{ value: '', label: '不指定（每次问我）' }, ...spaces.map(s => ({ value: s.id, label: `${s.name}（${s.id}）` }))]} />
       </Field>
 
       </>}
 
-      <Field label="管家用的 harness 与模型">
+      <Field label={`${shared ? '总管' : '管家'}用的 harness 与模型`}>
         <div className="stwp-row">
-          <select className="select" value={harness} onChange={(e) => set({ harness: { harness: e.target.value } })} aria-label="harness">
-            {(harnesses.length ? harnesses : [{ id: 'native', label: '内置', available: true, reason: undefined }]).map((h) => (
-              // 不可用的也能看到原因；当前选中的不禁用，免得显示成空白
-              <option key={h.id} value={h.id} disabled={!h.available && h.id !== harness} title={h.reason}>
-                {h.label}
-                {h.available ? '' : `（不可用${h.reason ? `：${h.reason}` : ''}）`}
-              </option>
-            ))}
-          </select>
-          <select className="select" value={model ?? ''} onChange={(e) => {
-            const selected = models.find((m) => m.model === e.target.value)
-            set({ harness: { harness, model: e.target.value || undefined, ...(selected?.provider ? { provider: selected.provider } : {}) } })
-          }} aria-label="模型">
-            <option value="">harness 默认</option>
-            {models.map((m) => (
-              <option key={`${m.provider ?? ''}/${m.model}`} value={m.model} disabled={!m.available && m.model !== model} title={m.reason}>
-                {m.modelLabel ?? m.model}
-                {m.provider ? ` · ${m.provider}` : ''}
-                {m.available ? '' : '（不可用）'}
-              </option>
-            ))}
-            {model && !models.some((m) => m.model === model) && <option value={model}>{model}</option>}
-          </select>
+          <SelectMenu ariaLabel="Harness" value={harness} onChange={value => set({ harness: { harness: value } })}
+            options={(harnesses.length ? harnesses : [{ id: 'native', label: '内置', available: true, reason: undefined }]).map(h => ({
+              value: h.id, label: h.label, disabled: !h.available && h.id !== harness, description: h.available ? undefined : h.reason ?? '不可用',
+            }))} />
+          <SelectMenu ariaLabel="模型" value={selectedModel} onChange={value => {
+            const selected = models.get(value)
+            set({ harness: { harness, model: selected?.model, provider: selected?.provider } })
+          }}
+            options={[
+              { value: '', label: 'harness 默认' },
+              ...Array.from(models, ([value, m]) => ({ value, label: `${m.modelLabel ?? m.model}${m.provider ? ` · ${m.provider}` : ''}`, disabled: !m.available && value !== selectedModel,
+                description: m.available ? undefined : m.reason || '不可用' })),
+              ...(model && !models.has(selectedModel) ? [{ value: selectedModel, label: model, description: provider }] : []),
+            ]} />
         </div>
       </Field>
 

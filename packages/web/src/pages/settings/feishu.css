@@ -59,7 +59,7 @@
   font-weight: 500;
 }
 
-.feishu-field :is(.input, .select) { width: 100%; min-width: 0; }
+.feishu-field :is(.input, .ui-select-menu) { width: 100%; min-width: 0; }
 .feishu-chat { max-width: 400px; }
 
 .feishu-mappings-head {
@@ -120,7 +120,7 @@
   .feishu-mapping .feishu-field:first-child,
   .feishu-mapping:not(:has(.feishu-remove)) .feishu-field { grid-column: 1 / -1; }
   .feishu-mapping .feishu-remove { grid-column: 2; grid-row: 2; }
-  .feishu-body :is(.btn, .input, .select) { min-height: 44px; }
-  .feishu-body :is(.input, .select) { font-size: 16px; }
+  .feishu-body :is(.btn, .input) { min-height: 44px; }
+  .feishu-body :is(.input, .ui-select-menu) { font-size: 16px; }
   .feishu-body .feishu-remove { width: 44px; }
 }

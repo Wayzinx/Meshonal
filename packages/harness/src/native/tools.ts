@@ -94,7 +94,7 @@ export async function executeTool(call: ToolCall, paths: ToolPaths, allowBash: b
     for (const file of files) {
       let content: string
       try {
-        const target = await paths.resolve(join(paths.relative(dir), file))
+        const target = await paths.resolve(join(dir, file))
         content = await read(target, paths)
         if (/[\x00-\x08\x0e-\x1f\ufffd]/.test(content)) { skipped++; continue }
       } catch {

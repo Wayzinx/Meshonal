@@ -6,6 +6,7 @@ import { Menu, toast } from '../ui'
 import { fmtRelative } from '../../lib/format'
 import { hm } from './fmt'
 import { askSteward } from '../../lib/ui-store'
+import { useStewardName, withStewardName } from '../../lib/steward-name'
 import { jumpTo } from './jump'
 import './cards.css'
 import { BeeGlyph } from '../identity'
@@ -53,6 +54,7 @@ export function riskContext(r: Risk): StewardContextRef[] {
  */
 export function RiskCard({ risk, onChange, onAsk, compact, className, style }: { risk: Risk; onChange?: (r: Risk) => void; onAsk?: (text: string, ctx: StewardContextRef[]) => void; compact?: boolean; className?: string; style?: CSSProperties }) {
   const ds = useSource()
+  const name = useStewardName()
   const snoozeBtn = useRef<HTMLButtonElement>(null)
   const [menu, setMenu] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -127,7 +129,7 @@ export function RiskCard({ risk, onChange, onAsk, compact, className, style }: {
           risk.actions.slice(0, compact ? 1 : 2).map((a, i) => (
             <button key={a.label} type="button" className={`btn btn-sm${i === 0 && !compact ? ' btn-primary' : ''}`} onClick={() => act(a)}>
               {a.ask || a.commandId ? <BeeGlyph /> : <ArrowUpRight />}
-              {a.label}
+              {withStewardName(a.label, name)}
             </button>
           ))}
         <span style={{ flex: 1 }} />

@@ -586,7 +586,7 @@ export interface TraceInvocation {
   promptSeq?: number
   toolSpans: TraceToolSpan[]
   assistantSummary?: string
-  messages: Array<{ seq: number; ts: string; role: 'assistant' | 'system'; text: string }>
+  messages: Array<{ seq: number; ts: string; role: 'assistant' | 'system'; text: string; kind?: 'reply' | 'thought' | 'plan' | 'system' }>
   signals: TraceSignal[]
 }
 

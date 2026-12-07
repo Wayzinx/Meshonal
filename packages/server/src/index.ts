@@ -74,6 +74,7 @@ export interface ServerOptions extends CatalogCallbacks, M3Callbacks, RuntimeCal
 export interface RunningServer {
   url: string
   close(): Promise<void>
+  requestStewardReview?(dir: string, input: import('@meshonal/core').LeadStewardReview): Promise<void>
 }
 
 export async function createServer(options: ServerOptions): Promise<RunningServer> {
@@ -454,6 +455,11 @@ export async function createServer(options: ServerOptions): Promise<RunningServe
   let closePromise: Promise<void> | undefined
   return {
     url: `http://${address.address.includes(':') ? `[${address.address}]` : address.address}:${address.port}`,
+    async requestStewardReview(dir, input) {
+      const stores = spaces.find(space => space.projectDir === dir)
+      if (!stores || closing) throw new HttpError(404, '总管所在的空间已卸载')
+      await steward.requestReview(stores, input)
+    },
     close() {
       if (closePromise) return closePromise
       closing = true

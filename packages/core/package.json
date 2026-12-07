@@ -8,6 +8,8 @@
   "exports": {
     "./glob": { "types": "./dist/util/glob.d.ts", "import": "./dist/util/glob.js" },
     "./agent-setup": { "types": "./dist/agent-setup-spec.d.ts", "import": "./dist/agent-setup-spec.js" },
+    "./harness-message": { "types": "./dist/insights/harness-message.d.ts", "import": "./dist/insights/harness-message.js" },
+    "./ai-trace": { "types": "./dist/insights/ai-trace.d.ts", "import": "./dist/insights/ai-trace.js" },
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"

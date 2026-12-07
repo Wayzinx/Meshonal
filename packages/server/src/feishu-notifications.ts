@@ -28,7 +28,7 @@ export async function scanFeishuSpace(stores: ProjectStores, binding: FeishuBind
   for (const message of messages.slice(cursor.position)) {
     if (message.at >= binding.updatedAt) {
       if (message.source !== 'feishu') {
-        const name = message.role === 'steward' ? '管家' : stores.config.members?.find(m => m.id === message.author)?.name ?? message.author
+        const name = message.role === 'steward' ? '总管' : stores.config.members?.find(m => m.id === message.author)?.name ?? message.author
         await emit('room:' + message.id, { type: 'text', content: { text: `【${name} · 空间对话】\n${message.text.slice(0, 4500)}` } })
       }
       if (message.runId) cursor.watching[message.runId] ??= []

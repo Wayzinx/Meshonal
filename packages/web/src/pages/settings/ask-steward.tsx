@@ -9,14 +9,14 @@ import { BeeGlyph } from '../../components/identity'
  *   <StewardEditButton ask="帮我给 reviewer 角色换成 claude-opus" />
  *   <StewardEditNote what="模型与 harness" ask="帮我加一个模型：" />
  */
-export function StewardEditButton({ ask, label = '让管家帮我改', size = 'sm', ghost }: { ask: string; label?: string; size?: 'sm' | 'md'; ghost?: boolean }) {
+export function StewardEditButton({ ask, label = '让总管帮我改', size = 'sm', ghost }: { ask: string; label?: string; size?: 'sm' | 'md'; ghost?: boolean }) {
   const { spaceId } = useLocation()
   return (
     <button
       type="button"
       className={`btn${size === 'sm' ? ' btn-sm' : ''}${ghost ? ' btn-ghost' : ''}`}
       onClick={() => askSteward(ask, spaceId ? [{ type: 'space', id: spaceId, label: spaceId }] : undefined)}
-      title="管家会给出一份变更提案，你确认后才写入"
+      title="总管会给出一份变更提案，你确认后才写入"
     >
       <BeeGlyph aria-hidden />
       {label}
@@ -31,7 +31,7 @@ export function StewardEditNote({ what, ask, text }: { what: string; ask: string
     <div className="steward-edit-note">
       <BeeGlyph aria-hidden className="steward-edit-icon" />
       <span className="steward-edit-text">
-        {text ?? `${what}还不能在页面上直接改。告诉管家想怎么改，它会出一份变更提案，你确认后才生效。`}
+        {text ?? `${what}还不能在页面上直接改。告诉总管想怎么改，它会出一份变更提案，你确认后才生效。`}
       </span>
       <StewardEditButton ask={ask} />
     </div>

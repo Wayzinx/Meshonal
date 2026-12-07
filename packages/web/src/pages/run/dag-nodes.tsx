@@ -26,7 +26,7 @@ export function DagNodeView({ data }: NodeProps<Node<DagNodeData, 'dag'>>) {
   const StatusIcon = meta.icon
   const tokens = totalTokens(n.usage)
   const role = n.role ? `${n.role}${n.harness ? ` · ${n.harness}` : ''}` : NODE_KIND[n.kind].label
-  const sub = data.label.sub ? `${data.label.sub}${n.role ? ` · ${role}` : ''}` : role
+  const sub = n.bottleneck?.kind === 'human_wait' && n.status === 'running' ? n.bottleneck.label : data.label.sub ? `${data.label.sub}${n.role ? ` · ${role}` : ''}` : role
   const showIteration = n.iteration !== undefined && !data.hideIteration
   const activity = useSteadyActivity(n.status === 'running' ? n.activity : undefined)
   const bottleneckShort = n.bottleneck?.kind === 'hollow_execution' ? '疑似空转'

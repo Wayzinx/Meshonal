@@ -4,9 +4,9 @@ import type { AttentionItem, SpaceMember } from '@meshonal/core'
 import { useAsync } from '../api'
 import { AttentionCard } from '../components/attention-card'
 import { useCrumbs } from '../components/layout'
-import { EmptyState, ErrorState, PageHeader, Segmented, Skeleton, SkeletonRows, StatusBadge, useFlashRows, useStagger, useStewardSuggestions } from '../components/ui'
+import { EmptyState, ErrorState, PageHeader, Segmented, SelectMenu, Skeleton, SkeletonRows, StatusBadge, useFlashRows, useStagger, useStewardSuggestions } from '../components/ui'
 import { Link } from '../lib/router'
-import { actingUser, setActingUser } from '../lib/acting-user'
+import { actingUser, currentPlatformIdentity, setActingUser } from '../lib/acting-user'
 import { REQ_STATUS } from '../lib/status'
 import { assignedTo, fallbackAssigneeOf } from './attention-assign'
 import './overview.css'
@@ -68,7 +68,8 @@ export function AttentionPage() {
   const setMe = (id: string) => (setMeState(id), setActingUser(id))
   const members = q.data?.members ?? []
   // 默认身份取 GET /me（服务端在没有 x-meshonal-user 时用空间第一个 owner）；人可以改选"我是谁"
-  const me = members.find((m) => m.id === meId) ?? members.find((m) => m.id === q.data?.viewer?.id) ?? q.data?.viewer?.member ?? members[0]
+  const gateway = currentPlatformIdentity()?.mode === 'gateway'
+  const me = gateway ? q.data?.viewer?.member : members.find((m) => m.id === meId) ?? members.find((m) => m.id === q.data?.viewer?.id) ?? q.data?.viewer?.member ?? members[0]
   const all = q.data?.items ?? []
   const reqs = q.data?.reqs ?? []
   const mine = (a: AttentionItem) => assignedTo(a, me, members, reqs)
@@ -113,19 +114,14 @@ export function AttentionPage() {
             { value: 'mine', label: '派给我', count: mineCount },
           ]}
         />
-        {members.length > 0 && (
-          <label className="att-me">
-            <UserRound />
+        {gateway && q.data?.viewer && <span className="att-me"><UserRound />{q.data.viewer.name}</span>}
+        {!gateway && members.length > 0 && (
+          <span className="att-me">
+            <UserRound aria-hidden />
             <span className="faint">我是</span>
-            <select className="select select-sm" value={me?.id} onChange={(e) => setMe(e.target.value)} aria-label="选择我的身份">
-              {members.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.name}
-                  {m.duties?.length ? `（${m.duties.join(' / ')}）` : ''}
-                </option>
-              ))}
-            </select>
-          </label>
+            <SelectMenu size="sm" ariaLabel="选择我的身份" value={me?.id} onChange={setMe}
+              options={members.map(m => ({ value: m.id, label: m.name, description: m.duties?.length ? m.duties.join(' / ') : undefined }))} />
+          </span>
         )}
         <span style={{ flex: 1 }} />
         {staleCount > 0 && (

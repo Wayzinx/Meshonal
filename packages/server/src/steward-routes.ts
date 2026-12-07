@@ -36,6 +36,7 @@ import {
   type CommandRegistry,
   type EvalCaseDifficulty,
   type ProjectStores,
+  type LeadStewardReview,
   type ProviderBridge,
   type StewardDeps,
   type StewardPrefs,
@@ -741,9 +742,32 @@ export function registerStewardRoutes(
     })
     return STREAMING
   })
+  const requestReview = async (stores: ProjectStores, input: LeadStewardReview) => {
+    const fresh = await openProject(stores.projectDir)
+    const id = spaceId(fresh), { requirementId, leadRunId } = input
+    const original = (await fresh.chat.list(requirementId)).find(message => message.id === input.request.id)
+    if (original?.author.type !== 'human') throw new HttpError(403, '总管复核需要需求群内的真人请求')
+    requireRole(fresh, original.author, 'member', '请求总管复核')
+    const lead = await fresh.runs.get(leadRunId)
+    if (lead?.workflowId !== 'lead' || lead.requirementId !== requirementId || lead.origin?.messageId !== original.id || lead.origin.by.type !== 'human' || lead.origin.by.id !== original.author.id || lead.status !== 'succeeded') throw new HttpError(409, '转交必须来自同一需求的已完成 Lead 回合')
+    if (input.runId && (await fresh.runs.get(input.runId))?.requirementId !== requirementId) throw new HttpError(403, '总管复核不能读取其他需求的运行')
+    if (!(await fresh.workspaces.getRequirement(requirementId))) throw new HttpError(404, '需求不存在')
+    await ready
+    return turnActor.run(original.author.id, async () => {
+      const agent = ensureAgent('space-steward', fresh)
+      const context: import('@meshonal/core').StewardContextRef[] = [{ type: 'requirement', spaceId: id, id: requirementId, label: requirementId }]
+      if (input.runId) context.push({ type: 'run', spaceId: id, id: input.runId, label: input.runId })
+      const review = await agent.post({ text: `Lead 转交 · ${requirementId}\n${input.text}`, context }, undefined, { spaceId: id, requirementId, runId: input.runId })
+      void review.done.then(result => fresh.chat.post(requirementId, {
+        author: stewardActor, kind: 'text', replyTo: original.id, refs: { runId: input.runId ?? leadRunId },
+        text: result.status === 'done' && result.text.trim() ? `总管只读复核：\n${result.text.slice(0, 4000)}` : `总管未完成复核：${result.error ?? '未返回结果，请到总管会话查看'}`,
+      })).catch(() => undefined)
+    })
+  }
   return {
     agents,
     ready,
+    requestReview,
     async close() {
       closed = true
       for (const scheduler of schedulers.values()) scheduler.close()

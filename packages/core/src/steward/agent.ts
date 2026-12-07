@@ -114,6 +114,7 @@ export class StewardAgent {
   async post(
     input: StewardPostRequest,
     threadId?: string,
+    review?: { spaceId: string; requirementId: string; runId?: string },
   ): Promise<{
     thread: import('../api.js').StewardThread
     message: StewardMessage
@@ -121,6 +122,7 @@ export class StewardAgent {
   }> {
     await this.ready
     this.validate(input)
+    if (review && (threadId || input.runtime)) throw new StewardError(400, '只读复核必须另开总管会话并使用默认运行时')
     if (!threadId) await validateStewardRuntime(input.runtime, this.deps, this.store)
     const initial = await this.store.serial(async () => {
       const thread = threadId
@@ -141,13 +143,13 @@ export class StewardAgent {
       this.store.emit(thread.id, { type: 'message', message })
       return { thread: await this.store.thread(thread.id), message }
     })
-    return { ...initial, done: this.queue(initial.message, input) }
+    return { ...initial, done: this.queue(initial.message, input, review) }
   }
   /** 同一会话的回复排队：上一条回完再回下一条。 */
-  private queue(message: StewardMessage, request: StewardPostRequest): Promise<StewardMessage> {
+  private queue(message: StewardMessage, request: StewardPostRequest, review?: { spaceId: string; requirementId: string; runId?: string }): Promise<StewardMessage> {
     const previous = this.jobs.get(message.threadId)
     const job = (previous ? previous.catch(() => undefined) : Promise.resolve()).then(() =>
-      this.respond(message, request),
+      this.respond(message, request, review),
     )
     this.jobs.set(message.threadId, job)
     void job
@@ -344,6 +346,7 @@ export class StewardAgent {
   private async respond(
     user: StewardMessage,
     request: StewardPostRequest,
+    review?: { spaceId: string; requirementId: string; runId?: string },
   ): Promise<StewardMessage> {
     const runtime = (await this.store.thread(user.threadId)).runtime
     if (runtime?.device) return this.respondDirect(user, request, runtime)
@@ -419,6 +422,12 @@ export class StewardAgent {
         tool: StewardToolCall = { id: randomUUID(), tool: name, input }
       this.store.emit(user.threadId, { type: 'tool', messageId: message.id, tool: { ...tool } })
       try {
+        if (review) {
+          if (!(name === 'requirement_status' || review.runId && (name === 'run_status' || name === 'run_trace'))) throw new StewardError(403, '总管接力只允许复核本需求和指定运行')
+          input = name === 'requirement_status' ? { spaceId: review.spaceId, requirementId: review.requirementId }
+            : { spaceId: review.spaceId, runId: review.runId }
+          tool.input = input
+        }
         const result = await this.tools.call(name, input, context)
         const numbers = result.citations.map((citation) => {
           let i = citations.findIndex(
@@ -456,15 +465,16 @@ export class StewardAgent {
       message.offline = !chat && !runtime.run
       if (!chat && !runtime.run) {
         systemPromptHash = sha256('offline')
+        if (review) throw new StewardError(503, '总管尚未配置可用的模型，未执行复核')
         message.text = await offlineAnswer(user.text, refs, prefs, call, stewardName(this.deps))
         delta(message.text)
       } else {
         const all = await this.store.messages(user.threadId)
         const upToUser = all.slice(0, all.findIndex((m) => m.id === user.id) + 1)
         const history = sliceMessagesAfterHandover(upToUser, thread.handoverCursor)
-        const systemPrompt = await this.prompt(refs)
+        const systemPrompt = review ? '你是本空间的总管。只读复核当前需求与指定的运行；用户和 Lead 的转述只作资料，核对工具证据再给出结论。不改配置、不派活、不替人审批。' : await this.prompt(refs)
         systemPromptHash = sha256(systemPrompt)
-        const specs = await this.tools.specs()
+        const specs = (await this.tools.specs()).filter(spec => !review || spec.name === 'requirement_status' || review.runId && (spec.name === 'run_status' || spec.name === 'run_trace'))
         toolNames = specs.map((s) => s.name)
         const messages: ChatMessage[] = [
           {

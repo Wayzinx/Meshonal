@@ -463,6 +463,7 @@ function Tip({ hover, now }: { hover: Hover; now: number }) {
         <>
           <b>{a.verb}</b> <span className="mono">{a.target}</span>
           {seg.ok === false && <b className="tv-tip-bad"> 失败</b>}
+          {seg.ok === undefined && <span> 结果未确认</span>}
           {seg.long && <b className="tv-tip-long"> 长步骤</b>}
         </>
       )

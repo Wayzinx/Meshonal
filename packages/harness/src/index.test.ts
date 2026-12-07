@@ -18,12 +18,12 @@ beforeEach(() => {
 })
 afterEach(() => vi.unstubAllEnvs())
 
-const builtinIds = ['native', 'mock', 'claude-code', 'codex', 'trae', 'dsh', 'gemini-cli', 'cursor-agent', 'qwen-code', 'kimi-cli', 'opencode', 'pi']
+const builtinIds = ['native', 'mock', 'claude-code', 'codex', 'trae', 'dsh', 'gemini-cli', 'cursor-agent', 'qwen-code', 'kimi-cli', 'opencode', 'pi', 'antigravity']
 const custom = (id: string): CliHarnessConfig => ({ id, kind: 'cli', command: ['./tools/local-cli'], output: { format: 'text' } })
 const config = (...harnesses: CliHarnessConfig[]): MeshonalConfig => ({ project: { name: 'test' }, workflows: [], harnesses })
 
 describe('harness exports', () => {
-  it('默认包含 native 和十一个 CLI/mock 适配器，空 mock 脚本可直接使用；创建时不探测 CLI', async () => {
+  it('默认注册内置适配器，空 mock 脚本可直接使用；创建时不启动 CLI', async () => {
     const harnesses = createHarnesses()
     expect(Object.keys(harnesses)).toEqual(builtinIds)
     for (const [id, adapter] of Object.entries(harnesses)) expect(adapter.id).toBe(id)
@@ -44,7 +44,7 @@ describe('harness exports', () => {
     await harnesses.codex!.available()
     await harnesses.dsh!.available()
     for (const id of ['gemini-cli', 'cursor-agent', 'qwen-code', 'kimi-cli', 'opencode']) await harnesses[id]!.available()
-    expect(vi.mocked(runProcess).mock.calls.map(call => call[0])).toEqual(['/configured/claude', '/configured/codex', '/configured/dsh', '/configured/dsh', '/configured/gemini', '/configured/cursor', '/configured/qwen', '/configured/kimi', '/configured/opencode'])
+    expect(vi.mocked(runProcess).mock.calls.map(call => call[0])).toEqual(['/configured/claude', '/configured/codex', '/configured/dsh', '/configured/gemini', '/configured/cursor', '/configured/qwen', '/configured/kimi', '/configured/opencode'])
     expect(vi.mocked(runProcess).mock.calls[2]?.[2].timeoutMs).toBe(123)
   })
 
@@ -71,7 +71,7 @@ describe('声明式 CLI 注册', () => {
     expect(vi.mocked(runProcess).mock.calls[0]?.[0]).toBe(resolve(projectDir, 'tools/local-cli'))
   })
 
-  it.each(builtinIds)('拒绝覆盖内置 %s', id => {
+  it.each(builtinIds.filter(id => id !== 'antigravity'))('拒绝覆盖内置 %s', id => {
     expect(() => createHarnesses({ config: config(custom(id)) })).toThrow(`重复的 harness ID: ${id}`)
     expect(runProcess).not.toHaveBeenCalled()
   })

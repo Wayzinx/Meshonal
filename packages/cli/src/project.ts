@@ -76,7 +76,7 @@ export async function loadRuntime(project: string | undefined, options: { mock?:
     const mockScript = options.mock === undefined
       ? await readMock(join(stores.meshonalDir, 'mock.json'))
       : await readMock(resolve(process.cwd(), options.mock), true)
-    const harnesses = createHarnesses({ config: stores.config, projectDir: stores.projectDir, providers, mockScript })
+    const harnesses = createHarnesses({ config: stores.config, projectDir: stores.projectDir, providers, mockScript, pluginIds: Object.keys(plugins.harnesses) })
     for (const [id, harness] of Object.entries(plugins.harnesses)) {
       if (Object.hasOwn(harnesses, id)) throw new Error(`harness 名称冲突：${id}`)
       Object.defineProperty(harnesses, id, { value: harness, enumerable: true, configurable: true, writable: true })

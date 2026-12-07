@@ -1,5 +1,6 @@
+import { deviceStreamCommand } from '../device-command.js'
 import type { HarnessAdapter } from '@meshonal/core'
-import { number, object, promptWithInstructions, string } from '../parse.js'
+import { number, object, string } from '../parse.js'
 import type { EventSink, StreamParser } from '../parse.js'
 import { createStreamCliHarness, StreamState } from './stream-cli.js'
 import type { StreamCliOptions } from './stream-cli.js'
@@ -47,7 +48,6 @@ export function createGeminiCliHarness(options: GeminiCliOptions = {}): HarnessA
   return createStreamCliHarness({
     get env() { return options.env },
     id: 'gemini-cli', displayName: 'Gemini CLI', bin: options.bin ?? 'gemini', parser: createGeminiCliParser,
-    command: req => ({ args: ['-p', promptWithInstructions(req), '--output-format', 'stream-json', '--yolo',
-      ...(req.model ? ['--model', req.model] : [])] }),
+    command: req => deviceStreamCommand('gemini-cli', req),
   })
 }

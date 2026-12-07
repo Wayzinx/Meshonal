@@ -1,6 +1,7 @@
 import { useAsync } from '../../../api'
 import { useDraft } from './fields'
 import { withCurrent, type Option } from './options'
+import { SelectMenu } from '../../../components/ui.js'
 
 const FALLBACK_DUTIES: Array<[string, string]> = [
   ['pm', '产品'],
@@ -21,14 +22,11 @@ export function useDutyOptions(): Option[] {
 export function DutySelect({ id, value, options, disabled, onCommit }: { id: string; value?: string; options: Option[]; disabled?: boolean; onCommit(v: string | undefined): void }) {
   const unknown = !!value && !options.some((o) => o.value === value)
   return (
-    <select id={id} className="select" value={value ?? ''} disabled={disabled} onChange={(e) => onCommit(e.target.value || undefined)} aria-invalid={unknown || undefined}>
-      <option value="">不指定（待办不派给具体的人）</option>
-      {withCurrent(options, value).map((o) => (
-        <option key={o.value} value={o.value}>
-          {o.value === value && unknown ? `${value}（空间里没有成员承担这个职责）` : o.label}
-        </option>
-      ))}
-    </select>
+    <SelectMenu ariaLabel="负责人职责" value={value ?? ''} id={id} disabled={disabled} invalid={unknown || undefined} fullWidth onChange={nextValue => onCommit(nextValue || undefined)}
+      options={[
+        { value: '', label: '不指定（待办不派给具体的人）' },
+        ...withCurrent(options, value).map(o => ({ value: o.value, label: o.value === value && unknown ? `${value}（空间里没有成员承担这个职责）` : o.label })),
+      ]} />
   )
 }
 
@@ -48,14 +46,11 @@ export function ArbiterField({ id, value, roles, disabled, onCommit }: { id: str
   }
   return (
     <div className="wf-arbiter" id={id}>
-      <select className="select" aria-label="裁决者角色" value={value?.role ?? ''} disabled={disabled} onChange={(e) => commit(e.target.value || undefined, focus)}>
-        <option value="">不设裁决者（冲突时按通过规则）</option>
-        {withCurrent(roles, value?.role).map((o) => (
-          <option key={o.value} value={o.value}>
-            {o.label}
-          </option>
-        ))}
-      </select>
+      <SelectMenu ariaLabel="裁决者角色" value={value?.role ?? ''} disabled={disabled} fullWidth onChange={nextValue => commit(nextValue || undefined, focus)}
+        options={[
+          { value: '', label: '不设裁决者（冲突时按通过规则）' },
+          ...withCurrent(roles, value?.role).map(o => ({ value: o.value, label: o.label })),
+        ]} />
       {value?.role && (
         <input
           className="input"

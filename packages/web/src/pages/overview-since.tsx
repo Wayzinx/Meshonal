@@ -65,7 +65,7 @@ export function SinceBanner() {
   return (
     <section className="since-banner" aria-label="自上次以来">
       <div className="since-head">
-        <StewardMark size={28} className="since-icon" />
+        <StewardMark size={28} className="since-icon" label="总管" />
         <div className="since-main">
           <div className="since-title">
             自上次以来
@@ -79,7 +79,7 @@ export function SinceBanner() {
             <ChevronDown className={`since-chevron${open ? ' up' : ''}`} aria-hidden />
           </button>
           <button type="button" className="btn btn-sm" onClick={() => (click('ask'), openSteward({ prefill: '展开讲讲自上次以来的变化，先说需要我处理的' }))}>
-            问管家
+            问总管
           </button>
           <button type="button" className="btn btn-sm btn-ghost btn-icon" onClick={dismiss} aria-label="知道了，收起这份汇报" title="知道了">
             <X aria-hidden />
@@ -122,7 +122,7 @@ export function SinceBanner() {
           </div>
           <div className="since-foot">
             <Link to="/solo?focus=digest" className="btn btn-sm btn-ghost" onClick={() => click('steward')}>
-              在管家里看完整汇报
+              在总管那里看完整汇报
             </Link>
           </div>
         </div>

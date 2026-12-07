@@ -63,7 +63,10 @@ describe('团队接口', () => {
       expect.objectContaining({ jobId: team.jobs[0]?.id }),
     ]))
     expect(team.jobs[0]).toMatchObject({ status: 'succeeded', result: expect.any(String) })
-    expect(team.nodes.map((node) => node.online)).toEqual([true, false])
+    const { devices } = await source.devices()
+    expect(team.nodes.map(n => [n.id, n.harness, n.online])).toEqual(devices.flatMap(d =>
+      (d.agents?.filter(a => a.available).map(a => a.harness) ?? [d.harness]).map(h => [d.nodeId, h, d.status === 'online']),
+    ))
     await expect(source.forSpace('growth-lab').team()).resolves.toEqual(EMPTY)
     await expect(source.postTeamMessage(payload)).rejects.toMatchObject({ status: 405 })
   })

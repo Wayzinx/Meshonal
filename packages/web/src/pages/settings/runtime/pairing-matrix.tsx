@@ -2,7 +2,7 @@ import { useMemo, useRef, useState } from 'react'
 import { ArrowLeftRight, ArrowRight, House, Minus, ServerOff, TriangleAlert } from 'lucide-react'
 import type { HarnessInfo, ModelInfo, PairingInfo, ProviderProtocol, RuntimeTestResult } from '@meshonal/core'
 import { useAsync } from '../../../api'
-import { EmptyState, ErrorState, Popover, Skeleton } from '../../../components/ui'
+import { SelectMenu, EmptyState, ErrorState, Popover, Skeleton } from '../../../components/ui'
 import { PROTOCOL_SHORT, TestButton, TestOutcome, type RuntimeApi } from './shared'
 import { BrandIcon } from '../../../components/brand/brand-icon'
 import { harnessMeta } from '../../../lib/harness-meta'
@@ -93,13 +93,8 @@ function Cell({ p, harness, models, keyMissing }: { p: PairingInfo; harness: Har
             <div className="pm-pop-test">
               {needsModel &&
                 (models.length ? (
-                  <select className="select mono pm-model" value={model} onChange={(e) => setModel(e.target.value)} aria-label="测试用的模型">
-                    {models.map((m) => (
-                      <option key={m.alias} value={m.alias}>
-                        {m.alias} · {m.id}
-                      </option>
-                    ))}
-                  </select>
+                  <SelectMenu ariaLabel="测试用的模型" value={model} fullWidth className="mono pm-model" onChange={setModel}
+                    options={models.map(m => ({ value: m.alias, label: `${m.alias} · ${m.id}` }))} />
                 ) : (
                   <span className="faint">这个 provider 还没有模型别名，先在下面的模型表里加一个。</span>
                 ))}

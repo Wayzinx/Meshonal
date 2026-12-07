@@ -60,19 +60,22 @@ interface ListNode {
 const LIST_RE = /^(\s*)([-*+]|\d+\.)\s+(.*)$/
 
 function parseList(lines: string[]): ListNode {
-  const first = LIST_RE.exec(lines[0]!)!
-  const baseIndent = first[1]!.length
-  const ordered = /\d/.test(first[2]!)
-  const node: ListNode = { ordered, start: ordered ? parseInt(first[2]!, 10) : 1, items: [] }
+  const indents = lines.map((l) => LIST_RE.exec(l)?.[1]!.length).filter((n): n is number => n !== undefined)
+  const baseIndent = indents.length ? Math.min(...indents) : 0
+  const first = lines.map((l) => LIST_RE.exec(l)).find((m): m is RegExpExecArray => m !== null)
+  const ordered = first ? /\d/.test(first[2]!) : false
+  const node: ListNode = { ordered, start: ordered && first ? parseInt(first[2]!, 10) : 1, items: [] }
   let i = 0
   while (i < lines.length) {
-    const m = LIST_RE.exec(lines[i]!)
-    if (m && m[1]!.length === baseIndent) {
+    const line = lines[i]!
+    const m = LIST_RE.exec(line)
+    if (m && m[1]!.length <= baseIndent) {
       node.items.push({ text: [m[3]!], children: null })
       i++
       continue
     }
-    // 更深缩进：子列表或续行
+    // 更深缩进：子列表或续行；每次循环严格推进 i，绝不死循环
+    const start = i
     const sub: string[] = []
     while (i < lines.length) {
       const mm = LIST_RE.exec(lines[i]!)
@@ -80,12 +83,28 @@ function parseList(lines: string[]): ListNode {
       sub.push(lines[i]!)
       i++
     }
+    if (i === start) {
+      // 防御兜底：确保任何畸形缩进都不会卡住
+      if (node.items.length) node.items[node.items.length - 1]!.text.push(line.trim())
+      else node.items.push({ text: [line.trim()], children: null })
+      i++
+      continue
+    }
     const item = node.items[node.items.length - 1]
-    if (!item) break
-    const subList = sub.filter((l) => LIST_RE.test(l))
-    const cont = sub.filter((l) => !LIST_RE.test(l))
-    item.text.push(...cont.map((l) => l.trim()))
-    if (subList.length) item.children = parseList(sub.filter((l) => LIST_RE.test(l) || l.trim()))
+    if (!item) {
+      const text = sub.map((l) => l.trim()).filter(Boolean)
+      if (text.length) node.items.push({ text, children: null })
+      continue
+    }
+    const firstChildList = sub.findIndex((l) => LIST_RE.test(l))
+    if (firstChildList === -1) {
+      item.text.push(...sub.map((l) => l.trim()).filter(Boolean))
+    } else {
+      const lead = sub.slice(0, firstChildList).map((l) => l.trim()).filter(Boolean)
+      if (lead.length) item.text.push(...lead)
+      const childLines = sub.slice(firstChildList).filter((l) => l.trim())
+      if (childLines.length) item.children = parseList(childLines)
+    }
   }
   return node
 }

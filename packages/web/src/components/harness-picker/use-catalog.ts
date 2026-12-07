@@ -3,13 +3,16 @@ import type { RuntimeCatalog } from '@meshonal/core'
 import { useAsync } from '../../api'
 import type { DataSource } from '../../api/source'
 import { catalogPending } from '../../lib/catalog-picker'
+import { actingUser, currentPlatformIdentity } from '../../lib/acting-user.js'
+import { currentSpaceId } from '../../lib/space.js'
 
 // 一屏里常有好几个选择器（主路由 + 备选），同一时刻只发一次
-let last: { ds: DataSource; at: number; p: Promise<RuntimeCatalog> } | undefined
+let last: { ds: DataSource; scope: string; at: number; p: Promise<RuntimeCatalog> } | undefined
 function fetchCatalog(ds: DataSource): Promise<RuntimeCatalog> {
-  if (last && last.ds === ds && Date.now() - last.at < 1500) return last.p
+  const scope = JSON.stringify([currentSpaceId(), currentPlatformIdentity()?.id, actingUser()])
+  if (last && last.ds === ds && last.scope === scope && Date.now() - last.at < 1500) return last.p
   const p = ds.runtimeCatalog()
-  last = { ds, at: Date.now(), p }
+  last = { ds, scope, at: Date.now(), p }
   p.catch(() => { if (last?.p === p) last = undefined })
   return p
 }

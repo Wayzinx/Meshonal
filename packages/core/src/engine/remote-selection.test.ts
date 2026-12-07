@@ -102,7 +102,7 @@ describe('远端 Harness 选择与 DAG 执行', () => {
     expect(run.status).toBe('succeeded')
     expect(run.nodes['step-remote']?.status).toBe('succeeded')
     expect(run.nodes['step-fallback']?.status).toBe('succeeded')
-    expect(JSON.parse(seenEnv[0]?.MESHONAL_INPUTS ?? '[]')).toEqual(['inputs/prd.md'])
+    expect(JSON.parse(seenEnv[0]?.MESHONAL_INPUTS ?? '[]')).toEqual([{ path: 'inputs/prd.md', version: 1, sha256: expect.stringMatching(/^[a-f0-9]{64}$/) }])
     expect(JSON.parse(seenEnv[0]?.MESHONAL_EXPECTED_OUTPUTS ?? '[]')).toEqual(['report.md'])
   })
 })

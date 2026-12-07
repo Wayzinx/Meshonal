@@ -231,7 +231,7 @@ export function createHttpSource(base = '/api', space?: string): DataSource {
     rollbackWorkflow: (id, body) => req('POST', `/workflows/${enc(id)}/rollback`, body),
     subscribeWorkflow: (id, onChange) => stream(scoped(`/workflows/${enc(id)}/stream`), onChange),
     ...createM4Http({ req, get, url: scoped, stream, stewardStream: (url, on) => fetchStream(url, on, () => actingUserHeader(!url.includes('/space/steward/'), space)) }),
-    ...createM5Http({ req, get }),
+    ...createM5Http({ req, get, subscribe: (path, on) => fetchStream(scoped(path), on, () => actingUserHeader(false, space)) }),
     ...createM6Http({ req, get }),
     ...createM8Http({ req, get }),
   }

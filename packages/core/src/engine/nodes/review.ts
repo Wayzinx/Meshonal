@@ -13,7 +13,7 @@ import { reviewTargets, targetFingerprint } from './review-target.js'
 import { noReviewProgress, reviewContinuity } from './review-continuity.js'
 import { normalizeRounds } from '../../review/records.js'
 import { scheduleCheckpoint, finishCheckpoint, type CaptureContext } from '../checkpoints.js'
-import { createSnapshot, artifactMaterials, codeMaterials, snapshotPrompt, snapshotMaterials, type SnapshotMaterial } from '../snapshots.js'
+import { createSnapshot, artifactMaterials, codeMaterials, snapshotMaterials, type SnapshotMaterial } from '../snapshots.js'
 import { replayIssues, recordIssues, recordResponses, issuePrompt } from '../issues.js'
 import { assertArtifactPath } from '../../store/paths.js'
 import { setArtifactFinal } from '../../store/fs-workspace.js'
@@ -197,7 +197,7 @@ export async function run(host: Runtime, entry: Entry, ctx: NodeContext): Promis
           progress.pendingSnapshot ??= snapshot
           await host.persistGraph()
           const prompt = [`${arbiter ? '裁决' : '评审'}第 ${round.round} 轮。只读产物，不修改文件。`,
-            snapshotPrompt(host.deps.stores.meshonalDir, snapshot), !Array.isArray(node.target) ? `代码范围：${JSON.stringify(node.target.code)}` : '', `版本清单：${JSON.stringify(snapshot.files)}`,
+            !Array.isArray(node.target) ? `代码范围：${JSON.stringify(node.target.code)}` : '', `版本清单：${JSON.stringify(snapshot.files)}`,
             `focus：${reviewer.focus ?? ''}`, `checklist：${JSON.stringify(reviewer.checklist ?? [])}`, `rubric：${node.rubric ?? ''}`,
             issuePrompt(progress.issues ?? []), arbiter ? `全部评审记录：${JSON.stringify(round.records)}` : '',
             prior ? `上一轮作者回应：${JSON.stringify(prior.responses)}` : '',

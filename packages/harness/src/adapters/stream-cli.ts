@@ -72,7 +72,9 @@ export function createStreamCliHarness(config: StreamCliConfig): HarnessAdapter 
         if (injection) req = { ...req, env: { ...req.env, ...injection.env } }
         const parser = config.parser(onEvent)
         const { args, stdin } = config.command(req)
-        const proc = await runProcess(config.bin, [...args, ...injection?.args ?? []], req, { stdin, onLine: parser.onLine })
+        const argv = [...args]
+        argv.splice(argv.includes('--') ? argv.indexOf('--') : argv.length, 0, ...injection?.args ?? [])
+        const proc = await runProcess(config.bin, argv, req, { stdin, onLine: parser.onLine })
         return finalizeResult(req, parser.result(), proc)
       } catch (error) {
         return finalizeResult(req, { ok: false, finalText: '', error: (error as Error).message }, { ok: true, stdout: '', stderr: '' })

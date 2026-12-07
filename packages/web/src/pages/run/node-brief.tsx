@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { CheckCheck, LoaderCircle, MessageSquareText, ScrollText, TriangleAlert } from 'lucide-react'
+import { CheckCheck, LoaderCircle, MessagesSquare, MessageSquareText, ScrollText, TriangleAlert } from 'lucide-react'
 import type { GraphNode, NodeDetail } from '@meshonal/core'
 import { invalidate, useAsync, useSource } from '../../api'
 import { toast } from '../../components/ui'
@@ -18,6 +18,8 @@ export function NodeBrief({ d, graphNode, runId, requirementId, title, liveTick 
   const waiting = (d?.state.status ?? graphNode?.status) === 'waiting_human'
   const att = useAsync((s) => (waiting ? s.attention(true) : Promise.resolve([])), [runId, nodeId, waiting, liveTick])
   const pending = att.data?.find((a) => a.runId === runId && a.nodeId === nodeId && !a.answeredAt && a.form === 'approve')
+  const kind = d?.kind ?? graphNode?.kind
+  const hasSession = kind === 'agent' || ((kind === 'review' || kind === 'judge') && (Boolean(d?.state.sessionRef) || Boolean(d?.events.some((e) => e.type === 'harness.message'))))
   const [busy, setBusy] = useState(false)
 
   if (!nodeId) return null
@@ -60,6 +62,12 @@ export function NodeBrief({ d, graphNode, runId, requirementId, title, liveTick 
         </dl>
       )}
       <div className="node-brief-actions">
+        {hasSession && (
+          <button type="button" className="btn btn-sm btn-primary" onClick={() => setQuery({ dtab: 'session' })} title="打开该节点执行者的会话，查看或继续对话">
+            <MessagesSquare />
+            打开会话
+          </button>
+        )}
         <button type="button" className="btn btn-sm" onClick={() => setQuery({ dtab: 'trace' })}>
           <ScrollText />
           执行详情

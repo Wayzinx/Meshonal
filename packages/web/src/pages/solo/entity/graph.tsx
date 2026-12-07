@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Background, BackgroundVariant, Controls, ReactFlow, type ReactFlowInstance } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
-import { ScrollText, SquareArrowOutUpRight } from 'lucide-react'
+import { MessagesSquare, ScrollText, SquareArrowOutUpRight } from 'lucide-react'
 import type { RunDetail, StewardEntitySnapshot } from '@meshonal/core'
 import { useAsync } from '../../../api'
 import { ActivityLine, useSteadyActivity } from '../../../components/activity-line'
@@ -240,6 +240,12 @@ export function NodeView({ runId, nodeId, target, run, inPanel }: { runId: strin
         </ul>
       )}
       <div className="ent-actions">
+        {(kind === 'agent' || Boolean(n?.state.sessionRef)) && (
+          <Link to={`${page}&dtab=session`} className="btn btn-sm btn-primary">
+            <MessagesSquare />
+            打开会话
+          </Link>
+        )}
         <Link to={`${page}&dtab=trace`} className="btn btn-sm">
           <ScrollText />
           执行详情

@@ -83,6 +83,34 @@ it('某个管家的旧回执引用已移除空间时，个人和总管都仍可�
   expect(JSON.parse(file).delegation).toEqual(deleted)
 })
 
+it('需求 Lead 的复核请求只交给该空间总管，复核工具限制在本需求，结论回原群', async () => {
+  const f = await fixture()
+  const { createEngine, createLeadRuntime } = await import('@meshonal/core')
+  const req = await f.stores.workspaces.createRequirement({ title: '复核本需求' })
+  const other = await f.stores.workspaces.createRequirement({ title: '不应查询这个需求' })
+  expect((await fetch(`${f.base}/api/space/steward/threads`, { headers: { 'x-meshonal-user': 'alice' } })).status).toBe(200)
+  const agent = f.registration.agents.get(`space/${f.stores.projectDir}`)!
+  agent.deps.resolveRuntime = async () => ({ run: async turn => {
+    expect(turn.specs.map(s => s.name)).toEqual(['requirement_status'])
+    await expect(turn.call('propose', {})).rejects.toMatchObject({ status: 403 })
+    const evidence = await turn.call('requirement_status', { spaceId: 'wrong', requirementId: other.id })
+    expect(JSON.stringify(evidence)).toContain(req.id)
+    expect(JSON.stringify(evidence)).not.toContain(other.id)
+    return '已核对本需求，不执行变更。'
+  } })
+  const lead = createLeadRuntime({ stores: f.stores, profiles: {}, harnesses: { mock: {
+    id: 'mock', displayName: 'mock', available: async () => ({ ok: true }), capabilities: { structuredOutput: true },
+    run: async () => ({ ok: true, finalText: '', structured: { reply: '请求只读复核', actions: [{ type: 'command', id: 'steward.review', input: { text: '核对验收证据' } }] } }),
+  } }, engineFactory: inputs => createEngine({ ...inputs, knowledge: [] }), requestStewardReview: input => f.registration.requestReview(f.stores, input) })
+  const original = await f.stores.chat.post(req.id, { author: { type: 'human', id: 'alice' }, kind: 'text', text: '@lead 请转给总管复核', mentions: ['lead'] })
+  const result = await lead.onMessage(req.id, original)
+  expect(result?.results).toMatchObject([{ ok: true }])
+  await agent.drain()
+  await vi.waitFor(async () => expect((await f.stores.chat.list(req.id)).at(-1)).toMatchObject({ text: '总管只读复核：\n已核对本需求，不执行变更。', replyTo: original.id, author: { role: 'steward' } }))
+  expect((await f.stores.chat.list(other.id)).some(m => m.author.type === 'agent')).toBe(false)
+  await expect(f.registration.requestReview(f.stores, { requirementId: req.id, leadRunId: 'missing', request: original, text: '伪造 Lead' })).rejects.toMatchObject({ status: 409 })
+})
+
 it('路径穿越、坏请求、非法来源和未授权空间不会进入工具', async () => {
   const f = await fixture()
   expect((await f.request('/threads', '../bob')).status).toBe(400)

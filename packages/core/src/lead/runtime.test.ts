@@ -74,6 +74,24 @@ it('Lead 只可登记当前需求进展，不得改变目标定义、接受交�
   expect(requests[0]?.prompt).toContain('真实测试')
 })
 
+it('总管复核只有当轮真人明确请求才能发送；同轮一次，普通 @ 不算转交', async () => {
+  const review = { type: 'command', id: 'steward.review', input: { text: '核对回执' } } as const
+  const turn = { reply: '等待系统回执', actions: [{ type: 'reply', text: '已发', mentions: ['steward'] }, review, review] }
+  const { requirement, message, options } = await setup([turn, turn, turn])
+  const requestStewardReview = vi.fn(async () => {})
+  const lead = createLeadRuntime({ ...options, requestStewardReview })
+  const implicit = await lead.onMessage(requirement.id, await message('@lead 看看进展'))
+  expect(implicit?.results.map(item => item.ok)).toEqual([false, false, false])
+  const denied = await lead.onMessage(requirement.id, await message('@lead 不要转给总管，先等等'))
+  expect(denied?.results.map(item => item.ok)).toEqual([false, false, false])
+  expect(requestStewardReview).not.toHaveBeenCalled()
+  const ask = await message('@lead 请转给总管复核运行证据')
+  const explicit = await lead.onMessage(requirement.id, ask)
+  expect(explicit?.results.map(item => item.ok)).toEqual([false, true, false])
+  expect(requestStewardReview).toHaveBeenCalledOnce()
+  expect(requestStewardReview).toHaveBeenCalledWith({ requirementId: requirement.id, leadRunId: explicit?.run.runId, request: ask, text: '核对回执' })
+})
+
 it('排队的 goalTick 复查控制版本；模型在途时改目标也不派发旧动作', async () => {
   let release!: () => void
   let entered!: () => void
@@ -334,7 +352,7 @@ it('没带源码的 workflow 修改提案直接退回，不生成批了也应用
   const workflows: LeadWorkflowAccess = { get: async () => ({ rev: 'base', source: '旧源码' }), load: async () => { throw new Error('unused') }, replaceSource }
   const { stores, send } = await setup([{ reply: '提案', actions: [{ type: 'propose_workflow_change', workflowId: 'sdlc', description: '修执行配置' }] }], { workflows })
   const result = (await send())!.results[0]!
-  expect(result).toMatchObject({ action: 'propose_workflow_change', ok: false, message: expect.stringContaining('管家') })
+  expect(result).toMatchObject({ action: 'propose_workflow_change', ok: false, message: expect.stringContaining('总管') })
   expect(await stores.attention.list({ pending: true })).toEqual([])
   expect(replaceSource).not.toHaveBeenCalled()
 })

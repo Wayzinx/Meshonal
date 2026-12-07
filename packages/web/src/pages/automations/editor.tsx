@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Plus } from 'lucide-react'
 import type { AutomationAction, AutomationConfig, AutomationEvent, ChannelView } from '@meshonal/core'
 import { useAsync, useSource } from '../../api'
-import { Segmented, TagInput, ToggleChips, toast } from '../../components/ui'
+import { SelectMenu, Segmented, TagInput, ToggleChips, toast } from '../../components/ui'
 import { describeCron } from '../../lib/cron'
 import { fmtUpcoming } from '../../lib/format'
 import { EditorDrawer, Field } from '../settings/runtime/shared'
@@ -170,11 +170,8 @@ export function AutomationEditor({ open, onClose, initial, isNew, channels, take
         <p className="rt-note">{ACTIONS[kind].hint}</p>
         {d.action.kind === 'digest' && (
           <Field label="汇报范围">
-            <select className="select" value={d.action.sinceHours ?? ''} onChange={(e) => set({ action: { kind: 'digest', ...(e.target.value ? { sinceHours: Number(e.target.value) } : {}) } })}>
-              <option value="">上次成功发送以来（第一次是 24 小时）</option>
-              <option value="24">最近 24 小时</option>
-              <option value="168">最近 7 天</option>
-            </select>
+            <SelectMenu ariaLabel="汇报范围" value={String(d.action.sinceHours ?? '')} fullWidth onChange={nextValue => set({ action: { kind: 'digest', ...(nextValue ? { sinceHours: Number(nextValue) } : {}) } })}
+              options={[{ value: '', label: '上次成功发送以来（第一次是 24 小时）' }, { value: '24', label: '最近 24 小时' }, { value: '168', label: '最近 7 天' }]} />
           </Field>
         )}
         {d.action.kind === 'notify' && (
@@ -193,33 +190,25 @@ export function AutomationEditor({ open, onClose, initial, isNew, channels, take
         {d.action.kind === 'start_workflow' && (
           <div className="au-ed-row">
             <Field label="流水线" req>
-              <select className="select mono" value={d.action.workflowId} onChange={(e) => set({ action: { ...(d.action as Extract<AutomationAction, { kind: 'start_workflow' }>), workflowId: e.target.value } })}>
-                {!d.action.workflowId && <option value="">选一条流水线</option>}
-                {(wq.data ?? []).map((w) => (
-                  <option key={w.id} value={w.id}>
-                    {w.id} · {w.title}
-                  </option>
-                ))}
-              </select>
+              <SelectMenu ariaLabel="流水线" value={d.action.workflowId} fullWidth className="mono" onChange={nextValue => set({ action: { ...(d.action as Extract<AutomationAction, { kind: 'start_workflow' }>), workflowId: nextValue } })}
+                options={[
+                  ...(!d.action.workflowId ? [{ value: '', label: '选一条流水线' }] : []),
+                  ...(wq.data ?? []).map(w => ({ value: w.id, label: `${w.id} · ${w.title}` })),
+                ]} />
             </Field>
             <Field label="需求" req={scheduled} hint={scheduled ? '定时触发要指定' : '不选就用事件里的需求'}>
-              <select className="select" value={d.action.requirementId ?? ''} onChange={(e) => set({ action: { kind: 'start_workflow', workflowId: (d.action as { workflowId: string }).workflowId, ...(e.target.value ? { requirementId: e.target.value } : {}) } })}>
-                <option value="">{scheduled ? '选一个需求' : '事件里的需求'}</option>
-                {(rq.data ?? []).map((r) => (
-                  <option key={r.id} value={r.id}>
-                    {r.id} {r.title}
-                  </option>
-                ))}
-              </select>
+              <SelectMenu ariaLabel="需求" value={d.action.requirementId ?? ''} fullWidth onChange={nextValue => set({ action: { kind: 'start_workflow', workflowId: (d.action as { workflowId: string }).workflowId, ...(nextValue ? { requirementId: nextValue } : {}) } })}
+                options={[
+                  { value: '', label: scheduled ? '选一个需求' : '事件里的需求' },
+                  ...(rq.data ?? []).map(r => ({ value: r.id, label: `${r.id} ${r.title}` })),
+                ]} />
             </Field>
           </div>
         )}
         {d.action.kind === 'dream' && (
           <Field label="只读环境巡检">
-            <select className="select" value={d.action.hygiene === false ? 'off' : 'on'} onChange={(e) => set({ action: { kind: 'dream', hygiene: e.target.value !== 'off' } })}>
-              <option value="on">开启（只盘点 worktree / 失败运行，绝不自动删除）</option>
-              <option value="off">关闭（仅整理前置记忆）</option>
-            </select>
+            <SelectMenu ariaLabel="只读环境巡检" value={d.action.hygiene === false ? 'off' : 'on'} fullWidth onChange={nextValue => set({ action: { kind: 'dream', hygiene: nextValue !== 'off' } })}
+              options={[{ value: 'on', label: '开启（只盘点 worktree / 失败运行，绝不自动删除）' }, { value: 'off', label: '关闭（仅整理前置记忆）' }]} />
           </Field>
         )}
       </fieldset>

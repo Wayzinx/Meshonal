@@ -1,6 +1,13 @@
-import type { NodeContext } from '../../types.js'
+import type { NodeContext, NodeState } from '../../types.js'
 import type { Entry } from '../graph.js'
 import type { NodeHost } from './host.js'
+
+// 只按子节点最近一次失败判断是否触发重复失败抑制，避免历史已越过的 count>=2 失败在后续遇到全新 BlockedError 时误报。
+function latestFailureSuppressed(child: NodeState, maxSameFailure: number): boolean {
+  if (child.status !== 'blocked' || !child.failures?.length) return false
+  const latestAt = child.failures.reduce((max, item) => (item.lastAt > max ? item.lastAt : max), '')
+  return child.failures.some((failure) => failure.lastAt === latestAt && failure.code !== 'judge:flaky' && failure.count >= maxSameFailure)
+}
 
 export async function run(host: NodeHost, entry: Entry, ctx: NodeContext): Promise<void> {
   const node = entry.def
@@ -16,7 +23,8 @@ export async function run(host: NodeHost, entry: Entry, ctx: NodeContext): Promi
     const ids = node.body.map((child) => `${node.id}/${child.id}`)
     await host.schedule(ids)
     const children = Object.values(host.state.nodes).filter((child) => child.id.startsWith(`${node.id}/`))
-    let suppressed = children.some((child) => child.status === 'blocked' && child.failures?.some((failure) => failure.code !== 'judge:flaky' && failure.count >= (host.deps.stores.config.retry?.maxSameFailure ?? 2)))
+    const maxSameFailure = host.deps.stores.config.retry?.maxSameFailure ?? 2
+    let suppressed = children.some((child) => latestFailureSuppressed(child, maxSameFailure))
     const failed = children.some((child) => child.status === 'failed' || child.status === 'blocked')
     if (failed && !suppressed) {
       host.containerState(ns, ids)

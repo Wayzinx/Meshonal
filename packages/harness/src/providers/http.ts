@@ -1,5 +1,6 @@
 import { setTimeout as delay } from 'node:timers/promises'
 import type { ProviderConfig } from '@meshonal/core'
+import { isTimeoutAbort } from '../process.js'
 
 export interface ProviderHttpOptions {
   timeoutMs?: number
@@ -88,7 +89,10 @@ export class HttpOperation {
   constructor(private readonly caller: AbortSignal | undefined, private readonly options: ProviderHttpOptions = {}) {
     const timeout = options.timeoutMs ?? 60_000
     if (!Number.isFinite(timeout) || timeout <= 0 || timeout > 2_147_483_647) throw new Error('Provider timeout must be a positive finite timer duration')
-    this.onAbort = () => this.controller.abort()
+    this.onAbort = () => {
+      if (isTimeoutAbort(caller)) this.timedOut = true
+      this.controller.abort()
+    }
     caller?.addEventListener('abort', this.onAbort, { once: true })
     if (caller?.aborted) this.onAbort()
     this.timer = setTimeout(() => { this.timedOut = true; this.controller.abort() }, timeout)

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { ListChecks, LoaderCircle } from 'lucide-react'
 import type { EvalTarget, EvalVariant, HarnessInfo, HarnessSelector } from '@meshonal/core'
 import { invalidate, useAsync, useSource } from '../../api'
-import { Dialog, EmptyState, SkeletonRows, toast } from '../../components/ui'
+import { SelectMenu, Dialog, EmptyState, SkeletonRows, toast } from '../../components/ui'
 import { navigate } from '../../lib/router'
 import { CASE_SOURCE, defaultHarness, SAMPLE_KIND, shortId, targetKey } from './labels'
 
@@ -51,7 +51,8 @@ export function NewRunDialog({ open, initialTarget, onClose }: { open: boolean; 
   const repeatsOk = Number.isSafeInteger(repeats) && repeats >= 1 && repeats <= 10
   const [v, setV] = useState({ label: '', skillsDir: '', promptFile: '', profileFile: '', harness: '', model: '', judgeHarness: '', judge: '' })
   const [busy, setBusy] = useState(false)
-  const set = (k: keyof typeof v) => (e: { target: { value: string } }) => setV((s) => ({ ...s, [k]: e.target.value }))
+  const setValue = (k: keyof typeof v) => (value: string) => setV((s) => ({ ...s, [k]: value }))
+  const set = (k: keyof typeof v) => (e: { target: { value: string } }) => setValue(k)(e.target.value)
   const hasOverride = Boolean(v.skillsDir || v.promptFile || v.profileFile || v.harness || v.model)
   // 只填模型时 harness 按角色默认（被测节点的角色 / 判分的 evaluator）
   const variantHarness = v.harness || (v.model ? defaultHarness(harnesses.data, role) : undefined)
@@ -116,15 +117,11 @@ export function NewRunDialog({ open, initialTarget, onClose }: { open: boolean; 
       <div className="ev-form">
         <label className="ev-field">
           <span className="ev-label">被测目标</span>
-          <select className="select input" value={target} disabled={!targets.data} onChange={(e) => setTarget(e.target.value)}>
-            {!targets.data && <option value={target}>{target || '读取被测目标'}</option>}
-            {targets.data?.map((o) => (
-              <option key={o.value} value={o.value}>
-                {o.label}
-                {o.cases ? '' : ' · 无样本'}
-              </option>
-            ))}
-          </select>
+          <SelectMenu ariaLabel="被测目标" value={target} disabled={!targets.data} fullWidth onChange={setTarget}
+            options={[
+              ...(!targets.data ? [{ value: target, label: target || '读取被测目标' }] : []),
+              ...(targets.data?.map(o => ({ value: o.value, label: `${o.label}${o.cases ? '' : ' · 无样本'}` })) ?? []),
+            ]} />
         </label>
         <div className="ev-field">
           <span className="ev-label">
@@ -190,7 +187,7 @@ export function NewRunDialog({ open, initialTarget, onClose }: { open: boolean; 
             <label className="ev-field">
               <span className="ev-sub">Harness / 模型</span>
               <span className="ev-pair">
-                <HarnessSelect harnesses={harnesses.data} value={v.harness} onChange={set('harness')} fallback={defaultHarness(harnesses.data, role)} label="候选变体的 harness" />
+                <HarnessSelect harnesses={harnesses.data} value={v.harness} onChange={setValue('harness')} fallback={defaultHarness(harnesses.data, role)} label="候选变体的 harness" />
                 <input className="input mono" value={v.model} onChange={set('model')} placeholder="gpt-5-codex" aria-label="候选变体的模型" />
               </span>
             </label>
@@ -199,7 +196,7 @@ export function NewRunDialog({ open, initialTarget, onClose }: { open: boolean; 
         <div className="ev-field">
           <span className="ev-sub">判分 harness / 模型（可选，模型必须不同于被测模型；不填用 evaluator 角色的默认）</span>
           <span className="ev-pair">
-            <HarnessSelect harnesses={harnesses.data} value={v.judgeHarness} onChange={set('judgeHarness')} fallback={defaultHarness(harnesses.data, 'evaluator')} label="判分 harness" />
+            <HarnessSelect harnesses={harnesses.data} value={v.judgeHarness} onChange={setValue('judgeHarness')} fallback={defaultHarness(harnesses.data, 'evaluator')} label="判分 harness" />
             <input className="input mono" value={v.judge} onChange={set('judge')} placeholder="claude-opus-4.1" aria-label="判分模型" />
           </span>
         </div>
@@ -212,16 +209,12 @@ export function NewRunDialog({ open, initialTarget, onClose }: { open: boolean; 
 }
 
 /** harness 下拉：空值表示"按角色默认"，括号里标出会用哪个。 */
-function HarnessSelect({ harnesses, value, onChange, fallback, label }: { harnesses?: HarnessInfo[]; value: string; onChange: (e: { target: { value: string } }) => void; fallback?: string; label: string }) {
+function HarnessSelect({ harnesses, value, onChange, fallback, label }: { harnesses?: HarnessInfo[]; value: string; onChange: (value: string) => void; fallback?: string; label: string }) {
   return (
-    <select className="select input mono" value={value} onChange={onChange} aria-label={label}>
-      <option value="">{fallback ? `默认（${fallback}）` : '默认'}</option>
-      {harnesses?.map((h) => (
-        <option key={h.id} value={h.id} disabled={!h.available} title={h.available ? h.displayName : h.reason}>
-          {h.id}
-          {h.available ? '' : '（不可用）'}
-        </option>
-      ))}
-    </select>
+    <SelectMenu ariaLabel={label} value={value} fullWidth className="mono" onChange={onChange}
+      options={[
+        { value: '', label: fallback ? `默认（${fallback}）` : '默认' },
+        ...(harnesses?.map(h => ({ value: h.id, label: `${h.id}${h.available ? '' : '（不可用）'}`, disabled: !h.available, description: h.available ? h.displayName : h.reason })) ?? []),
+      ]} />
   )
 }

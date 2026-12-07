@@ -835,8 +835,8 @@ export interface NodeState {
   outputs: ArtifactRef[]
   result?: unknown
   error?: string
-  /** harness 会话 ID，用于续聊和回看 transcript。 */
-  sessionRef?: { harness: string; sessionId: string }
+  /** harness 会话 ID，用于续聊和回看 transcript；远端设备执行时记录亲和设备 ID。 */
+  sessionRef?: { harness: string; sessionId: string; deviceId?: string }
   usage?: Usage
   /** review 节点：当前评审轮次。 */
   round?: number
@@ -1122,8 +1122,8 @@ export interface HarnessRequest {
 }
 
 export type HarnessEvent =
-  /** model：实际使用的模型（能拿到时）；effort / skills：harness 能证明的实际值（docs/design/21 §2 的 reported）。 */
-  | { type: 'started'; sessionId?: string; model?: string; effort?: string; skills?: string[] }
+  /** model：实际使用的模型（能拿到时）；effort / skills：harness 能证明的实际值（docs/design/21 §2 的 reported）；deviceId：远端执行设备 ID。 */
+  | { type: 'started'; sessionId?: string; model?: string; effort?: string; skills?: string[]; deviceId?: string }
   | { type: 'message'; role: 'assistant' | 'user' | 'system'; text: string }
   | { type: 'tool_call'; tool: string; input: string; output?: string; ok?: boolean; phase?: 'start' | 'end'; callId?: string; durationMs?: number }
   | { type: 'usage'; usage: Usage }

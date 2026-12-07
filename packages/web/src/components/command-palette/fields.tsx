@@ -1,5 +1,6 @@
 import type { RequirementSummary, RunSummary } from '@meshonal/core'
 import type { FieldSpec, FieldValue } from './schema'
+import { SelectMenu } from '../ui.js'
 
 /** 常见枚举值的中文名（未知值原样显示）。 */
 const ENUM_LABEL: Record<string, string> = {
@@ -61,26 +62,17 @@ export function CommandField({ f, value, onChange, fromContext, reqs, runs, requ
   let control
   if (f.key === 'requirementId' && reqs.length) {
     control = (
-      <select id={id} className="select" value={str} onChange={(e) => onChange(e.target.value)} autoFocus={autoFocus}>
-        {!str && <option value="">选择需求…</option>}
-        {reqs.map((r) => (
-          <option key={r.id} value={r.id}>
-            {r.id} · {r.title}
-          </option>
-        ))}
-      </select>
+      <SelectMenu ariaLabel={f.title} value={str} id={id} autoFocus={autoFocus} fullWidth onChange={onChange}
+        options={[...(!str ? [{ value: '', label: '选择需求…' }] : []), ...reqs.map(r => ({ value: r.id, label: `${r.id} · ${r.title}` }))]} />
     )
   } else if (f.key === 'runId' && runs.length) {
     const list = runs.filter((r) => !requirementId || r.requirementId === requirementId || r.runId === str).slice(0, 30)
     control = (
-      <select id={id} className="select" value={str} onChange={(e) => onChange(e.target.value)} autoFocus={autoFocus}>
-        {!str && <option value="">选择运行…</option>}
-        {list.map((r) => (
-          <option key={r.runId} value={r.runId}>
-            {r.runId} · {r.requirementId}
-          </option>
-        ))}
-      </select>
+      <SelectMenu ariaLabel={f.title} value={str} id={id} autoFocus={autoFocus} fullWidth onChange={onChange}
+        options={[
+          ...(!str ? [{ value: '', label: '选择运行…' }] : []),
+          ...list.map(r => ({ value: r.runId, label: `${r.runId} · ${r.requirementId}` })),
+        ]} />
     )
   } else if (f.type === 'enum' && f.options) {
     if (f.required && f.options.length <= 4) {
@@ -95,14 +87,11 @@ export function CommandField({ f, value, onChange, fromContext, reqs, runs, requ
       )
     } else {
       control = (
-        <select id={id} className="select" value={str} onChange={(e) => onChange(e.target.value)} autoFocus={autoFocus}>
-          <option value="">{f.required ? '选择…' : '（不指定）'}</option>
-          {f.options.map((o) => (
-            <option key={o} value={o}>
-              {ENUM_LABEL[o] ? `${ENUM_LABEL[o]}（${o}）` : o}
-            </option>
-          ))}
-        </select>
+        <SelectMenu ariaLabel={f.title} value={str} id={id} autoFocus={autoFocus} fullWidth onChange={onChange}
+          options={[
+            { value: '', label: f.required ? '选择…' : '（不指定）' },
+            ...f.options.map(o => ({ value: o, label: ENUM_LABEL[o] ? `${ENUM_LABEL[o]}（${o}）` : o })),
+          ]} />
       )
     }
   } else if (f.type === 'json') {

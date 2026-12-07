@@ -75,6 +75,8 @@
 - **useStagger**：`const st = useStagger(rows.length)` → `<li key={r.id} {...st(i)}>`，或合并：`className={\`row ${st(i).className ?? ''}\`} style={{ ...mine, ...st(i).style }}`
 - **useFlashRows**：`const flash = useFlashRows(rows.map((r) => r.id))` → `<tr className={\`row ${flash(r.id)}\`}>`；单个值用 `useFlashOnChange(value)` 返回 class
 - **Segmented**：`<Segmented value={view} onChange={setView} options={[{ value: 'grid', label: '卡片', icon: LayoutGrid, count: 5 }]} size="sm" ariaLabel="视图" />`
+- **单选筛选 / 下拉**：少量固定、需要同时可见的选项用 `Segmented`；设备、版本、动态单选统一用 `<SelectMenu ariaLabel="执行设备" value={id} onChange={setId} options={[{ value: '', label: '本机 Hub' }]} />`。选中勾、键盘焦点和浮层样式由 `Menu` / `Popover` 管理。复杂的 Harness × 模型仍用 `HarnessPicker`，动作菜单用 `Menu`。示例见 `/ui`。
+- **不使用原生 `<select>` / `<datalist>` 或自绘业务下拉。** `SelectMenu` 用于选定一个值；可自由输入并提示候选的字段用 `SuggestInput`。`ux:audit` 扫描全量 Web 源码，原生下拉不设旧代码豁免。文件、日期和时间等专用输入不属于单选下拉。
 - **竖向滑块**：列表的选中底色跟着选中项滑过去。`const [ref, glide] = useGlide<HTMLElement>('.item.active')`，容器 `ref={ref}`（要 position: relative / sticky），第一个子元素放 `<GlideMark glide={glide} className="xx-glide" />`，有滑块时把 `.item.active` 自己的底色去掉（例：侧栏 `.sb-glide`、产物列表 `.art-glide`）。
 - **分层入场**：`.page` 的直接子块自动分层入场；页面内想让某个容器的子块也依次出现，给容器加 `cascade` 类。
 - **Chips / Chip**：`<Chips items={ctx.map((c) => ({ id: c.id, label: c.label }))} onRemove={drop} onAdd={pick} />`、`<Chip icon={GitBranch} tone="running" onRemove={…}>shop-web</Chip>`

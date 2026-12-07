@@ -130,7 +130,7 @@ function RevisionDetail({ wf, workflowId, rev, isHead, compare, setCompare, pers
             <AuthorMark who={who} size={16} />
             {who.name}
             {who.note && <span className="wfc-muted">{who.note}</span>}
-            {who.thread && <Link to={`/solo?thread=${encodeURIComponent(who.thread)}`}>看管家对话</Link>}
+            {who.thread && <Link to={`${who.name === '管家' ? '/personal' : '/solo'}?thread=${encodeURIComponent(who.thread)}`}>看{who.name}对话</Link>}
           </dd>
           <dt>时间</dt>
           <dd>{fmtDate(rev.at)}</dd>

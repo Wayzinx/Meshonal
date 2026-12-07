@@ -148,12 +148,12 @@ export function FilesTab({ kind, space, roles: rolesQuery, onChanged }: { kind: 
         <ReadOnlyNote why={access.why} />
         <EmptyState
           title={isSkill ? '还没有技能' : '还没有角色'}
-          body={isSkill ? '技能是团队沉淀的做事方法，运行前会同步给每个 Agent。可以直接新建一份自己写，也可以说说你们怎么做事，让管家写成技能。' : '角色决定节点由谁来做：职责说明、默认模型和写权限。'}
+          body={isSkill ? '技能是团队沉淀的做事方法，运行前会同步给每个 Agent。可以直接新建一份自己写，也可以说说你们怎么做事，让总管写成技能。' : '角色决定节点由谁来做：职责说明、默认模型和写权限。'}
           action={
             access.ok ? (
               <>
                 <NewFileButton kind={kind} taken={taken} primary onCreated={created} />
-                <StewardEditButton ask={stewardAsk} label={isSkill ? '让管家写一个技能' : '让管家建一个角色'} ghost />
+                <StewardEditButton ask={stewardAsk} label={isSkill ? '让总管写一个技能' : '让总管建一个角色'} ghost />
               </>
             ) : undefined
           }
@@ -192,7 +192,7 @@ export function FilesTab({ kind, space, roles: rolesQuery, onChanged }: { kind: 
         {access.ok && (
           <li className="file-list-foot">
             <NewFileButton kind={kind} taken={taken} onCreated={created} />
-            <StewardEditButton ask={stewardAsk} label={isSkill ? '让管家写' : '让管家建'} ghost />
+            <StewardEditButton ask={stewardAsk} label={isSkill ? '让总管写' : '让总管建'} ghost />
           </li>
         )}
       </ul>

@@ -6,6 +6,7 @@ import type { CommandInfo, RequirementSummary, RunSummary } from '@meshonal/core
 import { useAsync, useSource } from '../../api'
 import { fmtRelative } from '../../lib/format'
 import { matchPath, navigate, useLocation } from '../../lib/router'
+import { stewardName, useStewardName } from '../../lib/steward-name'
 import { REQ_STATUS, RUN_STATUS, toneVar } from '../../lib/status'
 import { setTheme } from '../../lib/theme'
 import { GLOSSARY, termTitle, type Term } from '../../lib/glossary'
@@ -15,8 +16,8 @@ import { commandScope, SCOPE_KEY } from './schema'
 import { BeeGlyph } from '../identity'
 import { PAGES } from './pages'
 
-export type Group = '页面' | '查询' | '命令' | '需求' | '运行' | '操作' | '管家' | '术语'
-const GROUP_ORDER: Group[] = ['页面', '查询', '命令', '需求', '运行', '操作', '管家', '术语']
+export type Group = '页面' | '查询' | '命令' | '需求' | '运行' | '操作' | '提问' | '术语'
+const GROUP_ORDER: Group[] = ['页面', '查询', '命令', '需求', '运行', '操作', '提问', '术语']
 
 export interface Item {
   id: string
@@ -89,6 +90,7 @@ export function usePaletteData(active: boolean): PaletteData {
   const myRole = me.data?.member?.role
   const ctx = usePaletteContext(runs.data)
   const ctxKey = `${ctx.requirementId}|${ctx.runId}|${ctx.nodeId}`
+  const name = useStewardName()
   const sortedRuns = useMemo(() => [...(runs.data ?? [])].sort((a, b) => b.startedAt.localeCompare(a.startedAt)), [runs.data])
 
   const items = useMemo(() => {
@@ -136,7 +138,7 @@ export function usePaletteData(active: boolean): PaletteData {
         { id: 'create:space', group: '操作' as const, label: '新建空间', icon: Boxes, keywords: 'new space create xinjian kongjian 新建 空间', run: () => openCreateSpace() },
         { id: 'create:knowledge', group: '操作' as const, label: '新建知识库', icon: BookOpen, keywords: 'new knowledge create kb 新建 知识库', run: () => navigate('/knowledge?new=1') },
       ] : []),
-      { id: 'steward:open', group: '操作', label: '打开管家面板', hint: isMac ? '⌘J' : 'Ctrl J', icon: BeeGlyph, keywords: 'steward guanjia 管家 面板 dock', run: () => openSteward() },
+      { id: 'steward:open', group: '操作', label: `打开${name}面板`, hint: isMac ? '⌘J' : 'Ctrl J', icon: BeeGlyph, keywords: 'steward guanjia zongguan 管家 总管 面板 dock', run: () => openSteward() },
       { id: 'theme:light', group: '操作', label: '切换到浅色主题', icon: Sun, keywords: 'theme light 浅色 主题', run: () => setTheme('light') },
       { id: 'theme:dark', group: '操作', label: '切换到深色主题', icon: Moon, keywords: 'theme dark 深色 主题', run: () => setTheme('dark') },
       { id: 'theme:system', group: '操作', label: '主题跟随系统', icon: Monitor, keywords: 'theme system 系统 主题', run: () => setTheme('system') },
@@ -147,7 +149,7 @@ export function usePaletteData(active: boolean): PaletteData {
     return out
     // ctx 用 ctxKey 比较，避免每次渲染新对象
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [reqs.data, sortedRuns, cmds.data, ctxKey, myRole, ds.mock])
+  }, [reqs.data, sortedRuns, cmds.data, ctxKey, myRole, ds.mock, name])
 
   return { items, loading: reqs.loading || runs.loading || cmds.loading, reqs: reqs.data ?? [], runs: sortedRuns, ctx }
 }
@@ -177,11 +179,11 @@ export function hiddenCommandMatches(items: Item[], q: string): number {
   return rankItems(items.filter((i) => i.command && !isEveryday(i)), q).length
 }
 
-/** ⌘K 兜底（docs/design/22 §1.2）：有输入时最后一项是"问管家：…"，匹配不到任何命令时它就是唯一一项。 */
+/** ⌘K 兜底（docs/design/22 §1.2）：有输入时最后一项是"问总管：…"（个人页是"问管家：…"），匹配不到任何命令时它就是唯一一项。 */
 function withAsk(list: Item[], q: string): Item[] {
   const text = q.trim()
   if (!text) return list
-  return [...list, { id: 'ask:steward', group: '管家', label: `问管家：${text}`, icon: BeeGlyph, keywords: text, run: () => askSteward(text, undefined, { send: true }) }]
+  return [...list, { id: 'ask:steward', group: '提问', label: `问${stewardName()}：${text}`, icon: BeeGlyph, keywords: text, run: () => askSteward(text, undefined, { send: true }) }]
 }
 
 function rankItems(items: Item[], q: string): Item[] {

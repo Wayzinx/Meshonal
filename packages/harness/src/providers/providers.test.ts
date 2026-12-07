@@ -355,6 +355,11 @@ describe('shared transport', () => {
     expect(api.bodies).toHaveLength(1)
   })
 
+  it('reports timed out when caller aborts with TimeoutError', async () => {
+    const api = await serve(() => {})
+    await expect(local(api.baseURL).chat({ ...request, signal: AbortSignal.timeout(30) })).rejects.toThrow('timed out')
+  })
+
   it.each(['headers', 'body', 'retry'])('enforces a deadline during %s', async phase => {
     const api = await serve((_body, _req, res) => {
       if (phase === 'body') { res.writeHead(200); res.write('{') }

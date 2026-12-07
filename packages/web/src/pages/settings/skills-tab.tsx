@@ -498,7 +498,7 @@ export function SkillsTab({ space, onChanged }: { space?: SpaceDetail; onChanged
             </li>
           ))}
           <li className="file-list-foot">
-            <StewardEditButton ask="帮我新建一个技能，内容是：" label="让管家新建技能" ghost />
+            <StewardEditButton ask="帮我新建一个技能，内容是：" label="让总管新建技能" ghost />
           </li>
         </ul>
       </div>

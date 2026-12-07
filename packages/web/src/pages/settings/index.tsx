@@ -34,9 +34,9 @@ const TAB_HINT: Record<Tab, string> = {
   workflows: '这个空间可用的流水线；新建需求时按需求内容自动选。',
   knowledge: '这个空间绑定的知识库，以及每个知识库给哪些角色用。',
   lessons: '从过往运行里沉淀下来的经验，Agent 在相似场景会参考。',
-  runtime: 'Harness 是执行 Agent 的工具；这里配置模型 API、模型别名和默认路由。',
+  runtime: '选择执行设备，查看它的 Harness 和自带模型。',
   quality: '查看日志是否健康、运行记录是否已同步，按需校验或修复。',
-  feishu: '把团队使用的消息渠道接入当前空间的管家。',
+  feishu: '把团队使用的消息渠道接入当前空间的总管。',
 }
 
 /**
@@ -109,7 +109,10 @@ export function SettingsPage() {
             {tab === 'lessons' && <LessonsTab space={sp} />}
             {tab === 'runtime' && <RuntimeTab />}
             {tab === 'quality' && <QualityTab />}
-            {tab === 'feishu' && canManageFeishu && <><FeishuTab key={JSON.stringify([spaceId, user])} source={source} members={sp?.members} /><OtherChannels /></>}
+            {tab === 'feishu' && canManageFeishu && <>
+              {!source.mock && <p className="settings-scope-note">这里配置空间消息。要让成员登录控制台，请前往 <a href="/login/setup">Hub 登录设置</a>。</p>}
+              <FeishuTab key={JSON.stringify([spaceId, user])} source={source} members={sp?.members} /><OtherChannels />
+            </>}
           </TabPanel>}
         </SettingsViewer.Provider>
       )}

@@ -147,7 +147,7 @@
 .team-missing-job { margin-top: 8px; }
 .team-target { display: grid; gap: 4px; }
 .team-target label { font-size: var(--text-meta); font-weight: 600; }
-.team-target select { width: min(100%, 430px); }
+.team-target .ui-select-menu { justify-self: start; }
 .team-target p { margin: 0; }
 .team-target p .btn { margin-left: 6px; }
 .team-send-note { margin: 0; color: var(--text-2); font-size: var(--text-ui); }

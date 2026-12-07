@@ -258,6 +258,31 @@ describe('runProcess', () => {
     expect(result.error).not.toMatch(/sign in|401|429/i)
   })
 
+  it('外层 AbortSignal.timeout 先触发时按超时处理，且不从 JSONL stdout 误扫 401 / sign in', async () => {
+    const code = 'console.log(JSON.stringify({type:"tool_result",content:"HTTP 401 sign in required"})); setTimeout(() => {}, 10_000)'
+    const result = await run(code, { signal: AbortSignal.timeout(120), timeoutMs: 2_000 }, { onLine: () => {} })
+    expect(result.ok).toBe(false)
+    expect(result.error).toContain('Process timeout after 2000ms')
+    expect(result.error).not.toContain('cancelled')
+    expect(result.error).not.toMatch(/sign in|401/i)
+  })
+
+  it('有事件解析器且非零退出时，跳过 JSONL 事件行但仍补扫非 JSON 文本错误', async () => {
+    const jsonlFail = [
+      'console.log(JSON.stringify({type:"item.completed",item:{type:"command_execution",aggregated_output:"HTTP 401 sign in required; 429 rate limit"}}))',
+      'console.log(JSON.stringify({type:"error",message:"503 Service Unavailable"}))',
+      'process.exit(1)',
+    ].join('; ')
+    const jsonlResult = await run(jsonlFail, {}, { onLine: () => {} })
+    expect(jsonlResult.ok).toBe(false)
+    expect(jsonlResult.error).not.toMatch(/sign in|401|429/i)
+    const plainFail = 'console.log("Please sign in (HTTP 401)"); process.exit(1)'
+    const plainResult = await run(plainFail, {}, { onLine: () => {} })
+    expect(plainResult.ok).toBe(false)
+    expect(plainResult.error).toMatch(/sign in/i)
+    expect(plainResult.error).toContain('401')
+  })
+
   it('不把外层 Claude Code 会话的标记和消息令牌传给子进程；请求显式给的照传', async () => {
     vi.stubEnv('CLAUDE_CODE_SESSION_ID', 'host-session'); vi.stubEnv('CLAUDE_CODE_MESSAGING_TOKEN', 'host-token'); vi.stubEnv('CLAUDECODE', '1')
     vi.stubEnv('MESHONAL_KEEP', 'kept')

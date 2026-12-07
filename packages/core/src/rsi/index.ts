@@ -472,7 +472,7 @@ export async function runRsiAction(
     const evidences = await listSkillEvidence(stores.paths.skills)
     const bloat = evidences.filter((s) => s.status === 'hurts' || (s.status === 'no_diff' && (s.costDeltaRatio ?? 0) >= 0.25))
     summary = bloat.length
-      ? `已登记 ${bloat.length} 个低效/负增益 Skill（${bloat.map((s) => s.skill).join('、')}），请通过管家提案审批精简或移除，原文件保留未自动删除。`
+      ? `已登记 ${bloat.length} 个低效/负增益 Skill（${bloat.map((s) => s.skill).join('、')}），请通过总管提案审批精简或移除，原文件保留未自动删除。`
       : '当前没有消融跑输纯模型的 Skill。'
     details = { bloatSkills: bloat.map((s) => s.skill) }
   }

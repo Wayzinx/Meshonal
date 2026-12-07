@@ -24,6 +24,7 @@ it('Lead 动作回执挂到对应的 Lead 气泡，失败回执带失败标记�
   expect(rows.map((r) => r.m.id)).toEqual([ask.id, reply.id])
   expect(receipts.get(reply.id)?.map((m) => m.text)).toEqual([receipt.text, failed.text])
   expect(receiptFailed(receipt.text)).toBe(false)
+  expect(receiptFailed('command：成功；{"nextAction":"排查失败节点"}')).toBe(false)
   expect(receiptFailed(failed.text)).toBe(true)
 })
 

@@ -28,11 +28,11 @@ async function fixture() {
 it('serve 白名单精确匹配空间及需求；同名需求在另一空间、同空间其他需求均不调度或写盘', async () => {
   const { context: allowed } = await fixture()
   const { context: excluded } = await fixture()
-  const id = 'dataleap-7358173628'
+  const id = 'demo-req-001'
   const other = `${id}-extra`
-  vi.stubEnv('MESHONAL_GOAL_DRIVE_ALLOWLIST', `dataleap/${id}`)
-  allowed.stores.config.space = { id: 'dataleap' }
-  excluded.stores.config.space = { id: 'ddt' }
+  vi.stubEnv('MESHONAL_GOAL_DRIVE_ALLOWLIST', `demo-space/${id}`)
+  allowed.stores.config.space = { id: 'demo-space' }
+  excluded.stores.config.space = { id: 'other-space' }
   const actor = { type: 'human', id: 'owner' } as const
   for (const [context, requirementId] of [[allowed, id], [allowed, other], [excluded, id]] as const) {
     await context.stores.workspaces.createRequirement({ id: requirementId, title: requirementId })
@@ -60,7 +60,7 @@ it('serve 白名单精确匹配空间及需求；同名需求在另一空间、�
 
 it('serve 白名单拒绝不完整、通配符、空条目、额外路径段；空值为未限制模式', () => {
   expect(goalDriveAllowlist(' ')).toBeUndefined()
-  for (const raw of ['dataleap', 'dataleap/*', 'dataleap/', '/req', 'dataleap/req/', 'dataleap/req,']) {
+  for (const raw of ['demo-space', 'demo-space/*', 'demo-space/', '/req', 'demo-space/req/', 'demo-space/req,']) {
     expect(() => goalDriveAllowlist(raw)).toThrow('MESHONAL_GOAL_DRIVE_ALLOWLIST')
   }
 })

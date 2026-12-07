@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { SpaceMember, Viewer, WorkflowSummary } from '@meshonal/core'
 import type { TeamNode } from '../../api/team'
-import { canPostTeam, initialDraft, nodeKey, teamPost } from './model'
+import { canPostTeam, deviceDraft, initialDraft, nodeKey, teamPost } from './model'
 
 const workflow: WorkflowSummary = { id: 'delivery', title: '交付', file: 'delivery.workflow.ts', rev: 'r1', editable: false, updatedAt: '', nodes: 5, runs: 0 }
 const codex: TeamNode = { id: 'dev', harness: 'codex', online: true }
@@ -19,6 +19,14 @@ describe('团队消息目标和权限', () => {
     expect(teamPost(task, [workflow], [codex], 'req-2')).toEqual({ requestId: 'req-2', mode: 'workflow', text: '确认进度', workflowId: 'delivery' })
     expect(teamPost(task, [], [codex], 'req-2')).toBeUndefined()
     expect(teamPost({ ...task, workflowId: '' }, [workflow], [codex], 'req-2')).toBeUndefined()
+  })
+
+  it('设备页只预填设备与执行器，发送时仍须匹配当下在线的组合', () => {
+    const selected = deviceDraft(new URLSearchParams('device=dev&harness=codex'))
+    expect(selected).toMatchObject({ mode: 'vibe', text: '', nodeKey: nodeKey(codex) })
+    expect(teamPost(selected, [], [codex], 'req')).toBeUndefined()
+    expect(teamPost({ ...selected, text: '测试' }, [], [claude], 'req')).toBeUndefined()
+    expect(deviceDraft(new URLSearchParams('device=dev'))).toEqual(initialDraft)
   })
 
   it('直接开发要求所选机器与 Harness 组合在线', () => {

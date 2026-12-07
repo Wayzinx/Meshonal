@@ -21,7 +21,9 @@ import { readJsonFile, writeFileAtomic } from '../store/fs-utils.js'
 import { withFileLock } from '../store/file-lock.js'
 import { join } from 'node:path'
 import { createLeadEngine } from './engine.js'
-import { leadContext } from './context.js'
+import { explicitlyAsksSteward, leadContext } from './context.js'
+import { requireRole } from '../commands/permissions.js'
+import { explicitRoleHarness } from '../store/role-profile.js'
 import { LEAD_TURN_SCHEMA, validateAction } from './schema.js'
 import { taskWorkflow } from './task.js'
 import { errorText, LeadTurnError, type LeadRuntimeOptions, type LeadTurnResult, type TaskRunState } from './contracts.js'
@@ -35,7 +37,7 @@ import type { GoalDriverTickInput, GoalDriverTickResult } from '../goals/driver.
 import { recordRunFinished } from '../goals/follow-up.js'
 import { goalTurnBlocker, startsWork } from './goal-turn.js'
 
-export type { LeadRuntimeOptions, LeadTurnResult, TaskRunState, LeadWorkflowAccess } from './contracts.js'
+export type { LeadRuntimeOptions, LeadTurnResult, TaskRunState, LeadWorkflowAccess, LeadStewardReview } from './contracts.js'
 export { taskWorkflow } from './task.js'
 export { LeadTurnError } from './contracts.js'
 export { assertTaskResendable, TaskResendConflictError } from './delegation.js'
@@ -50,7 +52,8 @@ const ACTION_LABEL: Partial<Record<LeadActionResult['action'], string>> = { star
 
 export function createLeadRuntime(options: LeadRuntimeOptions) {
   const { stores } = options
-  const selector = stores.config.lead?.harness ?? options.profiles.lead?.harness ?? stores.config.roles?.lead ?? { harness: 'mock' }
+  const leadSelector = () => stores.config.lead?.harness ?? (options.profiles.lead && explicitRoleHarness(options.profiles.lead)) ?? stores.config.roles?.lead ?? { harness: 'mock' }
+  const selector = leadSelector()
   const author: Actor = { type: 'agent', role: 'lead', harness: selector.harness, model: selector.model }
   const profiles: Record<string, AgentProfile> = { ...options.profiles, lead: { ...options.profiles.lead, role: 'lead', title: 'Lead', description: options.profiles.lead?.description ?? '需求协调与任务派发',
     harness: selector, skills: [], instructions: options.instructions ?? options.profiles.lead?.instructions ?? '你是需求群的 Lead，负责回答状态和派发任务。只输出 LeadTurn，不直接写文件、不替人审批。',
@@ -197,6 +200,7 @@ export function createLeadRuntime(options: LeadRuntimeOptions) {
       if (runId) await audit(runId, { kind: 'lead.action', action: value, onBehalfOf: message.author })
       switch (value.type) {
         case 'reply':
+          if (value.mentions?.some(id => ['steward', '管家', '总管'].includes(id))) throw new Error('群聊 @ 不会触发总管，请使用 steward.review 发起只读复核')
           await post(requirementId, { author, kind: 'text', text: value.text, mentions: value.mentions, replyTo: message.id })
           break
         case 'dispatch_task': {
@@ -253,7 +257,7 @@ export function createLeadRuntime(options: LeadRuntimeOptions) {
           if (!options.workflows) throw new Error('未接入 workflow-source store')
           if (!value.description.trim()) throw new Error('修改提案必须有 description')
           // 审批卡只有"通过/打回"和一行意见，人没法在那里补整份源码；没源码的提案批了也应用不了，直接退回。
-          if (!value.source?.trim()) throw new Error('修改提案必须带完整 workflow 源码（source）。读不到源码时不要提案：在回复里说清要改什么，请人到管家那里提，管家会给出带差异预览的提案')
+          if (!value.source?.trim()) throw new Error('修改提案必须带完整 workflow 源码（source）。读不到源码时不要提案：在回复里说清要改什么，请人到总管那里提，总管会给出带差异预览的提案')
           const document = await options.workflows.get(value.workflowId)
           await audit(runId!, { kind: 'workflow.proposal', proposal: { ...value, baseRev: document.rev, requestId: `${runId}:lead-action-${index}` } })
           return await request(runId!, index, requirementId, `workflow 修改：${value.description}`, 'approve')
@@ -301,6 +305,16 @@ export function createLeadRuntime(options: LeadRuntimeOptions) {
       const commands = options.commands ?? local
       const context = { actor: message.author, reason: current.type === 'cancel_run' ? current.reason : `Lead 响应消息 ${message.id}：${message.text}` }
       if (current.type === 'command') {
+        if (current.id === 'steward.review') {
+          if (!options.requestStewardReview) throw new Error('当前运行环境未接入总管复核')
+          if (message.author.type !== 'human' || !explicitlyAsksSteward(message.text)) throw new Error('只有群里真人明确要求时才能转给本空间总管')
+          requireRole(stores, message.author, 'member', '请求总管复核')
+          const { text, runId: target } = current.input ?? {}
+          if (typeof text !== 'string' || !text.trim() || text.length > 4000 || (target !== undefined && (typeof target !== 'string' || !target))) throw new Error('总管复核需要 1–4000 字的说明和可选的运行 ID')
+          if (target) await requireRun(target, requirementId)
+          await options.requestStewardReview({ requirementId, leadRunId: runId, request: message, text: text.trim(), runId: target })
+          return { action: current.type, ok: true, message: '已提交本空间总管只读复核；总管的回执会回到群内' }
+        }
         const progress = current.id === 'goal.progress'
         if (!progress && commands.list().find((command) => command.id === (current as Extract<LeadAction, { type: 'command' }>).id)?.risk !== 'read') throw new Error('command 动作只允许 read 命令或 goal.progress')
         const input = { ...current.input }
@@ -354,10 +368,13 @@ export function createLeadRuntime(options: LeadRuntimeOptions) {
   }
 
   async function turn(requirementId: string, message: RoomMessage, driveInput?: GoalDriverTickInput): Promise<LeadTurnResult> {
-    if (!driveInput) await post(requirementId, { author, kind: 'system', text: 'Lead 已接手', replyTo: message.id, receipt: { status: 'taken' } })
+    const selector = leadSelector()
+    const turnActor: Actor = { type: 'agent', role: 'lead', harness: selector.harness, model: selector.model }
+    if (!driveInput) await post(requirementId, { author: turnActor, kind: 'system', text: 'Lead 已接手', replyTo: message.id, receipt: { status: 'taken' } })
     const goal = await goalContext(stores, requirementId)
     const drive = driveInput?.drive
     const prompt = await leadContext(stores, requirementId, message, { instructions: profiles.lead!.instructions, goal,
+      stewardReview: Boolean(options.requestStewardReview),
       drive: drive && { ...drive, reason: driveInput?.reason ?? drive.reason }, commands: options.commands?.list() ?? createCommandRegistry({ stores, audit: async () => {} }).list() })
     const workflow: WorkflowDefinition = { id: 'lead', title: 'Lead 回合', version: '1', stages: [], nodes: [{
       id: 'lead', kind: 'agent', title: 'Lead 回合', role: 'lead', harness: selector, prompt, resultSchema: LEAD_TURN_SCHEMA, writeScope: [], session: 'fresh', ...(drive ? { timeoutMs: 5 * 60_000 } : {}),
@@ -377,14 +394,17 @@ export function createLeadRuntime(options: LeadRuntimeOptions) {
     }
     failures.delete(requirementId)
     const result = state.nodes.lead!.result as LeadTurn
-    await post(requirementId, { author, kind: 'text', text: result.reply, receipt: { status: 'replied' }, replyTo: message.id, refs: { runId: state.runId } })
+    await post(requirementId, { author: turnActor, kind: 'text', text: result.reply, receipt: { status: 'replied' }, replyTo: message.id, refs: { runId: state.runId } })
     const results: LeadActionResult[] = []
-    let startedWork = false
+    let startedWork = false, requestedReview = false
     for (const [index, value] of result.actions.entries()) {
       const work = value && startsWork(value)
       const protectedAction = value && (value.type === 'command' ? value.id === 'goal.progress' : !['reply', 'update_notes'].includes(value.type))
       const blocked = driveInput && protectedAction && (work && startedWork ? '本轮已经派发一项工作' : await goalTurnBlocker(stores, requirementId, driveInput, value))
-      const executed: LeadActionResult = blocked ? { action: value.type, ok: false, message: blocked } : await action(value, requirementId, message, state.runId, index)
+      const review = value?.type === 'command' && value.id === 'steward.review'
+      const prohibited = blocked || (review && requestedReview ? '一次群聊回合只可转交一次总管复核' : undefined)
+      if (review) requestedReview = true
+      const executed: LeadActionResult = prohibited ? { action: value.type, ok: false, message: prohibited } : await action(value, requirementId, message, state.runId, index)
       if (work && executed.ok) startedWork = true
       if (value.type === 'propose_workflow_change') executed.action = value.type
       results.push(executed)
@@ -532,7 +552,7 @@ export function createLeadRuntime(options: LeadRuntimeOptions) {
       let text = `人工已处理：${item.ask}`
       if (proposal && item.decision === 'approve') {
         const source = proposal.source
-        if (!source?.trim()) throw new Error('提案没有源码，应用不了；请让 @lead 说清要改什么，再到管家那里提带差异预览的提案')
+        if (!source?.trim()) throw new Error('提案没有源码，应用不了；请让 @lead 说清要改什么，再到总管那里提带差异预览的提案')
         if (!options.workflows) throw new Error('未接入 workflow-source store')
         const result = await options.workflows.replaceSource(proposal.workflowId, { source, baseRev: proposal.baseRev, reason: proposal.description, author, onBehalfOf: item.answeredBy })
         if (result && typeof result === 'object' && 'error' in result) {

@@ -143,7 +143,7 @@ export async function nodeDetail(stores: ProjectStores, runId: string, nodeId: s
     }
     if (event.type === 'harness.message') {
       const data = event.data as EventPayloads['harness.message']
-      if (data.role === 'user') prompt = data.text
+      if (data.role === 'user' && event.actor.type !== 'human') prompt = data.text
     }
   }
   context.snapshots.sort((a, b) => a.at.localeCompare(b.at))

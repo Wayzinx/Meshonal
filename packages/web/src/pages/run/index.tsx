@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { Background, BackgroundVariant, Controls, MiniMap, Panel, ReactFlow, type ReactFlowInstance } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
-import { Crosshair, Fingerprint, GanttChartSquare, History, ListTree, Map as MapIcon, Maximize2, OctagonX, Play, RotateCw, Settings2, Square, Unplug, Workflow } from 'lucide-react'
+import { Crosshair, Fingerprint, GanttChartSquare, History, ListTree, Map as MapIcon, Maximize2, MessagesSquare, OctagonX, Play, RotateCw, Settings2, Square, Unplug, Workflow } from 'lucide-react'
 import type { RunDetail, RunSummary } from '@meshonal/core'
 import { supersededBy } from './run-context'
 import { useAsync, useSource } from '../../api'
@@ -22,6 +22,7 @@ import { EventTicker } from '../../components/event-ticker'
 import { NodeDrawer } from './node-drawer'
 import { isEnvFailure } from './recovery'
 import { RunCounters } from './run-counters'
+import { RunSessionsView } from './sessions-view'
 import { TimeView } from './time/time-view'
 import { RunTraceView } from './trace-view'
 import './run.css'
@@ -53,9 +54,9 @@ function useMiniMapPref(): [boolean, (v: boolean) => void] {
   return [on, set]
 }
 
-type RunView = 'canvas' | 'trace' | 'time'
+type RunView = 'canvas' | 'sessions' | 'trace' | 'time'
 
-/** 画布 / 轨迹 / 时间切换：三个视图在同一位置放同一个开关，写进 URL 的 view。 */
+/** 画布 / 会话 / 轨迹 / 时间切换：四个视图在同一位置放同一个开关，写进 URL 的 view。 */
 function ViewSwitch({ value }: { value: RunView }) {
   return (
     <Segmented<RunView>
@@ -65,6 +66,7 @@ function ViewSwitch({ value }: { value: RunView }) {
       onChange={(v) => setQuery({ view: v === 'canvas' ? undefined : v })}
       options={[
         { value: 'canvas', label: '画布', icon: Workflow },
+        { value: 'sessions', label: '会话', icon: MessagesSquare },
         { value: 'trace', label: '轨迹', icon: ListTree },
         { value: 'time', label: '时间', icon: GanttChartSquare },
       ]}
@@ -91,7 +93,7 @@ export function RunPage({ runId }: { runId: string }) {
   const selected = query.get('node') ?? undefined
   const stageFocus = query.get('stage') ?? undefined
   const viewParam = query.get('view')
-  const view: RunView = viewParam === 'time' ? 'time' : viewParam === 'trace' ? 'trace' : 'canvas'
+  const view: RunView = viewParam === 'time' ? 'time' : viewParam === 'trace' ? 'trace' : viewParam === 'sessions' ? 'sessions' : 'canvas'
   const suggestions = useStewardSuggestions('run', runId)
   const q = useAsync((s) => s.run(runId), [runId])
   const audit = useAsync((s) => s.audit(runId), [runId])
@@ -174,7 +176,7 @@ export function RunPage({ runId }: { runId: string }) {
   const newer = d && runs.data ? supersededBy(runs.data.runs, d.run) : undefined
 
   return (
-    <div className="run-page">
+    <div className="run-page" data-view={view}>
       <header className="run-header">
         <div className="run-title-row">
           <h1 className="run-title">{d ? d.workflow.title : <Skeleton w={160} h={18} />}</h1>
@@ -219,15 +221,21 @@ export function RunPage({ runId }: { runId: string }) {
         </div>
         {/* 等运行列表到了再画：先画红色"重试"再换成"已被取代"，正好是误点的时候 */}
         {d && (d.interrupted || d.run.status === 'failed') && (runs.data || runs.error) && <RecoveryBar detail={d} newer={newer} delivered={runs.data?.status === 'delivered'} historyUnknown={!!runs.error} onDone={q.reload} />}
-        <div className="run-stage-row">
-          {d ? <StageRail size="sm" stages={stages} empty="这个流程没有划分阶段" onStage={(id) => setQuery({ stage: id === stageFocus ? undefined : id })} activeId={stageFocus} /> : <Skeleton h={26} />}
-        </div>
-        {d && suggestions.length > 0 && <SuggestionChips className="run-suggest" items={suggestions} context={[{ type: 'run', id: runId, label: runId }]} />}
+        {view !== 'sessions' && (
+          <div className="run-stage-row">
+            {d ? <StageRail size="sm" stages={stages} empty="这个流程没有划分阶段" onStage={(id) => setQuery({ stage: id === stageFocus ? undefined : id })} activeId={stageFocus} /> : <Skeleton h={26} />}
+          </div>
+        )}
+        {view !== 'sessions' && d && suggestions.length > 0 && <SuggestionChips className="run-suggest" items={suggestions} context={[{ type: 'run', id: runId, label: runId }]} />}
       </header>
       <div className="run-body">
         {!d ? (
           <div className="run-canvas-skeleton">
             <Skeleton w="100%" h={9999} r={0} />
+          </div>
+        ) : view === 'sessions' ? (
+          <div key="sessions" className="run-view">
+            <RunSessionsView runId={runId} detail={d} liveTick={liveTick} selected={selected} toolbar={<ViewSwitch value="sessions" />} />
           </div>
         ) : view === 'time' ? (
           <div key="time" className="run-view">
@@ -242,11 +250,11 @@ export function RunPage({ runId }: { runId: string }) {
             <RunCanvas detail={d} selected={selected} stageFocus={stageFocus} />
           </div>
         )}
-        {d && drawerPresence.mounted && drawerNodeId && d.run.nodes[drawerNodeId] && (
+        {d && view !== 'sessions' && (view !== 'trace' || Boolean(query.get('dtab'))) && drawerPresence.mounted && drawerNodeId && d.run.nodes[drawerNodeId] && (
           <NodeDrawer presence={drawerPresence.state} runId={runId} requirementId={d.run.requirementId} nodeId={drawerNodeId} graphNode={d.graph.nodes.find((n) => n.id === drawerNodeId)} expansions={d.run.expansions} liveTick={liveTick} />
         )}
       </div>
-      {d && <EventTicker runId={runId} live={live} liveTick={liveTick} onLocate={(node) => setQuery({ node, dtab: undefined })} />}
+      {d && view !== 'sessions' && <EventTicker runId={runId} live={live} liveTick={liveTick} onLocate={(node) => setQuery({ node, dtab: undefined })} />}
     </div>
   )
 }

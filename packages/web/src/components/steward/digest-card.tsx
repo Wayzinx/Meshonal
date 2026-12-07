@@ -3,6 +3,7 @@ import { ArrowRight, CircleCheck, CirclePlus, CircleX, Inbox, OctagonPause, Play
 import type { Digest, Risk, StewardContextRef } from '@meshonal/core'
 import { useAsync, useSource } from '../../api'
 import { fmtRelative, summaryLine } from '../../lib/format'
+import { useStewardName } from '../../lib/steward-name'
 import { hm, since } from './fmt'
 import { jumpTo } from './jump'
 import { RiskCard } from './risk-card'
@@ -35,6 +36,7 @@ function Section({ title, count, children, empty }: { title: string; count: numb
  */
 export function DigestCard({ digest, onRisk, onAsk, className }: { digest: Digest; onRisk?: (r: Risk) => void; onAsk?: (text: string, ctx: StewardContextRef[]) => void; className?: string }) {
   const ds = useSource()
+  const name = useStewardName()
   // 汇报跨空间：两个空间都有 REQ-001、每个空间一条"Token 用量"，不标空间就分不清（也会撞 React key）
   const spaces = useAsync((d) => d.spaces().catch(() => []), [])
   const multi = new Set([...digest.attention, ...digest.progress, ...(digest.metrics ?? [])].map((x) => x.spaceId)).size > 1
@@ -49,7 +51,7 @@ export function DigestCard({ digest, onRisk, onAsk, className }: { digest: Diges
     jumpTo(href, label)
   }
   return (
-    <section className={`stw-digest${className ? ` ${className}` : ''}`} aria-label="管家汇报" data-steward-anchor="digest">
+    <section className={`stw-digest${className ? ` ${className}` : ''}`} aria-label={`${name}汇报`} data-steward-anchor="digest">
       <header className="stw-digest-head">
         <span className="section-label">汇报 · {hm(digest.at)}</span>
         {digest.since && <span className="faint">自 {fmtRelative(digest.since)}以来</span>}

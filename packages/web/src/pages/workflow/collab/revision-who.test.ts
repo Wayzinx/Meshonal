@@ -9,6 +9,10 @@ describe('revisionAuthor', () => {
       kind: 'steward', name: '管家', note: '你批准', reason: '统一用 Codex', thread: '2b4e6b09-94be',
     })
   })
+  it('总管提案按总管起草；个人管家和改名前的旧记录仍是管家', () => {
+    expect(revisionAuthor({ author: { type: 'human', id: 'zhang' }, reason: '总管提案 9a1b：加评审节点 /solo?thread=t-9' }, person)).toMatchObject({ kind: 'steward', name: '总管', note: 'zhang批准', reason: '加评审节点', thread: 't-9' })
+    expect(revisionAuthor({ author: { type: 'human', id: 'zhang' }, reason: '撤销总管提案 9a1b：不要了' }, person)).toMatchObject({ kind: 'human', name: 'zhang', reason: '撤销总管提案：不要了' })
+  })
   it('撤销提案算撤销的人；直接改的算本人', () => {
     expect(revisionAuthor({ author: { type: 'human', id: 'zhang' }, reason: '撤销管家提案 7333900c：改错了' }, person)).toMatchObject({ kind: 'human', name: 'zhang', reason: '撤销管家提案：改错了' })
     expect(revisionAuthor({ author: { type: 'human', id: 'demo-owner' }, reason: '修改 clarify.harness' }, person)).toMatchObject({ kind: 'human', name: '你', reason: '修改 clarify.harness' })

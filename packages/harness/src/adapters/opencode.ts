@@ -1,6 +1,7 @@
+import { deviceStreamCommand } from '../device-command.js'
 import { openCodeProvider } from '../provider-injection.js'
 import type { HarnessAdapter } from '@meshonal/core'
-import { number, object, promptWithInstructions, string } from '../parse.js'
+import { number, object, string } from '../parse.js'
 import type { EventSink, StreamParser } from '../parse.js'
 import { createStreamCliHarness, StreamState } from './stream-cli.js'
 import type { StreamCliOptions } from './stream-cli.js'
@@ -67,7 +68,6 @@ export function createOpenCodeHarness(options: OpenCodeOptions = {}): HarnessAda
     get env() { return options.env }, provider: openCodeProvider,
     id: 'opencode', displayName: 'OpenCode', bin: options.bin ?? 'opencode',
     parser: createOpenCodeParser, capabilities: { cost: true, toolPhases: false },
-    command: req => ({ args: ['run', '--format', 'json', promptWithInstructions(req),
-      ...(!req.provider && req.model ? ['--model', req.model] : [])] }),
+    command: req => deviceStreamCommand('opencode', req),
   })
 }

@@ -10,7 +10,10 @@ vi.hoisted(() => {
   vi.stubGlobal('history', { state: null, replaceState: vi.fn() })
   vi.stubGlobal('window', { addEventListener: vi.fn() })
 })
-vi.mock('../src/components/ui', () => ({ Chips: () => null, Segmented: () => null, toast: vi.fn() }))
+vi.mock('../src/components/ui', async () => ({
+  Chips: () => null, Segmented: () => null, toast: vi.fn(),
+  SelectMenu: (await import('../src/components/ui/select-menu.js')).SelectMenu,
+}))
 
 it('管家复用 Markdown：表格、有序列表、流式未闭合代码和引用行内回调同时生效', () => {
   const source = '| 编号 | 来源 |\n| --- | --- |\n| REQ-001 | [1] |\n\n1. 第一步\n2. 第二步\n\n```json\n{\n  "a": 1\n}'
@@ -23,8 +26,8 @@ it('管家复用 Markdown：表格、有序列表、流式未闭合代码和引�
 
 it('管家设置与输入框使用同一默认组合，当前空间没有 provider 也显示全局模型', () => {
   const html = renderToStaticMarkup(createElement(PrefsForm, { prefs: { trust: 'confirm', digestTimes: [] }, onChange: vi.fn(), spaces: [], choices: [{ harness: 'native', harnessLabel: '内置', model: 'global-flash', modelLabel: '全局模型', provider: 'global', available: true, isDefault: true }] }))
-  expect(html).toContain('value="native" selected="">内置')
-  expect(html).toContain('value="global-flash" selected="">全局模型 · global')
+  expect(html).toContain('aria-label="Harness：内置"')
+  expect(html).toContain('aria-label="模型：全局模型 · global"')
   expect(html).not.toContain('不可用')
 })
 

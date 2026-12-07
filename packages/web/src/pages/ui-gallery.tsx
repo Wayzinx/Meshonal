@@ -5,7 +5,7 @@ import { AgentMark, markOf } from '../components/agent-mark'
 import { BeeGlyph, LeadMark, StewardMark } from '../components/identity'
 import { useCrumbs } from '../components/layout'
 import { MeshonalRuler } from '../components/meshonal'
-import { Avatar, AvatarStack, Chip, EmptyState, ErrorState, Kbd, PageHeader, Segmented, SkeletonRows, StatusBadge, StatusDot, Switch, Tabs, TagInput, ToggleChips } from '../components/ui'
+import { Avatar, AvatarStack, Chip, EmptyState, ErrorState, Kbd, PageHeader, Segmented, SelectMenu, SkeletonRows, StatusBadge, StatusDot, SuggestInput, Switch, Tabs, TagInput, ToggleChips } from '../components/ui'
 import { NODE_STATUS, type Tone } from '../lib/status'
 import './ui-gallery.css'
 
@@ -24,7 +24,7 @@ const ROLES: Array<[string, string]> = [
   ['judge', '判决'],
   ['planner', '规划'],
   ['lead', 'Lead'],
-  ['steward', '管家'],
+  ['steward', '管家 / 总管'],
 ]
 const STATES: NodeStatus[] = ['pending', 'running', 'waiting_human', 'succeeded', 'failed']
 const TONES: Tone[] = ['success', 'running', 'waiting', 'failed', 'stale', 'pending']
@@ -53,6 +53,8 @@ function Cell({ label, children }: { label: string; children: ReactNode }) {
 export function UiGalleryPage() {
   useCrumbs([{ label: '组件陈列' }], [])
   const [seg, setSeg] = useState<'a' | 'b' | 'c'>('a')
+  const [device, setDevice] = useState('hub')
+  const [suggestion, setSuggestion] = useState('')
   const [tab, setTab] = useState('one')
   const [picked, setPicked] = useState(['money-format'])
   const [globs, setGlobs] = useState(['src/**'])
@@ -61,7 +63,7 @@ export function UiGalleryPage() {
     <div className="page uig">
       <PageHeader title="组件陈列" description="全站的形象、徽标、按钮和空态只有这一套写法；新页面先在这里找，没有的先补进 components/ui。规则见 DESIGN.md「组件清单」。" />
 
-      <Section id="identity" title="身份" rule="人是首字母实色头像；管家、Lead 和每个 Agent 是节拍蜂（角色定道具、harness 定颜色）。不用 ✦、机器人或深色方块表示任何身份。">
+      <Section id="identity" title="身份" rule="人是首字母实色头像；管家、总管、Lead 和每个 Agent 是节拍蜂（角色定道具、harness 定颜色）。不用 ✦、机器人或深色方块表示任何身份。">
         <h3 className="uig-sub">人 · Avatar（16 / 20 / 24 / 32 四档，按 id 稳定取色）</h3>
         <div className="uig-row">
           {[16, 20, 24, 32].map((s) => (
@@ -102,7 +104,7 @@ export function UiGalleryPage() {
           ))}
         </div>
 
-        <h3 className="uig-sub">管家与 Lead</h3>
+        <h3 className="uig-sub">管家、总管与 Lead</h3>
         <div className="uig-row">
           <Cell label="StewardMark 20 / 32">
             <span className="uig-inline">
@@ -119,7 +121,7 @@ export function UiGalleryPage() {
         </div>
       </Section>
 
-      <Section id="icons" title="图标" rule="按钮、菜单、标签里只用 lucide 线稿（2px 描边）；要一个“管家”图标时用 BeeGlyph，它和 lucide 同规格。彩色的蜂只当头像用，不塞进按钮。">
+      <Section id="icons" title="图标" rule="按钮、菜单、标签里只用 lucide 线稿（2px 描边）；要一个“管家 / 总管”图标时用 BeeGlyph，它和 lucide 同规格。彩色的蜂只当头像用，不塞进按钮。">
         <div className="uig-row">
           {[14, 16, 20].map((s) => (
             <Cell key={s} label={`${s}px`}>
@@ -137,9 +139,9 @@ export function UiGalleryPage() {
             <span className="uig-inline">
               <button type="button" className="btn btn-sm">
                 <BeeGlyph aria-hidden />
-                让管家帮我
+                让总管帮我
               </button>
-              <button type="button" className="btn btn-ghost btn-sm btn-icon" aria-label="问管家">
+              <button type="button" className="btn btn-ghost btn-sm btn-icon" aria-label="问总管">
                 <BeeGlyph />
               </button>
             </span>
@@ -193,17 +195,26 @@ export function UiGalleryPage() {
               { value: 'c', label: '按需求' },
             ]}
           />
+          <SelectMenu ariaLabel="执行设备示例" value={device} onChange={setDevice} options={[
+            { value: 'hub', label: '本机 Hub' },
+            { value: 'build', label: '构建机', description: '在线' },
+            { value: 'pending', label: '测试设备', description: '未完成配对', disabled: true },
+          ]} />
           <Chip icon={GitBranch}>shop-web</Chip>
           <Chip tone="running">运行中</Chip>
           <Chip onRemove={() => undefined}>可移除</Chip>
           <Kbd combo="mod+k" />
         </div>
-        <h3 className="uig-sub">多选与自由输入（ToggleChips / TagInput / Switch）</h3>
+        <h3 className="uig-sub">多选与自由输入（ToggleChips / TagInput / SuggestInput / Switch）</h3>
         <div className="uig-row uig-col">
           <ToggleChips ariaLabel="技能" mono options={['money-format', 'csv-export', 'playwright-e2e'].map((id) => ({ id, label: id }))} value={picked} onChange={setPicked} />
           <ToggleChips ariaLabel="引用了但不存在" mono options={[{ id: 'wiki', label: 'wiki' }]} value={['wiki', 'gone-kb']} onChange={() => undefined} />
           <div style={{ width: 360 }}>
             <TagInput ariaLabel="写范围" mono value={globs} onChange={setGlobs} placeholder="src/**（回车添加）" validate={(v) => (v.startsWith('/') ? '用相对路径' : undefined)} />
+          </div>
+          <div style={{ width: 'min(240px, 100%)' }}>
+            <SuggestInput className="input" aria-label="职责联想示例" placeholder="填写职责标签" value={suggestion} onChange={setSuggestion}
+              suggestions={[{ value: 'rd', label: '研发' }, { value: 'qa', label: '测试' }, { value: 'ops', label: '运维' }]} />
           </div>
           <span className="uig-inline">
             <Switch on={on} label="示例开关" onChange={setOn} />

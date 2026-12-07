@@ -36,7 +36,8 @@ export class StewardMcp {
       return STREAMING
     }
     let result: unknown
-    if (input.method === 'initialize') result = { protocolVersion: '2025-03-26', capabilities: { tools: {} }, serverInfo: { name: 'meshonal', version: '1.0.0' } }
+    if (input.method === 'ping') result = {}
+    else if (input.method === 'initialize') result = { protocolVersion: '2025-03-26', capabilities: { tools: {} }, serverInfo: { name: 'meshonal', version: '1.0.0' } }
     else if (input.method === 'tools/list') result = { tools: turn.specs.map(spec => ({ name: spec.name, description: spec.description, inputSchema: spec.parameters })) }
     else if (input.method === 'tools/call') {
       const params = input.params as { name?: unknown; arguments?: unknown; threadId?: unknown } | undefined
@@ -48,7 +49,7 @@ export class StewardMcp {
       } catch (cause) {
         result = { isError: true, content: [{ type: 'text', text: `工具执行失败，请检查参数或权限：${cause instanceof Error ? cause.message : String(cause)}` }] }
       }
-    } else return error(-32601, '不支持此 MCP 方法，请使用 initialize、tools/list 或 tools/call')
+    } else return error(-32601, '不支持此 MCP 方法，请使用 initialize、ping、tools/list 或 tools/call')
     return { jsonrpc: '2.0', id, result }
   }
 }

@@ -4,6 +4,7 @@ import type { EditableNode, VerdictCategory } from '@meshonal/core'
 import { VERDICT, VERDICT_ORDER } from '../../../lib/status'
 import { ListEditor, NumberInput, Select, TextInput } from './fields'
 import type { Option } from './options'
+import { SelectMenu } from '../../../components/ui.js'
 
 /** 依赖：已有依赖列成可删的标签，下拉追加；候选里已排除会成环或跨容器的节点。 */
 export function NeedsField({ id, needs, candidates, disabled, onCommit }: { id: string; needs: string[]; candidates: Option[]; disabled?: boolean; onCommit(next: string[]): void }) {
@@ -21,10 +22,8 @@ export function NeedsField({ id, needs, candidates, disabled, onCommit }: { id: 
         </span>
       ))}
       {!disabled && candidates.length > 0 && (
-        <select className="select wf-need-add" value="" onChange={(e) => e.target.value && onCommit([...needs, e.target.value])} aria-label="添加依赖">
-          <option value="">+ 添加依赖</option>
-          {candidates.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
-        </select>
+        <SelectMenu ariaLabel="添加依赖" value="" fullWidth className="wf-need-add" onChange={nextValue => nextValue && onCommit([...needs, nextValue])}
+          options={[{ value: '', label: '+ 添加依赖' }, ...candidates.map(c => ({ value: c.value, label: c.label }))]} />
       )}
     </div>
   )
@@ -38,6 +37,7 @@ export function PassField({ id, value, disabled, onCommit }: { id: string; value
     <div className="wf-inline-row">
       <Select
         id={id}
+        ariaLabel="通过规则"
         value={mode}
         disabled={disabled}
         options={[{ value: 'all', label: '全部通过' }, { value: 'majority', label: '多数通过' }, { value: 'minScore', label: '平均分达标' }]}
@@ -56,6 +56,7 @@ export function ExhaustedField({ id, value, nodes, disabled, onCommit }: { id: s
     <div className="wf-stack">
       <Select
         id={id}
+        ariaLabel="轮次耗尽后的处理"
         value={mode}
         disabled={disabled}
         options={[{ value: 'rework', label: '打回上游重做' }, { value: 'human', label: '交人裁决' }, { value: 'fail', label: '直接失败' }]}
@@ -82,6 +83,7 @@ export function RoutesField({ id, value, nodes, disabled, onCommit }: { id: stri
           <span className="wf-route-cat" style={{ '--c': VERDICT[cat].color } as CSSProperties}>{VERDICT[cat].label}</span>
           <Select
             id={`${id}-${cat}`}
+            ariaLabel={`${VERDICT[cat].label}的路由`}
             value={value[cat]}
             disabled={disabled}
             options={opts}

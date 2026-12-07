@@ -3,7 +3,7 @@ import { Boxes, MoreHorizontal, Pencil, Plus, Trash2 } from 'lucide-react'
 import type { ModelConfig, ModelInfo, RuntimeConfig, RuntimeTestResult } from '@meshonal/core'
 import { useRuntimeDraft } from './use-runtime-draft'
 import { optionalNumber, invalidNumber } from './numeric'
-import { EmptyState, ErrorState, Menu, ReasonDialog, Segmented, SkeletonRows, toast, useFlashRows, useStagger } from '../../../components/ui'
+import { SelectMenu, EmptyState, ErrorState, Menu, ReasonDialog, Segmented, SkeletonRows, toast, useFlashRows, useStagger } from '../../../components/ui'
 import { ModelsTable } from '../models-table'
 import { useAccess } from '../access'
 import { EditorDrawer, Field, TestButton, TestOutcome, type RuntimeApi } from './shared'
@@ -76,20 +76,15 @@ function ModelDrawer({ rt, editing, open, onClose }: { rt: RuntimeApi; editing?:
   }
 
   return (
-    <EditorDrawer open={open} onClose={onClose} title={editing ? `编辑模型 ${editing}` : '添加模型'} description="模型别名 = provider + 厂商模型 ID。角色、节点、Lead 和管家都用别名引用。" canSave={canSave} dirty={form.dirty} onSave={save} onReload={async () => form.reset(await rt.reload())}>
+    <EditorDrawer open={open} onClose={onClose} title={editing ? `编辑模型 ${editing}` : '添加模型'} description="模型别名 = provider + 厂商模型 ID。角色、节点、Lead 和总管都用别名引用。" canSave={canSave} dirty={form.dirty} onSave={save} onReload={async () => form.reset(await rt.reload())}>
       <Field label="别名" req hint={editing ? '改名请删掉重加' : '短一点，角色里要写它'}>
         <input className={`input mono${aliasBad && d.alias ? ' is-bad' : ''}`} value={d.alias} disabled={Boolean(editing)} placeholder="deepseek-v4" onChange={(e) => set({ alias: e.target.value.trim() })} />
         {aliasBad && d.alias && <span className="rt-field-err">{cfg.models[d.alias] ? `已经有 ${d.alias} 了` : '只能用字母、数字、. - _'}</span>}
       </Field>
       <Field label="Provider" req>
         {providers.length ? (
-          <select className="select mono" value={d.provider} onChange={(e) => set({ provider: e.target.value })}>
-            {providers.map((p) => (
-              <option key={p} value={p}>
-                {p} · {cfg.providers[p]!.protocol}
-              </option>
-            ))}
-          </select>
+          <SelectMenu ariaLabel="Provider" value={d.provider} fullWidth className="mono" onChange={nextValue => set({ provider: nextValue })}
+            options={providers.map(p => ({ value: p, label: `${p} · ${cfg.providers[p]!.protocol}` }))} />
         ) : (
           <span className="rt-note">还没有 provider：先在上面的 Provider 卡片里加一个。</span>
         )}

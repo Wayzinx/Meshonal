@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { RotateCw, type LucideIcon } from 'lucide-react'
 import type { StewardContextRef } from '@meshonal/core'
 import { askSteward } from '../../lib/ui-store'
+import { useStewardName } from '../../lib/steward-name'
 import { BeeGlyph } from '../identity'
 import { Bee, type BeeState } from '../mascot'
 import './primitives.css'
@@ -32,6 +33,7 @@ export interface EmptyStateProps {
  */
 export function EmptyState({ title, body, hint, action, stewardAsk, stewardContext, compact, mascot = 'sleep', className }: EmptyStateProps) {
   const text = body ?? hint
+  const name = useStewardName()
   return (
     <div className={`empty-state${compact ? ' compact' : ''}${className ? ` ${className}` : ''}`}>
       <Bee className="empty-bee" state={mascot} size={compact ? 48 : 76} calm={compact} interactive />
@@ -43,7 +45,7 @@ export function EmptyState({ title, body, hint, action, stewardAsk, stewardConte
           {stewardAsk && (
             <button type="button" className="btn btn-ghost btn-sm empty-ask" onClick={() => askSteward(stewardAsk, stewardContext)}>
               <BeeGlyph aria-hidden />
-              让管家帮我
+              让{name}帮我
             </button>
           )}
         </div>

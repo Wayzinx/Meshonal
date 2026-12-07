@@ -3,6 +3,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createServer } from 'node:http'
 import { afterEach, expect, it, vi } from 'vitest'
+import { execFile } from 'node:child_process'
+import { existsSync } from 'node:fs'
+import { promisify } from 'node:util'
 import { initProject, StewardAgent, type HarnessAdapter, type HarnessRequest, type ProviderBridge, type StewardPrefs } from '@meshonal/core'
 import { createStewardDeps } from './steward-routes.js'
 import { failureText, STEWARD_IDLE_MS, stewardRuntime } from './steward-runtime.js'
@@ -33,7 +36,7 @@ async function fixture() {
   const native = adapter('native', ['openai-chat', 'anthropic-messages'])
   const codex = adapter('codex', ['openai-chat', 'openai-responses'])
   const claude = adapter('claude-code', ['anthropic-messages'], false)
-  // other 不接 MCP：管家用不了 Meshonal 的工具，不该列出来
+  // other 不接 MCP：管家的工具改走命令行
   const adapters = { native, codex, 'claude-code': claude, other: { ...adapter('other', []), capabilities: { mcp: false, customProvider: true } } }
   const mcp = new StewardMcp()
   const server = createServer((request, response) => {
@@ -56,7 +59,8 @@ it('运行组合展示可用、缺密钥、协议不匹配和未安装原因，�
   expect(choice('native', 'missing')).toMatchObject({ available: false, reason: expect.stringContaining('缺少密钥环境变量') })
   expect(choice('native', 'incompatible')).toMatchObject({ available: false, reason: expect.stringContaining('协议不匹配') })
   expect(choice('claude-code', 'good').reason).toContain('未安装')
-  expect(choices.some(c => c.harness === 'other')).toBe(false)
+  // 接不了 MCP 的也能选：工具改走命令行
+  expect(choices.filter(c => c.harness === 'other')).toMatchObject([{ model: undefined, available: true }, { model: 'good', available: true }, { model: 'missing' }, { model: 'incompatible' }])
   f.adapters['claude-code'] = adapter('claude-code', [], true, false)
   expect((await f.runtime.runtimeChoices!(prefs)).filter(c => c.harness === 'claude-code')).toMatchObject([{ model: undefined, available: true }])
   const preferred = await f.runtime.runtimeChoices!({ ...prefs, harness: { harness: 'codex', model: 'good' } })
@@ -173,6 +177,44 @@ it.each([false, true])('mock harness 经真实 MCP 工具产生实体和提案�
     }
     else expect(await agent.store.thread(message.threadId)).toMatchObject({ status: 'error', error: expect.stringContaining('请检查配置后重试') })
   } finally { agent.close() }
+})
+
+it('接不了 MCP 的 harness：工具改走本轮有效的命令行，用法进系统提示，shell 那一步不重复记卡', async () => {
+  const f = await fixture()
+  let captured!: HarnessRequest, command!: string
+  const run = promisify(execFile)
+  f.adapters.other.run = vi.fn(async (request, emit) => {
+    captured = request
+    command = /`(\S+) list`/.exec(request.systemAppend!)![1]!
+    expect((await run(command, ['list'])).stdout).toContain('## show')
+    const space = (await f.deps.spaces())[0]!
+    const args = JSON.stringify({ blocks: [{ type: 'entity', view: 'attention', ref: { type: 'space', id: space.id, spaceId: space.id } }] })
+    const shell = { type: 'tool_call' as const, tool: 'exec', input: JSON.stringify({ command: `${command} call show '${args}'` }), ok: true }
+    emit(shell)
+    await run(command, ['call', 'show', args])
+    // 参数从 stdin 传；工具名错了以非零退出并把原因写到 stderr
+    const piped = run(command, ['call', 'show'])
+    piped.child.stdin!.end(args)
+    await piped
+    await expect(run(command, ['call', 'nope', '{}'])).rejects.toMatchObject({ code: 1, stderr: expect.stringContaining('工具不存在') })
+    emit({ ...shell, input: JSON.stringify({ command: 'ls' }) })
+    emit({ type: 'message', role: 'assistant', text: '已经查看' })
+    return { ok: true, finalText: '已经查看' }
+  })
+  const agent = new StewardAgent({ ...f.deps, ...f.runtime }, 'alice')
+  try {
+    const posted = await agent.post({ text: '帮我看看', runtime: { harness: 'other' } })
+    const message = await posted.done
+    expect(message.status).toBe('done')
+    expect(captured.mcpServers).toBeUndefined()
+    expect(captured.systemAppend).toContain('## Meshonal 工具（命令行）')
+    expect(captured.systemAppend).toMatch(/- show：/)
+    expect(message.tools!.filter(t => t.tool === 'show')).toHaveLength(2)
+    expect(message.tools).toContainEqual(expect.objectContaining({ tool: 'exec', input: { command: 'ls' } }))
+    expect(message.tools!.some(t => JSON.stringify(t.input).includes(command))).toBe(false)
+    // 这一轮结束：命令连同中继一起收掉
+    expect(existsSync(command)).toBe(false)
+  } finally { await agent.drain(); agent.close() }
 })
 
 it('新会话第一轮直接使用请求指定的 mock harness，覆盖默认选择', async () => {

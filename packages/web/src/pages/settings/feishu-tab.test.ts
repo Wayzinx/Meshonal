@@ -5,8 +5,13 @@ import type { SpaceMember } from '@meshonal/core'
 import type { FeishuBindingStatus } from '../../api/feishu.js'
 
 vi.mock('../../api', () => ({ useAsync: vi.fn() }))
+vi.mock('../../components/ui', async (importOriginal) => {
+  const ui = await importOriginal<typeof import('../../components/ui')>()
+  return { ...ui, SelectMenu: vi.fn(ui.SelectMenu) }
+})
 vi.mock('../../lib/router', () => ({ Link: ({ to, children }: { to: string; children: string }) => createElement('a', { href: to }, children) }))
 
+import { SelectMenu } from '../../components/ui'
 import { FeishuEditor } from './feishu-tab.js'
 
 const members: SpaceMember[] = [
@@ -25,8 +30,8 @@ function render(initial: FeishuBindingStatus, mock = false) {
 it('向所有者显示真实成员与角色，并区分群绑定和单向 Webhook', () => {
   const html = render(configured)
   expect(html).toContain('已绑定')
-  expect(html).toContain('空间负责人（owner · owner-1）')
-  expect(html).toContain('测试同事（member · qa-1）')
+  expect(html).toContain('aria-label="空间成员：测试同事（member · qa-1）"')
+  expect(vi.mocked(SelectMenu).mock.lastCall?.[0].options).toContainEqual({ value: 'owner-1', label: '空间负责人（owner · owner-1）' })
   expect(html).toContain('添加映射')
   expect(html).toContain('解绑群')
   expect(html).not.toContain('确认解绑')

@@ -1,6 +1,6 @@
 import type { CommandRegistry } from '../commands/contracts.js'
 import type { RouteInput } from '../route/index.js'
-import type { LeadPresence, RouteDecision, WorkflowSnapshot } from '../types.js'
+import type { LeadPresence, RoomMessage, RouteDecision, WorkflowSnapshot } from '../types.js'
 import type { Engine, ProjectStores } from '../interfaces.js'
 import type { Actor, AgentProfile, HarnessAdapter, LeadActionResult, RunState, WorkflowDefinition } from '../types.js'
 import type { RunSummary, WorkflowDocument, WorkflowSourceRequest } from '../api.js'
@@ -27,6 +27,15 @@ export interface LeadRuntimeOptions {
   autoContinueOnAttention?: boolean
   /** 非 Lead 运行收尾时回调，供 GoalDriver 持续推进与 RSI 卡点挖掘挂接。 */
   onRunSettled?: (state: RunState) => void | Promise<void>
+  requestStewardReview?(request: LeadStewardReview): Promise<void>
+}
+
+export interface LeadStewardReview {
+  requirementId: string
+  leadRunId: string
+  request: RoomMessage
+  text: string
+  runId?: string
 }
 
 export type TaskRunState = RunState & Pick<RunSummary, 'kind' | 'origin'>

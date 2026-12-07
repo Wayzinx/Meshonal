@@ -14,7 +14,7 @@ import { collectOutputs, readCurrent, resolveInputs } from './artifacts.js'
 import { expandPlanner, qualify, validateDag, type Entry, type Graph } from './graph.js'
 import { WriteGuard } from './guard.js'
 import { saveWorktreeDiff, recordKnowledgeUsage, workingDirectory } from './execution.js'
-import { BlockedError, callHarness, type Emit, type HarnessHost } from './harness.js'
+import { BlockedError, WorktreeRecoveryError, callHarness, type Emit, type HarnessHost } from './harness.js'
 import { command, Semaphore } from './process.js'
 import { BudgetGuard } from './budget.js'
 import { failureCode, FailureError, recordFailure } from './fingerprint.js'
@@ -587,7 +587,9 @@ export class Runtime implements HarnessHost {
         await this.fail(ns, error)
         await this.recordLessonOutcome(entry, ns)
         if (!this.signal.aborted && (ns.status as NodeState['status']) !== 'stale' && !(error instanceof FailureError && error.recorded)) {
-          if (await this.noteFailure(entry, failureCode(error), error instanceof FailureError ? error.target : undefined, errorText(error))) return
+          // 恢复被拒的历史路径不能再被失败指纹拿去当 Git 的 cwd。
+          const source = error instanceof WorktreeRecoveryError ? { ...ns, worktree: undefined } : ns
+          if (await this.noteFailure(entry, failureCode(error), error instanceof FailureError ? error.target : undefined, errorText(error), source)) return
         }
         if (this.state.nodes[node.id]!.status !== 'failed' || retry === (node.retry?.max ?? 0)) return
       }

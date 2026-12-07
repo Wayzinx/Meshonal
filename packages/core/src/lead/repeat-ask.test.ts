@@ -4,8 +4,8 @@ import { askSimilarity, findRepeatedAsk, REPEAT_ASK_THRESHOLD, repeatedAskMessag
 
 // 取自一次真实需求：Lead 在两天里把"请回填授权""请给夹具凭证"各问了两遍，人每次都答"按推荐来"。
 const fixture = '**待确认**：S01 的只读 Get 冒烟应使用哪个现有 QA 测试资源？（推荐：提供能查到部署、租户和测试表的非敏感夹具引用；影响：可据此把清单 v2 中空缺的目标资源填实，供执行前核对。）'
-const grantA = '**待确认**：请通过管家确认本轮准入报告可用的写权限，生效后回填角色和单文件路径。（推荐：仅为 `dataleap-selftest` 开通 `evidence/real-run-support/role-review/s01-s17-qa-admission.md` 的写权限；影响：可重新派发准入核验并安排独立评审。）'
-const grantB = '**待确认**：请在管家落实单文件授权后，回填已生效的角色和可写路径。（推荐：仅为 `dataleap-selftest` 开通 `evidence/real-run-support/role-review/s01-s17-qa-admission.md` 的写权限；影响：可派发这两条只读用例的准入核验并安排独立评审。）'
+const grantA = '**待确认**：请通过管家确认本轮准入报告可用的写权限，生效后回填角色和单文件路径。（推荐：仅为 `api-selftest` 开通 `evidence/real-run-support/role-review/s01-s17-qa-admission.md` 的写权限；影响：可重新派发准入核验并安排独立评审。）'
+const grantB = '**待确认**：请在管家落实单文件授权后，回填已生效的角色和可写路径。（推荐：仅为 `api-selftest` 开通 `evidence/real-run-support/role-review/s01-s17-qa-admission.md` 的写权限；影响：可派发这两条只读用例的准入核验并安排独立评审。）'
 const receiptA = '**待确认**：请回填北京 QA 负责人为 S01 与 S17=false 确认同表夹具的脱敏链接或记录编号。（推荐：提供能关联部署 lane 和构建号、租户、唯一表标识、非敏感设置基线及只读授权的 QA 回执。影响：据此核验两条用例的执行准入。）'
 const receiptB = '**待确认**：请直接粘贴北京 QA 负责人为 S01 与 S17=false 确认的同表夹具脱敏链接或记录编号。（推荐：使用能关联部署 lane、构建号、租户、唯一表标识、非敏感设置基线及只读授权的 QA 回执。影响：收到可追溯凭证后才能核验两条用例的正式准入。）'
 

@@ -392,6 +392,27 @@ describe('提案生命周期', () => {
       onBehalfOf: 'steward',
     })
   })
+  it('总管和管家是同一套实现：身份决定自称、提案原因和没配模型时的提示（docs/design/46 §2）', async () => {
+    const f = await fixture()
+    const offline = new StewardAgent({ ...f.deps, chat: undefined, identity: 'space' }, 'alice')
+    agents.push(offline)
+    expect((await offline.ask({ text: '帮我优化量子计算' })).text).toContain('需要先配置总管模型')
+    const prompts: string[] = []
+    const space = new StewardAgent({ ...f.deps, identity: 'space', chat: async (request) => {
+      prompts.push(String(request.messages[0]!.content))
+      return { stopReason: 'end', message: { role: 'assistant', content: '好的' } }
+    } }, 'alice')
+    agents.push(space)
+    await space.ask({ text: '今天有什么进展' })
+    expect(prompts[0]).toMatch(/^身份：你是这个空间的总管/)
+    const p = await space.proposals.create(f.thread.id, '草稿', '用户要求', [f.create])
+    await space.proposals.approve(p.id, { hash: p.hash }, { type: 'human', id: 'alice' })
+    expect(f.audit.at(-1)).toMatchObject({ reason: expect.stringContaining(`总管提案 ${p.id}`) })
+    // 不传身份的老调用方仍是个人管家
+    const personal = new StewardAgent({ ...f.deps, chat: undefined }, 'alice')
+    agents.push(personal)
+    expect((await personal.ask({ text: '帮我优化量子计算' })).text).toContain('需要先配置管家模型')
+  })
   it('规范化 hash 与编辑后批准', async () => {
     const f = await fixture(),
       p = await f.agent.proposals.create(f.thread.id, '草稿', '用户要求', [f.create])
@@ -928,6 +949,36 @@ describe('风险汇报与度量', () => {
     await setRiskState(f.deps, f.agent.store, first.key, { state: 'ignored' })
     present = false
     expect((await refreshRisks(f.deps, f.agent.store))[0]?.state).toBe('resolved')
+  })
+  it('同 key 重复失败风险出现新失败原因时立即重推，不受 24 小时冷静期静默', async () => {
+    const f = await fixture()
+    let detail = '同样的失败已出现 2 次：ACP 运行超时'
+    f.deps.extraRisks = async () => [
+      {
+        key: 'repeat-failure:demo/req-1/run-1/retest',
+        kind: 'repeat-failure',
+        level: 'high',
+        spaceId: 'demo',
+        requirementId: 'req-1',
+        runId: 'run-1',
+        nodeId: 'retest',
+        title: '重复失败已停止重试',
+        detail,
+        evidence: [],
+        actions: [],
+        firstSeenAt: '2026-11-06T10:00:00Z',
+        lastSeenAt: '2026-11-06T10:00:00Z',
+      },
+    ]
+    await refreshRisks(f.deps, f.agent.store)
+    await refreshRisks(f.deps, f.agent.store)
+    expect(await f.agent.store.lines('feed.jsonl')).toHaveLength(1)
+    detail = '同样的失败已出现 2 次：完成标准未满足：c3'
+    f.clock('2026-11-06T12:00:00Z')
+    await refreshRisks(f.deps, f.agent.store)
+    expect(await f.agent.store.lines('feed.jsonl')).toHaveLength(2)
+    await refreshRisks(f.deps, f.agent.store)
+    expect(await f.agent.store.lines('feed.jsonl')).toHaveLength(2)
   })
   it('汇报按 since 和静音过滤，读取更新 seen，调度同一分钟只发送一次', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })

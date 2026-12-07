@@ -6,7 +6,7 @@ import { formatResetAt, parseRetryAt } from './retry-at.js'
  */
 const SETTINGS = '「空间设置 › 模型与 Harness」'
 const KINDS: Array<[RegExp, string, string]> = [
-  [/Process timeout after \d+ms/i, '调用超时', '稍后重试，或调大节点的 timeoutMs'],
+  [/Process timeout after \d+ms|ACP 运行超时（timeout）|Native request timed out after \d+ms/i, '调用超时', '稍后重试，或调大节点的 timeoutMs'],
   [/failed to authenticate|authentication[_\s-]?(?:error|failed|required)|\boauth|unauthori[sz]ed|\b401\b|\bsign[\s-]?in\b|not logged in|log[\s-]?in required|invalid (?:api[\s_-]?key|x-api-key|credentials?)|missing api[\s_-]?key|api[\s_-]?key (?:is )?(?:missing|invalid|not set)|登录已?过期|未登录|请先?登录|认证失败|鉴权失败/i,
     '登录或认证失败', `在本机重新登录该 harness，或到${SETTINGS}检查密钥；也可以给角色配置 fallback 换一个 harness`],
   // 并发上限（Concurrency limit exceeded for user）是按账号限流：同一把密钥被别的会话占满时出现，稍后即可恢复。

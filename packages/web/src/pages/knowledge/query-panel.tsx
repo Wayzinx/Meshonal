@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import type { KnowledgeBaseSummary, KnowledgeEvalCase, KnowledgeIntent, KnowledgeQueryResponse } from '@meshonal/core'
 import { Search, SearchX, ShieldBan } from 'lucide-react'
 import { useAsync, useSource } from '../../api'
-import { EmptyState, ErrorState, Segmented, SkeletonRows, toast } from '../../components/ui'
+import { EmptyState, ErrorState, Segmented, SelectMenu, SkeletonRows, toast } from '../../components/ui'
 import { HitRow, type Mark } from './hit-row'
 import { evalSetTitle, INTENTS } from './meta'
 
@@ -99,16 +99,10 @@ export function QueryPanel({ base, example, compact, initial }: { base: Knowledg
           </button>
         </div>
         <div className="kb-query-opts">
-          <label className="kb-inline">
+          <span className="kb-inline">
             <span className="faint">意图</span>
-            <select className="select" value={intent} onChange={(e) => setIntent(e.target.value as KnowledgeIntent)} aria-label="意图">
-              {INTENTS.map((i) => (
-                <option key={i.id} value={i.id}>
-                  {i.label}
-                </option>
-              ))}
-            </select>
-          </label>
+            <SelectMenu size="sm" ariaLabel="意图" value={intent} onChange={setIntent} options={INTENTS.map(i => ({ value: i.id, label: i.label }))} />
+          </span>
           <span className="kb-inline">
             <span className="faint">topK</span>
             <Segmented size="sm" ariaLabel="topK" value={topK} onChange={setTopK} options={['3', '5', '8', '10'].map((v) => ({ value: v, label: v }))} />
@@ -127,16 +121,11 @@ export function QueryPanel({ base, example, compact, initial }: { base: Knowledg
             />
           </span>
           {!compact && sets.data && sets.data.length > 1 && (
-            <label className="kb-inline kb-query-set">
+            <span className="kb-inline kb-query-set">
               <span className="faint">标注写入</span>
-              <select className="select" value={targetSet} onChange={(e) => setSetId(e.target.value)} aria-label="标注写入的评测集">
-                {sets.data.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.title}
-                  </option>
-                ))}
-              </select>
-            </label>
+              <SelectMenu size="sm" ariaLabel="标注写入的评测集" value={targetSet} onChange={setSetId}
+                options={sets.data.map(s => ({ value: s.id, label: s.title }))} />
+            </span>
           )}
         </div>
         {!res && !busy && example && (

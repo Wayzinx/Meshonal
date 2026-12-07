@@ -51,7 +51,7 @@ export function RiskMark({ risks, reqId }: { risks?: Risk[]; reqId: string }) {
     <button
       type="button"
       className={`risk-mark pressable${high ? ' high' : ''}`}
-      title={`${high ? '高风险' : '中风险'}：${top.title}${more}\n${top.detail}\n点击让管家处理`}
+      title={`${high ? '高风险' : '中风险'}：${top.title}${more}\n${top.detail}\n点击让总管处理`}
       aria-label={`${high ? '高风险' : '中风险'}：${top.title}`}
       onClick={(e) => {
         e.stopPropagation()

@@ -64,7 +64,7 @@ export function KnowledgeListPage() {
           <EmptyState
             icon={BookOpen}
             title="还没有知识库"
-            body="知识库让节点查到业务规则、表结构和接口，回答更准。选一种类型开始，或者交给管家。"
+            body="知识库让节点查到业务规则、表结构和接口，回答更准。选一种类型开始，或者交给总管。"
             stewardAsk="帮我从 docs/ 建一个文档知识库"
           />
           {kinds.data && <KindCards kinds={kinds.data} onPick={(k) => openNew(k.kind)} />}

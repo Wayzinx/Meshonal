@@ -15,7 +15,7 @@ import './team.css'
 export function TeamPage() {
   const { spaceId } = useLocation()
   const user = useSyncExternalStore(subscribeActingUser, () => actingUser(spaceId))
-  useCrumbs([{ label: '管家', to: '/solo' }, { label: '空间讨论' }], [])
+  useCrumbs([{ label: '总管', to: '/solo' }, { label: '空间讨论' }], [])
   return <TeamRoom key={JSON.stringify([spaceId, user])} spaceId={spaceId} user={user} />
 }
 
@@ -78,7 +78,7 @@ function TeamRoom({ spaceId, user }: { spaceId?: string; user?: string }) {
         <aside className="team-side" aria-label="开发资源">
           {!viewer.error && me?.member?.role === 'owner' && <section aria-labelledby="team-feishu-title">
             <div className="team-side-head"><h2 id="team-feishu-title">消息渠道</h2></div>
-            <p>从飞书、GitHub Issue 或微信联系此空间的管家。</p>
+            <p>从飞书、GitHub Issue 或微信联系此空间的总管。</p>
             <Link to="/settings?tab=feishu" className="btn btn-sm">管理消息渠道</Link>
           </section>}
           <section aria-labelledby="team-nodes-title">

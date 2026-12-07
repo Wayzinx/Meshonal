@@ -345,10 +345,6 @@
   height: 14px;
   color: var(--text-3);
 }
-.att-me .select {
-  height: 26px;
-  font-size: var(--text-meta);
-}
 
 /* 等人限时与待确认假设（docs/design/26 §3） */
 .att-card > .tbx {

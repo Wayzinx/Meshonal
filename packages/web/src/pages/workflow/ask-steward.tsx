@@ -31,11 +31,11 @@ export function AskStewardButton({ workflowId, selectedNodeId }: { workflowId: s
     }
     openSteward({ context })
   }
-  const tip = first ? `有 ${mine.length} 个改这条流水线的提案等你决定：${first.p.title}` : `${withShortcut('问管家', 'mod+j')}：会带上这条流水线${selectedNodeId ? `和选中的 ${selectedNodeId}` : ''}`
+  const tip = first ? `有 ${mine.length} 个改这条流水线的提案等你决定：${first.p.title}` : `${withShortcut('问总管', 'mod+j')}：会带上这条流水线${selectedNodeId ? `和选中的 ${selectedNodeId}` : ''}`
   return (
     <button type="button" className="btn btn-sm" title={tip} onClick={open}>
       <BeeGlyph />
-      问管家
+      问总管
       {mine.length > 0 && (
         <span className="wf-ask-count num" aria-label={`${mine.length} 个提案待决定`}>
           {mine.length}

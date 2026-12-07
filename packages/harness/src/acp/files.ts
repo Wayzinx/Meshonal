@@ -10,7 +10,7 @@ export class AcpFiles {
 
   static async create(req: HarnessRequest): Promise<AcpFiles> {
     const roots = [req.cwd, ...(req.env?.MESHONAL_WORKSPACE ? [req.env.MESHONAL_WORKSPACE] : [])]
-    return new AcpFiles(await Promise.all([...new Set(roots)].map(root => ToolPaths.create(root, ['**'], req.signal ?? new AbortController().signal))), !!req.readOnly)
+    return new AcpFiles(await Promise.all([...new Set(roots)].map(root => ToolPaths.create(root, ['**'], req.signal ?? new AbortController().signal, req.env?.MESHONAL_FROZEN_INPUT_DIR))), !!req.readOnly)
   }
 
   async resolve(path: string, write = false): Promise<string> {

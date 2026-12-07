@@ -396,6 +396,58 @@ export function createProjectMock(db: MockDb): ProjectSource {
       if (state.startedAt) detail.changes = changes.changes(run, nodeId)
       return delay(detail)
     },
+    runSessions(runId) {
+      const run = getRun(runId)
+      if (!run) return fail(`运行 ${runId} 不存在`)
+      return delay(
+        run.graph.nodes
+          .filter((n) => n.kind === 'agent' || n.kind === 'review' || n.kind === 'judge')
+          .map((n) => {
+            const st = run.state.nodes[n.id]
+            return {
+              nodeId: n.id,
+              title: n.title,
+              kind: n.kind,
+              role: n.role,
+              status: st?.status ?? n.status,
+              harness: st?.sessionRef?.harness ?? n.harness,
+              sessionId: st?.sessionRef?.sessionId,
+              liveTurn: false,
+              activeFollowup: false,
+              messageCount: run.events.filter((e) => e.nodeId === n.id && e.type === 'harness.message').length,
+              followupCount: 0,
+              lastActivityAt: st?.endedAt ?? st?.startedAt,
+            }
+          }),
+        100,
+      )
+    },
+    nodeSession: async () => null,
+    postNodeSession: async () => { throw new Error('演示数据没有可接入的运行会话。') },
+    nodeSessionThread(runId, nodeId) {
+      const run = getRun(runId)
+      const gn = run?.graph.nodes.find((n) => n.id === nodeId)
+      const st = run?.state.nodes[nodeId]
+      if (!run || !gn || !st) return fail(`节点 ${nodeId} 不存在`)
+      return delay({
+        runId,
+        nodeId,
+        nodeStatus: st.status,
+        nodeKind: gn.kind,
+        title: gn.title,
+        role: gn.role,
+        sessionRef: st.sessionRef,
+        liveTurn: null,
+        canLiveSteer: false,
+        canFollowup: false,
+        followupReason: '演示模式不支持发起真实 Agent 续聊。',
+        nativeResume: Boolean(st.sessionRef),
+        turns: [],
+      }, 100)
+    },
+    postNodeFollowup: async () => { throw new Error('演示数据不支持继续对话。') },
+    stopNodeFollowup: async () => ({ stopped: false }),
+    subscribeNodeSession: () => () => {},
     timeline(runId) {
       const run = getRun(runId)
       return run ? delay(mockTimeline(run), 140) : fail(`运行 ${runId} 不存在`)
@@ -438,6 +490,28 @@ export function createProjectMock(db: MockDb): ProjectSource {
         })),
         nodes, idleGaps: [],
       }, 120)
+    },
+    async runTraceAI(runId, nodeId) {
+      const { projectTraceForAI } = await import('@meshonal/core/ai-trace')
+      const trace = await this.runTrace(runId)
+      return projectTraceForAI(trace, { nodeId })
+    },
+    async runTraceOtel(runId) {
+      const trace = await this.runTrace(runId)
+      const toNano = (iso?: string) => `${Math.max(0, Math.trunc(iso ? Date.parse(iso) : 0))}000000`
+      return {
+        traceId: `wf:${trace.runId}`,
+        spans: trace.nodes.map((n) => ({
+          traceId: `wf:${trace.runId}`,
+          spanId: `node:${n.nodeId}`,
+          name: `${n.nodeId} (${n.title})`,
+          kind: 'node' as const,
+          startTimeUnixNano: toNano(n.startedAt ?? trace.startedAt),
+          endTimeUnixNano: toNano(n.endedAt ?? trace.endedAt),
+          status: { code: n.status === 'failed' || n.status === 'blocked' ? 'ERROR' as const : n.status === 'succeeded' ? 'OK' as const : 'UNSET' as const, ...(n.error ? { message: n.error } : {}) },
+          attributes: { 'meshonal.node_id': n.nodeId, 'meshonal.kind': n.kind },
+        })),
+      }
     },
     runDelivery() {
       return delay(null)

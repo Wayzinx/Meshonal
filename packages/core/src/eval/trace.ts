@@ -13,7 +13,7 @@ export interface AgentTraceSpan {
   parentId?: string
   kind: AgentTraceSpanKind
   name: string
-  status: 'ok' | 'error' | 'running' | 'skipped'
+  status: 'ok' | 'error' | 'running' | 'skipped' | 'unknown'
   startedAt: string
   endedAt?: string
   durationMs?: number
@@ -98,7 +98,7 @@ export function fromWorkflowTrace(
       name: `${node.nodeId} (${node.title})`,
       status: node.status === 'failed' || node.status === 'blocked' ? 'error'
         : node.status === 'skipped' ? 'skipped'
-          : node.status === 'running' ? 'running' : 'ok',
+          : node.status === 'running' ? 'running' : node.status === 'succeeded' ? 'ok' : 'unknown',
       startedAt: node.startedAt ?? trace.startedAt,
       endedAt: node.endedAt,
       durationMs: node.activeMs || node.totalMs,
@@ -126,7 +126,7 @@ export function fromWorkflowTrace(
           parentId: nodeSpanId,
           kind: 'llm',
           name: `${inv.role}@${inv.harness}`,
-          status: inv.outcome === 'error' ? 'error' : inv.endedAt ? 'ok' : 'running',
+          status: inv.outcome === 'ok' ? 'ok' : inv.outcome === 'error' ? 'error' : inv.endedAt ? 'unknown' : 'running',
           startedAt: inv.startedAt,
           endedAt: inv.endedAt,
           durationMs: inv.durationMs,
@@ -152,13 +152,13 @@ export function fromWorkflowTrace(
             parentId: invSpanId,
             kind: 'tool',
             name: tool.tool,
-            status: tool.ok === false ? 'error' : 'ok',
+            status: tool.ok === true ? 'ok' : tool.ok === false ? 'error' : !inv.endedAt && !tool.endedAt ? 'running' : 'unknown',
             startedAt: tool.startedAt,
             endedAt: tool.endedAt,
             durationMs: tool.durationMs,
             input: tool.input,
             output: tool.output,
-            attributes: { long: tool.long },
+            attributes: { long: tool.long, seqStart: tool.seqStart, seqEnd: tool.seqEnd, callId: tool.callId },
           })
         }
       }
@@ -170,7 +170,7 @@ export function fromWorkflowTrace(
       id: `handoff:${index}:${handoff.fromNodeId}->${handoff.toNodeId}`,
       kind: 'handoff',
       name: `${handoff.fromNodeId} -> ${handoff.toNodeId}`,
-      status: handoff.status === 'blocked' ? 'error' : 'ok',
+      status: handoff.status === 'blocked' ? 'error' : handoff.status === 'passed' ? 'ok' : 'unknown',
       startedAt: trace.startedAt,
       endedAt: trace.endedAt,
       attributes: {
@@ -191,7 +191,7 @@ export function fromWorkflowTrace(
     traceId: trace.runId,
     source: 'workflow',
     name: `${trace.workflowId}:${trace.requirementId}`,
-    status: trace.status === 'failed' ? 'error' : trace.status === 'cancelled' ? 'stopped' : trace.status === 'running' ? 'running' : 'ok',
+    status: trace.status === 'failed' ? 'error' : trace.status === 'cancelled' ? 'stopped' : trace.status === 'succeeded' ? 'ok' : 'running',
     startedAt: trace.startedAt,
     endedAt: trace.endedAt,
     durationMs: trace.activeMs || trace.totalMs,
@@ -391,7 +391,7 @@ export function exportOtelSpans(trace: AgentTrace): OtelSpanRecord[] {
     kind: 'node',
     startTimeUnixNano: toUnixNano(trace.startedAt),
     endTimeUnixNano: toUnixNano(trace.endedAt ?? trace.startedAt),
-    status: { code: trace.status === 'error' ? 'ERROR' : 'OK' },
+    status: { code: trace.status === 'error' ? 'ERROR' : trace.status === 'ok' ? 'OK' : 'UNSET' },
     attributes: {
       'meshonal.source': trace.source,
       'meshonal.trace_id': trace.traceId,
@@ -412,7 +412,7 @@ export function exportOtelSpans(trace: AgentTrace): OtelSpanRecord[] {
     kind: span.kind,
     startTimeUnixNano: toUnixNano(span.startedAt),
     endTimeUnixNano: toUnixNano(span.endedAt ?? span.startedAt),
-    status: { code: span.status === 'error' ? 'ERROR' : 'OK', ...(span.error ? { message: span.error } : {}) },
+    status: { code: span.status === 'error' ? 'ERROR' : span.status === 'ok' ? 'OK' : 'UNSET', ...(span.error ? { message: span.error } : {}) },
     attributes: {
       'meshonal.span_kind': span.kind,
       ...(span.model ? { 'gen_ai.request.model': span.model } : {}),

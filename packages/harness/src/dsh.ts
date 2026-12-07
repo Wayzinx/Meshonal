@@ -1,3 +1,4 @@
+import { dshAppBin } from './device-command.js'
 import { createHash } from 'node:crypto'
 import type { HarnessAdapter, HarnessRequest, HarnessResult, Usage } from '@meshonal/core'
 import { ParseState, object, string, number, readUsage, addUsage, promptWithInstructions } from './parse.js'
@@ -111,7 +112,7 @@ export function dshOwnReason(error: string | undefined): string {
   return (message ?? error).split('\n')[0]!.slice(0, 200)
 }
 
-const APP_BIN = process.platform === 'darwin' ? '/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh' : undefined
+
 const CACHE_MS = 10 * 60_000
 
 export function createDshHarness(options: DshOptions = {}): HarnessAdapter {
@@ -121,7 +122,7 @@ export function createDshHarness(options: DshOptions = {}): HarnessAdapter {
 
   function candidates(req: HarnessRequest): string[] {
     if (options.bin) return [options.bin]
-    return [...new Set([req.env?.DSH_BIN ?? process.env.DSH_BIN, 'dsh', APP_BIN].filter((bin): bin is string => Boolean(bin)))]
+    return [...new Set([req.env?.DSH_BIN ?? process.env.DSH_BIN, 'dsh', dshAppBin].filter((bin): bin is string => Boolean(bin)))]
   }
 
   async function run(req: HarnessRequest, onEvent: EventSink): Promise<HarnessResult> {
@@ -155,9 +156,8 @@ export function createDshHarness(options: DshOptions = {}): HarnessAdapter {
       const version = await runProcess(bin, ['--version'], req)
       if (version.spawnErrorCode === 'ENOENT' && index < bins.length - 1) continue
       if (!version.ok) return { ok: false, reason: version.error || version.stderr || 'DeepSeek Harness 不可用' }
-      const result = await run({ ...req, prompt: 'Reply only OK.' }, () => {})
-      if (result.ok) return { ok: true, ownReady: true }
-      return { ok: true, ownReady: false, ownReason: dshOwnReason(result.error) }
+      // 浏览设备目录不应发起推理、消耗额度；此版本没有独立的账号状态接口。
+      return { ok: true }
     }
     return { ok: false, reason: '找不到 DeepSeek Harness' }
   }

@@ -13,7 +13,8 @@ export class AcpEvents {
   private readonly compactions = new Map<string, ObjectValue>()
   private thought = ''
 
-  constructor(private readonly sink: (event: HarnessEvent) => void, private readonly capabilities: HarnessCapabilities) {}
+  constructor(private readonly sink: (event: HarnessEvent) => void, private readonly capabilities: HarnessCapabilities,
+    private readonly mcpServers: readonly string[] = []) {}
 
   audit(kind: string, data: unknown): void {
     this.emit({ type: 'message', role: 'system', text: `[ACP ${kind}] ${JSON.stringify(data)}` })
@@ -70,8 +71,10 @@ export class AcpEvents {
     const merged = { ...previous }
     for (const [key, value] of Object.entries(update)) if (value != null) merged[key] = value
     this.calls.set(id, merged)
-    const tool = toolNames[String(merged.kind)] ?? 'acp_tool'
-    const input = JSON.stringify(merged.rawInput ?? { title: merged.title, locations: merged.locations })
+    // 本轮给的 MCP 服务的工具记成"服务.工具"，和 Codex 的 MCP 工具同名法（调用方据此认出自己的工具）
+    const mcp = mcpCall(merged, this.mcpServers)
+    const tool = mcp ? `${mcp.server}.${mcp.tool}` : toolNames[String(merged.kind)] ?? 'acp_tool'
+    const input = JSON.stringify(mcp ? mcp.input : merged.rawInput ?? { title: merged.title, locations: merged.locations })
     let timing = this.timings.get(id)
     if (!timing) {
       if (update.sessionUpdate !== 'tool_call') { this.audit('tool_call_update', merged); return }
@@ -112,6 +115,24 @@ export class AcpEvents {
     // ACP 不提供 trigger / beforeTokens / afterTokens / dropped，不能合成 CompactionRecord。
     this.audit('compaction', state)
   }
+}
+
+/**
+ * 认出一次 MCP 工具调用。ACP 没有规定字段，按实测的写法认：
+ * Antigravity 直接声明的工具在非标准字段 name 里写 mcp_<服务>_<工具>（title 是 "Run mcp_…"），rawInput 只有它自己加的 toolSummary；
+ * 走它的通用调用时 rawInput 是 { ServerName, ToolName, Arguments }。Claude 系写 mcp__<服务>__<工具>。
+ */
+export function mcpCall(call: ObjectValue, servers: readonly string[]): { server: string; tool: string; input: unknown } | undefined {
+  const raw = call.rawInput && typeof call.rawInput === 'object' && !Array.isArray(call.rawInput) ? call.rawInput as ObjectValue : {}
+  if (typeof raw.ServerName === 'string' && typeof raw.ToolName === 'string') return { server: raw.ServerName, tool: raw.ToolName, input: raw.Arguments ?? {} }
+  const name = [call.name, call.title].find((value): value is string => typeof value === 'string')
+  for (const server of servers) {
+    const match = name && new RegExp(`(?:^|\\s)mcp__?${server.replace(/[^A-Za-z0-9]/g, '\\$&')}__?(\\S+)$`).exec(name)
+    if (!match) continue
+    const { toolSummary: _, ...input } = raw
+    return { server, tool: match[1]!, input }
+  }
+  return undefined
 }
 
 function isEmptyObject(value: unknown): boolean {

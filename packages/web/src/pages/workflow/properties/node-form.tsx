@@ -40,13 +40,13 @@ function literalField(f: FieldSpec, v: unknown, fid: string, ctx: FormCtx, set: 
     case 'bool':
       return <Toggle id={fid} label={v ? '是' : '否'} value={v === true} disabled={disabled} onCommit={(b) => set(b || undefined)} />
     case 'enum':
-      return <Select id={fid} value={v as string | undefined} options={f.options ?? []} empty={f.optional ? '默认' : undefined} disabled={disabled} onCommit={set} />
+      return <Select id={fid} ariaLabel={f.label} value={v as string | undefined} options={f.options ?? []} empty={f.optional ? '默认' : undefined} disabled={disabled} onCommit={set} />
     case 'role':
-      return <Select id={fid} value={v as string | undefined} options={ctx.roles} empty="选择角色" disabled={disabled} onCommit={set} />
+      return <Select id={fid} ariaLabel={f.label} value={v as string | undefined} options={ctx.roles} empty="选择角色" disabled={disabled} onCommit={set} />
     case 'stage':
-      return <Select id={fid} value={v as string | undefined} options={stagesOf(model).map((s) => ({ value: s.id, label: s.title }))} empty="不分阶段" disabled={disabled} onCommit={set} />
+      return <Select id={fid} ariaLabel={f.label} value={v as string | undefined} options={stagesOf(model).map((s) => ({ value: s.id, label: s.title }))} empty="不分阶段" disabled={disabled} onCommit={set} />
     case 'node':
-      return <Select id={fid} value={v as string | undefined} options={siblings} empty="选择节点" disabled={disabled} onCommit={(s) => set(s ?? '')} />
+      return <Select id={fid} ariaLabel={f.label} value={v as string | undefined} options={siblings} empty="选择节点" disabled={disabled} onCommit={(s) => set(s ?? '')} />
     case 'harness':
       return <HarnessField id={fid} role={literalOf<string>(node.props.role)} value={v as HarnessSelector | undefined} disabled={disabled} onCommit={set} />
     case 'strings':
@@ -60,7 +60,7 @@ function literalField(f: FieldSpec, v: unknown, fid: string, ctx: FormCtx, set: 
       return <ListEditor id={fid} value={Array.isArray(v) ? v : []} columns={[{ key: 'role', label: '角色', options: ctx.roles }, { key: 'focus', label: '侧重点' }]} disabled={disabled} addLabel="添加评审者" onCommit={set} />
     case 'author': {
       const a = (v ?? {}) as { role?: string; prompt?: string }
-      return <Select id={fid} value={a.role} options={ctx.roles} empty="选择角色" disabled={disabled} onCommit={(role) => set({ ...a, role: role ?? '' })} />
+      return <Select id={fid} ariaLabel={f.label} value={a.role} options={ctx.roles} empty="选择角色" disabled={disabled} onCommit={(role) => set({ ...a, role: role ?? '' })} />
     }
     case 'pass':
       return <PassField id={fid} value={v as never} disabled={disabled} onCommit={set} />

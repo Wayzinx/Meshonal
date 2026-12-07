@@ -22,7 +22,9 @@ export class AcpClient {
       cwd: req.cwd, env: childEnv(req.env), stdio: ['pipe', 'pipe', 'pipe'], detached: process.platform !== 'win32',
     })
     this.ended = new Promise(resolve => this.child.once('close', () => { this.closed = true; resolve() }))
-    this.child.on('error', () => this.fail(new Error('ACP 进程启动失败，请检查命令路径、安装和执行权限')))
+    this.child.on('error', (error: NodeJS.ErrnoException) => this.fail(new Error(error.code === 'ENOENT'
+      ? 'ACP 进程启动失败（ENOENT），请检查可执行文件是否已安装、命令路径是否正确'
+      : `ACP 进程启动失败（${error.code ?? '未知原因'}），请检查命令路径和执行权限`)))
     this.child.on('close', (code, signal) => this.fail(new Error(`ACP 进程提前退出（${signal ?? code}），请检查 agent 登录和运行环境`)))
     this.child.stdin!.on('error', () => this.fail(new Error('ACP 输入管道关闭，请检查 agent 是否已退出')))
     // stderr 不是协议，且可能包含凭据；不转发原文。

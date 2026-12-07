@@ -44,19 +44,40 @@ export function actionKind(tool: string): ActionKind {
   return RULES.find(([, re]) => re.test(t))?.[0] ?? 'other'
 }
 
-const TARGET_KEYS = ['file_path', 'path', 'pattern', 'command', 'cmd', 'query', 'q', 'url', 'text', 'description', 'prompt']
+const TARGET_KEYS = [
+  'file_path', 'Path', 'TargetFile', 'path',
+  'CommandLine', 'command', 'cmd',
+  'Pattern', 'pattern', 'Query', 'query', 'q',
+  'Url', 'url', 'Action', 'text', 'description', 'prompt',
+]
 
-/** 输入可能是 JSON（native / MCP）或纯文本（codex 命令）；取最能说明"对谁做"的那个字段。 */
+/** 去掉 Codex/CLI 常见 `/bin/bash -lc '...'` 外壳，露出真正执行的命令。 */
+function unwrapShell(raw: string): string {
+  const m = /^\/bin\/(?:ba|z)?sh\s+-[a-z]*c\s+(['"])([\s\S]*)\1$/.exec(raw.trim())
+  return m ? m[2]!.trim() : raw.trim()
+}
+
+/** 输入可能是 JSON（native / MCP / ACP）或纯文本（codex 命令）；取最能说明"对谁做"的那个字段。 */
 function targetOf(input: string): string {
   const raw = input.trim()
   if (raw.startsWith('{')) {
     try {
       const v = JSON.parse(raw) as Record<string, unknown>
+      // Antigravity/ACP 多行内联脚本若有 toolSummary，优先展示摘要而不是半截 python 脚本
+      const summary = typeof v.toolSummary === 'string' && v.toolSummary.trim() ? v.toolSummary.trim() : undefined
+      const cmd = typeof v.CommandLine === 'string' && v.CommandLine.trim() ? v.CommandLine.trim() : undefined
+      if (cmd && summary && (cmd.includes('\n') || cmd.length > 72)) return summary
       for (const k of TARGET_KEYS) {
         const x = v[k]
-        if (typeof x === 'string' && x.trim()) return x.trim()
+        if (typeof x === 'string' && x.trim()) {
+          const cleaned = k === 'CommandLine' || k === 'command' || k === 'cmd' ? unwrapShell(x) : x.trim()
+          return cleaned.split('\n')[0]!.trim()
+        }
         if (Array.isArray(x) && x.every((y) => typeof y === 'string')) return x.join(' ')
       }
+      if (summary) return summary
+      if (typeof v.title === 'string' && v.title.trim()) return v.title.trim()
+      if (typeof v.cwd === 'string' && v.cwd.trim()) return v.cwd.trim()
     } catch {
       // 不是合法 JSON：按文本处理
     }
@@ -73,7 +94,7 @@ function targetOf(input: string): string {
   }
   const patched = /\*\*\* (?:Update|Add|Delete) File: (.+)/.exec(raw)
   if (patched) return patched[1]!.trim()
-  return raw.split('\n')[0]!.trim()
+  return unwrapShell(raw).split('\n')[0]!.trim()
 }
 
 /** 路径只显示末两段；命令与查询截到 48 字。 */

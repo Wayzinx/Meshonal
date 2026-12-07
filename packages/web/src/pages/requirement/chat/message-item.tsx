@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Activity, CircleAlert, CircleCheck, Cog, CornerUpLeft, Info, UserRoundCheck, type LucideIcon } from 'lucide-react'
 import type { AttentionItem, RoomMember, RoomMessage } from '@meshonal/core'
 import { AgentMark } from '../../../components/agent-mark'
-import { LeadMark } from '../../../components/identity'
+import { LeadMark, StewardMark } from '../../../components/identity'
 import { RouteCard } from '../../../components/route-card'
 import { Avatar } from '../../../components/ui'
 import { fmtTime, tidyText } from '../../../lib/format'
@@ -31,7 +31,10 @@ export interface MessageCtx {
 function authorLabel(m: RoomMessage, member?: RoomMember): { name: string; tag?: string; kind: RoomMember['kind'] | 'system' } {
   const a = m.author
   if (a.type === 'system') return { name: a.id === 'engine' ? '流水线' : a.id, kind: 'system' }
-  if (a.type === 'agent') return { name: member?.name ?? a.role, tag: a.role === 'lead' ? undefined : a.harness, kind: a.role === 'lead' ? 'lead' : 'agent' }
+  if (a.type === 'agent') {
+    if (a.role === 'steward') return { name: '总管', kind: 'agent' }
+    return { name: member?.name ?? a.role, tag: a.role === 'lead' ? undefined : a.harness, kind: a.role === 'lead' ? 'lead' : 'agent' }
+  }
   return { name: member?.name ?? a.id, tag: member?.role, kind: 'human' }
 }
 
@@ -42,6 +45,7 @@ function authorLabel(m: RoomMessage, member?: RoomMember): { name: string; tag?:
 export function MemberAvatar({ kind, name, id, role, harness, size = 24, busy }: { kind: RoomMember['kind'] | 'system'; name: string; id?: string; role?: string; harness?: string; size?: number; busy?: boolean }) {
   if (kind === 'human') return <Avatar name={name} id={id} size={size} />
   if (kind === 'lead') return <LeadMark size={size} harness={harness} label={name} />
+  if (kind === 'agent' && role === 'steward') return <StewardMark size={size} label={name} />
   if (kind === 'agent') return <AgentMark state={busy ? 'work' : 'idle'} role={role ?? name} size={size} label={name} />
   return (
     <span className="chat-avatar who-system" style={{ width: size, height: size }} title={name} aria-label={name}>

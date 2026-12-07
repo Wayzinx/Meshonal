@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { GripVertical, Lock } from 'lucide-react'
-import { KindIcon } from '../../../components/ui'
+import { SelectMenu, KindIcon } from '../../../components/ui'
 import { stagesOf } from '../canvas/graph'
 import type { WorkflowDocState } from '../state'
 import { addNode, type Placement } from './add-node'
@@ -66,11 +66,8 @@ export function NodePalette({ wf, onSelect }: { wf: WorkflowDocState; onSelect?:
       {stages.length > 0 && (
         <label className="wf-palette-stage">
           <span className="section-label">点击添加到</span>
-          <select className="select" value={target} onChange={(e) => setStage(e.target.value)} disabled={disabled}>
-            {stages.map((s) => (
-              <option key={s.id} value={s.id}>{s.title}</option>
-            ))}
-          </select>
+          <SelectMenu ariaLabel="点击添加到阶段" value={target} disabled={disabled} fullWidth onChange={setStage}
+            options={stages.map(s => ({ value: s.id, label: s.title }))} />
         </label>
       )}
       {wizard && <ReviewWizard wf={wf} placement={wizard} onClose={() => setWizard(undefined)} onDone={onSelect} />}

@@ -4,7 +4,7 @@ import type { SpaceMember } from '@meshonal/core'
 import { useAsync } from '../../api'
 import { ApiRequestError } from '../../api/client.js'
 import type { FeishuBindingStatus, FeishuBindingUpdate, FeishuSource } from '../../api/feishu.js'
-import { Dialog, ErrorState, SkeletonRows } from '../../components/ui'
+import { SelectMenu, Dialog, ErrorState, SkeletonRows } from '../../components/ui'
 import { Link } from '../../lib/router'
 import { bindingUpdate, feishuDraft, type MappingRow } from './feishu-draft.js'
 import './feishu.css'
@@ -114,7 +114,7 @@ export function FeishuEditor({ source, initial, members }: { source: FeishuClien
       </div>
       <div className="feishu-body">
         <div className="feishu-intro">
-          <p>每个空间可绑定一个飞书群，与管家里的「空间讨论」共用消息。在群里 <strong>@管家</strong> 聊天、建需求或查看待办；需要拍板时，用群里的卡片确认。</p>
+          <p>每个空间可绑定一个飞书群，与总管的「空间讨论」共用消息。在群里 <strong>@机器人</strong> 和总管聊天、建需求或查看待办；需要拍板时，用群里的卡片确认。</p>
           <p>绑定后，全群都能看到团队会话的新消息和运行通知。成员映射决定谁能发指令和审批。单向通知 Webhook 在<Link to="/automations">自动化</Link>中配置。</p>
         </div>
         {!status.configured && <p className="feishu-message" role="note">请联系 Hub 运维启用飞书企业应用后，再来绑定群。</p>}
@@ -154,13 +154,12 @@ export function FeishuEditor({ source, initial, members }: { source: FeishuClien
                     </label>
                     <label className="feishu-field">
                       <span>空间成员</span>
-                      <select className="select" value={memberId} onChange={(event) => updateRow(key, { memberId: event.target.value })}>
-                        <option value="" disabled>选择空间成员</option>
-                        {memberId && !known.has(memberId) && <option value={memberId} disabled>{memberId}（已不在空间）</option>}
-                        {members.map((member) => <option key={member.id} value={member.id}>
-                          {member.name}（{member.role}{member.name === member.id ? '' : ` · ${member.id}`}）
-                        </option>)}
-                      </select>
+                      <SelectMenu ariaLabel="空间成员" value={memberId} fullWidth onChange={nextValue => updateRow(key, { memberId: nextValue })}
+                        options={[
+                          { value: '', label: '选择空间成员', disabled: true },
+                          ...(memberId && !known.has(memberId) ? [{ value: memberId, label: `${memberId}（已不在空间）`, disabled: true }] : []),
+                          ...members.map(member => ({ value: member.id, label: `${member.name}（${member.role}${member.name === member.id ? '' : ` · ${member.id}`}）` })),
+                        ]} />
                     </label>
                     {canEdit && <button type="button" className="btn btn-ghost btn-icon feishu-remove" aria-label={`移除第 ${index + 1} 条映射`} title="移除映射" onClick={() => {
                       setDraft({ ...draft, members: draft.members.filter((row) => row.key !== key) }); setError(undefined); setNotice(undefined)

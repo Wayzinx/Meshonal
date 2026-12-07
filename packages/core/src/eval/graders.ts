@@ -335,6 +335,9 @@ function runTrajectoryCheck(trace: AgentTrace | undefined, check: TrajectoryChec
   switch (check.kind) {
     case 'must_call_tools': {
       const missing = check.tools.filter((name) => !toolSpans.some((s) => s.name === name && (check.requireOk ? s.status === 'ok' : true)))
+      if (missing.length && check.requireOk && missing.every(name => toolSpans.some(s => s.name === name && (s.status === 'unknown' || s.status === 'running')))) {
+        return { id, layer: 'trajectory', kind: check.kind, outcome: 'insufficient', hard, reason: `工具已调用，但没有成功回执：${missing.join(', ')}` }
+      }
       const pass = missing.length === 0
       return {
         id, layer: 'trajectory', kind: check.kind, outcome: pass ? 'pass' : 'fail', hard, score: pass ? 100 : 0,
@@ -359,6 +362,8 @@ function runTrajectoryCheck(trace: AgentTrace | undefined, check: TrajectoryChec
     }
     case 'max_tool_errors': {
       const errors = toolSpans.filter((s) => s.status === 'error').length
+      const unknown = toolSpans.filter(s => s.status === 'unknown' || s.status === 'running').length
+      if (errors <= check.max && errors + unknown > check.max) return { id, layer: 'trajectory', kind: check.kind, outcome: 'insufficient', hard, reason: `${unknown} 次工具调用未确认结果，无法核对错误上限` }
       const pass = errors <= check.max
       return {
         id, layer: 'trajectory', kind: check.kind, outcome: pass ? 'pass' : 'fail', hard, score: pass ? 100 : 0,

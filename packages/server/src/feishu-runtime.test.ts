@@ -31,7 +31,7 @@ it('仅向绑定群同步新增 Web 发言，飞书发言不回声，重启不�
     await say('来自网页')
     await runtime.scan()
     await vi.waitFor(() => expect(messages).toHaveLength(2))
-    expect(messages.map(m => JSON.parse(m.content).text)).toEqual(['【member · 空间对话】\n来自网页', '【管家 · 空间对话】\n来自网页的回复'])
+    expect(messages.map(m => JSON.parse(m.content).text)).toEqual(['【member · 空间对话】\n来自网页', '【总管 · 空间对话】\n来自网页的回复'])
     expect(messages.every(m => m.receive_id === 'oc_one')).toBe(true)
     await runtime.close()
     runtime = start()

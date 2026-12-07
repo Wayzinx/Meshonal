@@ -73,7 +73,7 @@ function ProviderDrawer({ rt, editing, open, onClose }: { rt: RuntimeApi; editin
       saveConfig: () => rt.patch({ providers: { [d.id]: next } }, reason, form.revision),
       onSecretSaved: () => { setSecretSaved(d.apiKeyEnv); setD((x) => ({ ...x, secret: '' })); setShowSecret(false) },
     })
-    toast(editing ? `provider ${d.id} 已更新` : `已添加 provider ${d.id}`, { body: '新开的节点、Lead 和管家马上用新配置；正在跑的节点不受影响。' })
+    toast(editing ? `provider ${d.id} 已更新` : `已添加 provider ${d.id}`, { body: '新开的节点、Lead 和总管马上用新配置；正在跑的节点不受影响。' })
   }
 
   return (

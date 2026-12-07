@@ -2,7 +2,10 @@ import { resolveSecret } from '../secrets/index.js'
 import { recordRecipe } from './recipe.js'
 import { captureContext, type CaptureContext } from './checkpoints.js'
 import { startInvocation } from './invocations.js'
+import { sessionWaitLog, sessionClock } from './session-wait.js'
+import { nodeSession } from './node-session.js'
 import { snapshotPrompt } from './snapshots.js'
+import { assembleInputs, stageInputs } from './input-delivery.js'
 import { randomUUID } from 'node:crypto'
 import { writeFileAtomic } from '../store/fs-utils.js'
 import { mkdir } from 'node:fs/promises'
@@ -34,6 +37,7 @@ import { workingDirectory, sandboxCall, cwdGuard, saveWorktreeDiff, recordGateEd
 import { withAttentionStaleness } from '../insights/attention.js'
 
 export class BlockedError extends Error {}
+export class WorktreeRecoveryError extends BlockedError {}
 export type Emit = <T extends EventType>(type: T, data: EventPayloads[T], nodeId?: string, actor?: Actor) => Promise<void>
 export interface HarnessHost {
   deps: EngineDeps
@@ -43,6 +47,7 @@ export interface HarnessHost {
   save(): Promise<void>
   signal: AbortSignal
   timestamp(): string
+  budget?: { check(): Promise<boolean> }
   semaphore: Semaphore
   guard: WriteGuard
   override?: string
@@ -112,40 +117,16 @@ export async function callHarness(host: HarnessHost, node: AgentNodeDef, ctx: No
     const lessonText = recalled && !recalled.holdout && recalled.text ? `经验：\n${recalled.text}` : ''
     if (lessonText) add('lesson', '经验', lessonText)
     if (recalled?.lessons.length) await host.emit('lesson.recalled', { ids: recalled.lessons.map((lesson) => lesson.id), holdout: recalled.holdout, tokens: recalled.tokens }, node.id)
-    const artifactRecords = identity.snapshot ? [] : await stores.workspaces.listArtifacts(ctx.requirementId)
-    const finalByPath = new Map(artifactRecords.filter((rec) => rec.final).map((rec) => [rec.path, rec.final!]))
-    const inputs: Array<{ path: string; version?: number; text: string; isFinal: boolean; finalSlot?: string }> = []
-    for (const input of identity.snapshot ? [] : ns.inputs ?? []) {
-      const mark = finalByPath.get(input.path)
-      const isFinal = Boolean(mark && input.version === mark.version)
-      inputs.push({ path: input.path, version: input.version, text: (await stores.workspaces.readArtifact(input))?.toString() ?? '', isFinal, finalSlot: isFinal ? mark?.slot : undefined })
-    }
     const schema = completionSchema(node.resultSchema, node.completion)
     const completion = completionPrompt(node.completion)
     add('prompt', node.title, [task, completion, retryNote].filter(Boolean).join('\n'))
     const budgetTokens = stores.config.contextBudgetTokens ?? 200000
     // 输入按声明顺序内联，放不下的只给路径让 agent 自己读：全文硬塞会让整个提示超出 harness 的上下文窗口。
     // 只用一半预算：另一半留给 harness 自带的系统提示与工具、运行中读的文件
-    let room = Math.floor(budgetTokens / 2) - items.reduce((sum, item) => sum + item.tokens, 0)
-    const artifacts: string[] = [], deferred: string[] = [], onDemand: string[] = []
-    const byReference = (node.inputs ?? []).filter((spec) => spec.inline === false)
-    const hasFinalInputs = inputs.some((input) => input.isFinal)
-    if (hasFinalInputs) artifacts.push('以下标有 [最终版] 的文档已定稿，请严格以此最终版作为上下文真源，忽略同目录下未定稿的历史草稿。')
-    for (const input of inputs) {
-      const tokens = estimateTokens(input.text)
-      if (byReference.some((spec) => matchGlob(spec.path, input.path))) {
-        items.push({ id: `artifact-${items.length}`, source: 'artifact', title: input.isFinal ? `${input.path}（最终版 v${input.version}）` : input.path, ref: input.path, tokens, included: false, reason: '声明为按需读取，只给路径' })
-        onDemand.push(`${input.isFinal ? `${input.path}@v${input.version} [最终版]` : input.path}（约 ${tokens} token）`)
-        continue
-      }
-      const included = tokens <= room
-      const label = input.isFinal ? `${input.path}（最终版 v${input.version}）` : input.path
-      const header = input.isFinal ? `${input.path}@v${input.version} [最终版${input.finalSlot ? `·${input.finalSlot}` : ''}]` : `${input.path}@${input.version ?? 'latest'}`
-      items.push({ id: `artifact-${items.length}`, source: 'artifact', title: label, ref: input.path, tokens, included, ...(included ? {} : { reason: '超出上下文预算，只给路径' }) })
-      if (included) { room -= tokens; artifacts.push(`${header}：\n${input.text}`) } else deferred.push(input.isFinal ? `${input.path}@v${input.version} [最终版]` : input.path)
-    }
-    if (deferred.length) artifacts.push(`以下输入超出上下文预算没有内联，需要时从公共存放区读取：${deferred.join(', ')}`)
-    if (onDemand.length) artifacts.push(`以下输入没有内联，在公共存放区里按需读取：只取本次任务用得到的条目或片段（jq、grep、按行读），不要整份读进上下文：${onDemand.join(', ')}`)
+    const room = Math.floor(budgetTokens / 2) - items.reduce((sum, item) => sum + item.tokens, 0)
+    const inputs = await assembleInputs(stores.workspaces, ctx.requirementId, identity.snapshot ? [] : ns.inputs ?? [], node.inputs ?? [], room)
+    items.push(...inputs.items)
+    let stagedDir: string | undefined
     const confirmedNodes = new Set(Object.values(host.state.nodes)
       .filter((item) => item.status === 'succeeded' && host.graph?.get(item.id)?.def.kind === 'human').map((item) => item.id))
     const decisions = new Map(confirmedNodes.size ? (await stores.attention.list({ requirementId: ctx.requirementId }))
@@ -162,10 +143,6 @@ export async function callHarness(host: HarnessHost, node: AgentNodeDef, ctx: No
     const context = { nodeId: node.id, at: host.timestamp(), budgetTokens, totalTokens: items.filter((item) => item.included).reduce((sum, item) => sum + item.tokens, 0), items }
     await stores.runs.saveContext(host.state.runId, context)
     await host.emit('context.assembled', context, node.id)
-    const prompt = [skills, ...summaries, lessonText, ...artifacts, decisionsText,
-      identity.snapshot ? snapshotPrompt(stores.meshonalDir, identity.snapshot) : `公共存放区：${ctx.workspaceDir}，需要读的文件：${(ns.inputs ?? []).map((i) => i.path).join(', ')}，需要产出的文件：${(node.outputs ?? []).map((o) => o.path).join(', ')}，写权限：角色 ${JSON.stringify(profile.writeScope)} 与节点 ${JSON.stringify(node.writeScope ?? profile.writeScope)} 的交集；运行脚本、测试生成的文件也算你的写入，写到范围外会判越界。`,
-      task, knowledgeTools, completion,
-    ].filter(Boolean).join('\n\n')
     const priorOutputs = ns.outputs.length || node.session !== 'resume' ? ns.outputs
       : ((await stores.events.read(host.state.runId, { nodeId: node.id, types: ['node.finished'] })).at(-1)?.data as EventPayloads['node.finished'] | undefined)?.outputs ?? []
     const chain = harnessSelectors(base)
@@ -307,7 +284,16 @@ export async function callHarness(host: HarnessHost, node: AgentNodeDef, ctx: No
       const history = node.session === 'resume' && !resume
         ? `该 harness 不支持续聊，本次使用新会话。上一轮产物清单：\n${priorOutputs.length ? priorOutputs.map((ref) => `${ref.workspace}/${ref.path} (version ${ref.version ?? 'latest'})`).join('\n') : '（无已登记产物）'}` : ''
       const format = schema ? harness.capabilities?.structuredOutput ? `最终结果按要求的结构返回（满足：${JSON.stringify(schema)}）` : `最后输出一个 \`\`\`json 代码块，满足：${JSON.stringify(schema)}` : ''
-      const requestPrompt = [prompt, format, history, retryNote].filter(Boolean).join('\n\n')
+      const remote = harness.id.startsWith('remote:')
+      if (!remote && inputs.deferred.length) stagedDir ??= await stageInputs(stores.meshonalDir, ctx.runId, inputs.deferred)
+      const snapshot = identity.snapshot
+      const inputDir = !remote && (snapshot ? join(stores.meshonalDir, snapshot.dir, 'files') : stagedDir)
+      const location = remote ? '按文末「远端下发输入文件」的本机路径读取' : `冻结输入目录：${inputDir}`
+      const index = inputs.index.length ? `按需读取（${location}，不要读公共存放区的当前副本）：\n${inputs.index.join('\n')}` : ''
+      const workspace = remote ? '交付位置见设备下发的产物目录' : `公共存放区：${ctx.workspaceDir}`
+      const delivery = snapshot ? remote ? `只评审下发的冻结材料：${location}` : snapshotPrompt(stores.meshonalDir, snapshot)
+        : `${workspace}，需要产出的文件：${(node.outputs ?? []).map(o => o.path).join(', ')}，写权限：角色 ${JSON.stringify(profile.writeScope)} 与节点 ${JSON.stringify(node.writeScope ?? profile.writeScope)} 的交集；运行脚本、测试生成的文件也算你的写入，写到范围外会判越界。`
+      const requestPrompt = [task, delivery, decisionsText, skills, ...summaries, lessonText, ...inputs.inline, index, knowledgeTools, completion, format, history, retryNote].filter(Boolean).join('\n\n')
       if (history) {
         const historyItem: ContextItem = { id: `history-${index}`, source: 'history', title: '上一轮产物清单', tokens: estimateTokens(history), included: true }
         const resumedContext = { ...context, at: host.timestamp(), items: [...items, historyItem], totalTokens: context.totalTokens + historyItem.tokens }
@@ -327,7 +313,10 @@ export async function callHarness(host: HarnessHost, node: AgentNodeDef, ctx: No
       }
       let repairStarted = false
       let callFailure: unknown
-      const invokeOnce = async (request: HarnessRequest, repair = 0): Promise<HarnessResult> => {
+      const mailbox = nodeSession(stores, ctx.runId, node.id)
+      let delivery: Awaited<ReturnType<typeof mailbox.close>>
+      let correcting = false
+      const invokeOnce = async (request: HarnessRequest, repair = 0, dialogue = false): Promise<HarnessResult> => {
         repairStarted ||= repair > 0
         const requestPrompt = request.prompt
         let callUsage: Usage | undefined
@@ -338,9 +327,12 @@ export async function callHarness(host: HarnessHost, node: AgentNodeDef, ctx: No
           MESHONAL_ROLE: node.role, MESHONAL_NODE: node.id, MESHONAL_NODE_ID: node.id,
           MESHONAL_KB_BASES: JSON.stringify(spec?.bases ?? []), MESHONAL_WORKSPACE: ctx.workspaceDir,
           MESHONAL_RUN_ID: host.state.runId, MESHONAL_REQ: ctx.requirementId, MESHONAL_TRANSCRIPT: transcript,
-          ...(ns.inputs?.length ? { MESHONAL_INPUTS: JSON.stringify(ns.inputs.map((item) => item.path)) } : {}),
+          ...(inputDir ? { MESHONAL_FROZEN_INPUT_DIR: inputDir } : {}),
+          ...(remote && snapshot ? { MESHONAL_INPUT_SNAPSHOT: snapshot.dir, MESHONAL_INPUTS: JSON.stringify(snapshot.files.map(({ path, sha256 }) => ({ path, sha256 }))) }
+            : inputs.files.length ? { MESHONAL_INPUTS: JSON.stringify(remote ? inputs.files : inputs.files.map(file => file.path)) } : {}),
           ...(node.outputs?.length ? { MESHONAL_EXPECTED_OUTPUTS: JSON.stringify(node.outputs.map((output) => output.path)) } : {}),
           ...(node.repo && !identity.snapshot ? { MESHONAL_REMOTE_REPO: '1' } : {}),
+          ...(ns.sessionRef?.deviceId ? { MESHONAL_SESSION_DEVICE: ns.sessionRef.deviceId } : {}),
         }
         const apiKey = pairing?.mode !== 'bridge' && provider?.apiKeyEnv ? resolveSecret(provider.apiKeyEnv) : undefined
         if (provider?.apiKeyEnv && apiKey) env[provider.apiKeyEnv] = apiKey
@@ -383,6 +375,29 @@ export async function callHarness(host: HarnessHost, node: AgentNodeDef, ctx: No
         const startedAt = Date.now()
         let reported: InvocationEnd['reported']
         let reportedSessionId: string | undefined
+        let accepting: string | undefined
+        let lastAssistant: string | undefined
+        let steeredSeq: number | undefined
+        const parentSignal = request.signal
+        const turnAbort = new AbortController()
+        const onParentAbort = () => turnAbort.abort(parentSignal?.reason)
+        if (parentSignal?.aborted) onParentAbort()
+        else parentSignal?.addEventListener('abort', onParentAbort, { once: true })
+        let steerTimer: ReturnType<typeof setInterval> | undefined
+        const stopSteerWatch = () => { if (steerTimer) { clearInterval(steerTimer); steerTimer = undefined } }
+        const startSteerWatch = () => {
+          if (steerTimer || turnAbort.signal.aborted) return
+          steerTimer = setInterval(() => {
+            if (turnAbort.signal.aborted || steeredSeq !== undefined) { stopSteerWatch(); return }
+            void mailbox.peekSteer(invocation.id).then((seq) => {
+              if (seq === undefined || turnAbort.signal.aborted || steeredSeq !== undefined) return
+              steeredSeq = seq
+              stopSteerWatch()
+              turnAbort.abort(new Error(`人工插话 #${seq} 中断当前回合`))
+            })
+          }, 200)
+          steerTimer.unref()
+        }
         const toolStarts = new Map<string, number>()
         let eventChain = Promise.resolve()
         let eventError: unknown
@@ -393,8 +408,19 @@ export async function callHarness(host: HarnessHost, node: AgentNodeDef, ctx: No
           eventChain = eventChain.then(async () => {
             if (event.type === 'started') {
               reported = { model: event.model, effort: event.effort, skills: event.skills }
-              reportedSessionId = event.sessionId
-              if (event.sessionId) ns.sessionRef = { harness: harness.id, sessionId: event.sessionId }
+              reportedSessionId = event.sessionId ?? reportedSessionId
+              if (event.sessionId) {
+                if (correcting && request.sessionId && request.sessionId !== event.sessionId) throw new BlockedError('执行器没有恢复原会话，已停止节点对话。')
+                if (correcting && ns.sessionRef?.deviceId && event.deviceId && ns.sessionRef.deviceId !== event.deviceId) throw new BlockedError('远端会话切换了设备，已停止节点对话。')
+                const deviceId = event.deviceId ?? (ns.sessionRef?.sessionId === event.sessionId ? ns.sessionRef.deviceId : undefined)
+                ns.sessionRef = { harness: harness.id, sessionId: event.sessionId, ...(deviceId ? { deviceId } : {}) }
+                const remotePinned = harness.id.startsWith('remote:') && Boolean(deviceId)
+                if (!accepting && dialogue && producesOutputs && (host.deps.harnesses[harness.id] === harness || remotePinned) && !repair && !request.readOnly && harness.capabilities?.resume && !event.sessionId.includes('[REDACTED]')) {
+                  await mailbox.open({ token: invocation.id, attempt: ns.attempts, sessionId: event.sessionId, harness: harness.id, ...(deviceId ? { deviceId } : {}) })
+                  accepting = event.sessionId
+                  startSteerWatch()
+                }
+              }
               await host.emit('harness.started', { harness: harness.id, model: event.model, sessionId: event.sessionId, contextWindow: modelConfig?.contextWindow, skills: event.skills }, node.id, actor)
             } else if (event.type === 'usage') {
               if (harness.capabilities?.usage) {
@@ -407,6 +433,7 @@ export async function callHarness(host: HarnessHost, node: AgentNodeDef, ctx: No
               await stores.runs.saveCompaction(host.state.runId, record)
               await host.emit('context.compacted', record, node.id, actor)
             } else if (event.type === 'message') {
+              if (event.role === 'assistant') lastAssistant = event.text
               if (event.role === 'system' && event.text.startsWith('原生结构约束已降级')) await host.emit('log', { level: 'warn', message: event.text }, node.id, actor)
               await host.emit('harness.message', { role: event.role, text: event.text }, node.id, actor)
             } else {
@@ -445,7 +472,7 @@ export async function callHarness(host: HarnessHost, node: AgentNodeDef, ctx: No
             for (const { policyId, ratio } of budget.warnings) await host.emit('log', { level: 'warn', message: `预算策略 ${policyId} 已达到 ${Math.round(ratio * 100)}%` }, node.id)
           }
           await host.emit('harness.message', { role: 'user', text: redactBridge(requestPrompt) }, node.id, actor)
-          request = { ...request, sandbox, env }
+          request = { ...request, sandbox, env, signal: turnAbort.signal }
           if (pairing?.mode === 'bridge') {
             route = await host.deps.bridge!.open(provider!, pairing.protocol!, { model, effort: selector.effort, signal: request.signal, privacy: stores.config.bridge?.privacy })
             request.provider = route.provider
@@ -454,7 +481,12 @@ export async function callHarness(host: HarnessHost, node: AgentNodeDef, ctx: No
           callStarted = true
           result = stores.kb ? await host.guard.system(['.meshonal/knowledge/queries.jsonl'], () => harness.run(request, onEvent)) : await harness.run(request, onEvent)
         } catch (error) { failure = error }
-        finally { try { await route?.close() } catch (error) { failure ??= error }; try { await sandbox.dispose() } catch (error) { failure ??= error } }
+        finally {
+          stopSteerWatch()
+          parentSignal?.removeEventListener('abort', onParentAbort)
+          try { await route?.close() } catch (error) { failure ??= error }
+          try { await sandbox.dispose() } catch (error) { failure ??= error }
+        }
         if (result) result = redactBridge(result)
         if (failure) {
           if (failure instanceof Error) failure.message = redactBridge(failure.message)
@@ -463,6 +495,11 @@ export async function callHarness(host: HarnessHost, node: AgentNodeDef, ctx: No
         await eventChain
         let invocationFailure: unknown = failure ?? eventError
         try {
+          try {
+            delivery = accepting ? await mailbox.close(invocation.id) : undefined
+            if (delivery) correcting = true
+            if (result?.finalText && result.finalText !== lastAssistant) await host.emit('harness.message', { role: 'assistant', text: result.finalText }, node.id, actor)
+          } catch (error) { eventError ??= error }
           let violation: Awaited<ReturnType<typeof finishGuard>>
           try { violation = await finishGuard() } catch (error) { await finishOutputs(); throw error }
           const untracked = await finishOutputs()
@@ -476,14 +513,20 @@ export async function callHarness(host: HarnessHost, node: AgentNodeDef, ctx: No
           }
           host.signal.throwIfAborted()
           if (eventError) throw eventError
-          if (failure || !result?.ok) {
+          const steered = steeredSeq !== undefined && Boolean(delivery) && !host.signal.aborted && !parentSignal?.aborted
+          const actualSession = result?.sessionId ?? reportedSessionId ?? (steered ? accepting : undefined)
+          if ((delivery && actualSession !== accepting) || (correcting && request.sessionId && actualSession !== request.sessionId)) throw new BlockedError('执行器切换了会话，已停止纠偏，不会把消息转给其他会话。')
+          if (steered) {
+            await host.emit('log', { level: 'info', message: `已按人工插话 #${steeredSeq} 中断当前回合，准备在原会话切入新指令。` }, node.id, actor)
+            invocationFailure = `人工插话 #${steeredSeq} 中断当前回合`
+          } else if (failure || !result?.ok) {
             previous = failure instanceof Error ? failure.message : String(failure ?? result?.error ?? 'harness failed')
             invocationFailure = previous
             callFailure = failure instanceof Error ? failure : new Error(previous)
             throw callFailure
           }
-          if (result.sessionId) ns.sessionRef = { harness: harness.id, sessionId: result.sessionId }
-          if (harness.capabilities?.usage && result.usage) {
+          if (actualSession) ns.sessionRef = { harness: harness.id, sessionId: actualSession, ...(ns.sessionRef?.deviceId ? { deviceId: ns.sessionRef.deviceId } : {}) }
+          if (harness.capabilities?.usage && result?.usage) {
             const usage = priced(result.usage, modelConfig?.price)
             const delta = { inputTokens: Math.max(0, usage.inputTokens - (callUsage?.inputTokens ?? 0)), outputTokens: Math.max(0, usage.outputTokens - (callUsage?.outputTokens ?? 0)),
               ...(usage.cachedTokens !== undefined ? { cachedTokens: Math.max(0, usage.cachedTokens - (callUsage?.cachedTokens ?? 0)) } : {}),
@@ -493,13 +536,14 @@ export async function callHarness(host: HarnessHost, node: AgentNodeDef, ctx: No
           }
           if (!harness.capabilities?.usage || !callUsage) {
             const inputTokens = estimateTokens(profile.instructions) + estimateTokens(requestPrompt)
-            const outputTokens = estimateTokens(result.finalText)
+            const outputTokens = estimateTokens(result?.finalText ?? lastAssistant ?? '')
             const price = modelConfig?.price
             const estimated = { inputTokens, outputTokens, ...(price ? { costUsd: (inputTokens * price.input + outputTokens * price.output) / 1_000_000 } : {}), note: 'estimated' }
             callUsage = { inputTokens, outputTokens, ...(estimated.costUsd !== undefined ? { costUsd: estimated.costUsd } : {}) }
             await host.emit('harness.usage', estimated, node.id, actor)
           }
-          return { ...result, sessionId: result.sessionId ?? reportedSessionId ?? request.sessionId, usage: callUsage }
+          if (steered) return { ok: true, finalText: result?.finalText ?? lastAssistant ?? '', sessionId: actualSession ?? request.sessionId, usage: callUsage }
+          return { ...result!, sessionId: result!.sessionId ?? reportedSessionId ?? request.sessionId, usage: callUsage }
         } catch (error) { invocationFailure = error; throw error }
         finally {
           callUsage ??= result?.usage ? priced(result.usage, modelConfig?.price) : undefined
@@ -509,9 +553,29 @@ export async function callHarness(host: HarnessHost, node: AgentNodeDef, ctx: No
           })
           if (callUsage) ns.usage = addUsage(ns.usage ?? { inputTokens: 0, outputTokens: 0 }, callUsage)
           await host.save()
-          await host.emit('invocation.finished', { id: invocation.id, outcome: host.signal.aborted ? 'cancelled' : invocationFailure ? 'error' : 'ok',
+          const steeredOutcome = steeredSeq !== undefined && Boolean(delivery) && !host.signal.aborted && !parentSignal?.aborted
+          await host.emit('invocation.finished', { id: invocation.id, outcome: host.signal.aborted || steeredOutcome ? 'cancelled' : invocationFailure ? 'error' : 'ok',
             error: invocationFailure ? String(invocationFailure instanceof Error ? invocationFailure.message : invocationFailure) : undefined,
             usage: callUsage ?? result?.usage, sessionId: result?.sessionId ?? reportedSessionId ?? request.sessionId, reported, durationMs: Date.now() - startedAt }, node.id, actor)
+        }
+      }
+      const invokeWithDialogue = async (initial: HarnessRequest, repair = 0): Promise<HarnessResult> => {
+        let result = await invokeOnce(initial, repair, true)
+        let wait = false
+        for (;;) {
+          const sessionId = result.sessionId
+          if (!delivery && !wait) return result
+          if (!sessionId) throw new BlockedError('执行器没有返回原会话，不能投递纠偏消息。')
+          const next = delivery ?? await mailbox.wait({ sessionId, attempt: ns.attempts, harness: harness.id, ...(ns.sessionRef?.deviceId ? { deviceId: ns.sessionRef.deviceId } : {}) }, request.signal!, phase =>
+            host.emit('log', { level: 'info', message: sessionWaitLog[phase] }, node.id, sessionClock))
+          delivery = undefined
+          if (!next || 'release' in next.input) return result
+          const current = await stores.runs.get(ctx.runId)
+          request.signal!.throwIfAborted()
+          if (current?.status !== 'running' || current.nodes[node.id]?.status !== 'running' || (host.budget && !await host.budget.check())) throw new BlockedError(`纠偏 #${next.seq} 未执行：节点已停止、过期或预算已用尽。`)
+          wait = next.input.waitForReply
+          const prompt = [`节点纠偏 #${next.seq}：`, next.input.text, '在本任务原有权限与完成标准内继续。', format, completion].filter(Boolean).join('\n')
+          result = await invokeOnce({ ...initial, sessionId, prompt }, 0, true)
         }
       }
       // 跑完缺必需产物时在原会话里追问补交，不直接判失败：多半是漏写或写错位置，人来处理也只是让 agent 再写一次。
@@ -540,11 +604,12 @@ export async function callHarness(host: HarnessHost, node: AgentNodeDef, ctx: No
         const invokeStartedAt = Date.now()
         const result = schema ? await runStructured(harness, request, schema, {
           repairs: stores.config.output?.repairs,
-          invoke: invokeOnce,
+          repairNote: completion || undefined,
+          invoke: invokeWithDialogue,
           validate: data => [...completionErrors(node.completion ?? [], data), ...(validateOutput?.(data) ?? [])],
           onInvalid: event => host.emit('output.invalid', event, node.id, actor),
           onRepaired: event => host.emit('output.repaired', event, node.id, actor),
-        }) : await invokeOnce(request)
+        }) : await invokeWithDialogue(request)
         await recordHarnessSuccess(stores.meshonalDir, circuitTarget, Date.now() - invokeStartedAt)
         if (resolvedTarget.provider !== circuitTarget.provider || resolvedTarget.model !== circuitTarget.model) {
           await recordHarnessSuccess(stores.meshonalDir, resolvedTarget, Date.now() - invokeStartedAt)
@@ -563,6 +628,7 @@ export async function callHarness(host: HarnessHost, node: AgentNodeDef, ctx: No
         const message = error instanceof Error ? error.message : String(error)
         // 只有调用期的环境类失败（登录、额度、服务、进程）才换 harness；完成标准、越界、修正后的结构失败照常算节点失败。
         const kind = error === callFailure && !host.signal.aborted && !repairStarted && !(error instanceof FailureError) && !(error instanceof BlockedError) ? harnessEnvFailure(message) : undefined
+        if (correcting && error === callFailure) throw new BlockedError(`原会话纠偏未完成，不切换执行器：${message}`)
         if (!kind) throw error
         const reset = await resetHint(kind, message, harness.id, pairing?.mode === 'builtin')
         const health = await recordHarnessFailure(stores.meshonalDir, circuitTarget, kind, message, undefined, reset)

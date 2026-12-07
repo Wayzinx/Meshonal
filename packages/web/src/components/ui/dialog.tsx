@@ -4,7 +4,7 @@ import { X } from 'lucide-react'
 import { usePresence } from '../../lib/motion'
 import './overlay.css'
 
-const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
 
 const focusables = (el: HTMLElement) => [...el.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((n) => n.offsetParent !== null)
 
@@ -123,7 +123,7 @@ export function Dialog({ open, onClose, title, description, children, footer, si
     if (!open || p.state !== 'enter') return
     // 首个可聚焦的输入优先，其次面板本身
     const el = panel.current
-    const target = el?.querySelector<HTMLElement>('[data-autofocus], input, textarea, select') ?? el
+    const target = el?.querySelector<HTMLElement>('[data-autofocus], input, textarea, .ui-select-menu:not([disabled])') ?? el
     target?.focus({ preventScroll: true })
   }, [open, p.state])
 

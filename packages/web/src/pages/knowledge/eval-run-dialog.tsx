@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import type { KnowledgeBaseSummary, KnowledgeEvalRun, KnowledgeEvalSet, KnowledgeEvalVariant } from '@meshonal/core'
 import { Plus, X } from 'lucide-react'
 import { useSource } from '../../api'
-import { Dialog, Segmented } from '../../components/ui'
+import { SelectMenu, Dialog, Segmented } from '../../components/ui'
 import { evalSetTitle } from './meta'
 
 export function defaultVariants(base: KnowledgeBaseSummary): KnowledgeEvalVariant[] {
@@ -23,13 +23,8 @@ function VariantRow({ v, versions, onChange, onRemove, baseline }: { v: Knowledg
           {baseline ? '基线' : '对比'}
         </span>
         <input className="input" value={v.label} onChange={(e) => onChange({ ...v, label: e.target.value })} aria-label="变体名" />
-        <select className="select kb-variant-ver" value={v.version ?? ''} onChange={(e) => onChange({ ...v, version: e.target.value ? Number(e.target.value) : undefined })} aria-label="索引版本">
-          {versions.map((n) => (
-            <option key={n} value={n}>
-              v{n}
-            </option>
-          ))}
-        </select>
+        <SelectMenu ariaLabel="索引版本" value={String(v.version ?? '')} fullWidth className="kb-variant-ver" onChange={nextValue => onChange({ ...v, version: nextValue ? Number(nextValue) : undefined })}
+          options={versions.map(n => ({ value: String(n), label: `v${n}` }))} />
         {onRemove && (
           <button type="button" className="btn btn-ghost btn-icon btn-sm" aria-label="移除变体" onClick={onRemove}>
             <X />

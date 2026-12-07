@@ -45,6 +45,9 @@ it('节点执行期间人经 file.write 改空间文件、管家落自己的运�
     await mkdir(join(root, '.meshonal/space-steward/proposals'), { recursive: true })
     await writeFile(join(root, '.meshonal/space-steward/proposals/p1.json'), '{}')
     await writeFile(join(root, '.meshonal/space-steward/feed.jsonl'), '{}\n')
+    await mkdir(join(root, '.meshonal/workflow-revisions/demo'), { recursive: true })
+    await writeFile(join(root, '.meshonal/workflow-revisions/demo/log.jsonl'), '{}\n')
+    await writeFile(join(root, '.meshonal/workflow-revisions/demo/rev1.ts'), 'export default {}')
     // 没经过命令的写入无法证明是谁写的，照旧报告。
     await writeFile(join(root, 'agents/dev.md'), '来路不明')
     expect((await finish()).paths).toEqual(['agents/dev.md'])

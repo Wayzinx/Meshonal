@@ -3,7 +3,7 @@ import { Edit3, Link2, Plus, Power, Save, Trash2 } from 'lucide-react'
 import type { EvalCaseDifficulty, EvalSuiteBinding, EvalSuiteCase, EvalSuiteKind, HybridGraderSpec } from '@meshonal/core'
 import { useAsync, useSource } from '../../api'
 import { useUnsavedChanges } from '../../lib/use-unsaved-changes'
-import { Dialog, EmptyState, ErrorState, Skeleton, toast } from '../../components/ui'
+import { SelectMenu, Dialog, EmptyState, ErrorState, Skeleton, toast } from '../../components/ui'
 
 const GRADER_PRESETS: Array<{ label: string; spec: HybridGraderSpec }> = [
   { label: '文本包含', spec: { deterministic: [{ kind: 'includes', value: '预期关键词' }] } },
@@ -285,7 +285,7 @@ export function SuiteCasesPanel({
           </div>
         </div>
         <p className="faint st-hint" style={{ margin: 0 }}>
-          修改匹配的 Skill、Workflow、Role 或批准管家提案后，系统会记录变更事件；设为「自动跑回归」时会在后台自动触发本套件并按门禁判定红/绿。
+          修改匹配的 Skill、Workflow、Role 或批准变更提案后，系统会记录变更事件；设为「自动跑回归」时会在后台自动触发本套件并按门禁判定红/绿。
         </p>
 
         {bindings.length === 0 ? (
@@ -294,22 +294,21 @@ export function SuiteCasesPanel({
           <div className="st-bind-list">
             {bindings.map((b, i) => (
               <div key={i} className="st-bind-row">
-                <select className="select input" value={b.kind} onChange={(e) => setBindings((prev) => prev.map((x, j) => (j === i ? { ...x, kind: e.target.value as EvalSuiteBinding['kind'] } : x)))}>
-                  <option value="skill">技能 (Skill)</option>
-                  <option value="workflow">流水线 (Workflow)</option>
-                  <option value="role">角色档案 (Role)</option>
-                  <option value="steward">管家 (Steward)</option>
-                </select>
+                <SelectMenu ariaLabel="绑定对象类型" value={b.kind} fullWidth onChange={nextValue => setBindings((prev) => prev.map((x, j) => (j === i ? { ...x, kind: nextValue as EvalSuiteBinding['kind'] } : x)))}
+                  options={[
+                    { value: 'skill', label: '技能 (Skill)' },
+                    { value: 'workflow', label: '流水线 (Workflow)' },
+                    { value: 'role', label: '角色档案 (Role)' },
+                    { value: 'steward', label: '管家 / 总管 (Steward)' },
+                  ]} />
                 <input
                   className="input mono"
                   placeholder="目标 ID 或 *"
                   value={b.targetId}
                   onChange={(e) => setBindings((prev) => prev.map((x, j) => (j === i ? { ...x, targetId: e.target.value } : x)))}
                 />
-                <select className="select input" value={b.mode ?? 'advise'} onChange={(e) => setBindings((prev) => prev.map((x, j) => (j === i ? { ...x, mode: e.target.value as 'advise' | 'auto_run' } : x)))}>
-                  <option value="advise">仅提醒（一键跑）</option>
-                  <option value="auto_run">保存后自动跑回归</option>
-                </select>
+                <SelectMenu ariaLabel="运行方式" value={b.mode ?? 'advise'} fullWidth onChange={nextValue => setBindings((prev) => prev.map((x, j) => (j === i ? { ...x, mode: nextValue as 'advise' | 'auto_run' } : x)))}
+                  options={[{ value: 'advise', label: '仅提醒（一键跑）' }, { value: 'auto_run', label: '保存后自动跑回归' }]} />
                 <label className="st-bind-num faint">
                   Pass^k≥
                   <input
@@ -353,12 +352,13 @@ export function SuiteCasesPanel({
             </label>
             <label>
               <span className="field-label">难度</span>
-              <select className="select input" value={fDiff} onChange={(e) => setFDiff(e.target.value as EvalCaseDifficulty)}>
-                <option value="P0">P0 核心</option>
-                <option value="P1">P1 常规</option>
-                <option value="edge">edge 边界</option>
-                <option value="adversarial">adversarial 对抗</option>
-              </select>
+              <SelectMenu ariaLabel="难度" value={fDiff} fullWidth onChange={nextValue => setFDiff(nextValue as EvalCaseDifficulty)}
+                options={[
+                  { value: 'P0', label: 'P0 核心' },
+                  { value: 'P1', label: 'P1 常规' },
+                  { value: 'edge', label: 'edge 边界' },
+                  { value: 'adversarial', label: 'adversarial 对抗' },
+                ]} />
             </label>
           </div>
           <label>

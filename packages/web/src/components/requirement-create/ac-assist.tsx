@@ -3,6 +3,7 @@ import { Check, CheckCheck, X } from 'lucide-react'
 import type { StewardStreamEvent } from '@meshonal/core'
 import { useAsync, useSource } from '../../api'
 import { openSteward } from '../../lib/ui-store'
+import { useStewardName } from '../../lib/steward-name'
 import { parseAcceptance, suggestAcceptance } from './estimate'
 import { BeeGlyph } from '../identity'
 
@@ -17,6 +18,7 @@ const PROMPT = (title: string, text: string) =>
  */
 export function AcceptanceAssist({ text, title, onInsert }: { text: string; title: string; onInsert: (item: string) => void }) {
   const ds = useSource()
+  const name = useStewardName()
   const info = useAsync((d) => d.serverInfo().catch(() => undefined), [])
   const live = !!info.data?.steward.configured
   const [phase, setPhase] = useState<'idle' | 'thinking' | 'streaming' | 'done'>('idle')
@@ -101,27 +103,27 @@ export function AcceptanceAssist({ text, title, onInsert }: { text: string; titl
 
   if (phase === 'idle')
     return (
-      <button type="button" className="btn btn-sm btn-ghost rc-ac-trigger" onClick={start} disabled={!title} title={!title ? '先写一句要做什么' : live ? '管家按描述逐条给出验收标准，你来挑' : '管家还没配置模型：先用通用的规则模板'}>
+      <button type="button" className="btn btn-sm btn-ghost rc-ac-trigger" onClick={start} disabled={!title} title={!title ? '先写一句要做什么' : live ? `${name}按描述逐条给出验收标准，你来挑` : `${name}还没配置模型：先用通用的规则模板`}>
         <BeeGlyph />
-        {live || !info.data ? '让管家补全验收标准' : '补全验收标准（规则模板）'}
+        {live || !info.data ? `让${name}补全验收标准` : '补全验收标准（规则模板）'}
       </button>
     )
 
   return (
-    <section className="rc-ac" aria-label="管家建议的验收标准" aria-live="polite">
+    <section className="rc-ac" aria-label={`${name}建议的验收标准`} aria-live="polite">
       <header className="rc-ac-head">
         <BeeGlyph aria-hidden />
         {phase === 'thinking' ? (
-          <span className="shimmer-text">管家在读你的描述</span>
+          <span className="shimmer-text">{name}在读你的描述</span>
         ) : (
           <span>
-            {mode === 'rules' ? '规则模板 · ' : '管家建议 '}
+            {mode === 'rules' ? '规则模板 · ' : `${name}建议 `}
             <span className="num">{items.length}</span> 条验收标准
             {phase === 'streaming' && <span className="stream-caret" aria-hidden />}
           </span>
         )}
         {threadId && phase === 'done' && (
-          <button type="button" className="btn btn-sm btn-ghost" onClick={() => openSteward({ threadId })} title="在管家里继续追问">
+          <button type="button" className="btn btn-sm btn-ghost" onClick={() => openSteward({ threadId })} title={`在${name}那里继续追问`}>
             看对话
           </button>
         )}
@@ -143,15 +145,15 @@ export function AcceptanceAssist({ text, title, onInsert }: { text: string; titl
       </header>
       {error && (
         <p className="rc-pop-empty">
-          管家没能给出建议：{error}
+          {name}没能给出建议：{error}
           {/* 模型暂时不可用（中转 503 等）时给一条退路：明确标成规则模板，不冒充管家 */}
           <button type="button" className="btn btn-sm btn-ghost" onClick={() => (stop(), setError(undefined), setThreadId(undefined), rules())}>
             改用规则模板
           </button>
         </p>
       )}
-      {mode === 'rules' && phase === 'done' && <p className="rc-pop-empty">{live ? '管家这次没能回答，' : '未配置管家模型，'}下面是通用的规则模板，不是针对这份描述的分析。</p>}
-      {phase === 'done' && !error && items.length === 0 && <p className="rc-pop-empty">{mode === 'rules' ? '描述里已经覆盖了常见的验收点，没有更多建议。' : '管家这次没有给出新的条目，可以换一批或补充描述。'}</p>}
+      {mode === 'rules' && phase === 'done' && <p className="rc-pop-empty">{live ? `${name}这次没能回答，` : `未配置${name}模型，`}下面是通用的规则模板，不是针对这份描述的分析。</p>}
+      {phase === 'done' && !error && items.length === 0 && <p className="rc-pop-empty">{mode === 'rules' ? '描述里已经覆盖了常见的验收点，没有更多建议。' : `${name}这次没有给出新的条目，可以换一批或补充描述。`}</p>}
       <ul className="rc-ac-list" ref={list}>
         {items.map((it) => (
           <li key={it.id} className={`rc-ac-item ${it.state}`}>

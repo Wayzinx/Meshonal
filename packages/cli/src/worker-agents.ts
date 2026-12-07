@@ -61,6 +61,7 @@ export interface CustomAgentSpec {
 }
 
 export interface AgentRunInput {
+  inputDir?: string
   prompt: string
   cwd: string
   model?: string
@@ -192,6 +193,7 @@ function genericCliRunner(command: string[], env: NodeJS.ProcessEnv, label: stri
 function acpRunner(command: string[], env: NodeJS.ProcessEnv): AgentRunner {
   return (req) => runAcpAgent({
     command,
+    inputDir: req.inputDir,
     cwd: req.cwd,
     env,
     prompt: req.systemAppend ? `${req.systemAppend}\n\n${req.prompt}` : req.prompt,

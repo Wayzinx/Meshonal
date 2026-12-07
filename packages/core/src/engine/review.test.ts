@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
 import { agent, gate, human, loop, script } from '../dsl.js'
 import { initProject } from '../store/project.js'
+import { setArtifactFinal } from '../store/fs-workspace.js'
 import type { AgentProfile, HarnessAdapter, NodeDef, WorkflowDefinition } from '../types.js'
 import { createEngine } from './index.js'
 
@@ -187,10 +188,35 @@ it('声明 inline: false 的输入即使放得下也只给路径和体积，版�
   expect(state.status).toBe('succeeded')
   expect(prompt).toContain('规格要点')
   expect(prompt).not.toContain('矩阵里的一条用例')
-  expect(prompt).toMatch(/以下输入没有内联，在公共存放区里按需读取：.*cases\/case-matrix\.json（约 \d+ token）/)
+  expect(prompt).toMatch(/cases\/case-matrix\.json@1（约 \d+ token）/)
+  expect(prompt).not.toContain('需要读的文件')
   const [snapshot] = (await stores.runs.getContext(state.runId, 'read')).snapshots
   expect(snapshot?.items.find((item) => item.ref === 'cases/case-matrix.json')).toMatchObject({ included: false, reason: '声明为按需读取，只给路径' })
   expect(state.nodes.read!.inputs?.map((input) => [input.path, input.version])).toEqual([['cases/case-matrix.json', 1], ['spec.md', 1]])
+})
+
+it.each([true, false])('按需读取命中最终版，而不是同路径新草稿（预算触发：%s）', async byBudget => {
+  const { stores, requirementId: workspace } = await fixture()
+  if (byBudget) stores.config.contextBudgetTokens = 1
+  const author = { type: 'system' as const, id: 'fixture' }
+  const path = 'spec/limits.md', ref = { workspace, path }
+  await stores.workspaces.writeArtifact({ ref, kind: 'spec', author, content: 'limit=10' })
+  await setArtifactFinal(stores, { ...ref, version: 1, actor: author })
+  await stores.workspaces.writeArtifact({ ref, kind: 'spec', author, content: 'limit=20' })
+  const mock: HarnessAdapter = { id: 'mock', displayName: 'mock', available: async () => ({ ok: true }), run: async req => {
+    const dir = req.env!.MESHONAL_FROZEN_INPUT_DIR!
+    expect(req.prompt).toContain(`冻结输入目录：${dir}`)
+    expect(req.prompt).toContain('spec/limits.md@v1 [最终版')
+    expect(req.prompt).not.toMatch(/limit=(10|20)/)
+    expect(await readFile(join(dir, path), 'utf8')).toBe('limit=10')
+    expect(await readFile(join(stores.workspaces.dir(workspace), path), 'utf8')).toBe('limit=20')
+    expect(req.sandbox!.spec.mounts).toContainEqual({ source: dir, target: dir, mode: 'ro' })
+    return { ok: true, finalText: '完成' }
+  } }
+  const state = await createEngine({ stores, profiles: { dev: profile }, harnesses: { mock }, knowledge: [] }).start({
+    requirementId: workspace, workflow: workflow([agent({ id: 'dev', title: '修改', role: 'dev', prompt: '按最终版修改', inputs: [{ path, inline: byBudget }] })]),
+  })
+  expect(state.status, state.nodes.dev!.error).toBe('succeeded')
 })
 
 it('输入超出上下文预算时按声明顺序内联，放不下的只给路径并在账本里标未注入', async () => {
@@ -209,7 +235,8 @@ it('输入超出上下文预算时按声明顺序内联，放不下的只给路�
   expect(state.status).toBe('succeeded')
   expect(prompt).toContain('规格要点')
   expect(prompt).not.toContain('大'.repeat(100))
-  expect(prompt).toContain('以下输入超出上下文预算没有内联，需要时从公共存放区读取：evidence/big.log')
+  expect(prompt).toContain('evidence/big.log@1')
+  expect(prompt).toContain('冻结输入目录：')
   const [snapshot] = (await stores.runs.getContext(state.runId, 'read')).snapshots
   expect(snapshot?.items.find((item) => item.ref === 'evidence/big.log')).toMatchObject({ included: false, reason: '超出上下文预算，只给路径' })
   expect(snapshot?.items.find((item) => item.ref === 'spec.md')).toMatchObject({ included: true })

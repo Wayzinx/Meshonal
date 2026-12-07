@@ -8,7 +8,7 @@
 .kb-check { display: inline-flex; align-items: center; gap: var(--sp-2); font-size: var(--text-ui); cursor: pointer; }
 .kb-check input { accent-color: var(--ink); }
 .kb-inline { display: inline-flex; align-items: center; gap: var(--sp-2); font-size: var(--text-meta); }
-.kb-inline .select, .kb-inline .input { width: auto; height: 28px; padding-top: 2px; padding-bottom: 2px; }
+.kb-inline .input { width: auto; height: 28px; padding-top: 2px; padding-bottom: 2px; }
 .kb-inline .input { width: 72px; }
 .kb-locked { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); border-radius: var(--r-sm); background: var(--bg-sunken); font-size: var(--text-meta); color: var(--text-2); }
 .kb-locked svg { width: 14px; height: 14px; flex: none; }

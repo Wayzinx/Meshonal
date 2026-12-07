@@ -15,7 +15,7 @@ export const ACTIONS: Record<AutomationAction['kind'], { label: string; hint: st
   digest: { label: '发进展汇报', hint: '各需求的最新进展、等人的事、失败的运行；同一需求只留最新一条，没变化不发' },
   notify: { label: '发消息', hint: '按模板发一句话，可以带需求、运行和链接' },
   start_workflow: { label: '启动流水线', hint: '对需求跑一条流水线；已有运行在跑时跳过' },
-  dream: { label: '夜间整理记忆', hint: '无新活动时零消耗跳过；整理管家前置记忆并只读盘点 worktree / 失败运行异常' },
+  dream: { label: '夜间整理记忆', hint: '无新活动时零消耗跳过；整理总管前置记忆并只读盘点 worktree / 失败运行异常' },
 }
 
 export const CHANNEL_KINDS: Record<ChannelConfig['kind'], { label: string; hint: string }> = {
@@ -101,7 +101,7 @@ export const TEMPLATES: Template[] = [
   {
     id: 'nightly-dream',
     title: '夜间整理记忆',
-    body: '每天凌晨 03:00 整理空间管家前置记忆并只读盘点异常（无新活动自动跳过）',
+    body: '每天凌晨 03:00 整理总管前置记忆并只读盘点异常（无新活动自动跳过）',
     make: () => ({ id: 'nightly-dream', title: '夜间整理记忆', enabled: true, trigger: { schedule: '0 3 * * *' }, action: { kind: 'dream', hygiene: true } }),
   },
 ]

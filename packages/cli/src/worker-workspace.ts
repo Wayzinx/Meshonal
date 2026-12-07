@@ -2,7 +2,7 @@ import { isUtf8 } from 'node:buffer'
 import { listFiles } from '@meshonal/core/glob'
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { lstat, mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, join, normalize, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { inside } from './worker-harness.js'
@@ -16,6 +16,7 @@ export interface JobFile { path: string; content: string }
 export interface PreparedWorkspace {
   cwd: string
   mode: 'shared' | 'worktree'
+  inputDir?: string
   promptSuffix: string
   collect(expectedOutputs?: string[]): Promise<{ artifacts?: JobFile[]; gitDiff?: string; changedFiles?: string[] }>
   cleanup(): Promise<void>
@@ -130,16 +131,15 @@ export async function prepareJobWorkspace(options: {
   let outputDir: string | undefined
   const notes: string[] = []
   if (options.inputs?.length) {
-    inputDir = join(scratchRoot, 'inputs')
-    await mkdir(inputDir, { recursive: true, mode: 0o700 })
+    await mkdir(scratchRoot, { recursive: true, mode: 0o700 })
+    inputDir = await mkdtemp(join(scratchRoot, 'inputs-'))
     const written: string[] = []
     for (const file of options.inputs) {
       const rel = safeRel(file.path)
-      if (!rel) continue
+      if (!rel || rel !== file.path) throw new Error(`下发输入路径不合法：${file.path}`)
       const target = resolve(inputDir, rel)
-      if (!inside(inputDir, target)) continue
       await mkdir(dirname(target), { recursive: true })
-      await writeFile(target, file.content, 'utf8')
+      await writeFile(target, file.content, { flag: 'wx', mode: 0o444 })
       written.push(`${rel} → ${target}`)
     }
     if (written.length) notes.push(`【远端下发输入文件】\n${written.join('\n')}`)
@@ -153,6 +153,7 @@ export async function prepareJobWorkspace(options: {
   return {
     cwd,
     mode,
+    inputDir,
     promptSuffix: notes.length ? `\n\n${notes.join('\n\n')}` : '',
     async collect(expectedOutputs) {
       const targets = expectedOutputs ?? options.expectedOutputs

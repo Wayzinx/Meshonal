@@ -1,4 +1,8 @@
+import { accessSync, constants, statSync } from 'node:fs'
+import { delimiter, isAbsolute, join } from 'node:path'
 import type { AcpHarnessConfig, AcpPresetInfo } from '@meshonal/core'
+import { antigravityCommands, optionalAcp } from '../device-command.js'
+import { agentSearchPath } from '../agent-setup.js'
 import { qwenProvider, hermesProvider, type ProviderInjector } from '../provider-injection.js'
 import { claudeProviderEnv } from '../claude-env.js'
 import { readProviderApiKey } from '../parse.js'
@@ -17,7 +21,7 @@ export const ACP_PRESETS: AcpPresetInfo[] = [
   { id: 'kimi', displayName: 'Kimi CLI（Legacy）', command: ['kimi', 'acp'], install: '从 https://github.com/MoonshotAI/kimi-cli/releases 安装 1.52.0 对应二进制并加入 PATH；官方已归档，新用户可自定义 Kimi Code 命令' },
   { id: 'goose', displayName: 'Goose', command: ['goose', 'acp'], install: '从 https://github.com/block/goose/releases 安装适合本机的二进制并加入 PATH（核对版本 1.57.0）' },
   { id: 'copilot', displayName: 'GitHub Copilot', command: ['npx', '--no-install', '@github/copilot@1.0.107', '--acp'], install: 'npm install -g @github/copilot@1.0.107；先完成 GitHub 登录' },
-  { id: 'antigravity', displayName: 'Antigravity', command: ['antigravity-acp'], install: '安装支持 ACP 的 Antigravity CLI/侧车并加入 PATH，或在空间设置里覆盖启动命令' },
+  { id: 'antigravity', displayName: 'Antigravity', command: ['agy', 'acp'], install: '安装 Antigravity CLI（agy）并在这台设备上登录；也支持旧版 antigravity-acp 侧车' },
 ]
 
 /** 能改接别家模型 API 的预设：接哪些协议、怎么注入（只登记真跑或官方源码核实过的）。 */
@@ -35,9 +39,29 @@ export function acpSessionMeta(preset: string | undefined, env: Record<string, s
   return { claudeCode: { options: { settingSources: sources } } }
 }
 
+const nativeCommands: Record<string, readonly (readonly [string, ...string[]])[]> = {
+  antigravity: antigravityCommands, gemini: [['gemini', '--acp']], qwen: [['qwen', '--acp', '--experimental-skills']],
+  claude: [['claude-agent-acp']], codex: [['codex-acp']],
+}
+
+export function findLocalPreset(id: string, path: string): string[] | undefined {
+  const dirs = path.split(delimiter).filter(isAbsolute)
+  const optional = optionalAcp(id)
+  for (const [bin, ...args] of optional ? [optional.command] : nativeCommands[id] ?? []) {
+    for (const dir of dirs) {
+      const file = join(dir, bin)
+      try {
+        accessSync(file, constants.X_OK)
+        if (statSync(file).isFile()) return [file, ...args]
+      } catch { /* 此目录未安装，继续找下一个。 */ }
+    }
+  }
+  return undefined
+}
+
 export function acpCommand(config: AcpHarnessConfig): string[] {
   const preset = ACP_PRESETS.find(item => item.id === config.preset)
-  const command = config.command ?? preset?.command
+  const command = config.command ?? (preset && findLocalPreset(preset.id, config.env?.PATH ?? agentSearchPath())) ?? preset?.command
   if (!command?.length || command.some(part => typeof part !== 'string') || !command[0]?.trim()) {
     throw new Error('ACP 缺少有效启动命令，请选择已知 preset 或填写 command 数组')
   }

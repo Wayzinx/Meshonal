@@ -1,9 +1,9 @@
-import { isUtf8 } from 'node:buffer'
+import { collectRemoteInputs } from './remote-inputs.js'
 import { randomUUID } from 'node:crypto'
 import { lstat, readFile, realpath, rm } from 'node:fs/promises'
 import { isAbsolute, join, normalize, relative, resolve, sep } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { assertArtifactPath, assertNoSymlinks, matchGlob, withFileLock, writeFileAtomic, type HarnessAdapter, type HarnessEvent, type HarnessRequest, type HarnessResult, type HarnessSelector, type ProjectStores } from '@meshonal/core'
+import { assertArtifactPath, assertNoSymlinks, matchGlob, sha256, withFileLock, writeFileAtomic, type HarnessAdapter, type HarnessEvent, type HarnessRequest, type HarnessResult, type HarnessSelector, type ProjectStores } from '@meshonal/core'
 import { prepareRemotePatch, remoteBase } from './remote-worktree.js'
 import {
   cancelTeamJob,
@@ -11,7 +11,6 @@ import {
   selectBestTeamNode,
   subscribeTeamJobEvents,
   subscribeTeamJobSettled,
-  TEAM_INPUTS_BYTES,
   teamJobs,
   type TeamJobFile,
   type TeamJobView,
@@ -31,33 +30,6 @@ function safeRelativePath(raw: string): string | undefined {
     return undefined
   }
   return normalized
-}
-
-async function collectInputs(workspaceDir: string | undefined, rawInputs: string | undefined): Promise<TeamJobFile[] | undefined> {
-  if (!workspaceDir || !rawInputs) return undefined
-  let paths: unknown
-  try { paths = JSON.parse(rawInputs) } catch { return undefined }
-  if (!Array.isArray(paths) || !paths.length) return undefined
-  const root = await realpath(workspaceDir).catch(() => undefined)
-  if (!root) return undefined
-  const files: TeamJobFile[] = []
-  let total = 0
-  for (const item of paths) {
-    if (typeof item !== 'string') continue
-    const rel = safeRelativePath(item)
-    if (!rel) continue
-    const abs = await realpath(join(root, rel)).catch(() => undefined)
-    if (!abs || !insideDir(root, abs)) continue
-    const bytes = await readFile(abs).catch(() => undefined)
-    if (!bytes) continue
-    if (!isUtf8(bytes) || bytes.includes(0)) throw new Error(`远端输入不支持二进制文件：${rel}`)
-    const content = bytes.toString('utf8')
-    const size = bytes.length
-    if (total + size > TEAM_INPUTS_BYTES) continue
-    total += size
-    files.push({ path: rel, content })
-  }
-  return files.length ? files : undefined
 }
 
 function parseExpectedOutputs(raw: string | undefined): string[] | undefined {
@@ -170,9 +142,9 @@ export function createRemoteHarnessResolver(
       target?.platform,
       target?.tags?.length ? `[${target.tags.join(',')}]` : undefined,
     ].filter(Boolean).join(' ')
-    const findCandidate = async (workspace = target?.workspace) => selectBestTeamNode(stores, {
+    const findCandidate = async (workspace = target?.workspace, pinnedNodeId?: string) => selectBestTeamNode(stores, {
       harness: selector.harness,
-      nodeId: target?.nodeId,
+      nodeId: pinnedNodeId ?? target?.nodeId,
       platform: target?.platform,
       tags: target?.tags,
       workspace,
@@ -204,18 +176,30 @@ export function createRemoteHarnessResolver(
       async run(req: HarnessRequest, onEvent: (e: HarnessEvent) => void): Promise<HarnessResult> {
         const repo = req.env?.MESHONAL_REMOTE_REPO === '1' && !req.readOnly
         const workspace = repo ? 'worktree' : target?.workspace
-        const node = await findCandidate(workspace)
+        const pinnedDevice = req.env?.MESHONAL_SESSION_DEVICE?.trim() || undefined
+        const node = await findCandidate(workspace, pinnedDevice)
         if (!node) {
-          return { ok: false, finalText: '', error: `没有在线且支持 ${label} 的远端设备` }
+          return {
+            ok: false,
+            finalText: '',
+            error: pinnedDevice
+              ? `原会话所在远端设备 ${pinnedDevice} 离线或不支持 ${selector.harness}，无法继续原会话`
+              : `没有在线且支持 ${label} 的远端设备`,
+          }
         }
         const jobId = `dag-${randomUUID().slice(0, 12)}`
-        const inputs = await collectInputs(req.env?.MESHONAL_WORKSPACE, req.env?.MESHONAL_INPUTS)
+        const sessionKey = workspace === 'worktree' && req.env?.MESHONAL_RUN_ID && req.env?.MESHONAL_NODE_ID
+          ? `dag-${sha256(`${req.env.MESHONAL_RUN_ID}\0${req.env.MESHONAL_NODE_ID}`).slice(0, 24)}`
+          : undefined
         const expectedOutputs = parseExpectedOutputs(req.env?.MESHONAL_EXPECTED_OUTPUTS)
         const timeoutMs = req.timeoutMs ?? DEFAULT_TIMEOUT_MS
         const actorId = req.env?.MESHONAL_ROLE ? `workflow:${req.env.MESHONAL_ROLE}` : 'workflow:remote'
-        const offEvents = subscribeTeamJobEvents(stores, jobId, onEvent)
+        const offEvents = subscribeTeamJobEvents(stores, jobId, (event) => {
+          onEvent(event.type === 'started' ? { ...event, deviceId: node.id } : event)
+        })
         try {
           req.signal?.throwIfAborted()
+          const inputs = await collectRemoteInputs(stores, req.env)
           const baseCommit = repo ? await remoteBase(req.cwd, req.signal) : undefined
           await enqueueTeamJob(stores, {
             id: jobId,
@@ -226,6 +210,7 @@ export function createRemoteHarnessResolver(
             ...(req.model ? { model: req.model } : {}),
             ...(req.effort ? { effort: req.effort } : {}),
             ...(req.sessionId ? { sessionId: req.sessionId } : {}),
+            ...(sessionKey ? { sessionKey } : {}),
             ...(req.systemAppend ? { systemAppend: req.systemAppend } : {}),
             ...(req.readOnly ? { readOnly: true } : {}),
             ...(workspace ? { workspace } : {}),

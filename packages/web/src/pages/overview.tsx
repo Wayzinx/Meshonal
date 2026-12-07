@@ -173,7 +173,7 @@ export function OverviewPage() {
           <EmptyState
             icon={Inbox}
             title="这个空间还没有需求"
-            body="写下要做的事，管家会帮你选流程、补全验收标准，然后开始交付。"
+            body="写下要做的事，总管会帮你选流程、补全验收标准，然后开始交付。"
             action={<NewRequirementButton label="写第一个需求" />}
             stewardAsk="帮我把这周要做的事整理成需求"
           />

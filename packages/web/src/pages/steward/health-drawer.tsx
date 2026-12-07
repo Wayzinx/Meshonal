@@ -4,10 +4,11 @@ import type { ProductMetric } from '@meshonal/core'
 import { useAsync } from '../../api'
 import { CountUp, Drawer, EmptyState, ErrorState, SkeletonCard, useStagger } from '../../components/ui'
 import { askSteward } from '../../lib/ui-store'
+import { useStewardName } from '../../lib/steward-name'
 
 const FEATURE: Record<string, string> = {
   'requirement.create': '新建需求',
-  'steward.answer': '管家回答',
+  'steward.answer': '问答',
   'steward.proposal': '变更提案',
   'steward.digest': '主动汇报',
   'workflow.edit': '流水线编辑',
@@ -93,6 +94,7 @@ function Spark({ data }: { data: number[] }) {
 }
 
 function MetricRow({ m, style, className }: { m: ProductMetric; style?: CSSProperties; className?: string }) {
+  const name = useStewardName()
   // 没有样本时 0 / 0% 是假数（比例的分母为 0）：显示「—」
   const empty = m.samples === 0
   const first = m.trend?.[0]
@@ -117,7 +119,7 @@ function MetricRow({ m, style, className }: { m: ProductMetric; style?: CSSPrope
         {m.trend && !empty && <Spark data={m.trend} />}
       </div>
       {m.hint && (
-        <button type="button" className="stwp-metric-hint pressable" title="让管家据此提一个改进" onClick={() => askSteward(`根据这个信号提一个改进：${m.hint}`)}>
+        <button type="button" className="stwp-metric-hint pressable" title={`让${name}据此提一个改进`} onClick={() => askSteward(`根据这个信号提一个改进：${m.hint}`)}>
           <Lightbulb aria-hidden />
           <span>{m.hint}</span>
         </button>
@@ -126,7 +128,7 @@ function MetricRow({ m, style, className }: { m: ProductMetric; style?: CSSPrope
   )
 }
 
-/** 产品健康（docs/design/22 §5）：每个功能的效率指标 + 迭代信号；点信号让管家出改进方案。 */
+/** 产品健康（docs/design/22 §5）：每个功能的效率指标 + 迭代信号；点信号让管家 / 总管出改进方案。 */
 export function HealthDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
   const q = useAsync((ds) => (open ? ds.productMetrics() : Promise.resolve(undefined)), [open])
   const groups = new Map<string, ProductMetric[]>()

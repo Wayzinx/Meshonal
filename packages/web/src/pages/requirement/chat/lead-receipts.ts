@@ -77,6 +77,7 @@ export function attachLeadReceipts(rows: MessageRow[]): { rows: MessageRow[]; re
 
 /** 回执失败：动作失败的系统消息都以"失败："结尾，成功以"：成功；"开头。 */
 export function receiptFailed(text: string): boolean {
+  if (/^[\w.-]+[：:]\s*成功[；;]/.test(text)) return false
   return /失败|错误|超时|拒绝/.test(text)
 }
 

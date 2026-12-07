@@ -1,5 +1,6 @@
 import { useId, useState } from 'react'
 import { Plus, X } from 'lucide-react'
+import { SuggestInput } from '../../components/ui.js'
 import { DUTY_RULE, dutyError } from './rules'
 
 /** 常用职责标签：节点 owner 写的就是这些（docs/design/19）。 */
@@ -19,7 +20,6 @@ export const COMMON_DUTIES: Array<{ id: string; label: string }> = [
 export function DutiesEditor({ name, value, known, onChange }: { name: string; value: string[]; known: string[]; onChange(next: string[]): void }) {
   const [adding, setAdding] = useState(false)
   const [text, setText] = useState('')
-  const listId = `duties-${name}`
   const hintId = useId()
   const suggestions = [...new Set([...COMMON_DUTIES.map((d) => d.id), ...known])].filter((d) => !value.includes(d))
   const t = text.trim().toLowerCase()
@@ -44,16 +44,16 @@ export function DutiesEditor({ name, value, known, onChange }: { name: string; v
         </span>
       ))}
       {adding ? (
-        <input
+        <SuggestInput
           className="input duty-input mono"
           autoFocus
-          list={listId}
+          suggestions={suggestions.map(value => ({ value, label: COMMON_DUTIES.find(c => c.id === value)?.label }))}
           value={text}
           placeholder="rd"
           aria-label={`给 ${name} 添加职责`}
           aria-invalid={Boolean(error)}
           aria-describedby={hintId}
-          onChange={(e) => setText(e.target.value)}
+          onChange={setText}
           onBlur={() => (valid ? add() : t === '' && setAdding(false))}
           onKeyDown={(e) => {
             if (e.key === 'Enter') {
@@ -77,13 +77,6 @@ export function DutiesEditor({ name, value, known, onChange }: { name: string; v
           {error ?? (t && t !== text.trim() ? `会存成小写：${t}` : `${DUTY_RULE}；回车添加，Esc 取消`)}
         </span>
       )}
-      <datalist id={listId}>
-        {suggestions.map((s) => (
-          <option key={s} value={s}>
-            {COMMON_DUTIES.find((c) => c.id === s)?.label ?? s}
-          </option>
-        ))}
-      </datalist>
     </div>
   )
 }

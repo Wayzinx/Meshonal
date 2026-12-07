@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { StewardToolCall } from '@meshonal/core'
 import { groupActions, stewardAction } from '../../lib/actions'
+import { useStewardName } from '../../lib/steward-name'
 import { ActionRow } from '../action-row'
 import './cards.css'
 
@@ -44,10 +45,11 @@ function Raw({ tool }: { tool: StewardToolCall }) {
  * 进行中的那行图标带节拍光环、文字扫光；点开看原始输入 / 输出。
  */
 export function ToolList({ tools, live }: { tools: StewardToolCall[]; live?: boolean }) {
+  const name = useStewardName()
   const [open, setOpen] = useState<string | undefined>()
   const groups = groupActions(tools, stewardAction, (t) => t.tool)
   return (
-    <ul className="act-list stw-tools" aria-label="管家查了什么">
+    <ul className="act-list stw-tools" aria-label={`${name}查了什么`}>
       {groups.map(({ action, items }) => {
         // 回复已经结束（停下或失败）还没回结果的调用是「没做完」，不能一直扫光
         const state = items.some((t) => t.ok === undefined) ? (live ? 'running' : 'stopped') : action.ok === false ? 'failed' : 'done'

@@ -166,6 +166,28 @@ rl.on('line', (line) => {
     expect(outcome).toMatchObject({ status: 'succeeded', result: 'REJECTED' })
   })
 
+  it('远端 ACP 能读作业下发的冻结输入，但不能改它或读取相邻文件', async () => {
+    root = await mkdtemp(join(tmpdir(), 'meshonal-worker-frozen-'))
+    const cwd = join(root, 'workspace'), inputDir = join(root, 'job-inputs'), file = join(inputDir, 'limits.md')
+    await mkdir(cwd); await mkdir(inputDir); await writeFile(file, 'limit=10')
+    await writeFile(join(root, 'private'), 'private')
+    const agent = join(root, 'read-input.cjs')
+    await writeFile(agent, `const rl = require('node:readline').createInterface({input:process.stdin});
+const send = msg => process.stdout.write(JSON.stringify({jsonrpc:'2.0',...msg})+'\\n'); let turn, read, denied;
+rl.on('line', line => {
+  const msg = JSON.parse(line);
+  if (msg.method === 'initialize') send({id:msg.id,result:{protocolVersion:1}});
+  else if (msg.method === 'session/new') send({id:msg.id,result:{sessionId:'s1'}});
+  else if (msg.method === 'session/prompt') {turn=msg.id;send({id:201,method:'fs/read_text_file',params:{path:${JSON.stringify(file)}}});}
+  else if (msg.id === 201) {read=msg.result?.content;send({id:202,method:'fs/write_text_file',params:{path:${JSON.stringify(file)},content:'draft'}});}
+  else if (msg.id === 202) {denied=!!msg.error;send({id:203,method:'fs/read_text_file',params:{path:${JSON.stringify(join(root, 'private'))}}});}
+  else if (msg.id === 203) {send({method:'session/update',params:{update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:[read,denied,!!msg.error].join('/')}}}});send({id:turn,result:{stopReason:'end_turn'}});}
+});`)
+    const outcome = await runAcpAgent({ command: [process.execPath, agent], cwd, inputDir, env: {}, prompt: 'read', timeoutMs: 3000, signal: new AbortController().signal, onEvent: () => {} })
+    expect(outcome).toMatchObject({ status: 'succeeded', result: 'limit=10/true/true' })
+    expect(await readFile(file, 'utf8')).toBe('limit=10')
+  })
+
   it('worktree 模式在项目外隔离运行、注入输入文件、采集改动与产出并自动清理 worktree', async () => {
     root = await mkdtemp(join(tmpdir(), 'meshonal-worker-wt-'))
     const repo = join(root, 'repo')

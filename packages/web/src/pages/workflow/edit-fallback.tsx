@@ -71,7 +71,7 @@ export function EditFallbackBanner({ workflowId, wf }: { workflowId: string; wf:
         {failed ? (
           <button type="button" className="btn btn-primary btn-sm" onClick={askConvert}>
             <BeeGlyph />
-            让管家转换
+            让总管转换
           </button>
         ) : (
           phase.kind !== 'done' && (

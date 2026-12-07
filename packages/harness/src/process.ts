@@ -33,6 +33,24 @@ function mergeErrors(...errors: Array<string | undefined>): string | undefined {
   return [...new Set(errors.filter((error): error is string => Boolean(error)))].join('\n') || undefined
 }
 
+export function isTimeoutAbort(signal?: AbortSignal): boolean {
+  const reason = signal?.reason
+  return typeof reason === 'object' && reason !== null && 'name' in reason && (reason as { name?: unknown }).name === 'TimeoutError'
+}
+
+function nonJsonLines(text: string): string {
+  return text.split(/\r?\n/).filter(line => {
+    const trimmed = line.trim()
+    if (!trimmed.startsWith('{')) return true
+    try {
+      const parsed = JSON.parse(trimmed) as unknown
+      return typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)
+    } catch {
+      return true
+    }
+  }).join('\n')
+}
+
 function fallbackErrors(text: string, failed: boolean): string | undefined {
   const keywords = text.match(/rate[ _-]?limit(?:ed|ing)?|overloaded|ACCOUNT_SIGN_IN_REQUIRED|sign\s+in|timeout/gi) ?? []
   // 成功消息里的计数、token 数或文件名不代表 HTTP 错误。
@@ -54,7 +72,8 @@ export async function runProcess(
   // 原始输出仅在内存拼接，结束时整体脱敏，兼容分块与无换行输出。
   let rawStdout = ''
   let rawStderr = ''
-  if (req.signal?.aborted) return { ...result, error: 'Process cancelled before spawn' }
+  const timeoutMessage = `Process timeout after ${req.timeoutMs ?? 30 * 60_000}ms`
+  if (req.signal?.aborted) return { ...result, error: isTimeoutAbort(req.signal) ? timeoutMessage : 'Process cancelled before spawn' }
 
   let transcript: Awaited<ReturnType<typeof open>> | undefined
   const transcriptPath = req.env?.MESHONAL_TRANSCRIPT
@@ -78,7 +97,12 @@ export async function runProcess(
 
   try {
     if (req.signal?.aborted) {
-      addError('Process cancelled before spawn')
+      if (isTimeoutAbort(req.signal)) {
+        timedOut = true
+        addError(timeoutMessage)
+      } else {
+        addError('Process cancelled before spawn')
+      }
     } else {
       await new Promise<void>(resolve => {
         const child = req.sandbox ? req.sandbox.spawn(command, args, {
@@ -163,11 +187,18 @@ export async function runProcess(
           clearTimeout(escalation)
           resolve()
         })
-        onAbort = () => stop('Process cancelled')
+        onAbort = () => {
+          if (isTimeoutAbort(req.signal)) {
+            timedOut = true
+            stop(timeoutMessage)
+            return
+          }
+          stop('Process cancelled')
+        }
         req.signal?.addEventListener('abort', onAbort, { once: true })
         timeout = setTimeout(() => {
           timedOut = true
-          stop(`Process timeout after ${req.timeoutMs ?? 30 * 60_000}ms`)
+          stop(timeoutMessage)
         }, req.timeoutMs ?? 30 * 60_000)
         if (req.signal?.aborted) onAbort()
         if (child.stdin) {
@@ -192,11 +223,16 @@ export async function runProcess(
 
   result.stdout = redact(rawStdout)
   result.stderr = redact(rawStderr)
-  // 有事件解析器时 stdout 是 agent 的正文和工具输出（读到的文件里可能就有 timeout / rate limit / 401 字样），
-  // 错误由解析器从事件里取；进程成功或已明确进程超时时只看 stderr，避免把工具输出里的 401/sign in 误扫成登录失败。
+  // 有事件解析器时 stdout 是 JSONL 事件流（工具输出里常带 401 / sign in / timeout 字样），
+  // 错误由解析器从 JSON 事件中取；失败且非超时时只补扫非 JSON 文本行和 stderr，避免误把工具输出扫成登录失败。
   const failed = result.exitCode !== 0 || Boolean(result.error)
   const parsed = Boolean(options.onLine ?? options.onJsonLine)
-  addError(fallbackErrors((!parsed || (failed && !timedOut)) ? `${result.stdout}\n${result.stderr}` : result.stderr, failed) ?? '')
+  const fallbackSource = !parsed
+    ? `${result.stdout}\n${result.stderr}`
+    : (failed && !timedOut)
+      ? `${nonJsonLines(result.stdout)}\n${result.stderr}`
+      : result.stderr
+  addError(fallbackErrors(fallbackSource, failed) ?? '')
   if (result.exitCode !== 0 || result.error) addError(result.stderr.trim())
   if (result.error !== undefined) result.error = redact(result.error)
   result.ok = result.exitCode === 0 && !result.error

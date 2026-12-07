@@ -14,7 +14,7 @@ export function usePersonName(): (id: string) => string {
 
 export function AuthorMark({ who, size = 18 }: { who: RevisionAuthor; size?: number }) {
   const a = who.actor
-  if (who.kind === 'steward') return <StewardMark size={size} state="done" />
+  if (who.kind === 'steward') return <StewardMark size={size} state="done" label={who.name} />
   if (who.kind === 'agent' && a.type === 'agent') return <AgentMark state="done" role={a.role} size={size} label={who.name} />
   if (who.kind === 'external' || who.kind === 'system') {
     const Icon = who.kind === 'external' ? FilePen : Settings2

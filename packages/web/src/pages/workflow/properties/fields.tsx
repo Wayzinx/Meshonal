@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Plus, Trash2 } from 'lucide-react'
 import { withCurrent, type Option } from './options'
+import { SelectMenu } from '../../../components/ui.js'
 
 /** 本地草稿：外部值变了（撤销、远端修改）就丢弃草稿；提交在失焦 / 回车时发生，避免每次按键产生一条修订。 */
 export function useDraft<T>(value: T): [T, (v: T) => void, boolean] {
@@ -86,14 +87,13 @@ export function Toggle({ id, value, disabled, onCommit, label }: Base<boolean> &
   )
 }
 
-export function Select({ id, value, disabled, onCommit, options, empty }: Base<string | undefined> & { options: Option[]; empty?: string }) {
+export function Select({ id, value, disabled, onCommit, options, empty, ariaLabel = empty ?? '选择选项' }: Base<string | undefined> & { options: Option[]; empty?: string; ariaLabel?: string }) {
   return (
-    <select id={id} className="select" value={value ?? ''} disabled={disabled} onChange={(e) => onCommit(e.target.value || undefined)}>
-      {empty !== undefined && <option value="">{empty}</option>}
-      {withCurrent(options, value).map((o) => (
-        <option key={o.value} value={o.value}>{o.label}</option>
-      ))}
-    </select>
+    <SelectMenu ariaLabel={ariaLabel} value={value ?? ''} id={id} disabled={disabled} fullWidth onChange={nextValue => onCommit(nextValue || undefined)}
+      options={[
+        ...(empty !== undefined ? [{ value: '', label: empty }] : []),
+        ...withCurrent(options, value).map(o => ({ value: o.value, label: o.label })),
+      ]} />
   )
 }
 
@@ -123,10 +123,8 @@ export function ListEditor({ id, value, disabled, onCommit, columns, placeholder
     }
     if (c.options)
       return (
-        <select key={c.key} className="select" value={v} disabled={disabled} aria-label={c.label} onChange={(e) => { const next = rows.map((x, j) => (j === i ? update(e.target.value) : x)); set(next); commit(next) }}>
-          <option value="">{c.label}</option>
-          {withCurrent(c.options, v).map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-        </select>
+        <SelectMenu ariaLabel={c.label} value={v} key={c.key} disabled={disabled} fullWidth onChange={nextValue => { const next = rows.map((x, j) => (j === i ? update(nextValue) : x)); set(next); commit(next) }}
+          options={[{ value: '', label: c.label }, ...withCurrent(c.options, v).map(o => ({ value: o.value, label: o.label }))]} />
       )
     return <input key={c.key} className={`input${c.mono ? ' mono' : ''}`} placeholder={c.label} aria-label={c.label} value={v} disabled={disabled} onChange={(e) => patch(i, update(e.target.value))} onBlur={() => dirty && commit()} />
   }

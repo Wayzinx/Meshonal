@@ -2,8 +2,9 @@ import { useState } from 'react'
 import { Copy, Cpu, FlaskConical, Wrench } from 'lucide-react'
 import type { AgentTrace } from '@meshonal/core'
 import { useAsync, useSource } from '../../api'
-import { Drawer, ErrorState, Skeleton, toast } from '../ui'
+import { SelectMenu, Drawer, ErrorState, Skeleton, toast } from '../ui'
 import { fmtDuration, fmtTokens } from '../../lib/format'
+import { useStewardName } from '../../lib/steward-name'
 
 export function StewardTraceDrawer({
   messageId,
@@ -16,6 +17,7 @@ export function StewardTraceDrawer({
   onExported?: (suiteId: string) => void
 }) {
   const ds = useSource()
+  const name = useStewardName()
   const q = useAsync<AgentTrace | undefined>(
     (s) => (messageId ? s.stewardMessageTrace(messageId) : Promise.resolve(undefined)),
     [messageId],
@@ -62,7 +64,7 @@ export function StewardTraceDrawer({
       open={!!messageId}
       onClose={onClose}
       width={600}
-      title="管家回复轨迹（AgentTrace）"
+      title={`${name}回复轨迹（AgentTrace）`}
       description={trace ? `trace=${trace.traceId} · recipe=${trace.recipeKey ?? '—'}` : undefined}
       headerActions={
         messageId ? (
@@ -70,10 +72,8 @@ export function StewardTraceDrawer({
             <button type="button" className="btn btn-xs" onClick={() => void copyOtel()}>
               <Copy /> OTel JSON
             </button>
-            <select aria-label="保存回归用例的空间" value={destination ?? ''} onChange={e => setSpaceId(e.target.value)}>
-              <option value="">选择目标空间</option>
-              {spaces.data?.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
-            </select>
+            <SelectMenu ariaLabel="保存回归用例的空间" value={destination ?? ''} onChange={setSpaceId}
+              options={[{ value: '', label: '选择目标空间' }, ...(spaces.data?.map(s => ({ value: s.id, label: s.name })) ?? [])]} />
             <button type="button" className="btn btn-xs btn-primary" disabled={exporting || !destination} onClick={() => void exportCase()}>
               <FlaskConical /> {exporting ? '沉淀中…' : '沉淀为回归用例'}
             </button>

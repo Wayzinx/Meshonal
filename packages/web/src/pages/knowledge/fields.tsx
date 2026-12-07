@@ -1,7 +1,7 @@
 import { useRef, useState, type DragEvent, type KeyboardEvent } from 'react'
 import { FileUp, KeyRound, Plus, X } from 'lucide-react'
 import { useAsync, useSource } from '../../api'
-import { Chip, toast } from '../../components/ui'
+import { Chip, SelectMenu, SuggestInput, toast } from '../../components/ui'
 
 /** 待上传文件（读成文本；二进制格式本期只取纯文本，见 docs/design/23「不做什么」）。 */
 export interface PendingFile {
@@ -66,7 +66,6 @@ export function Dropzone({ files, onChange }: { files: PendingFile[]; onChange: 
 /** 字符串列表：回车添加、× 移除（表白名单、URL 列表、仓库）。 */
 export function ListInput({ value, onChange, placeholder, mono, suggestions }: { value: string[]; onChange: (v: string[]) => void; placeholder?: string; mono?: boolean; suggestions?: string[] }) {
   const [draft, setDraft] = useState('')
-  const listId = useRef(`kb-dl-${Math.random().toString(36).slice(2)}`).current
   const add = () => {
     const parts = draft.split(/[\s,，]+/).map((s) => s.trim()).filter(Boolean)
     if (!parts.length) return
@@ -84,14 +83,9 @@ export function ListInput({ value, onChange, placeholder, mono, suggestions }: {
           <span className={mono ? 'mono' : undefined}>{v}</span>
         </Chip>
       ))}
-      <input className={`kb-list-input-field${mono ? ' mono' : ''}`} value={draft} placeholder={value.length ? '' : placeholder} onChange={(e) => setDraft(e.target.value)} onKeyDown={onKey} onBlur={add} list={suggestions ? listId : undefined} />
-      {suggestions && (
-        <datalist id={listId}>
-          {suggestions.filter((s) => !value.includes(s)).map((s) => (
-            <option key={s} value={s} />
-          ))}
-        </datalist>
-      )}
+      <SuggestInput className={`kb-list-input-field${mono ? ' mono' : ''}`} value={draft} placeholder={value.length ? '' : placeholder}
+        aria-label={placeholder ?? '添加一项'} onChange={setDraft} onKeyDown={onKey} onBlur={add}
+        suggestions={[...new Set(suggestions)].filter(s => !value.includes(s)).map(value => ({ value }))} />
     </div>
   )
 }
@@ -128,16 +122,13 @@ export function SecretPicker({ value, onChange, id }: { value?: string; onChange
     <div className="kb-secret">
       <div className="kb-secret-row">
         <KeyRound className="kb-secret-icon" aria-hidden />
-        <select id={id} className="select" value={value ?? ''} onChange={(e) => (e.target.value === '__new' ? setCreating(true) : onChange(e.target.value))}>
-          <option value="">选择密钥</option>
-          {names.map((n) => (
-            <option key={n} value={`secret:${n}`}>
-              {n}
-            </option>
-          ))}
-          {value && !names.some((n) => `secret:${n}` === value) && <option value={value}>{value}</option>}
-          <option value="__new">＋ 新建密钥</option>
-        </select>
+        <SelectMenu ariaLabel="密钥" value={value ?? ''} id={id} fullWidth onChange={nextValue => (nextValue === '__new' ? setCreating(true) : onChange(nextValue))}
+          options={[
+            { value: '', label: '选择密钥' },
+            ...names.map(n => ({ value: `secret:${n}`, label: n })),
+            ...(value && !names.some((n) => `secret:${n}` === value) ? [{ value: value, label: value }] : []),
+            { value: '__new', label: '＋ 新建密钥' },
+          ]} />
         {!creating && (
           <button type="button" className="btn btn-sm" onClick={() => setCreating(true)}>
             <Plus />

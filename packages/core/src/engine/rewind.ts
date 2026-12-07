@@ -34,7 +34,7 @@ export async function previewRewind(stores: ProjectStores, runId: string, nodeId
   const graph = await loadRunGraph(stores, runId)
   let blocked = changes.rewindBlocked
 
-  const current = changes.rewindPoint ? await repoChanges(stores, changes.rewindPoint) : undefined
+  const current = changes.rewindPoint && !blocked ? await repoChanges(stores, changes.rewindPoint) : undefined
   const artifacts = await stores.workspaces.listArtifacts(state.requirementId)
   const untracked = await stores.workspaces.detectUntracked(state.requirementId)
   const stale = affected.map(id => ({ runId, nodeId: id, title: graph.find(node => node.id === id)?.title }))

@@ -54,10 +54,10 @@ export function Conversation({ messages, jobs, memberName }: { messages: TeamMes
             const job = message.jobId ? jobs.get(message.jobId) : undefined
             return (
               <li className="team-message" key={message.id}>
-                <span className="team-avatar" data-steward={steward}>{steward ? <StewardMark size={24} /> : <Avatar name={memberName(message.author)} id={message.author} size={24} />}</span>
+                <span className="team-avatar" data-steward={steward}>{steward ? <StewardMark size={24} label="总管" /> : <Avatar name={memberName(message.author)} id={message.author} size={24} />}</span>
                 <div className="team-message-content">
                   <div className="team-message-meta">
-                    <strong>{steward ? '空间管家' : memberName(message.author)}</strong>
+                    <strong>{steward ? '总管' : memberName(message.author)}</strong>
                     {message.source && <span>{CHANNEL[message.source]}</span>}
                     <time dateTime={message.at}>{fmtDateTime(message.at)}</time>
                   </div>

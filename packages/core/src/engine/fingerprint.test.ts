@@ -27,6 +27,27 @@ it('指纹按输入版本与 HEAD 区分，输入顺序不影响身份，重复�
   expect((await recordFailure(ns, 'error', 'TC-1', '2026-01-01T00:03:00Z')).count).toBe(1)
   expect(JSON.parse(JSON.stringify(ns.failures))).toHaveLength(3)
 })
+it('通用 error 按归一化错误特征区分，不同失败不碰撞，同类失败忽略请求 ID 与时间戳仍合并', async () => {
+  const ns: NodeState = { id: 'retest', attempts: 1, outputs: [], status: 'failed', inputs: [{ workspace: 'req', path: 'a', version: 1 }] }
+  const f1 = await recordFailure(ns, 'error', undefined, '2026-12-03T11:01:20Z',
+    'codex 服务暂不可用：unexpected status 503 Service Unavailable, request id: dc0295c8-d4b5-4b3f-9930-be6624be110a\n处理建议：稍后重试')
+  const f2 = await recordFailure(ns, 'error', undefined, '2026-12-04T06:24:07Z',
+    'Worktree path is outside managed run/node directories')
+  expect(f1.fingerprint).not.toBe(f2.fingerprint)
+  expect(f1.count).toBe(1)
+  expect(f2.count).toBe(1)
+  const f3 = await recordFailure(ns, 'error', undefined, '2026-12-04T06:25:00Z',
+    'codex 服务暂不可用：unexpected status 503 Service Unavailable, request id: 8ab431b3-bb80-4056-83ff-f4bbbfc7056f\n处理建议：稍后重试')
+  expect(f3.fingerprint).toBe(f1.fingerprint)
+  expect(f3.count).toBe(2)
+  const g1 = await recordFailure(ns, 'error', undefined, '2026-12-04T07:00:00Z',
+    'Failed at 2026-12-04T07:00:00Z for 8ab431b3-bb80-4056-83ff-f4bbbfc7056f after 1500ms')
+  const g2 = await recordFailure(ns, 'error', undefined, '2026-12-04T07:05:00Z',
+    'Failed at 2026-12-04T07:05:00Z for dc0295c8-d4b5-4b3f-9930-be6624be110a after 2400ms')
+  expect(g2.fingerprint).toBe(g1.fingerprint)
+  expect(g2.count).toBe(2)
+})
+
 it('失败分类与 glob 静态前缀相交', () => {
   expect(failureCode(new Error('命令退出码 9：失败'))).toBe('exit:9')
   expect(failureCode(new DOMException('expired', 'TimeoutError'))).toBe('timeout')

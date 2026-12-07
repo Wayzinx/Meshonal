@@ -1,7 +1,8 @@
 import { access, mkdir, writeFile } from 'node:fs/promises'
 import { dirname, join, relative } from 'node:path'
 import type { AgentNodeDef, EventPayloads, NodeContext, NodeState, SandboxProvider, SandboxMount, MeshonalConfig, SnapshotManifest, Actor } from '../types.js'
-import { BlockedError, type HarnessHost } from './harness.js'
+import { BlockedError, WorktreeRecoveryError, type HarnessHost } from './harness.js'
+import { locateNodeWorktree, nodeWorktreePath, safeNodeName } from './node-worktree.js'
 import { systemWrite, WriteGuard } from './guard.js'
 import { sha256 } from '../util/hash.js'
 import { assertNoSymlinks, readJsonFile, writeFileAtomic } from '../store/fs-utils.js'
@@ -19,30 +20,52 @@ export function executionAdapters(): Promise<ExecutionAdapters> {
   const name = '@meshonal/sandbox'
   return adapters ??= import(name) as Promise<ExecutionAdapters>
 }
-export const safeNodeName = (id: string): string => /^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$/.test(id)
-  ? id : `${id.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 80)}-${sha256(id).slice(0, 16)}`
+export { safeNodeName } from './node-worktree.js'
 export const diffPath = (id: string): string => `tasks/${safeNodeName(id)}.diff`
 
 export async function workingDirectory(host: HarnessHost, node: AgentNodeDef, ctx: NodeContext, ns: NodeState): Promise<string> {
   if (!node.repo) return ctx.projectDir
   const repos = host.deps.repos
   if (!repos) throw new Error(`节点 ${node.id} 使用仓库 ${node.repo}，但未接入 RepoManager`)
-  if (!ns.worktree) {
-    const events = await host.deps.stores.events.read(ctx.runId, { nodeId: node.id, types: ['worktree.created'] })
-    const previous = host.state.nodes[node.id]?.worktree ?? events.map((event) => event.data as EventPayloads['worktree.created']).filter((tree) => tree.repo === node.repo).at(-1)
-    if (previous?.repo === node.repo) { ns.worktree = previous; host.state.nodes[node.id]!.worktree = previous; await host.save(); return previous.path }
-    const tree = await systemWrite(host.deps.stores.projectDir, ['.meshonal/worktrees/**'], async () => repos.createWorktree({ repoId: node.repo!, runId: ctx.runId, nodeId: node.id, ...await stackOn(host, node, ctx) }))
-      .catch((error: unknown) => { throw new BlockedError(`worktree 引导失败：${error instanceof Error ? error.message : String(error)}`) })
+  const { stores } = host.deps
+  const actual = host.state.nodes[node.id]!
+  const previous = ns.worktree ?? actual.worktree ?? (await stores.events.read(ctx.runId, { nodeId: node.id, types: ['worktree.created'] }))
+    .map(event => event.data as EventPayloads['worktree.created']).filter(tree => tree.repo === node.repo).at(-1)
+  let base: string | undefined
+  try {
+    if (previous) {
+      if (previous.repo !== node.repo) throw new Error(`记录的仓库 ${previous.repo} 与当前节点不符`)
+      const located = await locateNodeWorktree(stores, repos, ctx.runId, node.id, previous)
+      if (located.tree) {
+        const changed = located.tree.path !== previous.path || located.tree.branch !== previous.branch
+        const restored = !actual.worktree
+        ns.worktree = actual.worktree = located.tree
+        if (changed) {
+          delete ns.sessionRef; delete actual.sessionRef
+          await host.emit('worktree.created', located.tree, node.id)
+        } else if (restored) await host.save()
+        return located.tree.path
+      }
+      base = located.ref
+    }
+    const tree = await systemWrite(stores.projectDir, ['.meshonal/worktrees/**'], async () => repos.createWorktree({ repoId: node.repo!, runId: ctx.runId, nodeId: node.id, ...(base ? { base } : await stackOn(host, node, ctx)) }))
     if (tree.bootstrap) {
       await host.emit('worktree.bootstrapped', { ...tree.bootstrap, repo: node.repo, path: tree.path }, node.id)
-      if (!tree.bootstrap.ok) throw new BlockedError(`worktree 引导失败：${tree.bootstrap.output ?? node.repo}`)
+      if (!tree.bootstrap.ok) throw new Error(tree.bootstrap.output ?? node.repo)
     }
-    ns.worktree = { ...tree, repo: node.repo }
-    // review 的临时会话也必须把工作树身份落到真实节点状态。
-    host.state.nodes[node.id]!.worktree = ns.worktree
+    // 重建从任务分支 HEAD 开始，但累计 diff 仍然要对比第一轮的基准。
+    ns.worktree = actual.worktree = { ...tree, repo: node.repo, base: previous?.base ?? tree.base }
+    if (previous) {
+      delete ns.sessionRef; delete actual.sessionRef
+      await host.emit('log', { level: 'warn', message: `已从 ${previous.branch} 的已提交进度重建工作树：${previous.path} → ${tree.path}。未从旧目录复制未提交文件。` }, node.id)
+    }
     await host.emit('worktree.created', ns.worktree, node.id)
+    return ns.worktree.path
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error)
+    if (previous) throw new WorktreeRecoveryError(`不能恢复节点 ${node.id} 的工作树（记录：${previous.path}；当前：${nodeWorktreePath(stores.meshonalDir, ctx.runId, node.id)}）：${reason}`)
+    throw new BlockedError(`worktree 引导失败：${reason}`)
   }
-  return ns.worktree.path
 }
 
 // 有依赖的任务叠在上游任务的改动上：先把上游 worktree 的改动提交到它的分支，新 worktree 从那里开，多个上游再依次合并。
@@ -117,6 +140,10 @@ export async function sandboxCall(host: HarnessHost, cwd: string, harness: strin
   if (env.MESHONAL_TRANSCRIPT) mounts.push({ source: dirname(env.MESHONAL_TRANSCRIPT), target: dirname(env.MESHONAL_TRANSCRIPT), mode: 'rw' })
   for (const source of [host.deps.skillsDir ?? stores.paths.skills, stores.paths.knowledge]) {
     try { await access(source) } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue; throw error }
+    mounts.push({ source, target: source, mode: 'ro' })
+  }
+  if (env.MESHONAL_FROZEN_INPUT_DIR && !snapshot) {
+    const source = env.MESHONAL_FROZEN_INPUT_DIR
     mounts.push({ source, target: source, mode: 'ro' })
   }
   if (snapshot) {

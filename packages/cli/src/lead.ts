@@ -13,6 +13,7 @@ export async function createProjectLead(
     autoContinueOnAttention?: boolean
     onBeforeAttention?: (item: AttentionItem) => Promise<boolean>
     onAttentionHandled?: (item: AttentionItem) => void
+    requestStewardReview?: import('@meshonal/core').LeadRuntimeOptions['requestStewardReview']
   },
 ) {
   const source = workflowStore(context.stores)
@@ -26,6 +27,7 @@ export async function createProjectLead(
     commands, onPresence,
     autoContinueOnAttention: extra?.autoContinueOnAttention ?? (selector.harness !== 'mock'),
     onRunSettled: extra?.onRunSettled,
+    requestStewardReview: extra?.requestStewardReview,
     stores: context.stores, harnesses: context.harnesses, profiles: context.profiles, instructions,
     engineFactory: (deps) => createRunEngine({ ...context, ...deps }),
     workflows: {

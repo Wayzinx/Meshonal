@@ -37,7 +37,7 @@ export function WorkflowsListPage() {
             <button type="button" className="btn btn-sm btn-primary" onClick={() => setCreating(true)}><Plus />新建 / 从模板添加</button>
             <button type="button" className="btn btn-sm" onClick={() => askSteward('帮我新建一条流水线：')}>
               <BeeGlyph />
-              让管家帮我
+              让总管帮我
             </button>
             <Link to="/settings?tab=workflows" className="btn btn-sm btn-ghost">
               <Settings2 />

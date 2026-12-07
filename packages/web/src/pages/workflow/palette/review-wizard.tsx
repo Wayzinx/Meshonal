@@ -6,6 +6,7 @@ import { useRoleOptions, withCurrent } from '../properties/options'
 import type { WorkflowDocState } from '../state'
 import { addNode, type Placement } from './add-node'
 import { prefersReducedMotion } from '../../../lib/motion'
+import { SelectMenu } from '../../../components/ui.js'
 
 interface Draft {
   title: string
@@ -100,12 +101,8 @@ export function ReviewWizard({ wf, placement, onClose, onDone }: { wf: WorkflowD
   }
 
   const roleSelect = (value: string, onChange: (v: string) => void, label: string) => (
-    <select className="select" value={value} onChange={(e) => onChange(e.target.value)} aria-label={label}>
-      <option value="">选择角色</option>
-      {withCurrent(roles, value).map((o) => (
-        <option key={o.value} value={o.value}>{o.label}</option>
-      ))}
-    </select>
+    <SelectMenu ariaLabel={label} value={value} fullWidth onChange={onChange}
+      options={[{ value: '', label: '选择角色' }, ...withCurrent(roles, value).map(o => ({ value: o.value, label: o.label }))]} />
   )
 
   return (
@@ -141,10 +138,8 @@ export function ReviewWizard({ wf, placement, onClose, onDone }: { wf: WorkflowD
             <label className="wf-field"><span>标题</span><input className="input" value={d.title} onChange={(e) => up({ title: e.target.value })} /></label>
             <label className="wf-field">
               <span>上游（被评审的产出节点）</span>
-              <select className="select" value={d.upstream} onChange={(e) => up({ upstream: e.target.value, rework: d.rework || e.target.value })}>
-                <option value="">不依赖</option>
-                {siblings.map((n) => <option key={n.id} value={n.id}>{n.id}</option>)}
-              </select>
+              <SelectMenu ariaLabel="上游（被评审的产出节点）" value={d.upstream} fullWidth onChange={nextValue => up({ upstream: nextValue, rework: d.rework || nextValue })}
+                options={[{ value: '', label: '不依赖' }, ...siblings.map(n => ({ value: n.id, label: n.id }))]} />
             </label>
             <div className="wf-field">
               <span>评审对象</span>
@@ -198,10 +193,8 @@ export function ReviewWizard({ wf, placement, onClose, onDone }: { wf: WorkflowD
             </div>
             {d.exhausted === 'rework' && (
               <div className="wf-list-row">
-                <select className="select" value={d.rework} onChange={(e) => up({ rework: e.target.value })} aria-label="打回目标">
-                  <option value="">打回目标</option>
-                  {siblings.map((n) => <option key={n.id} value={n.id}>{n.id}</option>)}
-                </select>
+                <SelectMenu ariaLabel="打回目标" value={d.rework} fullWidth onChange={nextValue => up({ rework: nextValue })}
+                  options={[{ value: '', label: '打回目标' }, ...siblings.map(n => ({ value: n.id, label: n.id }))]} />
                 <label className="wf-inline">最多打回<input className="input wf-num" type="number" min={1} max={5} value={d.maxReworks} onChange={(e) => up({ maxReworks: Number(e.target.value) })} />次</label>
               </div>
             )}

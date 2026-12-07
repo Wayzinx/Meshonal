@@ -196,8 +196,7 @@ p {
 
 /* ---------------------------------------------------------------- 输入 */
 .input,
-.textarea,
-.select {
+.textarea {
   width: 100%;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
@@ -216,8 +215,7 @@ p {
   line-height: 1.6;
 }
 .input:focus,
-.textarea:focus,
-.select:focus {
+.textarea:focus {
   outline: none;
   border-color: var(--accent);
   box-shadow: 0 0 0 3px var(--accent-soft);

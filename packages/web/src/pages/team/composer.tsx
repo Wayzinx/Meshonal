@@ -3,9 +3,9 @@ import { Lock, MessageCircle, RotateCw, Send, Terminal, Workflow } from 'lucide-
 import type { WorkflowSummary } from '@meshonal/core'
 import type { DataSource } from '../../api/source'
 import type { TeamMode, TeamNode, TeamPost, TeamSnapshot } from '../../api/team'
-import { Link } from '../../lib/router'
-import { Segmented, Skeleton } from '../../components/ui'
-import { initialDraft, nodeKey, teamPost } from './model'
+import { Link, useLocation } from '../../lib/router'
+import { Segmented, SelectMenu, Skeleton } from '../../components/ui'
+import { deviceDraft, nodeKey, teamPost } from './model'
 import { denied } from './use-team'
 
 const MODES = [
@@ -15,7 +15,7 @@ const MODES = [
 ] satisfies Array<{ value: TeamMode; label: string; icon: typeof Workflow }>
 
 const PROMPT: Record<TeamMode, string> = {
-  chat: '向空间管家提问，或留下要同步的信息…',
+  chat: '向总管提问，或留下要同步的信息…',
   workflow: '描述需求、交付目标和验收标准…',
   vibe: '描述要在开发机上完成的任务…',
 }
@@ -39,7 +39,8 @@ interface Props {
 }
 
 export function TeamComposer({ source, nodes, workflows, workflowsLoading, workflowsError, reloadWorkflows, readOnly, showMembers, isCurrent, onSnapshot, onDenied }: Props) {
-  const [draft, setDraft] = useState(initialDraft)
+  const { query } = useLocation()
+  const [draft, setDraft] = useState(() => deviceDraft(query))
   const [attempt, setAttempt] = useState<TeamPost>()
   const [error, setError] = useState<string>()
   const [sending, setSending] = useState(false)
@@ -94,10 +95,9 @@ export function TeamComposer({ source, nodes, workflows, workflowsLoading, workf
       {draft.mode === 'workflow' && (
         <div className="team-target">
           <label htmlFor="team-workflow">流水线</label>
-          <select id="team-workflow" className="select" value={selectedWorkflow} disabled={!!attempt || workflows.length === 0} onChange={(event) => setDraft({ ...draft, workflowId: event.target.value })}>
-            <option value="">选择流水线</option>
-            {workflows.map((workflow) => <option key={workflow.id} value={workflow.id}>{workflow.title} · {workflow.id}</option>)}
-          </select>
+          <SelectMenu id="team-workflow" ariaLabel="流水线" value={selectedWorkflow} disabled={!!attempt || workflows.length === 0}
+            onChange={workflowId => setDraft(current => ({ ...current, workflowId }))}
+            options={[{ value: '', label: '选择流水线' }, ...workflows.map(w => ({ value: w.id, label: `${w.title} · ${w.id}` }))]} />
           {workflowsError ? <p role="alert">无法加载流水线。<button type="button" className="btn btn-sm" onClick={reloadWorkflows}>重试</button></p>
             : workflowsLoading && workflows.length === 0 ? <div role="status" aria-label="正在读取流水线"><Skeleton w="60%" h={16} /></div>
             : workflows.length === 0 ? <p>当前空间没有流水线。<Link to="/workflows">查看流水线</Link></p> : null}
@@ -107,10 +107,9 @@ export function TeamComposer({ source, nodes, workflows, workflowsLoading, workf
       {draft.mode === 'vibe' && (
         <div className="team-target">
           <label htmlFor="team-node">开发机与 Harness</label>
-          <select id="team-node" className="select" value={selectedNode} disabled={!!attempt || !online} onChange={(event) => setDraft({ ...draft, nodeKey: event.target.value })}>
-            <option value="">选择在线开发机</option>
-            {nodes.map((node) => <option key={nodeKey(node)} value={nodeKey(node)} disabled={!node.online}>{node.displayName ?? node.id} · {node.harness} · {node.online ? '在线' : '离线'}</option>)}
-          </select>
+          <SelectMenu id="team-node" ariaLabel="开发机与 Harness" value={selectedNode} disabled={!!attempt || !online}
+            onChange={key => setDraft(current => ({ ...current, nodeKey: key }))}
+            options={[{ value: '', label: '选择在线开发机' }, ...nodes.map(node => ({ value: nodeKey(node), label: `${node.displayName ?? node.id} · ${node.harness} · ${node.online ? '在线' : '离线'}`, disabled: !node.online }))]} />
           {!online && <p>没有在线开发机。请先连接执行节点。</p>}
         </div>
       )}

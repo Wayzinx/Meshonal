@@ -10,7 +10,7 @@ import { createMockKnowledge } from './mock-knowledge'
 import { createMockSteward } from './mock-steward'
 import { createMockM8 } from './mock-m8'
 import { mockFind, mockPicks } from './mock-solo'
-import { mockTeam } from './mock-team'
+import { demoDevices, mockTeam } from './mock-team'
 import type { FeishuSource } from './feishu.js'
 import type { DataSource } from './source'
 import type { CrudSource, KnowledgeSource } from './source-m4'
@@ -168,26 +168,7 @@ export function createMockSource(): DataSource {
     postTeamMessage: () => fail('演示数据是只读的'),
     devices: () => withSpace((sp) => delay({
       spaceId: sp.detail.id,
-      devices: sp.seeded ? [
-        {
-          nodeId: 'mac-mini',
-          displayName: '研发 Mac mini',
-          platform: 'mac' as const,
-          harness: 'auto',
-          source: 'link' as const,
-          status: 'online' as const,
-          tags: ['macos', 'apple-silicon'],
-          maxConcurrency: 2,
-          workspaceModes: ['shared', 'worktree'] as Array<'shared' | 'worktree'>,
-          agents: [
-            { harness: 'claude-code', displayName: 'Claude Code', transport: 'cli' as const, available: true },
-            { harness: 'codex', displayName: 'Codex', transport: 'cli' as const, available: true },
-            { harness: 'pi', displayName: 'Pi', transport: 'cli' as const, available: true },
-            { harness: 'antigravity', displayName: 'Antigravity', transport: 'acp' as const, available: true },
-          ],
-        },
-        { nodeId: 'build-server', displayName: '团队云构建机', platform: 'linux' as const, harness: 'codex', source: 'env' as const, status: 'offline' as const, tags: ['cloud', 'linux'] },
-      ] : [],
+      devices: sp.seeded ? demoDevices : [],
     })),
     createDeviceLink: () => fail('演示数据是只读的'),
     createSshDevice: () => fail('演示数据是只读的'),

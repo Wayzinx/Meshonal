@@ -179,7 +179,7 @@ export function ArtifactsTab({ id, detail, run, onChanged }: { id: string; detai
         <EmptyState
           icon={FolderOpen}
           title="公共存放区还是空的"
-          body="PRD、会议纪要、设计稿放进来以后，所有 Agent 都从这里取。把文件发到群聊，或者交给管家整理进来。"
+          body="PRD、会议纪要、设计稿放进来以后，所有 Agent 都从这里取。把文件发到群聊，或者交给总管整理进来。"
           action={<Link to={`/req/${id}?tab=chat`} className="btn btn-sm">去群聊发文件</Link>}
           stewardAsk={`帮我把这个需求的 PRD 放进 ${id} 的公共存放区：`}
           stewardContext={[{ type: 'requirement', id, label: id }]}

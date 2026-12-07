@@ -1,3 +1,10 @@
+.settings-scope-note {
+  margin: 0 0 var(--sp-3);
+  color: var(--text-2);
+  font-size: var(--text-ui);
+}
+.settings-scope-note a { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
+
 .settings-source svg {
   color: var(--text-3);
 }
