@@ -1,10 +1,11 @@
-import { EventEmitter } from 'node:events'
+import { EventEmitter, once } from 'node:events'
 import { PassThrough, Readable } from 'node:stream'
 import { spawn as spawnChild, type ChildProcess, type spawn } from 'node:child_process'
-import type { IncomingMessage, ServerResponse } from 'node:http'
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { initProject, openProject, type ProjectStores } from '@meshonal/core'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createRouter } from './router.js'
@@ -201,40 +202,58 @@ describe('Persona 风格 SSH 托管直连设备', () => {
   })
 })
 
-describe('远端引导脚本（真实 sh 执行，node / curl 用桩替换）', () => {
+describe('远端引导脚本（真实 sh 执行，通过本机 HTTP 提供测试 Worker）', () => {
   it('展开 ~/ 项目目录；重连时只结束本节点的上一代 Worker', async () => {
-    const home = join(root, 'home')
-    const bin = join(home, '.local', 'bin')
-    await mkdir(join(home, 'work', 'proj'), { recursive: true })
-    await mkdir(bin, { recursive: true })
-    await writeFile(join(bin, 'curl'), '#!/bin/sh\nwhile [ $# -gt 0 ]; do if [ "$1" = -o ]; then : > "$2"; fi; shift; done\n', { mode: 0o755 })
-    // 桩 Worker：记下自己的 pid 和参数，然后一直挂着，模拟连着死端口空转
-    await writeFile(join(bin, 'node'), '#!/bin/sh\necho "$$ $*" >> "$HOME/calls"\nwhile :; do sleep 1; done\n', { mode: 0o755 })
-    const launch = (nodeId: string) => spawnChild('/bin/sh', ['-c', buildRemoteSshScript({
-      spaceId: 'ddt', nodeId, harness: 'auto', projectDir: '~/work/proj', remotePort: 31234,
-    })], { env: { HOME: home, PATH: '/usr/bin:/bin' }, stdio: 'ignore' })
-    const calls = async () => (await readFile(join(home, 'calls'), 'utf8').catch(() => '')).split('\n').filter(Boolean)
-    const started = async (count: number) => {
-      await vi.waitFor(async () => expect(await calls()).toHaveLength(count), { timeout: 5000 })
-      return Number((await calls())[count - 1]!.split(' ')[0])
+    const fixtureHome = join(root, 'home')
+    const project = join(fixtureHome, 'work', 'proj')
+    const callsFile = join(fixtureHome, 'calls')
+    await mkdir(project, { recursive: true })
+    // 用真实 Node 执行测试 Worker，宿主 /usr/local/bin 中的程序不会覆盖测试桩。
+    const worker = [
+      "import { appendFileSync } from 'node:fs'",
+      `appendFileSync(${JSON.stringify(callsFile)}, process.argv.slice(2).join(' ') + '\\n')`,
+      'setInterval(() => {}, 1000)',
+    ].join('\n')
+    const download = createServer((req, res) => {
+      res.writeHead(req.url === '/downloads/meshonal-link.mjs' ? 200 : 404).end(worker)
+    })
+    await once(download.listen(0, '127.0.0.1'), 'listening')
+    const { port } = download.address() as AddressInfo
+    const workers: ChildProcess[] = []
+    let diagnostics = ''
+    const launch = (nodeId: string) => {
+      const script = buildRemoteSshScript({ spaceId: 'ddt', nodeId, harness: 'auto', projectDir: '~/work/proj', remotePort: port })
+      const child = spawnChild('/bin/sh', ['-c', `exec ${script}`], {
+        env: { HOME: fixtureHome, PATH: `${dirname(process.execPath)}:/usr/bin:/bin` },
+        stdio: ['ignore', 'ignore', 'pipe'],
+      })
+      workers.push(child)
+      child.on('error', error => { diagnostics += error.message })
+      child.stderr.setEncoding('utf8').on('data', (text: string) => { diagnostics += text })
+      return child
     }
-    const alive = (pid: number) => { try { process.kill(pid, 0); return true } catch { return false } }
+    const calls = async () => (await readFile(callsFile, 'utf8').catch(() => '')).split('\n').filter(Boolean)
+    const started = (count: number) => vi.waitFor(async () => expect(await calls(), diagnostics).toHaveLength(count), { timeout: 5000 })
     try {
-      launch('ssh-1')
-      const first = await started(1)
-      expect((await calls())[0]!.endsWith(`--project ${join(home, 'work', 'proj')}`)).toBe(true)
-      launch('ssh-10')
-      const other = await started(2)
-      launch('ssh-1')
-      const second = await started(3)
-      await vi.waitFor(() => expect(alive(first)).toBe(false), { timeout: 5000 })
-      expect(alive(other)).toBe(true)
-      expect(alive(second)).toBe(true)
-      expect(await readFile(join(home, '.meshonal-link', 'worker-ddt-ssh-1.pid'), 'utf8')).toBe(`${second}\n`)
+      const first = launch('ssh-1')
+      await started(1)
+      expect((await calls())[0]!.endsWith(`--project ${project}`)).toBe(true)
+      const other = launch('ssh-10')
+      await started(2)
+      const second = launch('ssh-1')
+      await started(3)
+      await vi.waitFor(() => expect(first.signalCode).toBe('SIGTERM'), { timeout: 5000 })
+      expect(other).toMatchObject({ exitCode: null, signalCode: null })
+      expect(second).toMatchObject({ exitCode: null, signalCode: null })
+      expect(await readFile(join(fixtureHome, '.meshonal-link', 'worker-ddt-ssh-1.pid'), 'utf8')).toBe(`${second.pid}\n`)
     } finally {
-      for (const line of await calls()) {
-        try { process.kill(Number(line.split(' ')[0]), 'SIGKILL') } catch { /* 已退出 */ }
+      for (const child of workers) {
+        if (!child.pid || child.exitCode !== null || child.signalCode !== null) continue
+        const exited = once(child, 'exit')
+        child.kill('SIGKILL')
+        await exited
       }
+      await new Promise<void>(resolve => download.close(() => resolve()))
     }
   })
 })
