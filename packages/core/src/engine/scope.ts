@@ -66,7 +66,10 @@ export function unwritableOutputs(outputs: Array<{ path: string }>, workspace: s
   })
 }
 
-export function unwritableMessage(nodeId: string, role: string, paths: string[], scope: string[]): string {
+export function unwritableMessage(nodeId: string, role: string, paths: string[], scope: string[], profileScope?: string[], nodeScope?: string[]): string {
+  if (nodeScope !== undefined && profileScope !== undefined && JSON.stringify(scope) !== JSON.stringify(profileScope)) {
+    return `节点 ${nodeId} 要产出 ${paths.join('、')}，但角色 ${role}（写权限 ${JSON.stringify(profileScope)}）与节点/任务写范围 ${JSON.stringify(nodeScope)} 的交集不含它：${JSON.stringify(scope)}。请检查节点/任务的 writeScope 是否把产出路径收窄掉了，或调整角色写权限与产出位置后重试`
+  }
   return `节点 ${nodeId} 要产出 ${paths.join('、')}，但角色 ${role} 的写权限不含它：${JSON.stringify(scope)}。给角色加上这个路径的写权限，或把产出改到写权限里的位置，再重试`
 }
 
@@ -76,8 +79,9 @@ export function validateWorkflowOutputs(nodes: NodeDef[], profiles: Record<strin
     if (node.kind === 'loop') validateWorkflowOutputs(node.body, profiles, workspace)
     else if (node.kind === 'subflow') validateWorkflowOutputs(node.workflow.nodes, profiles, workspace)
     else if (node.kind === 'agent' && profiles[node.role] && node.outputs?.length) {
-      const paths = unwritableOutputs(node.outputs, workspace, profiles[node.role]!.writeScope, node.writeScope)
-      if (paths.length) throw new Error(unwritableMessage(node.id, node.role, paths, intersectWriteScopes(profiles[node.role]!.writeScope, node.writeScope)))
+      const profileScope = profiles[node.role]!.writeScope
+      const paths = unwritableOutputs(node.outputs, workspace, profileScope, node.writeScope)
+      if (paths.length) throw new Error(unwritableMessage(node.id, node.role, paths, intersectWriteScopes(profileScope, node.writeScope), profileScope, node.writeScope))
     }
   }
 }

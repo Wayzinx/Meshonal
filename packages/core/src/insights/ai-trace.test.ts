@@ -76,5 +76,14 @@ describe('projectTraceForAI 与 buildExecutionTrace 协同', () => {
       if (line.includes('结论:') || line.includes('异常工具')) expect(line.startsWith('    - ')).toBe(true)
     }
     expect(ai.estimatedTokens).toBeGreaterThan(0)
+
+    // 指定聚焦单节点时放宽助手结论截断上限，全局概览保持紧凑
+    const longReply = `${'详细清单A：'.repeat(120)}末尾关键缺陷7400440083`
+    const longEvents = [...events.slice(0, 7), mk(8, '2026-12-05T10:00:11.000Z', 'harness.message', { type: 'agent', role: 'qa', harness: 'antigravity', invocationId: 'inv-1' }, { role: 'assistant', text: longReply }), events[8]!]
+    const longTrace = buildExecutionTrace(state, longEvents, snap)
+    const focused = projectTraceForAI(longTrace, { nodeId: 'retest' })
+    const overview = projectTraceForAI(longTrace)
+    expect(focused.nodes[0]!.attempts[0]!.assistantConclusion).toContain('末尾关键缺陷7400440083')
+    expect(overview.nodes[0]!.attempts[0]!.assistantConclusion!.length).toBeLessThanOrEqual(360)
   })
 })

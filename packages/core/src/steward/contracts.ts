@@ -84,6 +84,8 @@ export interface StewardDirectTurn {
 export interface StewardDeps {
   /** 当前共享会话的实际操作者，随这一轮异步调用传播。 */
   actingUser?(): string
+  /** 在指定操作者身份下运行后台异步回调（如空间总管收到 Lead 异步回执后刷新/续说）。 */
+  runAs?<T>(userId: string, fn: () => Promise<T>): Promise<T>
   dataDir(userId: string): string
   spaces(): Promise<SpaceSummary[]>
   open(spaceId: string): Promise<StewardSpace>

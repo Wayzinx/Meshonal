@@ -1,12 +1,15 @@
 import { randomUUID } from 'node:crypto'
-import { access } from 'node:fs/promises'
+import { access, mkdir, readFile, writeFile } from 'node:fs/promises'
 import type { ServerResponse } from 'node:http'
+import { basename, join } from 'node:path'
 import {
+  assertNoSymlinks,
   buildRunGraph,
   collectSecrets,
   createRedactor,
   listNodeFollowups,
   loadRunGraph,
+  nodeFollowupAttachmentsDir,
   nodeFollowupStore,
   nodeSession,
   normalizeHarnessMessage,
@@ -22,6 +25,9 @@ import {
   type HarnessEvent,
   type HarnessRequest,
   type InvocationStart,
+  type NodeFollowupImage,
+  type NodeFollowupImageMediaType,
+  type NodeFollowupImageUpload,
   type NodeFollowupMode,
   type NodeFollowupRecord,
   type NodeFollowupTurn,
@@ -40,6 +46,93 @@ const THINKING_LIMIT = 8000
 const READONLY_TURN_TIMEOUT_MS = 20 * 60_000
 const WORKSPACE_TURN_TIMEOUT_MS = 45 * 60_000
 const SESSION_KINDS = new Set(['agent', 'review', 'judge'])
+export const MAX_FOLLOWUP_IMAGES = 4
+export const MAX_FOLLOWUP_IMAGE_BYTES = 6 * 1024 * 1024
+
+const IMAGE_EXTENSIONS: Record<NodeFollowupImageMediaType, string> = {
+  'image/png': '.png',
+  'image/jpeg': '.jpg',
+  'image/webp': '.webp',
+  'image/gif': '.gif',
+}
+
+function matchesImageMagic(mediaType: NodeFollowupImageMediaType, buf: Buffer): boolean {
+  if (mediaType === 'image/png') {
+    return buf.length >= 8 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47
+      && buf[4] === 0x0d && buf[5] === 0x0a && buf[6] === 0x1a && buf[7] === 0x0a
+  }
+  if (mediaType === 'image/jpeg') {
+    return buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff
+  }
+  if (mediaType === 'image/webp') {
+    return buf.length >= 12 && buf.subarray(0, 4).toString('ascii') === 'RIFF' && buf.subarray(8, 12).toString('ascii') === 'WEBP'
+  }
+  if (mediaType === 'image/gif') {
+    const header = buf.subarray(0, 6).toString('ascii')
+    return buf.length >= 6 && (header === 'GIF87a' || header === 'GIF89a')
+  }
+  return false
+}
+
+function sanitizeImageName(rawName: string | undefined, fallback: string): string {
+  const base = basename((rawName ?? '').replace(/[\r\n\0]/g, '').trim()).slice(0, 120)
+  return base || fallback
+}
+
+async function saveFollowupImages(
+  stores: ProjectStores,
+  runId: string,
+  turnId: string,
+  uploads: NodeFollowupImageUpload[] | undefined,
+): Promise<{ stored: NodeFollowupImage[]; harnessImages: Array<{ path: string; name: string; mediaType: NodeFollowupImageMediaType }> }> {
+  if (!uploads?.length) return { stored: [], harnessImages: [] }
+  if (uploads.length > MAX_FOLLOWUP_IMAGES) throw new HttpError(400, `单次最多发送 ${MAX_FOLLOWUP_IMAGES} 张图片`)
+
+  const decoded: Array<{ id: string; name: string; mediaType: NodeFollowupImageMediaType; ext: string; bytes: Buffer }> = []
+  for (let i = 0; i < uploads.length; i++) {
+    const item = uploads[i]!
+    const ext = IMAGE_EXTENSIONS[item.mediaType]
+    if (!ext) throw new HttpError(400, '仅支持 PNG、JPEG、WebP 或 GIF 图片')
+    const rawBase64 = item.dataBase64.replace(/^data:image\/[a-zA-Z0-9.+-]+;base64,/, '').replace(/\s+/g, '')
+    if (!rawBase64 || !/^[A-Za-z0-9+/]*={0,2}$/.test(rawBase64)) throw new HttpError(400, '图片编码格式不合法')
+    const bytes = Buffer.from(rawBase64, 'base64')
+    if (bytes.length === 0 || bytes.length > MAX_FOLLOWUP_IMAGE_BYTES) {
+      throw new HttpError(400, `单张图片大小须在 1 字节至 ${Math.floor(MAX_FOLLOWUP_IMAGE_BYTES / (1024 * 1024))} MB 之间`)
+    }
+    if (!matchesImageMagic(item.mediaType, bytes)) throw new HttpError(400, '图片文件内容与声明的类型不一致')
+    decoded.push({
+      id: `img-${i + 1}`,
+      name: sanitizeImageName(item.name, `image-${i + 1}${ext}`),
+      mediaType: item.mediaType,
+      ext,
+      bytes,
+    })
+  }
+
+  const dir = nodeFollowupAttachmentsDir(stores, runId)
+  await mkdir(dir, { recursive: true })
+  const stored: NodeFollowupImage[] = []
+  const harnessImages: Array<{ path: string; name: string; mediaType: NodeFollowupImageMediaType }> = []
+  for (let i = 0; i < decoded.length; i++) {
+    const item = decoded[i]!
+    const file = `${turnId}-${i + 1}-${randomUUID().slice(0, 6)}${item.ext}`
+    const fullPath = join(dir, file)
+    await assertNoSymlinks(stores.meshonalDir, fullPath)
+    await writeFile(fullPath, item.bytes, { mode: 0o600 })
+    stored.push({ id: item.id, name: item.name, mediaType: item.mediaType, size: item.bytes.length, file })
+    harnessImages.push({ path: fullPath, name: item.name, mediaType: item.mediaType })
+  }
+  return { stored, harnessImages }
+}
+
+function appendImagePathsToPrompt(
+  prompt: string,
+  images: Array<{ path: string; name: string; mediaType: string }>,
+): string {
+  if (!images.length) return prompt
+  const lines = images.map((img, i) => `${i + 1}. ${img.name} (${img.mediaType}): ${img.path}`)
+  return `${prompt}\n\n[用户随本条消息附带了 ${images.length} 张图片文件，请直接读取以下本机路径并结合图片内容回答]\n${lines.join('\n')}`
+}
 
 export type RuntimeResolver = (stores: ProjectStores) => Promise<EngineDeps> | EngineDeps
 
@@ -177,7 +270,7 @@ function buildContextPrompt(
   if (msgs.length) sections.push(`节点原始对话片段：\n${msgs.join('\n\n')}`)
   const history = priorTurns
     .filter(t => t.status === 'done' || t.status === 'stopped')
-    .map(t => `我：${t.userText}\n你：${t.reply || '（无文本回复）'}`)
+    .map(t => `我：${t.userText}${t.images?.length ? `（附带 ${t.images.length} 张图片）` : ''}\n你：${t.reply || '（无文本回复）'}`)
   if (history.length) sections.push(`之前的续聊记录：\n${clipBytes(history.join('\n\n'), 10 * 1024, true)}`)
   return `${clipBytes(sections.join('\n\n'), CONTEXT_BYTES, true)}\n\n---\n\n${userText}`
 }
@@ -318,7 +411,7 @@ export async function startNodeFollowup(
   stores: ProjectStores,
   runId: string,
   nodeId: string,
-  input: { text: string; mode: NodeFollowupMode; freshSession?: boolean },
+  input: { text: string; mode: NodeFollowupMode; freshSession?: boolean; images?: NodeFollowupImageUpload[] },
   actor: Extract<Actor, { type: 'human' }>,
   resolveRuntime?: RuntimeResolver,
 ): Promise<{ turn: NodeFollowupTurn }> {
@@ -355,13 +448,18 @@ export async function startNodeFollowup(
   const { harness, remote } = resolved
   const useResume = !input.freshSession && canNativelyResume(harness, remote, ref)
   const cwd = await resolveNodeCwd(stores, node)
-  const cleanText = store.redact(input.text.trim())
-  const now = new Date().toISOString()
   const turnId = `ft-${randomUUID().slice(0, 12)}`
+  const { stored: savedImages, harnessImages } = await saveFollowupImages(stores, state.runId, turnId, input.images)
+  const rawText = input.text.trim()
+  const cleanText = store.redact(
+    rawText || (savedImages.length === 1 ? '请查看附带的图片' : `请查看附带的 ${savedImages.length} 张图片`),
+  )
+  const now = new Date().toISOString()
   const turn: NodeFollowupTurn = {
     id: turnId,
     status: 'running',
     userText: cleanText,
+    ...(savedImages.length ? { images: savedImages } : {}),
     actor,
     mode: input.mode,
     createdAt: now,
@@ -392,9 +490,10 @@ export async function startNodeFollowup(
   const profile = graphNode?.role ? deps.profiles[graphNode.role] : undefined
   const providerConfig = inv?.provider ? stores.config.providers?.[inv.provider] : undefined
   const provider = inv?.provider && providerConfig ? { id: inv.provider, ...providerConfig } : undefined
-  const prompt = useResume
+  const basePrompt = useResume
     ? cleanText
     : buildContextPrompt(graphNode?.title ?? nodeId, nodeId, graphNode?.role, node, events, existingRecord?.turns ?? [], cleanText)
+  const prompt = appendImagePathsToPrompt(basePrompt, harnessImages)
 
   const env: Record<string, string> = {
     MESHONAL_RUN_ID: state.runId,
@@ -451,6 +550,7 @@ export async function startNodeFollowup(
     try {
       const request: HarnessRequest = {
         prompt,
+        ...(harnessImages.length ? { images: harnessImages } : {}),
         cwd,
         ...(turn.model ? { model: turn.model } : {}),
         ...(inv?.effort.resolved ? { effort: inv.effort.resolved as Effort } : {}),
@@ -519,6 +619,32 @@ export function stopNodeFollowup(stores: ProjectStores, runId: string, nodeId: s
   if (!active || active.turnId !== turnId) return { stopped: false }
   active.abort.abort(new Error('用户已停止本轮回复'))
   return { stopped: true }
+}
+
+export async function readNodeFollowupImage(
+  stores: ProjectStores,
+  runId: string,
+  nodeId: string,
+  turnId: string,
+  imageId: string,
+): Promise<{ mediaType: NodeFollowupImageMediaType; bytes: Buffer; name: string }> {
+  const state = await run(stores, runId)
+  if (!Object.hasOwn(state.nodes, nodeId)) throw new HttpError(404, '节点不存在')
+  const active = activeTurns.get(keyOf(stores, state.runId, nodeId))
+  const record = await nodeFollowupStore(stores, state.runId, nodeId).read()
+  const turn = (active && active.turnId === turnId ? active.turn : undefined)
+    ?? record?.turns.find(item => item.id === turnId)
+  const image = turn?.images?.find(item => item.id === imageId)
+  if (!image?.file || !/^[A-Za-z0-9._-]+$/.test(image.file)) throw new HttpError(404, '图片附件不存在')
+  const fullPath = join(nodeFollowupAttachmentsDir(stores, state.runId), image.file)
+  await assertNoSymlinks(stores.meshonalDir, fullPath)
+  try {
+    const bytes = await readFile(fullPath)
+    return { mediaType: image.mediaType, bytes, name: image.name }
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') throw new HttpError(404, '图片附件已不存在')
+    throw error
+  }
 }
 
 export async function streamNodeSession(

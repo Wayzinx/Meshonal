@@ -27,33 +27,42 @@ export function runLinkCommand({ options, positionals }: ParsedCli): Promise<num
       throw error
     })
     const store = await linkStore(home, cwd, endpoint)
-    let token = await store.load()
-    if (token === undefined || relink) {
+    const exchangeAndSave = async () => {
       const code = await readLinkCode(stop)
       const reply = await postTeamJson(endpoint, 'link', { code, harness }, { signal })
       if (!record(reply) || typeof reply.token !== 'string' || !validToken(reply.token)) throw new Error('Team Hub 返回的链接凭据无效')
-      token = reply.token
-      await store.save(token)
+      await store.save(reply.token)
+      return reply.token
     }
-    if (signal.aborted) return
-    try {
-      await runTeamWorker({
-        ...destination,
-        harness,
-        project: cwd,
-        token,
-        tags: tag,
-        agents: agent,
-        dirs: dir,
-        workspaceRoots,
-        concurrency: parsedConcurrency,
-        worktree,
-      }, signal, reportWorker)
-    } catch (error) {
-      if (error instanceof RemoteError && (error.status === 401 || error.status === 403)) {
-        throw new Error(`${error.message}；请用新的配对码与 --relink 替换凭据`)
+    let token = await store.load()
+    if (token === undefined || relink) token = await exchangeAndSave()
+    while (!signal.aborted) {
+      try {
+        await runTeamWorker({
+          ...destination,
+          harness,
+          project: cwd,
+          token,
+          tags: tag,
+          agents: agent,
+          dirs: dir,
+          workspaceRoots,
+          concurrency: parsedConcurrency,
+          worktree,
+        }, signal, reportWorker)
+        return
+      } catch (error) {
+        // 交互终端遇到 401（例如网页端点击了重新配对）时直接提示贴新码，避免要求用户手工加 --relink 重跑。
+        if (error instanceof RemoteError && error.status === 401 && process.stdin.isTTY && !signal.aborted) {
+          process.stderr.write('当前保存的链接凭据已失效（可能已重新配对）。直接粘贴新的配对码即可恢复连接（Ctrl+C 退出）：\n')
+          token = await exchangeAndSave()
+          continue
+        }
+        if (error instanceof RemoteError && (error.status === 401 || error.status === 403)) {
+          throw new Error(`${error.message}；请用新的配对码与 --relink 替换凭据`)
+        }
+        throw error
       }
-      throw error
     }
   })
 }

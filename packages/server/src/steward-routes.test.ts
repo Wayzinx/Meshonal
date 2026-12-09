@@ -390,3 +390,22 @@ it('同空间成员续聊保留作者，个人会话和非成员隔离', async (
   const privateThread = await (await f.request('/threads', 'alice', 'POST', { text: '个人笔记' })).json() as { thread: { id: string } }
   expect((await shared(`/${privateThread.thread.id}`, 'alice')).status).toBe(404)
 })
+
+it('Lead 异步执行失败时群聊回执标为 refused 而非成功 replied', async () => {
+  const f = await fixture(async () => { throw new Error('Lead 进程异常') })
+  const req = await f.stores.workspaces.createRequirement({ title: '失败回执' })
+  await f.request('/threads')
+  const agent = f.registration.agents.get('alice')!
+  const space = (await agent.deps.spaces())[0]!
+  const thread = await agent.store.createThread('测试失败回执', new Date().toISOString())
+  const result = await agent.tools.call(
+    'ask_lead',
+    { spaceId: space.id, requirementId: req.id, message: '触发失败' },
+    { threadId: thread.id, messageId: 'm-fail', proposals: [], delegations: [] },
+  )
+  await vi.waitFor(async () => {
+    const refreshed = (await agent.tools.refreshDelegations()).find((d) => d.messageId === (result.data as { messageId: string }).messageId)
+    expect(refreshed?.status).toBe('refused')
+    expect(refreshed?.reply).toContain('Lead 执行失败')
+  })
+})

@@ -1,4 +1,6 @@
-import { createHash, timingSafeEqual } from 'node:crypto'
+import { createHash, randomUUID, timingSafeEqual } from 'node:crypto'
+import { constants } from 'node:fs'
+import { mkdir, open, rename, rm, unlink } from 'node:fs/promises'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { join } from 'node:path'
 import { EncryptedMemberVault, defaultVaultRoot, withFileLock } from '@meshonal/core'
@@ -11,7 +13,59 @@ import { newToken, tokenHash, type SetupProviderRef } from './store.js'
 const PROVIDERS = ['feishu', 'github', 'google', 'wechat'] as const
 const TTL = 600
 const PREFIX = '/api/auth/setup'
+const CODE_PATH = `${PREFIX}/code`
+const SETUP_CODE_FILE = '.setup-code'
 type ProviderId = SetupProviderRef['id']
+
+export interface SetupCodeRecord {
+  code: string
+  pid: number
+  url: string
+  updatedAt: string
+}
+
+async function writeSetupCodeFile(root: string, code: string, url: string): Promise<void> {
+  try {
+    await mkdir(root, { recursive: true, mode: 0o700 })
+    const file = join(root, SETUP_CODE_FILE)
+    const temp = join(root, `.setup-code.${randomUUID()}.tmp`)
+    const payload: SetupCodeRecord = { code, pid: process.pid, url, updatedAt: new Date().toISOString() }
+    const handle = await open(temp, 'wx', 0o600)
+    try {
+      await handle.chmod(0o600)
+      await handle.writeFile(JSON.stringify(payload))
+      await handle.sync()
+    } finally { await handle.close() }
+    await rename(temp, file).catch(async error => { await unlink(temp).catch(() => {}); throw error })
+  } catch {}
+}
+
+async function clearSetupCodeFile(root: string): Promise<void> {
+  await rm(join(root, SETUP_CODE_FILE), { force: true }).catch(() => {})
+}
+
+function pidAlive(pid: number): boolean {
+  if (!Number.isSafeInteger(pid) || pid <= 0) return false
+  try { process.kill(pid, 0); return true } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'EPERM'
+  }
+}
+
+/** 读取本机运行中 Hub 写入的私有 0600 配置码文件（供 `meshonal auth setup-code` 使用）。 */
+export async function readSetupCodeFile(root: string): Promise<SetupCodeRecord | undefined> {
+  const file = join(root, SETUP_CODE_FILE)
+  const handle = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK).catch(() => undefined)
+  if (!handle) return undefined
+  try {
+    const info = await handle.stat()
+    if (!info.isFile() || info.nlink > 1 || (info.mode & 0o077) || (process.getuid && info.uid !== process.getuid())) return undefined
+    const parsed = JSON.parse(await handle.readFile('utf8')) as Partial<SetupCodeRecord>
+    if (typeof parsed.code !== 'string' || !parsed.code || typeof parsed.pid !== 'number' || typeof parsed.url !== 'string') return undefined
+    if (!pidAlive(parsed.pid)) return undefined
+    return parsed as SetupCodeRecord
+  } catch { return undefined }
+  finally { await handle.close() }
+}
 type Owner = NonNullable<Awaited<ReturnType<IdentityService['setupOwner']>>>
 type App = { id: ProviderId; clientId: string; secret: string; region?: 'cn' | 'intl' }
 type Pending = { app: App; provider: LoginProvider; owner: Owner; origin: string; state: string; verifier: string; nonce: string; expires: number }
@@ -72,6 +126,7 @@ export async function createLoginSetup({ root, service, publicUrl, env, local, g
     && (!publicUrl || publicOrigin) ? newToken() : undefined
   let pending: Pending | undefined
   let verifying = false
+  let setupBaseUrl: string | undefined
   const originOf = (request: IncomingMessage) => publicOrigin ?? (!publicUrl && local(request) ? `http://${request.headers.host}` : undefined)
   const setupCookie = (origin: string) => origin.startsWith('https:') ? '__Host-meshonal_setup' : 'meshonal_setup'
   const callback = (origin: string, id: ProviderId) => `${origin}/api/auth/callback/${id}`
@@ -93,17 +148,42 @@ export async function createLoginSetup({ root, service, publicUrl, env, local, g
       ...(id === 'feishu' ? { region: input.region as App['region'] } : {}) }
   }
   return {
-    notice(base: string) {
-      if (code) process.stderr.write(`首次配置 Hub 登录：${publicOrigin ?? base}/login/setup\n本次启动的配置码（仅管理员使用）：${code}\n`)
+    async notice(base: string) {
+      setupBaseUrl = publicOrigin ?? base
+      if (code) {
+        process.stderr.write(`首次配置 Hub 登录：${setupBaseUrl}/login/setup\n本次启动的配置码（仅管理员使用）：${code}\n`)
+        await writeSetupCodeFile(root, code, `${setupBaseUrl}/login/setup`)
+      }
+    },
+    async close() {
+      await clearSetupCodeFile(root)
     },
     async handle(request: IncomingMessage, response: ServerResponse, url: URL): Promise<boolean> {
       const origin = originOf(request)
       const method = request.method ?? 'GET'
+      const localDirect = Boolean(!publicOrigin && !publicUrl && local(request))
       if (url.pathname === PREFIX && method === 'GET') {
         response.setHeader('cache-control', 'private, no-store')
         const owner = code && origin ? await service.setupOwner() : undefined
         json(response, { available: Boolean(owner), enabled: service.enabled, providers: service.providers,
-          ...(owner ? { ...(local(request) ? { owner } : {}), origin, reuseFeishu: Boolean(fromFeishuEnv()) } : { reason: service.enabled ? 'Hub 登录已经启用' : gateway ? '此 Hub 由身份网关管理' : !origin ? '请从 Hub 指定的访问地址打开配置' : code ? '请先给一个空间登记 owner，再配置登录' : '已有账号或部署策略，须由 Hub 运维配置' }) })
+          ...(owner ? { ...(local(request) ? { owner } : {}), origin, localDirect, reuseFeishu: Boolean(fromFeishuEnv()) } : { reason: service.enabled ? 'Hub 登录已经启用' : gateway ? '此 Hub 由身份网关管理' : !origin ? '请从 Hub 指定的访问地址打开配置' : code ? '请先给一个空间登记 owner，再配置登录' : '已有账号或部署策略，须由 Hub 运维配置' }) })
+        return true
+      }
+      if (url.pathname === CODE_PATH && method === 'POST') {
+        response.setHeader('cache-control', 'private, no-store')
+        if (!code || verifying) throw new HttpError(409, 'Hub 当前不在首次配置状态，请刷新页面')
+        if (!localDirect || !origin || (request.headers.origin !== undefined && request.headers.origin !== origin)) {
+          throw new HttpError(403, '仅纯本机直连 Hub 可直接在页面生成配置码；公网部署请在 Hub 宿主机运行 meshonal auth setup-code 或查看启动日志')
+        }
+        if (request.headers['content-type']?.split(';')[0]?.trim() !== 'application/json') throw new HttpError(415, '需要 application/json')
+        const owner = await service.setupOwner()
+        if (!owner) throw new HttpError(409, '请先给一个空间登记 owner，再配置登录')
+        code = newToken()
+        pending = undefined
+        const pageUrl = `${setupBaseUrl ?? origin}/login/setup`
+        await writeSetupCodeFile(root, code, pageUrl)
+        process.stderr.write(`已重新生成 Hub 配置码（仅管理员使用）：${code}\n`)
+        json(response, { code, origin })
         return true
       }
       if (url.pathname === PREFIX && method === 'POST') {
@@ -154,6 +234,7 @@ export async function createLoginSetup({ root, service, publicUrl, env, local, g
         redirect(response, '/login/setup?result=failed', [clear]); return true
       } finally { verifying = false }
       code = undefined
+      void clearSetupCodeFile(root)
       redirect(response, '/account', [clear, cookies.set(cookies.session, token, Math.floor(service.ttlMs / 1000))])
       onEnable()
       return true

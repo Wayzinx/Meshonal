@@ -1656,3 +1656,319 @@ it('失败回滚 config.patch 也检查基线，不删除执行后队友新增�
   expect(f.stores.config.members.map(m => m.id)).toEqual(['alice', 'bob', 'carol'])
   expect(proposalHash(result.steps)).toBe(result.hash)
 })
+
+it('ask_lead 收到 taken 后尽快返回不阻塞，Lead 异步回复后自动唤醒续说且不重复唤醒', async () => {
+  const f = await fixture()
+  await f.stores.workspaces.createRequirement({ id: 'REQ-001', title: '异步通信' })
+  const seen: string[][] = []
+  let round = 0
+  const agent = new StewardAgent({
+    ...f.deps,
+    leadTimeoutMs: 120,
+    chat: async (request) => {
+      seen.push(request.messages.map((m) => `${m.role}:${m.content}`))
+      round++
+      if (round === 1) {
+        return {
+          message: {
+            role: 'assistant',
+            content: '',
+            toolCalls: [{ id: 'tc-1', name: 'ask_lead', arguments: JSON.stringify({ spaceId: 'shop', requirementId: 'REQ-001', message: '核对第 5 轮复测结论' }) }],
+          },
+          stopReason: 'tool_use',
+        }
+      }
+      if (round === 2) {
+        return { message: { role: 'assistant', content: '已转达给 Lead 并确认接手，收到回复后会继续汇报。' }, stopReason: 'end' }
+      }
+      return { message: { role: 'assistant', content: 'Lead 已回复：第 5 轮不满足准出条件。' }, stopReason: 'end' }
+    },
+  }, 'alice')
+  agents.push(agent)
+  vi.spyOn(f.space, 'postToLead').mockImplementationOnce(async () => {
+    setTimeout(() => {
+      for (const listener of f.listeners) {
+        listener({
+          id: 'taken-1', seq: 1, roomId: 'REQ-001', at: '2026-11-06T10:00:01Z', kind: 'system', text: 'Lead 已接手',
+          author: { type: 'agent', role: 'lead', harness: 'mock' }, replyTo: 'sent-async-1', receipt: { status: 'taken' },
+        })
+      }
+    }, 5)
+    return 'sent-async-1'
+  })
+  const { thread, done } = await agent.post({ text: '帮我问下 Lead 能不能准出', context: [{ type: 'space', id: 'shop' }] })
+  const first = await done
+  expect(first.delegations).toMatchObject([{ messageId: 'sent-async-1', status: 'taken' }])
+  expect(first.tools?.find((t) => t.tool === 'ask_lead')?.summary).toBe('转达 Lead：Lead 已接手，等待异步回复')
+  expect(round).toBe(2)
+
+  // Lead 异步给出完整回复 -> 更新原卡片并自动唤醒管家汇报
+  const leadReply: RoomMessage = {
+    id: 'reply-1', seq: 2, roomId: 'REQ-001', at: '2026-11-06T10:03:00Z', kind: 'text', text: '第 5 轮不满足准出条件：仍有 2 条文案失败。',
+    author: { type: 'agent', role: 'lead', harness: 'mock' }, replyTo: 'sent-async-1', receipt: { status: 'replied' },
+  }
+  await f.stores.chat.post('REQ-001', { author: leadReply.author, kind: 'text', text: leadReply.text, replyTo: 'sent-async-1', receipt: { status: 'replied' } })
+  for (const listener of f.listeners) listener(leadReply)
+
+  await vi.waitFor(async () => {
+    const msgs = await agent.store.messages(thread.id)
+    expect(msgs.some((m) => m.role === 'steward' && m.text.includes('不满足准出条件'))).toBe(true)
+  })
+  await agent.drain()
+  const msgs = await agent.store.messages(thread.id)
+  expect(msgs.map((m) => m.role)).toEqual(['user', 'steward', 'system', 'steward'])
+  expect(msgs[1]?.delegations?.[0]).toMatchObject({ status: 'replied', reply: '第 5 轮不满足准出条件：仍有 2 条文案失败。' })
+  expect(msgs[2]).toMatchObject({ role: 'system', text: 'Lead 已回复（REQ-001）' })
+  const wakeupPrompt = seen.at(-1)!.at(-1)!
+  expect(wakeupPrompt).toContain('Lead 回复：第 5 轮不满足准出条件：仍有 2 条文案失败。')
+  expect(wakeupPrompt).toContain('不要重复调用 ask_lead')
+
+  // 幂等性：再次刷新回执不会二次唤醒
+  await agent.tools.refreshDelegations()
+  await agent.drain()
+  expect(round).toBe(3)
+  expect((await agent.store.messages(thread.id)).filter((m) => m.role === 'system')).toHaveLength(1)
+})
+
+it('ask_lead 同步回合内拿到 Lead 回复时不会重复唤醒，且历史回执注入与 list_delegations 可回读', async () => {
+  const f = await fixture()
+  await f.stores.workspaces.createRequirement({ id: 'REQ-001', title: '同步与回读' })
+  let calls = 0
+  const seen: string[][] = []
+  const agent = new StewardAgent({
+    ...f.deps,
+    leadTimeoutMs: 5000,
+    chat: async (request) => {
+      seen.push(request.messages.map((m) => `${m.role}:${m.content}`))
+      calls++
+      if (calls === 1) {
+        return {
+          message: {
+            role: 'assistant',
+            content: '',
+            toolCalls: [{ id: 'tc-sync', name: 'ask_lead', arguments: JSON.stringify({ spaceId: 'shop', requirementId: 'REQ-001', message: '快速确认' }) }],
+          },
+          stopReason: 'tool_use',
+        }
+      }
+      return { message: { role: 'assistant', content: '同步拿到结果。' }, stopReason: 'end' }
+    },
+  }, 'alice')
+  agents.push(agent)
+  vi.spyOn(f.space, 'postToLead').mockImplementationOnce(async () => {
+    setTimeout(() => {
+      for (const listener of f.listeners) {
+        listener({
+          id: 'r-sync', seq: 1, roomId: 'REQ-001', at: '2026-11-06T10:00:01Z', kind: 'text', text: '同步结论OK',
+          author: { type: 'agent', role: 'lead', harness: 'mock' }, replyTo: 'sent-sync-1', receipt: { status: 'replied' },
+        })
+      }
+    }, 5)
+    return 'sent-sync-1'
+  })
+  const { thread, done } = await agent.post({ text: '快速确认', context: [{ type: 'space', id: 'shop' }] })
+  const reply = await done
+  await agent.drain()
+  expect(reply.delegations?.[0]).toMatchObject({ status: 'replied', reply: '同步结论OK' })
+  expect((await agent.store.messages(thread.id)).filter((m) => m.role === 'system')).toHaveLength(0)
+
+  // 下一轮用户追问时，旧消息上未生成系统消息的 delegation 回复也会被注入历史上下文
+  const follow = await agent.post({ text: '再复述一下 Lead 的结论', context: [{ type: 'space', id: 'shop' }] }, thread.id)
+  await follow.done
+  expect(seen.at(-1)!.some((line) => line.includes('[转达回执]') && line.includes('同步结论OK'))).toBe(true)
+
+  // list_delegations 可直接查询当前会话的转达回执与回复全文
+  const listed = await agent.tools.call('list_delegations', {}, { threadId: thread.id, messageId: 'm-list', proposals: [], delegations: [] })
+  expect(listed.data).toMatchObject([{ messageId: 'sent-sync-1', status: 'replied', prompt: '快速确认', reply: '同步结论OK' }])
+})
+
+it('空间总管异步续说通过 runAs 恢复操作者身份，且 MCP 客户端超时报错不会被吞成假绿', async () => {
+  const { AsyncLocalStorage } = await import('node:async_hooks')
+  const f = await fixture()
+  await f.stores.workspaces.createRequirement({ id: 'REQ-001', title: '共享空间总管' })
+  const turnActor = new AsyncLocalStorage<string>()
+  const actingUser = () => {
+    const id = turnActor.getStore()
+    if (!id) throw new StewardError(403, '找不到本轮总管的操作者')
+    return id
+  }
+  const seenActors: string[] = []
+  let turns = 0
+  const agent = new StewardAgent({
+    ...f.deps,
+    identity: 'space',
+    actingUser,
+    runAs: (id, fn) => turnActor.run(id, fn),
+    leadTimeoutMs: 20,
+    resolveRuntime: async () => {
+      seenActors.push(actingUser())
+      return {
+        run: async (turn) => {
+          turns++
+          if (turns === 1) {
+            await turn.call('ask_lead', { spaceId: 'shop', requirementId: 'REQ-001', message: '空间转达' })
+            // 模拟 MCP 客户端在服务端返回之外抛出超时错误：不能被静默吞掉
+            turn.onEvent({
+              type: 'tool_call', callId: 'mcp-err-1', phase: 'end', tool: 'mcp__meshonal__ask_lead',
+              input: JSON.stringify({ spaceId: 'shop', requirementId: 'REQ-001' }), ok: false, output: 'The operation timed out.',
+            })
+            return '第一轮结束'
+          }
+          return '第二轮自动汇报完成'
+        },
+      }
+    },
+  }, 'space-steward')
+  agents.push(agent)
+  const { thread, done } = await turnActor.run('alice', () => agent.post({ text: '请转达 Lead', context: [{ type: 'space', id: 'shop' }] }))
+  const first = await done
+  expect(first.tools).toEqual(expect.arrayContaining([
+    expect.objectContaining({ tool: 'ask_lead', ok: false, summary: 'ask_lead：MCP 客户端调用失败', output: 'The operation timed out.' }),
+  ]))
+
+  // 在完全脱离原 turnActor 上下文的后台事件中收到 Lead 回复
+  expect(turnActor.getStore()).toBeUndefined()
+  for (const listener of f.listeners) {
+    listener({
+      id: 'space-reply-1', seq: 1, roomId: 'REQ-001', at: '2026-11-06T10:02:00Z', kind: 'text', text: '空间 Lead 回复内容',
+      author: { type: 'agent', role: 'lead', harness: 'mock' }, replyTo: 'sent-1', receipt: { status: 'replied' },
+    })
+  }
+  await vi.waitFor(async () => {
+    const msgs = await agent.store.messages(thread.id)
+    expect(msgs.some((m) => m.role === 'steward' && m.text === '第二轮自动汇报完成')).toBe(true)
+  })
+  await agent.drain()
+  expect(turns).toBe(2)
+  expect(seenActors.length).toBeGreaterThanOrEqual(2)
+  expect(seenActors.every((id) => id === 'alice')).toBe(true)
+})
+
+it('requirement_status 优先按主运行解析，run_status 压缩大运行，workflow_get 与 read_file 支持分段及目录列举', async () => {
+  const f = await fixture()
+  const ctx = { threadId: f.thread.id, messageId: 'm-diag', proposals: [], delegations: [] }
+  const req = await f.stores.workspaces.createRequirement({ id: 'REQ-MAIN', title: 'DataLeap 自测' })
+  await f.stores.workspaces.updateRequirement(req.id, { primaryWorkflowId: 'main-wf', primaryRunId: 'run-main-1' })
+  await f.stores.runs.create({
+    runId: 'run-main-1', requirementId: req.id, workflowId: 'main-wf', workflowVersion: '1', status: 'failed',
+    startedAt: '2026-11-24T03:00:00.000Z',
+    args: { __goal: { blob: 'x'.repeat(25000) } },
+    expansions: [],
+    nodes: {
+      collect: { id: 'collect', status: 'succeeded', attempts: 1, outputs: [], result: { dump: 'y'.repeat(5000) } },
+      'release-check': { id: 'release-check', status: 'blocked', attempts: 1, outputs: [], error: 'worktree 引导失败' },
+    },
+  }, {
+    id: 'main-wf', title: '主流程', version: '1', stages: [{ id: 'release', title: '准出' }],
+    nodes: [
+      { id: 'collect', kind: 'agent', title: '获取用例', stage: 'release', needs: [] },
+      { id: 'release-check', kind: 'agent', title: '准出硬门', stage: 'release', needs: ['collect'] },
+    ],
+  })
+  // 晚启动的记分卡辅助运行不得顶掉主流程阶段和阻塞节点
+  await f.stores.runs.create({
+    runId: 'run-score-2', requirementId: req.id, workflowId: 'flow-scorecard', workflowVersion: '1', status: 'succeeded',
+    startedAt: '2026-11-24T09:00:00.000Z', args: {}, expansions: [],
+    nodes: { score: { id: 'score', status: 'succeeded', attempts: 1, outputs: [] } },
+  }, {
+    id: 'flow-scorecard', title: '记分卡', version: '1', stages: [{ id: 'score', title: '生成记分卡' }],
+    nodes: [{ id: 'score', kind: 'script', title: '记分卡', stage: 'score', needs: [] }],
+  })
+
+  const status = (await f.agent.tools.call('requirement_status', { spaceId: 'shop', requirementId: req.id }, ctx)).data as {
+    stages: Array<{ id: string }>; currentNodes: Array<{ id: string }>; latestRun: { runId: string }; latestSubflowRun?: { runId: string }
+  }
+  expect(status.latestRun.runId).toBe('run-main-1')
+  expect(status.latestSubflowRun?.runId).toBe('run-score-2')
+  expect(status.stages.map((s) => s.id)).toEqual(['release'])
+  expect(status.currentNodes.map((n) => n.id)).toEqual(['release-check'])
+
+  // run_status 必须紧凑返回所有节点状态，不被 25KB args 撑爆
+  const runStatus = (await f.agent.tools.call('run_status', { spaceId: 'shop', runId: 'run-main-1' }, ctx)).data as {
+    run: { nodes: Record<string, { error?: string }> }; stages: Array<{ id: string }>
+  }
+  expect(JSON.stringify(runStatus).length).toBeLessThan(12000)
+  expect(runStatus.run.nodes['release-check']?.error).toContain('worktree 引导失败')
+  expect(runStatus.stages.map((s) => s.id)).toEqual(['release'])
+
+  // read_file 传目录名列出可见文件，不再误报 64KB 错误；传大文件行范围可分段读取
+  await writeFile(join(f.stores.projectDir, 'agents/qa-custom.md'), '---\nrole: qa-custom\n---\nQA')
+  await writeFile(join(f.stores.projectDir, 'agents/.env.local'), 'SECRET=1')
+  const dir = (await f.agent.tools.call('read_file', { spaceId: 'shop', path: 'agents' }, ctx)).data as { isDirectory: boolean; entries: string[] }
+  expect(dir.isDirectory).toBe(true)
+  expect(dir.entries).toContain('qa-custom.md')
+  expect(dir.entries).not.toContain('.env.local')
+
+  const bigLines = Array.from({ length: 1200 }, (_, i) => `line-${i + 1}: ${'a'.repeat(70)}`).join('\n')
+  await writeFile(join(f.stores.projectDir, 'agents/large.txt'), bigLines)
+  const tail = (await f.agent.tools.call('read_file', { spaceId: 'shop', path: 'agents/large.txt', startLine: 1190, endLine: 1200 }, ctx)).data as { content: string; totalLines: number; startLine: number }
+  expect(tail.totalLines).toBe(1200)
+  expect(tail.startLine).toBe(1190)
+  expect(tail.content).toContain('line-1200:')
+  await expect(f.agent.tools.call('read_file', { spaceId: 'shop', path: 'agents/large.txt', startLine: 20, endLine: 10 }, ctx)).rejects.toMatchObject({ status: 400 })
+  const pastEnd = (await f.agent.tools.call('read_file', { spaceId: 'shop', path: 'agents/large.txt', startLine: 9999 }, ctx)).data as { content: string; truncated: boolean }
+  expect(pastEnd.content).toBe('')
+  expect(pastEnd.truncated).toBe(false)
+
+  // space_overview 返回精简运行摘要并排除 lead 回合，不被大运行状态撑爆
+  await f.stores.runs.create({
+    runId: 'run-lead-1', requirementId: req.id, workflowId: 'lead', workflowVersion: '1', status: 'succeeded',
+    startedAt: '2026-11-24T10:00:00.000Z', args: { huge: 'L'.repeat(30000) }, expansions: [], nodes: {},
+  }, { id: 'lead', title: 'Lead', version: '1', stages: [], nodes: [] })
+  const overview = (await f.agent.tools.call('space_overview', { spaceId: 'shop' }, ctx)).data as {
+    runs: Array<{ runId: string; attentionNodes?: Array<{ id: string }> }>; totalRuns: number
+  }
+  expect(JSON.stringify(overview).length).toBeLessThan(8000)
+  expect(overview.runs.some((r) => r.runId === 'run-lead-1')).toBe(false)
+  expect(overview.runs.find((r) => r.runId === 'run-main-1')?.attentionNodes?.[0]?.id).toBe('release-check')
+
+  // workflow_get 超 16KB 时给出分段读取提示，传 startLine 可读到末尾节点定义
+  const longSource = Array.from({ length: 400 }, (_, i) => `// line ${i + 1} ${'z'.repeat(60)}`).join('\n') + '\nconst releaseCheck = "TAIL_NODE_DEF"'
+  const origOpen = f.deps.open
+  f.deps.open = async (id) => {
+    const space = await origOpen(id)
+    return {
+      ...space,
+      workflows: {
+        ...space.workflows,
+        get: async (wfId) => ({ ...(await space.workflows.get(wfId)), file: `workflows/${wfId}.workflow.ts`, source: longSource }),
+      },
+    }
+  }
+  const headWf = (await f.agent.tools.call('workflow_get', { spaceId: 'shop', workflowId: 'flow', includeSource: true }, ctx)).data as { source: string; sourceEndLine: number; sourceTruncated: boolean }
+  expect(headWf.sourceTruncated).toBe(true)
+  expect(headWf.source).toContain(`startLine=${headWf.sourceEndLine + 1}`)
+  const tailWf = (await f.agent.tools.call('workflow_get', { spaceId: 'shop', workflowId: 'flow', includeSource: true, startLine: 395 }, ctx)).data as { source: string; sourceTruncated: boolean }
+  expect(tailWf.sourceTruncated).toBe(false)
+  expect(tailWf.source).toContain('TAIL_NODE_DEF')
+})
+
+it('steward.review 接力复核允许 run_trace 传 nodeId 聚焦单节点，仍强制锁定目标 runId', async () => {
+  const f = await fixture()
+  const req = await f.stores.workspaces.createRequirement({ id: 'REQ-REV', title: '复核需求' })
+  await f.stores.runs.create({
+    runId: 'run-rev-1', requirementId: req.id, workflowId: 'flow', workflowVersion: '1', status: 'failed',
+    startedAt: '2026-11-24T03:00:00.000Z', args: {}, expansions: [],
+    nodes: { 'release-check': { id: 'release-check', status: 'blocked', attempts: 1, outputs: [], error: 'worktree fail' } },
+  }, { id: 'flow', title: '流程', version: '1', stages: [], nodes: [{ id: 'release-check', kind: 'agent', title: '准出检查', needs: [] }] })
+  let capturedInput: Record<string, unknown> | undefined
+  const origCall = f.agent.tools.call.bind(f.agent.tools)
+  const agent = new StewardAgent({
+    ...f.deps,
+    identity: 'space',
+    chat: async (reqChat) => {
+      if (reqChat.messages.some((m) => m.role === 'tool')) return { stopReason: 'end', message: { role: 'assistant', content: '复核完成' } }
+      return { stopReason: 'tool_calls', message: { role: 'assistant', content: '', toolCalls: [{ id: 'c1', name: 'run_trace', arguments: JSON.stringify({ spaceId: 'other', runId: 'other-run', nodeId: 'release-check' }) }] } }
+    },
+  }, 'space-steward')
+  agents.push(agent)
+  const spy = vi.spyOn(agent.tools, 'call').mockImplementation(async (name, input, c) => {
+    capturedInput = input
+    return origCall(name, input, c)
+  })
+  const { done } = await agent.post({ text: '复核 release-check' }, undefined, { spaceId: 'shop', requirementId: req.id, runId: 'run-rev-1' })
+  const reply = await done
+  spy.mockRestore()
+  expect(reply.text).toBe('复核完成')
+  expect(capturedInput).toEqual({ spaceId: 'shop', runId: 'run-rev-1', nodeId: 'release-check' })
+})

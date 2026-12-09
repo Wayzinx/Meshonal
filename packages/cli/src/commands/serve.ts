@@ -14,6 +14,7 @@ import { createProjectLead, watchLeadEvents, type ProjectLead } from '../lead.js
 import { validateRuntime } from '../runtime-validation.js'
 import { normalizeConfig, runtimeProviders, redactConfigError } from '../runtime-config.js'
 import { goalDriveAllowlist } from '../goal-drive-scope.js'
+import { reportWorker, runTeamWorker } from '../worker.js'
 
 export interface ServeOptions {
   project?: string
@@ -230,6 +231,8 @@ export async function runServe(options: ServeOptions): Promise<void> {
     ...(options.port === undefined ? {} : { port: options.port }),
     ...(options.host === undefined ? {} : { host: options.host }),
     ...(dir === undefined ? {} : { webDir: dir }),
+    runLocalWorker: (opts, signal) => runTeamWorker(opts, signal, reportWorker),
+    autoLocalDevice: true,
     onSpaceAnswer: async (dir, item) => {
       const runtime = runtimes.get(dir)!
       try { await resumeAfterAnswer(runtime.context, item, runtime.lead) }

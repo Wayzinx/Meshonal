@@ -6,6 +6,7 @@ import type {
   Proposal,
   StewardCitation,
   StewardContextRef,
+  StewardDelegation,
   StewardMessage,
   StewardPostRequest,
   StewardThread,
@@ -27,7 +28,7 @@ import {
 } from './contracts.js'
 import { StewardStore } from './store.js'
 import { StewardProposals } from './proposals.js'
-import { StewardTools, type ToolContext, type StewardToolResult } from './tools.js'
+import { StewardTools, delegationStatus, type DelegationRecord, type ToolContext, type StewardToolResult } from './tools.js'
 import { offlineAnswer } from './offline.js'
 import { recordAnswer } from './metrics.js'
 import { stewardSuggestions } from './suggestions.js'
@@ -64,6 +65,7 @@ export class StewardAgent {
   private readonly jobs = new Map<string, Promise<StewardMessage>>()
   /** 每个会话正在写的那条回复：停止时中止模型请求或 harness 进程。 */
   private readonly replies = new Map<string, AbortController>()
+  private closed = false
   constructor(
     readonly deps: StewardDeps,
     readonly userId: string,
@@ -74,7 +76,7 @@ export class StewardAgent {
       catch (error) { if (error instanceof StewardError && [403, 404].includes(error.status)) return undefined; throw error }
     })
     this.proposals = new StewardProposals(deps, this.store, userId)
-    this.tools = new StewardTools(deps, this.store, userId, this.proposals)
+    this.tools = new StewardTools(deps, this.store, userId, this.proposals, (record) => { void this.resumeDelegation(record) })
     this.ready = this.store.interruptReplies().then(() => this.tools.restoreDelegations())
     void this.ready.catch(() => {})
   }
@@ -83,6 +85,7 @@ export class StewardAgent {
     await Promise.allSettled(this.jobs.values())
   }
   close(): void {
+    this.closed = true
     this.tools.close()
   }
   private validate(input: StewardPostRequest): void {
@@ -146,11 +149,17 @@ export class StewardAgent {
     return { ...initial, done: this.queue(initial.message, input, review) }
   }
   /** 同一会话的回复排队：上一条回完再回下一条。 */
-  private queue(message: StewardMessage, request: StewardPostRequest, review?: { spaceId: string; requirementId: string; runId?: string }): Promise<StewardMessage> {
+  private queue(
+    message: StewardMessage,
+    request: StewardPostRequest,
+    review?: { spaceId: string; requirementId: string; runId?: string },
+    actorId?: string,
+  ): Promise<StewardMessage> {
     const previous = this.jobs.get(message.threadId)
-    const job = (previous ? previous.catch(() => undefined) : Promise.resolve()).then(() =>
-      this.respond(message, request, review),
-    )
+    const run = () => actorId && this.deps.runAs
+      ? this.deps.runAs(actorId, () => this.respond(message, request, review))
+      : this.respond(message, request, review)
+    const job = (previous ? previous.catch(() => undefined) : Promise.resolve()).then(run)
     this.jobs.set(message.threadId, job)
     void job
       .finally(() => {
@@ -196,8 +205,86 @@ export class StewardAgent {
     if (note) void this.queue(note, { text: note.text, context: note.context })
     return note
   }
-  /** 系统消息给模型看的样子：写明不是用户说的，带上提案的执行结果（新建对象的 id 之类，下一步要用）。 */
+  /**
+   * 异步转达给 Lead 的消息收到终态回复（replied / refused）：作为系统消息回到原会话并唤醒管家继续汇报。
+   * 同步回合内已拿到回复的、已唤醒过的、离线无模型或设备直连会话不重复唤醒。
+   */
+  async resumeDelegation(record: DelegationRecord): Promise<StewardMessage | undefined> {
+    if (this.closed) return
+    const status = delegationStatus(record.delegation.status)
+    if (status !== 'replied' && status !== 'refused') return
+    const existing = await this.store.messages(record.threadId).catch(() => undefined)
+    if (!existing) return
+    const actorId = record.actorId
+      ?? (() => {
+        const human = [...existing].reverse().find((m) => m.author?.type === 'human')?.author
+        return human?.type === 'human' ? human.id : undefined
+      })()
+    const run = <T>(fn: () => Promise<T>) => actorId && this.deps.runAs ? this.deps.runAs(actorId, fn) : fn()
+    return run(async () => {
+      const thread = await this.store.thread(record.threadId).catch(() => undefined)
+      if (!thread || thread.runtime?.device) return
+      // 没接模型时只有规则回复，接不住异步续说
+      const runtime = this.deps.resolveRuntime
+        ? await this.deps.resolveRuntime(await this.store.prefs(), thread.runtime).catch(() => undefined)
+        : { chat: this.deps.chat }
+      if (!runtime || (!runtime.chat && !('run' in runtime && runtime.run))) return
+      const at = timestamp(this.deps)
+      const note = await this.store.serial(async () => {
+        const current = await this.store.thread(record.threadId).catch(() => undefined)
+        if (!current) return
+        const messages = await this.store.messages(current.id)
+        if (messages.some((m) => m.role === 'system' && m.delegations?.some((d) => d.messageId === record.delegation.messageId))) {
+          await this.tools.claimDelegationResume(record.delegation.messageId, at)
+          return
+        }
+        if (!(await this.tools.claimDelegationResume(record.delegation.messageId, at))) return
+        const message: StewardMessage = {
+          id: randomUUID(),
+          threadId: current.id,
+          role: 'system',
+          author: { type: 'agent', role: 'lead', harness: 'lead' },
+          at,
+          text: status === 'refused'
+            ? `Lead 未能处理转达（${record.delegation.requirementId}）`
+            : `Lead 已回复（${record.delegation.requirementId}）`,
+          context: current.context,
+          delegations: [{ ...record.delegation, status }],
+          status: 'done',
+        }
+        await this.store.saveMessage(message)
+        await this.store.setStatus(current.id, 'replying')
+        this.store.emit(current.id, { type: 'message', message })
+        return message
+      }).catch(async (error: unknown) => {
+        await this.store.setStatus(record.threadId, 'error', `Lead 已回复，${stewardName(this.deps)}没能自动汇报：${error instanceof Error ? error.message : String(error)}`).catch(() => {})
+        return undefined
+      })
+      if (note) void this.queue(note, { text: note.text, context: note.context }, undefined, actorId)
+      return note
+    })
+  }
+  /** 系统消息给模型看的样子：写明不是用户说的，带上提案执行结果或 Lead 异步回复。 */
   private async note(m: StewardMessage, current: boolean): Promise<string> {
+    if (m.delegations?.length && !m.proposalIds?.length) {
+      const blocks = await Promise.all(
+        m.delegations.map(async (d) => {
+          const record = await this.tools.delegationRecord(d.messageId).catch(() => undefined)
+          const reply = d.reply ?? record?.delegation.reply ?? ''
+          const clipped = reply.length > 12000 ? `${reply.slice(0, 12000)}…（内容较长已截断，可调用 list_delegations 查看完整回复）` : reply
+          return [
+            `需求：${d.spaceId}/${d.requirementId}（消息 ${d.messageId}，状态：${delegationStatus(d.status)}）`,
+            ...(record?.text ? [`原转达：${record.text.length > 1000 ? `${record.text.slice(0, 1000)}…` : record.text}`] : []),
+            `Lead 回复：${clipped || '（无正文）'}`,
+          ].join('\n')
+        }),
+      )
+      return [
+        `（系统消息，不是用户说的）${m.text}`,
+        ...blocks,
+        ...(current ? ['这是你之前转达给 Lead 的异步回复。请直接结合用户的原始问题给出清晰结论和要点，不要重复调用 ask_lead；若 Lead 拒绝或执行失败，如实说明原因和下一步建议。'] : []),
+      ].join('\n')
+    }
     const outcomes = await Promise.all(
       (m.proposalIds ?? []).map(async (id) => {
         const p = await this.store.proposal(id).catch(() => undefined)
@@ -210,6 +297,17 @@ export class StewardAgent {
       `执行结果：${detail.length > 4000 ? `${detail.slice(0, 4000)}…` : detail}`,
       ...(current ? ['批准前你说过接下来要做的事，现在接着做；没说过就用一两句话确认结果，不要复述提案。执行失败就说明原因和下一步怎么处理。'] : []),
     ].join('\n')
+  }
+  /** 历史管家消息附带的转达回执（尚未有对应系统消息时补入上下文，避免后续追问看不到 Lead 异步回复）。 */
+  private formatStewardHistory(m: StewardMessage, resumedIds: Set<string>): string {
+    const extra = (m.delegations ?? []).filter((d) => !resumedIds.has(d.messageId))
+    if (!extra.length) return m.text
+    const notes = extra.map((d) => {
+      const status = delegationStatus(d.status)
+      const reply = d.reply ? (d.reply.length > 6000 ? `${d.reply.slice(0, 6000)}…（已截断，可用 list_delegations 读取全文）` : d.reply) : ''
+      return `[转达回执] ${d.spaceId}/${d.requirementId} (${d.messageId}) 状态：${status}${reply ? `\nLead 回复：${reply}` : ''}`
+    })
+    return [m.text, ...notes].filter(Boolean).join('\n\n')
   }
   /** 停下会话里正在写的回复；没有在写的返回 false。 */
   stop(threadId: string): boolean {
@@ -424,8 +522,9 @@ export class StewardAgent {
       try {
         if (review) {
           if (!(name === 'requirement_status' || review.runId && (name === 'run_status' || name === 'run_trace'))) throw new StewardError(403, '总管接力只允许复核本需求和指定运行')
-          input = name === 'requirement_status' ? { spaceId: review.spaceId, requirementId: review.requirementId }
-            : { spaceId: review.spaceId, runId: review.runId }
+          input = name === 'requirement_status'
+            ? { spaceId: review.spaceId, requirementId: review.requirementId }
+            : { spaceId: review.spaceId, runId: review.runId, ...(name === 'run_trace' && typeof input.nodeId === 'string' ? { nodeId: input.nodeId } : {}) }
           tool.input = input
         }
         const result = await this.tools.call(name, input, context)
@@ -476,6 +575,9 @@ export class StewardAgent {
         systemPromptHash = sha256(systemPrompt)
         const specs = (await this.tools.specs()).filter(spec => !review || spec.name === 'requirement_status' || review.runId && (spec.name === 'run_status' || spec.name === 'run_trace'))
         toolNames = specs.map((s) => s.name)
+        const resumedDelegationIds = new Set(
+          history.flatMap((m) => (m.role === 'system' ? (m.delegations ?? []).map((d) => d.messageId) : [])),
+        )
         const messages: ChatMessage[] = [
           {
             role: 'system',
@@ -487,8 +589,10 @@ export class StewardAgent {
             history.map(async (m): Promise<ChatMessage> =>
               m.role === 'system'
                 ? { role: 'user', content: await this.note(m, m.id === user.id) }
-                : { role: m.role === 'user' ? 'user' : 'assistant', content: this.deps.actingUser && m.role === 'user' && m.author?.type === 'human'
-                    ? JSON.stringify({ member: m.author.id, text: m.text }) : m.text },
+                : m.role === 'user'
+                  ? { role: 'user', content: this.deps.actingUser && m.author?.type === 'human'
+                      ? JSON.stringify({ member: m.author.id, text: m.text }) : m.text }
+                  : { role: 'assistant', content: this.formatStewardHistory(m, resumedDelegationIds) },
             ),
           )),
         ]
@@ -532,8 +636,29 @@ export class StewardAgent {
                 }
                 if (event.type !== 'tool_call') return
                 afterTool = true
-                // Meshonal 自己的工具经 MCP 回到 call()，已经上报过一次；这里只记 harness 自带的工具
-                if (/^(mcp__meshonal__|meshonal\.)/.test(event.tool)) return
+                // Meshonal 自己的工具经 MCP 回到 call()，已经上报过一次；但若 MCP 客户端自身报错/超时，补记失败避免「服务端绿、模型看到超时」
+                const mcpMatch = /^(?:mcp__meshonal__|meshonal\.)(.+)$/.exec(event.tool)
+                if (mcpMatch) {
+                  if (event.ok !== false) return
+                  const shortName = mcpMatch[1]!
+                  if (message.tools!.some((existing) => existing.tool === shortName && existing.ok === false)) return
+                  const id = event.callId ?? randomUUID()
+                  let input: Record<string, unknown>
+                  try { input = JSON.parse(event.input) as Record<string, unknown> } catch { input = { text: event.input } }
+                  const tool: StewardToolCall = {
+                    ...externalTools.get(id),
+                    id,
+                    tool: shortName,
+                    input,
+                    ok: false,
+                    summary: `${shortName}：MCP 客户端调用失败`,
+                    output: event.output,
+                    ms: event.durationMs,
+                  }
+                  externalTools.set(id, tool)
+                  this.store.emit(user.threadId, { type: 'tool', messageId: message.id, tool })
+                  return
+                }
                 const id = event.callId ?? randomUUID(), name = event.tool
                 let input: Record<string, unknown>
                 try { input = JSON.parse(event.input) as Record<string, unknown> } catch { input = { text: event.input } }
@@ -554,7 +679,7 @@ export class StewardAgent {
               toolCalls: message.tools?.length ?? 0,
             })
             for (const tool of externalTools.values())
-              if (!message.tools!.some(existing => existing.tool === tool.tool && JSON.stringify(existing.input) === JSON.stringify(tool.input))) message.tools!.push(tool)
+              if (!message.tools!.some(existing => existing.tool === tool.tool && existing.ok === tool.ok && JSON.stringify(existing.input) === JSON.stringify(tool.input))) message.tools!.push(tool)
           }
           if (firstToken === undefined) delta(message.text)
         } else {
@@ -651,8 +776,18 @@ export class StewardAgent {
           }
         }
       }
-      const storedBlocks = (await this.store.messages(message.threadId)).find((m) => m.id === message.id)?.blocks
-      if (storedBlocks) message.blocks = storedBlocks
+      const stored = (await this.store.messages(message.threadId)).find((m) => m.id === message.id)
+      if (stored?.blocks) message.blocks = stored.blocks
+      if (stored?.delegations?.length) {
+        const rank = (s: StewardDelegation['status']) =>
+          ({ uncertain: 0, sent: 1, taken: 2, expired: 3, refused: 4, replied: 4, answered: 4, failed: 0 } as Record<string, number>)[s] ?? 0
+        const byId = new Map((message.delegations ?? []).map((d) => [d.messageId, d]))
+        for (const d of stored.delegations) {
+          const prev = byId.get(d.messageId)
+          if (!prev || rank(d.status) >= rank(prev.status)) byId.set(d.messageId, d)
+        }
+        message.delegations = [...byId.values()]
+      }
       Object.assign(message, normalizeCitations(message.text, citations))
       // 出了提案时下一步就是批准或拒绝，不再塞后续建议；否则按消息上下文所在页面给建议
       const focus = user.context?.find((ref) => ['workflow', 'requirement', 'knowledge', 'run'].includes(ref.type))

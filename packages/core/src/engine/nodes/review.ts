@@ -2,7 +2,7 @@ import type { AttentionItem } from '../../interfaces.js'
 import type { AgentNodeDef, ArtifactRef, NodeContext, NodeState, ReviewNodeDef, ReviewRecord, ReviewResponse, ReviewRound, ReviewIssueEntry, Checkpoint, ReviewerSpec, EventPayloads, SnapshotManifest } from '../../types.js'
 import type { Entry } from '../graph.js'
 import type { Runtime } from '../runtime.js'
-import { safeNodeName, saveWorktreeDiff } from '../execution.js'
+import { ensureNodeWorktree, safeNodeName, saveWorktreeDiff } from '../execution.js'
 import { callHarness } from '../harness.js'
 import { collectOutputs, resolveInputs } from '../artifacts.js'
 import { systemWrite } from '../guard.js'
@@ -99,6 +99,9 @@ async function invoke(host: Runtime, node: ReviewNodeDef, ctx: NodeContext, role
   const ns = host.state.nodes[node.id]!
   const sources = !Array.isArray(node.target) ? Object.values(host.state.nodes).filter((state) => state.worktree?.repo === (node.target as { code: { repo: string } }).code.repo
     && (!ctx.item || host.graph.get(state.id)?.item?.key === ctx.item.key)) : []
+  if (host.deps.repos) {
+    for (const source of sources) if (source.worktree) await ensureNodeWorktree(host, source.id, source.worktree.repo, source.worktree, source)
+  }
   // 每次调用用独立临时状态：评审者之间绝不串会话，只有作者显式续用自己的会话。
   const session = { ...ns, worktree: undefined, sessionRef: options.resume, usage: undefined }
   const cwd = options.cwd ?? sources[0]?.worktree?.path
@@ -107,7 +110,7 @@ async function invoke(host: Runtime, node: ReviewNodeDef, ctx: NodeContext, role
   try {
     const result = await callHarness(host, { ...node, kind: 'agent', role, harness, prompt, resultSchema: schema, session: options.resume ? 'resume' : 'fresh', writeScope: options.writeScope },
       ctx, session, true, sources.map((state) => state.worktree!.path), options.capture, options.validateOutput)
-    if (options.writeScope === undefined) for (const source of sources) await saveWorktreeDiff(host, source.id, source, undefined, result.actor)
+    if (!options.capture?.snapshot) for (const source of sources) await saveWorktreeDiff(host, source.id, source, undefined, result.actor)
     return { ...result, sessionRef: session.sessionRef }
   } finally {
     if (session.usage) ns.usage = addUsage(ns.usage ?? { inputTokens: 0, outputTokens: 0 }, session.usage)
@@ -218,6 +221,7 @@ export async function run(host: Runtime, entry: Entry, ctx: NodeContext): Promis
         if (!progress.pendingSnapshot && !Array.isArray(node.target)) {
           const target = node.target.code
           for (const source of Object.values(host.state.nodes).filter(state => state.worktree?.repo === target.repo && (!ctx.item || host.graph.get(state.id)?.item?.key === ctx.item.key))) {
+            if (host.deps.repos && source.worktree) await ensureNodeWorktree(host, source.id, source.worktree.repo, source.worktree, source)
             materials.push(...await codeMaterials(source.worktree!.path, target.repo, target.base ?? source.worktree!.base))
           }
         }
@@ -289,9 +293,13 @@ export async function run(host: Runtime, entry: Entry, ctx: NodeContext): Promis
       let result: Awaited<ReturnType<typeof invoke>>
       try {
         const source = authorSource(host, node)
-        // 作者接着自己的会话改：首轮续写出产物的上游节点，之后续上一轮修改，读过的材料和做过的取舍都还在
+        const sourceDef = source ? host.graph.get(source.id)?.def : undefined
+        if (source?.worktree && host.deps.repos) await ensureNodeWorktree(host, source.id, source.worktree.repo, source.worktree, source)
+        // 作者接着自己的会话改：首轮续写出产物的上游节点，之后续上一轮修改，读过的材料和做过的取舍都还在；
+        // 同时继承上游节点的 writeScope，避免磁盘角色热加载后丢失节点/任务层收窄范围。
         result = await invoke(host, node, ctx, node.author.role, node.author.harness, prompt, RESPONSES_SCHEMA, {
           capture: { role: 'author', checkpointId: point.id },
+          writeScope: sourceDef?.kind === 'agent' ? sourceDef.writeScope : undefined,
           validateOutput: data => {
             const value = data as { responses: ReviewResponse[] }
             value.responses = normalizeResponses(round.records, value.responses, round.round)

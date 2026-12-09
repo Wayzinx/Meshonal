@@ -23,6 +23,49 @@ export function executionAdapters(): Promise<ExecutionAdapters> {
 export { safeNodeName } from './node-worktree.js'
 export const diffPath = (id: string): string => `tasks/${safeNodeName(id)}.diff`
 
+/** 确保已有工作树节点落在当前受管目录下；空间迁移后自动从历史分支重建并回写节点状态。 */
+export async function ensureNodeWorktree(
+  host: HarnessHost,
+  nodeId: string,
+  repoId: string,
+  previous: NonNullable<NodeState['worktree']>,
+  ns?: NodeState,
+): Promise<NonNullable<NodeState['worktree']>> {
+  const { stores, repos } = host.deps
+  if (!repos) throw new Error(`节点 ${nodeId} 使用仓库 ${repoId}，但未接入 RepoManager`)
+  const actual = host.state.nodes[nodeId]!
+  const target = ns ?? actual
+  try {
+    if (previous.repo !== repoId) throw new Error(`记录的仓库 ${previous.repo} 与当前节点不符`)
+    const located = await locateNodeWorktree(stores, repos, host.state.runId, nodeId, previous)
+    if (located.tree) {
+      const changed = located.tree.path !== previous.path || located.tree.branch !== previous.branch
+      const restored = !actual.worktree
+      target.worktree = actual.worktree = located.tree
+      if (changed) {
+        delete target.sessionRef; delete actual.sessionRef
+        await host.emit('worktree.created', located.tree, nodeId)
+      } else if (restored) await host.save()
+      return located.tree
+    }
+    const tree = await systemWrite(stores.projectDir, ['.meshonal/worktrees/**'], () =>
+      repos.createWorktree({ repoId, runId: host.state.runId, nodeId, base: located.ref }))
+    if (tree.bootstrap) {
+      await host.emit('worktree.bootstrapped', { ...tree.bootstrap, repo: repoId, path: tree.path }, nodeId)
+      if (!tree.bootstrap.ok) throw new Error(tree.bootstrap.output ?? repoId)
+    }
+    // 重建从任务分支 HEAD 开始，但累计 diff 仍然要对比第一轮的基准。
+    target.worktree = actual.worktree = { ...tree, repo: repoId, base: previous.base }
+    delete target.sessionRef; delete actual.sessionRef
+    await host.emit('log', { level: 'warn', message: `已从 ${previous.branch} 的已提交进度重建工作树：${previous.path} → ${tree.path}。未从旧目录复制未提交文件。` }, nodeId)
+    await host.emit('worktree.created', target.worktree, nodeId)
+    return target.worktree
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error)
+    throw new WorktreeRecoveryError(`不能恢复节点 ${nodeId} 的工作树（记录：${previous.path}；当前：${nodeWorktreePath(stores.meshonalDir, host.state.runId, nodeId)}）：${reason}`)
+  }
+}
+
 export async function workingDirectory(host: HarnessHost, node: AgentNodeDef, ctx: NodeContext, ns: NodeState): Promise<string> {
   if (!node.repo) return ctx.projectDir
   const repos = host.deps.repos
@@ -31,39 +74,18 @@ export async function workingDirectory(host: HarnessHost, node: AgentNodeDef, ct
   const actual = host.state.nodes[node.id]!
   const previous = ns.worktree ?? actual.worktree ?? (await stores.events.read(ctx.runId, { nodeId: node.id, types: ['worktree.created'] }))
     .map(event => event.data as EventPayloads['worktree.created']).filter(tree => tree.repo === node.repo).at(-1)
-  let base: string | undefined
+  if (previous) return (await ensureNodeWorktree(host, node.id, node.repo, previous, ns)).path
   try {
-    if (previous) {
-      if (previous.repo !== node.repo) throw new Error(`记录的仓库 ${previous.repo} 与当前节点不符`)
-      const located = await locateNodeWorktree(stores, repos, ctx.runId, node.id, previous)
-      if (located.tree) {
-        const changed = located.tree.path !== previous.path || located.tree.branch !== previous.branch
-        const restored = !actual.worktree
-        ns.worktree = actual.worktree = located.tree
-        if (changed) {
-          delete ns.sessionRef; delete actual.sessionRef
-          await host.emit('worktree.created', located.tree, node.id)
-        } else if (restored) await host.save()
-        return located.tree.path
-      }
-      base = located.ref
-    }
-    const tree = await systemWrite(stores.projectDir, ['.meshonal/worktrees/**'], async () => repos.createWorktree({ repoId: node.repo!, runId: ctx.runId, nodeId: node.id, ...(base ? { base } : await stackOn(host, node, ctx)) }))
+    const tree = await systemWrite(stores.projectDir, ['.meshonal/worktrees/**'], async () => repos.createWorktree({ repoId: node.repo!, runId: ctx.runId, nodeId: node.id, ...await stackOn(host, node, ctx) }))
     if (tree.bootstrap) {
       await host.emit('worktree.bootstrapped', { ...tree.bootstrap, repo: node.repo, path: tree.path }, node.id)
       if (!tree.bootstrap.ok) throw new Error(tree.bootstrap.output ?? node.repo)
     }
-    // 重建从任务分支 HEAD 开始，但累计 diff 仍然要对比第一轮的基准。
-    ns.worktree = actual.worktree = { ...tree, repo: node.repo, base: previous?.base ?? tree.base }
-    if (previous) {
-      delete ns.sessionRef; delete actual.sessionRef
-      await host.emit('log', { level: 'warn', message: `已从 ${previous.branch} 的已提交进度重建工作树：${previous.path} → ${tree.path}。未从旧目录复制未提交文件。` }, node.id)
-    }
+    ns.worktree = actual.worktree = { ...tree, repo: node.repo, base: tree.base }
     await host.emit('worktree.created', ns.worktree, node.id)
     return ns.worktree.path
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error)
-    if (previous) throw new WorktreeRecoveryError(`不能恢复节点 ${node.id} 的工作树（记录：${previous.path}；当前：${nodeWorktreePath(stores.meshonalDir, ctx.runId, node.id)}）：${reason}`)
     throw new BlockedError(`worktree 引导失败：${reason}`)
   }
 }
@@ -71,14 +93,35 @@ export async function workingDirectory(host: HarnessHost, node: AgentNodeDef, ct
 // 有依赖的任务叠在上游任务的改动上：先把上游 worktree 的改动提交到它的分支，新 worktree 从那里开，多个上游再依次合并。
 // 否则每个任务都从默认分支开，后一个任务看不到前一个任务的代码，集成时各分支各自新增同一批文件而冲突。
 async function stackOn(host: HarnessHost, node: AgentNodeDef, ctx: NodeContext): Promise<{ base?: string; merge?: string[] }> {
-  const { repos } = host.deps
+  const { stores, repos } = host.deps
   const explicit = typeof node.base === 'function' ? node.base(ctx) : node.base
   if (!repos?.commit || !host.graph) return explicit ? { base: explicit } : {}
   const nodeId = node.id, repo = node.repo!
+  const childrenOf = (parentId: string): string[] => {
+    if (!host.graph!.entries) return []
+    const ids: string[] = []
+    for (const [id, entry] of host.graph!.entries()) if (entry.parent === parentId) ids.push(id)
+    return ids
+  }
   const upstream = (id: string) => {
     const seen = new Set<string>()
-    const visit = (current: string) => { for (const need of host.graph!.get(current)?.def.needs ?? []) if (!seen.has(need)) { seen.add(need); visit(need) } }
-    visit(id)
+    const visit = (current: string, includeChildren: boolean) => {
+      const entry = host.graph!.get(current)
+      if (!entry) return
+      for (const need of entry.def.needs ?? []) if (!seen.has(need)) { seen.add(need); visit(need, true) }
+      // 子节点晚于父容器的前置依赖，使循环体/展开项里的 worktree 覆盖容器外更早的同仓库节点。
+      if (!includeChildren) {
+        let parent = entry.parent
+        while (parent) {
+          for (const need of host.graph!.get(parent)?.def.needs ?? []) if (!seen.has(need)) { seen.add(need); visit(need, true) }
+          parent = host.graph!.get(parent)?.parent
+        }
+      }
+      if (includeChildren) {
+        for (const childId of childrenOf(current)) if (!seen.has(childId)) { seen.add(childId); visit(childId, true) }
+      }
+    }
+    visit(id, false)
     return seen
   }
   const trees = [...upstream(nodeId)].filter((id) => host.state.nodes[id]?.worktree?.repo === repo)
@@ -86,7 +129,12 @@ async function stackOn(host: HarnessHost, node: AgentNodeDef, ctx: NodeContext):
   const nearest = new Map<string, string>()
   for (const id of trees) if (!trees.some((other) => other !== id && upstream(other).has(id))) nearest.set(host.state.nodes[id]!.worktree!.path, id)
   const heads: string[] = []
-  for (const [path, id] of nearest) heads.push(await repos.commit(path, `任务 ${id}`))
+  for (const [, id] of nearest) {
+    const upstreamTree = host.state.nodes[id]!.worktree!
+    // 空间迁移后记录的绝对路径可能指向旧目录；按当前受管目录定位，目录不在时直接用仓库里已提交的上游分支。
+    const located = await locateNodeWorktree(stores, repos, ctx.runId, id, upstreamTree)
+    heads.push(located.tree ? await repos.commit(located.tree.path, `任务 ${id}`) : located.ref)
+  }
   const [base, ...merge] = explicit ? [explicit, ...heads] : heads
   return base ? { base, ...(merge.length ? { merge } : {}) } : {}
 }

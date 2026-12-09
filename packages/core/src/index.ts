@@ -140,4 +140,18 @@ export { ingestTrigger, readSpillPayload, listThreadSubscriptions, subscribeThre
 export { exportSpacePack, importSpacePack, type SpacePackBundle } from './space/portability.js'
 export * from './agent-setup-spec.js'
 export { nodeSession, NodeSessionConflict, type NodeSessionTurn, type NodeSessionInput, type NodeSessionMode } from './engine/node-session.js'
-export { nodeFollowupStore, listNodeFollowups, type NodeFollowupMode, type NodeFollowupStatus, type NodeFollowupTool, type NodeFollowupTurn, type NodeFollowupRecord, type NodeSessionThreadView, type RunAgentSessionSummary } from './engine/node-followup.js'
+export {
+  nodeFollowupStore,
+  nodeFollowupAttachmentsDir,
+  listNodeFollowups,
+  type NodeFollowupMode,
+  type NodeFollowupStatus,
+  type NodeFollowupImageMediaType,
+  type NodeFollowupImage,
+  type NodeFollowupImageUpload,
+  type NodeFollowupTool,
+  type NodeFollowupTurn,
+  type NodeFollowupRecord,
+  type NodeSessionThreadView,
+  type RunAgentSessionSummary,
+} from './engine/node-followup.js'

@@ -23,7 +23,8 @@ import { join } from 'node:path'
 import { createLeadEngine } from './engine.js'
 import { explicitlyAsksSteward, leadContext } from './context.js'
 import { requireRole } from '../commands/permissions.js'
-import { explicitRoleHarness } from '../store/role-profile.js'
+import { explicitRoleHarness, parseRoleProfile } from '../store/role-profile.js'
+import { roleSources } from '../store/role-sources.js'
 import { LEAD_TURN_SCHEMA, validateAction } from './schema.js'
 import { taskWorkflow } from './task.js'
 import { errorText, LeadTurnError, type LeadRuntimeOptions, type LeadTurnResult, type TaskRunState } from './contracts.js'
@@ -58,6 +59,15 @@ export function createLeadRuntime(options: LeadRuntimeOptions) {
   const profiles: Record<string, AgentProfile> = { ...options.profiles, lead: { ...options.profiles.lead, role: 'lead', title: 'Lead', description: options.profiles.lead?.description ?? '需求协调与任务派发',
     harness: selector, skills: [], instructions: options.instructions ?? options.profiles.lead?.instructions ?? '你是需求群的 Lead，负责回答状态和派发任务。只输出 LeadTurn，不直接写文件、不替人审批。',
     writeScope: [], allowBash: false } satisfies AgentProfile }
+  const currentProfiles = async (): Promise<Record<string, AgentProfile>> => {
+    const latest = { ...profiles }
+    for (const [role, source] of Object.entries(await roleSources(stores))) {
+      if (role === 'lead') continue
+      // 与 createEngine 保持一致：空间和插件角色热更新生效，内置只补缺失角色。
+      if (source.origin !== 'builtin' || !latest[role]) latest[role] = parseRoleProfile(source.markdown, role)
+    }
+    return latest
+  }
   const queues = new Map<string, Promise<unknown>>()
   const jobs = new Set<Promise<unknown>>()
   const activeJobs = new Map<string, Promise<unknown>>()
@@ -205,7 +215,7 @@ export function createLeadRuntime(options: LeadRuntimeOptions) {
           break
         case 'dispatch_task': {
           await checkDelegationHops(stores, message)
-          const task = taskWorkflow(value.task, stores, profiles)
+          const task = taskWorkflow(value.task, stores, await currentProfiles(), requirementId)
           await stores.chat.addMembers(requirementId, [{ id: `agent:${value.task.role}`, kind: 'agent', name: value.task.role, role: value.task.role }])
           const { runId: taskRunId } = await launch(task.workflow, requirementId, message, task.profiles, { __leadTask: value.task }, runId)
           return { action: actionName, ok: true, message: `任务已派发：${value.task.title}`, refs: { taskRunId, runId: taskRunId } }
@@ -442,7 +452,7 @@ export function createLeadRuntime(options: LeadRuntimeOptions) {
         throw new TaskResendConflictError('原任务运行或任务定义已丢失，无法重发；请在群聊向 @lead 重新描述任务并派发')
       }
       let task: ReturnType<typeof taskWorkflow>
-      try { task = taskWorkflow(state.args.__leadTask as import('../types.js').TaskSpec, stores, profiles) }
+      try { task = taskWorkflow(state.args.__leadTask as import('../types.js').TaskSpec, stores, await currentProfiles(), requirementId) }
       catch (error) { throw new TaskResendConflictError(`原任务无法恢复：${errorText(error)}；请恢复角色与任务配置，或向 @lead 重新发起任务`) }
       if (task.workflow.id !== state.workflowId) throw new TaskResendConflictError('原任务定义与 workflow 不一致；请核对运行记录后向 @lead 重新发起任务')
       let parentRunId: string | undefined
@@ -505,7 +515,7 @@ export function createLeadRuntime(options: LeadRuntimeOptions) {
     if (finished(state) && !options.retry) return state
     const trigger = options.message ?? (await stores.chat.list(state.requirementId)).find((message) => message.id === state.origin!.messageId)
     if (!trigger) throw new Error('任务触发消息不存在')
-    const task = taskWorkflow(state.args.__leadTask as import('../types.js').TaskSpec, stores, profiles)
+    const task = taskWorkflow(state.args.__leadTask as import('../types.js').TaskSpec, stores, await currentProfiles(), state.requirementId)
     const engine = (options.retry ? undefined : engines.get(runId)) ?? instrument(trigger, task.workflow.title, task.profiles, async () => {})
     // CLI 前台调用保留完整结果和异常；网页入口只等待启动回执。
     if (options.foreground) {

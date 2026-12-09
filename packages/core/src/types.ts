@@ -1106,6 +1106,8 @@ export interface HarnessRequest {
   effort?: HarnessSelector['effort']
   /** 续聊。 */
   sessionId?: string
+  /** 附带的本机图片文件列表（由服务端校验并安全落盘，供支持多模态的 harness 读取）。 */
+  images?: Array<{ path: string; name?: string; mediaType: string }>
   /** 追加到系统提示的角色说明。 */
   systemAppend?: string
   env?: Record<string, string>

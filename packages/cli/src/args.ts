@@ -16,6 +16,7 @@ export interface CliOptions {
   space?: string
   hub?: string
   relink?: boolean
+  rotate?: boolean
   tag?: string[]
   agent?: string[]
   /** Link 额外允许 Agent 工作的目录（docs/design/46 §6），可重复。 */
@@ -144,6 +145,7 @@ export const HELP = `用法：meshonal <命令> [选项]
   defect attribute <REQ> <defectId> [--mock <file>]
   defect confirm <REQ> <defectId> [--note <text>]
   serve [--spaces <dir>] [--port 4870] [--host 127.0.0.1]
+  auth setup-code [--project <目录> | --spaces <目录>] [--hub <url>] [--rotate]
   mobile pair [--hub <url>] [--url <手机可访问地址>] [--by <成员ID>]
   mobile ls|revoke <sessionId> [--hub <url>] [--by <成员ID>]
   wechat listen --project <空间目录> --by <成员ID> --config <腾讯微信账号文件>
@@ -189,7 +191,8 @@ const EXTRA_COMMANDS: Record<string, string[]> = {
   'desc-file': ['req'], due: ['req'], owner: ['req'], start: ['req'], template: ['space'], from: ['space'],
   parts: ['space'], color: ['space'], confirm: ['space', 'steward', 'req'], thread: ['steward'],
   space: ['steward', 'worker', 'link', 'install-service', 'uninstall-service'],
-  hub: ['worker', 'link', 'install-service', 'mobile'],
+  hub: ['worker', 'link', 'install-service', 'mobile', 'auth'],
+  rotate: ['auth'],
   hash: ['steward'], config: ['kb'], base: ['kb'], top: ['kb'], wait: ['kb'], force: ['kb'], off: ['kb'],
   'dry-run': ['kb', 'workflow', 'runs', 'install-service', 'uninstall-service'], rule: ['runs'], relink: ['link'],
   tag: ['worker', 'link', 'install-service'], agent: ['worker', 'link', 'install-service'], dir: ['worker', 'link', 'install-service'],
@@ -199,7 +202,7 @@ const EXTRA_COMMANDS: Record<string, string[]> = {
 const LINK_FLAGS = new Set(['hub', 'space', 'node', 'project', 'harness', 'tag', 'agent', 'dir', 'workspace-root', 'concurrency', 'worktree', 'relink', 'help', 'json'])
 const LINK_REPEATABLE_FLAGS = new Set(['tag', 'agent', 'dir', 'workspace-root'])
 const OPTIONS = {
-  hub: { type: 'string' }, relink: { type: 'boolean' },
+  hub: { type: 'string' }, relink: { type: 'boolean' }, rotate: { type: 'boolean' },
   tag: { type: 'string', multiple: true }, agent: { type: 'string', multiple: true }, dir: { type: 'string', multiple: true },
   'workspace-root': { type: 'string', multiple: true },
   concurrency: { type: 'string' }, worktree: { type: 'boolean' },
@@ -295,7 +298,7 @@ export function parseCliArgs(argv: string[]): ParsedCli {
     if (value !== undefined) options[key] = value
   }
   Object.assign(options, { base: values.base, wait: values.wait, force: values.force, off: values.off,
-    start: values.start, dryRun: values['dry-run'], relink: values.relink,
+    start: values.start, dryRun: values['dry-run'], relink: values.relink, rotate: values.rotate,
     tag: values.tag, agent: values.agent, dir: values.dir, workspaceRoots: values['workspace-root'],
     concurrency: values.concurrency, worktree: values.worktree })
   if (values.top !== undefined) {

@@ -1,5 +1,5 @@
 import { mkdtemp, writeFile, rm } from 'node:fs/promises'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { toStrictSchema, dropNullOptionals } from '@meshonal/core'
 import type { HarnessCapabilities } from '@meshonal/core'
@@ -131,7 +131,8 @@ function createCodexFamilyHarness(id: 'codex' | 'trae', displayName: string, com
         if (!/^[A-Za-z0-9_-]+$/.test(server.name)) throw new Error('MCP 服务名不合法，请使用字母、数字、下划线或短横线')
         const prefix = `mcp_servers.${server.name}`, envName = `MESHONAL_MCP_TOKEN_${index}`
         // exec 的审批策略是 never：MCP 工具默认要审批，会被一律拒掉；这些工具由调用方自己把关（管家的写操作走提案）
-        args.push('-c', `${prefix}.url=${tomlString(server.url)}`, '-c', `${prefix}.default_tools_approval_mode=${tomlString('approve')}`)
+        // 显式放宽 tool_timeout_sec（默认 60s 容易与后端工具等待撞车）
+        args.push('-c', `${prefix}.url=${tomlString(server.url)}`, '-c', `${prefix}.default_tools_approval_mode=${tomlString('approve')}`, '-c', `${prefix}.tool_timeout_sec=180`)
         const bearer = server.headers?.Authorization
         if (bearer) {
           if (!bearer.startsWith('Bearer ')) throw new Error('MCP 认证需要 Bearer 令牌，请重新发送消息')
@@ -162,6 +163,15 @@ function createCodexFamilyHarness(id: 'codex' | 'trae', displayName: string, com
           const file = join(schemaDir, 'schema.json')
           await writeFile(file, JSON.stringify(strictSchema), { mode: 0o600 })
           args.push('--output-schema', file)
+        }
+        if (req.images?.length) {
+          for (const dir of new Set(req.images.map(image => dirname(image.path)))) {
+            args.push('--add-dir', dir)
+          }
+          // codex exec resume 不接受 -i 参数，仅首轮传 -i，续聊由 --add-dir 配合提示词路径供模型查看。
+          if (!req.sessionId) {
+            for (const image of req.images) args.push('-i', image.path)
+          }
         }
         // resume 子命令不接收 -C/--sandbox，公共选项必须放在它之前。
         if (req.sessionId) args.push('resume', req.sessionId)

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { DEFAULT_RECEIPT_TIMEOUT_MINUTES } from '../lead/receipts.js'
 import type { Risk, StewardBlock, StewardCitation, StewardContextRef, StewardDelegation, ProposalStep, WorkflowDocument } from '../api.js'
 import type { ToolSpec, RoomMessage, NodeKind, SnapshotNode, RunState, Usage, EventEnvelope } from '../types.js'
-import { stageProgress } from '../insights/graph.js'
+import { buildRunGraph, stageProgress } from '../insights/graph.js'
 import { isObject, readArtifactData } from '../insights/artifacts.js'
 import { createInsights } from '../insights/fs-insights.js'
 import { budgetStatus } from '../insights/budget.js'
@@ -24,7 +24,7 @@ import {
 } from './contracts.js'
 import { StewardStore } from './store.js'
 import { stewardLinks as links } from './links.js'
-import { readStewardFile, redactSecrets, requirementFile } from './files.js'
+import { readStewardFile, readStewardPath, redactSecrets, requirementFile, sliceTextLines } from './files.js'
 import { StewardProposals } from './proposals.js'
 import { refreshRisks } from './risks.js'
 import { productMetrics } from './metrics.js'
@@ -53,6 +53,7 @@ const TOOL_LABELS: Record<string, string> = {
   read_file: '读取文件',
   propose: '生成提案',
   ask_lead: '转达 Lead',
+  list_delegations: '查询转达状态',
   knowledge_search: '检索知识库',
   list_devices: '设备与 Agent 池',
   list_device_jobs: '远端作业',
@@ -93,12 +94,12 @@ function timelineItem(event: EventEnvelope, titles: Map<string, string>): { titl
  * 节点结果给模型看的摘要：门禁检查按用例状态分组列出没通过的用例（带标题和覆盖的 AC），不带证据路径；
  * 原样给出时一次交付校验就有两万多字，模型抓不到「多少条、卡在哪种情况」。
  */
-export function nodeResultDigest(result: unknown, caseTitles: Map<string, string>): unknown {
+export function nodeResultDigest(result: unknown, caseTitles: Map<string, string>, maxChars = 2000): unknown {
   if (!isObject(result) || !Array.isArray(result.checks)) {
     const raw = JSON.stringify(result) ?? ''
-    return raw.length > 2000 ? `${raw.slice(0, 2000)}…` : result
+    return raw.length > maxChars ? `${raw.slice(0, maxChars)}…` : result
   }
-  return {
+  const digested = {
     pass: result.pass,
     checks: result.checks.map((check) => {
       if (!isObject(check) || !Array.isArray(check.details)) return check
@@ -121,14 +122,51 @@ export function nodeResultDigest(result: unknown, caseTitles: Map<string, string
       return { ...rest, acs: details.length, acsNotPassed: details.filter((d) => d.pass === false).map((d) => String(d.ac)), caseCounts, notPassed }
     }),
   }
+  if (JSON.stringify(digested).length <= maxChars) return digested
+  // 完成标准附带长 evidence 时按预算裁剪文本字段，避免多节点 run_status 仍超 20KB 截断线。
+  const perField = Math.max(80, Math.floor(maxChars / Math.max(1, digested.checks.length) / 2))
+  const trimmed = {
+    pass: digested.pass,
+    checks: digested.checks.map((check) => isObject(check)
+      ? Object.fromEntries(Object.entries(check).map(([k, v]) => [k, typeof v === 'string' && v.length > perField ? `${v.slice(0, perField)}…` : v]))
+      : check),
+  }
+  const trimmedRaw = JSON.stringify(trimmed)
+  return trimmedRaw.length > maxChars ? `${trimmedRaw.slice(0, maxChars)}…` : trimmed
 }
+/** 同步等待 Lead 回复的默认上限（远低于 Claude Code / Codex 默认 60s MCP 超时，避免客户端抢先掐断）。 */
+const DEFAULT_LEAD_WAIT_MS = 15_000
+/** 收到 Lead 已接手（taken）回执后的短暂宽限：快回复直接在本轮返回，长任务立刻返回 confirmed taken，后续异步唤醒。 */
+const TAKEN_GRACE_MS = 3_000
+/** ask_lead 单次同步等待的硬上限（避免与 60s MCP 客户端默认超时撞车）。 */
+const MAX_LEAD_WAIT_MS = 45_000
+/** Lead 接手后无回复时的监听器最长保留时间，防止 Lead 异常退出导致订阅长期滞留。 */
+const TAKEN_WATCHDOG_MS = 60 * 60_000
+const DELEGATION_SUMMARY: Record<string, string> = {
+  sent: '已发出，等待 Lead 接手',
+  taken: 'Lead 已接手，等待异步回复',
+  replied: 'Lead 已回复',
+  refused: 'Lead 未能处理',
+  expired: '已过期，无人接手',
+  uncertain: '发送结果不确定',
+}
+
 export function delegationStatus(status: StewardDelegation['status']): import('../types.js').DelegationStatus {
   return status === 'answered' ? 'replied' : status === 'failed' ? 'uncertain' : status
 }
 export function resendDelegation(tools: StewardTools, messageId: string, reason: string): Promise<StewardDelegation> {
   return tools.resendDelegation(messageId, reason)
 }
-interface DelegationRecord { delegation: StewardDelegation; threadId: string; text: string; sentAt: string }
+export interface DelegationRecord {
+  delegation: StewardDelegation
+  threadId: string
+  text: string
+  sentAt: string
+  /** 发起转达的成员 ID：空间总管异步回填与自动续说时用于恢复操作者身份。 */
+  actorId?: string
+  /** 已同步消化或已触发异步续说的时间戳：防止重复唤醒。 */
+  resumedAt?: string
+}
 
 export interface StewardToolResult {
   data: unknown
@@ -146,15 +184,29 @@ export interface ToolContext {
 }
 export class StewardTools {
   private readonly cleanups = new Set<() => void>()
+  private readonly pendingSync = new Set<string>()
   constructor(
     readonly deps: StewardDeps,
     readonly store: StewardStore,
     readonly userId: string,
     readonly proposals: StewardProposals,
+    private readonly onDelegationSettled?: (record: DelegationRecord) => void | Promise<void>,
   ) {}
   close(): void {
     for (const cleanup of this.cleanups) cleanup()
     this.cleanups.clear()
+    this.pendingSync.clear()
+  }
+  private async resolveActorId(record: Pick<DelegationRecord, 'actorId' | 'threadId'>): Promise<string | undefined> {
+    if (record.actorId) return record.actorId
+    const messages = await this.store.messages(record.threadId).catch(() => [])
+    const human = [...messages].reverse().find((m) => m.author?.type === 'human')?.author
+    return human?.type === 'human' ? human.id : undefined
+  }
+  private async runWithActor<T>(record: Pick<DelegationRecord, 'actorId' | 'threadId'>, fn: () => Promise<T>): Promise<T> {
+    if (!this.deps.runAs) return fn()
+    const actorId = await this.resolveActorId(record)
+    return actorId ? this.deps.runAs(actorId, fn) : fn()
   }
   private async delegationSpace(spaceId: string) {
     try { return await this.deps.open(spaceId) } catch (error) {
@@ -165,10 +217,11 @@ export class StewardTools {
   }
 
   async restoreDelegations(): Promise<void> {
-    const delegations = await this.refreshDelegations()
-    for (const delegation of delegations) {
+    await this.refreshDelegations()
+    for (const record of await this.store.list<DelegationRecord>('delegations')) {
+      const delegation = record.delegation
       if (!['sent', 'taken', 'uncertain'].includes(delegationStatus(delegation.status))) continue
-      const space = await this.delegationSpace(delegation.spaceId)
+      const space = await this.runWithActor(record, () => this.delegationSpace(delegation.spaceId))
       if (!space) continue
       let updates = Promise.resolve()
       const off = space.onChat(delegation.requirementId, message => {
@@ -178,8 +231,10 @@ export class StewardTools {
           if (current && ['replied', 'refused', 'expired'].includes(current.status)) cleanup()
         }).catch(() => cleanup())
       })
-      const timer = setTimeout(() => { void this.refreshDelegations().finally(cleanup).catch(() => {}) },
-        Math.max(1, DEFAULT_RECEIPT_TIMEOUT_MINUTES * 60_000 - (Date.parse(timestamp(this.deps)) - Date.parse(delegation.at))))
+      const timeoutMs = delegationStatus(delegation.status) === 'taken'
+        ? TAKEN_WATCHDOG_MS
+        : Math.max(1, DEFAULT_RECEIPT_TIMEOUT_MINUTES * 60_000 - (Date.parse(timestamp(this.deps)) - Date.parse(delegation.at)))
+      const timer = setTimeout(() => { void this.refreshDelegations().finally(cleanup).catch(() => {}) }, timeoutMs)
       timer.unref()
       const cleanup = () => { off(); clearTimeout(timer); this.cleanups.delete(cleanup) }
       this.cleanups.add(cleanup)
@@ -346,8 +401,8 @@ export class StewardTools {
       ['get_metrics', '查询需求指标或产品健康', { spaceId: str, requirementId: str }, []],
       [
         'workflow_get',
-        '读取 workflow 可编辑视图。默认不返回源码；需要源码时传 includeSource=true（最多 16KB）',
-        { spaceId: str, workflowId: str, includeSource: bool },
+        '读取 workflow 可编辑视图。默认不返回源码；需要源码时传 includeSource=true（单次最多 16KB，超长时可传 startLine/endLine 分段读取）',
+        { spaceId: str, workflowId: str, includeSource: bool, startLine: { type: 'integer', minimum: 1 }, endLine: { type: 'integer', minimum: 1 } },
         ['spaceId', 'workflowId'],
       ],
       ['get_config', '读取空间配置（已脱敏）：成员与角色（members）、代码仓库（repos）、模型与 harness 路由、预算、知识库绑定等。问「有几个成员 / 谁是什么角色」就用它', { spaceId: str }, ['spaceId']],
@@ -357,8 +412,8 @@ export class StewardTools {
       ['list_commands', '列出可用命令及参数格式。给 spaceId 时同时返回该空间的命令和 scope=server 的空间管理命令（space.create / space.archive / space.restore / space.delete 等）', { spaceId: str }, []],
       [
         'read_file',
-        '读取空间内非敏感文件，最多 64KB',
-        { spaceId: str, path: str },
+        '读取空间内非敏感文件（支持传 startLine/endLine 分段读大文件），传入目录路径时列出该目录内的非敏感文件',
+        { spaceId: str, path: str, startLine: { type: 'integer', minimum: 1 }, endLine: { type: 'integer', minimum: 1 } },
         ['spaceId', 'path'],
       ],
       [
@@ -369,9 +424,15 @@ export class StewardTools {
       ],
       [
         'ask_lead',
-        '将需求内部任务转达给 Lead，等待或异步回填',
+        '将需求内部任务转达给该需求的 Lead（异步通信）。返回 status="replied" 时 reply 即完整回复；status="taken" 表示 Lead 已确认收到并正在处理，回复到达后会自动回填并唤醒本会话继续汇报，切勿重复发送；status="sent" 表示消息已写入群聊等待接手；仅 status="uncertain" 表示发送过程出错、不确定是否送达。',
         { spaceId: str, requirementId: str, message: str },
         ['spaceId', 'requirementId', 'message'],
+      ],
+      [
+        'list_delegations',
+        '查询当前会话或指定需求的 Lead 转达回执与回复全文（自动从群聊刷新最新状态，不重复发送）',
+        { spaceId: str, requirementId: str, messageId: str },
+        [],
       ],
       [
         'show',
@@ -506,15 +567,35 @@ export class StewardTools {
         cite('空间列表', links.spaces, 'space')
         break
       }
-      case 'space_overview':
+      case 'space_overview': {
+        const allRuns = await space!.stores.runs.list()
+        const nonLeadRuns = allRuns
+          .filter((r) => r.workflowId !== 'lead')
+          .sort((a, b) => b.startedAt.localeCompare(a.startedAt) || b.runId.localeCompare(a.runId))
         data = {
           space: (await this.deps.spaces()).find((s) => s.id === spaceId),
           requirements: await space!.stores.workspaces.listRequirements(),
-          runs: await space!.stores.runs.list(),
+          runs: nonLeadRuns.slice(0, 20).map((r) => {
+            const failedNodes = Object.values(r.nodes)
+              .filter((n) => ['failed', 'blocked', 'waiting_human'].includes(n.status))
+              .map((n) => ({ id: n.id, status: n.status, ...(n.error ? { error: n.error.slice(0, 160) } : {}) }))
+            return {
+              runId: r.runId,
+              requirementId: r.requirementId,
+              workflowId: r.workflowId,
+              status: r.status,
+              ...(r.kind ? { kind: r.kind } : {}),
+              startedAt: r.startedAt,
+              ...(r.endedAt ? { endedAt: r.endedAt } : {}),
+              ...(failedNodes.length ? { attentionNodes: failedNodes } : {}),
+            }
+          }),
+          totalRuns: nonLeadRuns.length,
           attention: await space!.stores.attention.list({ pending: true }),
         }
         cite(space!.name, links.overview(spaceId!), 'space')
         break
+      }
       case 'resolve_requirement': {
         const requirements = await space!.stores.workspaces.listRequirements()
         data = this.resolveRequirement(String(input.name), requirements)
@@ -530,21 +611,20 @@ export class StewardTools {
         cite('需求列表', links.requirements(spaceId!), 'requirement')
         break
       case 'requirement_status': {
-        const req = await space!.stores.workspaces.getRequirement(reqId!)
-        if (!req) throw new StewardError(404, '需求不存在，请检查引用')
-        const { runs } = await requirementState(space!, reqId!)
-        const run = runs[0]
-        const snapshot = run ? await space!.stores.runs.getWorkflow(run.runId) : undefined
+        const { requirement: req, runs, primaryRun, latestSubflowRun, detail } = await requirementState(space!, reqId!)
+        const run = primaryRun ?? runs[0]
+        const snapshot = detail?.workflow ?? (run ? await space!.stores.runs.getWorkflow(run.runId) : undefined)
         let delivery
-        for (const item of runs) if ((delivery = await this.delivery(space!, spaceId!, item, cite))) break
-        const nodeTitles = new Map((snapshot?.nodes ?? []).map((n) => [n.id, n.title ?? n.id]))
+        for (const item of run ? [run, ...runs.filter((r) => r.runId !== run.runId)] : runs)
+          if ((delivery = await this.delivery(space!, spaceId!, item, cite))) break
+        const nodeTitles = new Map((detail?.graph.nodes ?? snapshot?.nodes ?? []).map((n) => [n.id, n.title ?? n.id]))
         const caseTitles = new Map<string, string>()
         try {
           for (const c of (await readArtifactData(space!.stores.workspaces, reqId!)).cases) if (c.title) caseTitles.set(c.id, c.title)
         } catch { /* 用例读不出来时只少了标题 */ }
         data = {
           requirement: req,
-          stages: run && snapshot ? stageProgress(snapshot, run) : [],
+          stages: detail?.stages ?? (run && snapshot ? stageProgress(snapshot, run) : []),
           // 只给状态、次数、错误和结果摘要：完整节点状态（输入输出版本、证据路径）对回答没用，还会把要点淹没
           currentNodes: run
             ? Object.values(run.nodes)
@@ -554,6 +634,9 @@ export class StewardTools {
             : [],
           attention: await space!.stores.attention.list({ requirementId: reqId, pending: true }),
           latestRun: run && { runId: run.runId, workflowId: run.workflowId, status: run.status, startedAt: run.startedAt, endedAt: run.endedAt },
+          ...(latestSubflowRun
+            ? { latestSubflowRun: { runId: latestSubflowRun.runId, workflowId: latestSubflowRun.workflowId, status: latestSubflowRun.status, startedAt: latestSubflowRun.startedAt, endedAt: latestSubflowRun.endedAt } }
+            : {}),
           delivery,
           tier: run?.route?.tier,
           budget: run
@@ -570,9 +653,64 @@ export class StewardTools {
       case 'run_status': {
         const run = await space!.stores.runs.get(stewardId(String(input.runId)))
         if (!run) throw new StewardError(404, '运行不存在，请检查引用')
-        data = { run, delivery: await this.delivery(space!, spaceId!, run, cite), events: (await space!.stores.events.read(run.runId)).slice(-20) }
+        const [snapshot, records, allEvents] = await Promise.all([
+          space!.stores.runs.getWorkflow(run.runId),
+          loadRunGraph(space!.stores, run.runId),
+          space!.stores.events.read(run.runId),
+        ])
+        const graph = snapshot ? buildRunGraph(snapshot, run, records) : undefined
+        const nodeTitles = new Map((graph?.nodes ?? snapshot?.nodes ?? []).map((n) => [n.id, n.title ?? n.id]))
+        const caseTitles = new Map<string, string>()
+        try {
+          for (const c of (await readArtifactData(space!.stores.workspaces, run.requirementId)).cases) if (c.title) caseTitles.set(c.id, c.title)
+        } catch { /* 用例读不出来时只少了标题 */ }
+        // 压缩节点详情与事件载荷，避免长运行（大 __goal、多节点结果与哈希链）撑爆工具输出被截断。
+        const compactNodes = Object.fromEntries(Object.entries(run.nodes).map(([id, n]) => [id, {
+          id: n.id,
+          title: nodeTitles.get(n.id),
+          status: n.status,
+          attempts: n.attempts,
+          ...(n.iteration !== undefined ? { iteration: n.iteration } : {}),
+          ...(n.round !== undefined ? { round: n.round } : {}),
+          ...(n.startedAt ? { startedAt: n.startedAt } : {}),
+          ...(n.endedAt ? { endedAt: n.endedAt } : {}),
+          ...(n.error ? { error: n.error.length > 600 ? `${n.error.slice(0, 600)}…` : n.error } : {}),
+          ...(n.summary ? { summary: n.summary.length > 400 ? `${n.summary.slice(0, 400)}…` : n.summary } : {}),
+          ...(n.worktree ? { worktree: { repo: n.worktree.repo, branch: n.worktree.branch } } : {}),
+          ...(n.outputs.length ? { outputs: n.outputs.slice(-12).map((o) => `${o.path}${o.version !== undefined ? `@v${o.version}` : ''}`) } : {}),
+          ...(n.failures?.length ? { failures: n.failures.slice(-5).map((f) => ({ code: f.code, count: f.count, target: f.target, message: f.message?.slice(0, 240) })) } : {}),
+          ...(n.result !== undefined ? { result: nodeResultDigest(n.result, caseTitles, n.status === 'succeeded' ? 400 : 1200) } : {}),
+        }]))
+        const compactEvents = allEvents.slice(-12).map((e) => {
+          const raw = JSON.stringify(e.data) ?? ''
+          return {
+            seq: e.seq,
+            ts: e.ts,
+            type: e.type,
+            ...(e.nodeId ? { nodeId: e.nodeId } : {}),
+            actor: e.actor,
+            data: raw.length > 240 ? `${raw.slice(0, 240)}…` : e.data,
+          }
+        })
+        data = {
+          run: {
+            runId: run.runId,
+            workflowId: run.workflowId,
+            workflowVersion: run.workflowVersion,
+            requirementId: run.requirementId,
+            status: run.status,
+            startedAt: run.startedAt,
+            endedAt: run.endedAt,
+            ...(run.route ? { route: run.route } : {}),
+            nodes: compactNodes,
+          },
+          stages: snapshot ? stageProgress(snapshot, run, records) : [],
+          delivery: await this.delivery(space!, spaceId!, run, cite),
+          events: compactEvents,
+          totalEvents: allEvents.length,
+        }
         cite(run.runId, links.run(spaceId!, run.runId), 'run')
-        this.citeNodes(spaceId!, run, new Map(((await space!.stores.runs.getWorkflow(run.runId))?.nodes ?? []).map((n) => [n.id, n.title ?? n.id])), cite)
+        this.citeNodes(spaceId!, run, nodeTitles, cite)
         break
       }
       case 'list_attention': {
@@ -609,10 +747,13 @@ export class StewardTools {
             : await productMetrics(this.deps, this.store)
         cite('指标', spaceId && reqId ? links.requirement(spaceId, reqId, 'metrics') : links.home)
         break
-      case 'workflow_get':
+      case 'workflow_get': {
+        const startLine = typeof input.startLine === 'number' ? input.startLine : undefined
+        const endLine = typeof input.endLine === 'number' ? input.endLine : undefined
         data = this.workflowView(
           await space!.workflows.get(stewardId(String(input.workflowId))),
-          input.includeSource === true,
+          input.includeSource === true || startLine !== undefined || endLine !== undefined,
+          { startLine, endLine },
         )
         cite(
           String(input.workflowId),
@@ -620,6 +761,7 @@ export class StewardTools {
           'workflow',
         )
         break
+      }
       case 'get_config':
         data = redactSecrets(space!.stores.config)
         cite('空间设置', links.settings(spaceId!, 'general'))
@@ -666,13 +808,25 @@ export class StewardTools {
         break
       }
       case 'read_file': {
-        const content = await readStewardFile(space!.dir, String(input.path))
-        if (content === undefined) {
+        const startLine = typeof input.startLine === 'number' ? input.startLine : undefined
+        const endLine = typeof input.endLine === 'number' ? input.endLine : undefined
+        const entry = await readStewardPath(space!.dir, String(input.path), { startLine, endLine })
+        if (!entry) {
           // 不存在要说出来：只回一个空内容的哈希，模型会当成「读到了但是空的」
           data = { path: input.path, exists: false, note: '空间目录（默认分支）里没有这个文件。运行做出来的代码在集成分支，看 requirement_status / run_status 返回的 delivery' }
           break
         }
-        data = { path: input.path, content, hash: sha256(content) }
+        if (entry.kind === 'directory') {
+          data = { path: input.path, isDirectory: true, entries: entry.entries, truncated: entry.truncated }
+          break
+        }
+        data = {
+          path: input.path,
+          content: entry.content,
+          hash: entry.hash,
+          totalLines: entry.totalLines,
+          ...(entry.startLine !== undefined ? { startLine: entry.startLine, endLine: entry.endLine, truncated: entry.truncated } : {}),
+        }
         // 需求目录里的文件引用到需求的产物页，其他文件仍指向空间设置
         const artifact = requirementFile(space!.dir, space!.stores.paths.requirements, String(input.path))
         cite(String(input.path), artifact ? links.artifact(spaceId!, artifact.id, artifact.path) : links.settings(spaceId!, 'general'), 'file')
@@ -763,6 +917,29 @@ export class StewardTools {
         data = await this.askLead(spaceId!, reqId!, String(input.message), context)
         cite('需求群聊', links.requirement(spaceId!, reqId!, 'chat'), 'requirement')
         break
+      case 'list_delegations': {
+        await this.refreshDelegations()
+        const visible = new Set((await this.deps.spaces()).map((item) => item.id))
+        const msgId = typeof input.messageId === 'string' && input.messageId.trim() ? input.messageId.trim() : undefined
+        const records = (await this.store.list<DelegationRecord>('delegations'))
+          .filter((record) => visible.has(record.delegation.spaceId))
+          .filter((record) => (!spaceId || record.delegation.spaceId === spaceId))
+          .filter((record) => (!reqId || record.delegation.requirementId === reqId))
+          .filter((record) => (msgId ? record.delegation.messageId === msgId : reqId ? true : record.threadId === context.threadId))
+          .sort((a, b) => b.sentAt.localeCompare(a.sentAt))
+        data = records.map((record) => ({
+          spaceId: record.delegation.spaceId,
+          requirementId: record.delegation.requirementId,
+          messageId: record.delegation.messageId,
+          status: delegationStatus(record.delegation.status),
+          sentAt: record.sentAt,
+          at: record.delegation.at,
+          prompt: record.text,
+          ...(record.delegation.reply !== undefined ? { reply: record.delegation.reply } : {}),
+        }))
+        if (spaceId && reqId) cite('需求群聊', links.requirement(spaceId, reqId, 'chat'), 'requirement')
+        break
+      }
       case 'list_devices': {
         if (!space!.devices) throw new StewardError(503, '该空间未接入设备池')
         data = await space!.devices.list()
@@ -836,7 +1013,9 @@ export class StewardTools {
       summary:
         name === 'show'
           ? `${TOOL_LABELS.show}：${(data as { shown: number }).shown} 个块`
-          : `${TOOL_LABELS[name] ?? name}：返回 ${Array.isArray(data) ? data.length : data === undefined ? 0 : 1} 条`,
+          : name === 'ask_lead'
+            ? `${TOOL_LABELS.ask_lead}：${DELEGATION_SUMMARY[delegationStatus((data as StewardDelegation).status)] ?? '已发送'}`
+            : `${TOOL_LABELS[name] ?? name}：返回 ${Array.isArray(data) ? data.length : data === undefined ? 0 : 1} 条`,
     }
   }
   private resolveSpace(name: string, spaces: Awaited<ReturnType<StewardDeps['spaces']>>) {
@@ -1045,7 +1224,7 @@ export class StewardTools {
       .filter((item): item is NonNullable<typeof item> => Boolean(item))
       .sort((a, b) => b.score - a.score || a.space.id.localeCompare(b.space.id))
   }
-  private workflowView(doc: WorkflowDocument, includeSource: boolean) {
+  private workflowView(doc: WorkflowDocument, includeSource: boolean, range?: { startLine?: number; endLine?: number }) {
     const literal = (value: unknown): unknown =>
       value && typeof value === 'object' && 'kind' in value && (value as { kind?: unknown }).kind === 'literal'
         ? (value as unknown as { value: unknown }).value
@@ -1069,6 +1248,25 @@ export class StewardTools {
         ...(node.body ? fromSnapshot(node.body, node.id) : []),
       ])
     const stages = doc.snapshot?.stages ?? literal(doc.model.stages) ?? []
+    const ranged = range?.startLine !== undefined || range?.endLine !== undefined
+    let source: string | undefined
+    let sourceRange: { sourceStartLine: number; sourceEndLine: number; sourceTotalLines: number; sourceTruncated: boolean } | undefined
+    if (includeSource) {
+      if (!ranged && doc.source.length <= 16 * 1024) {
+        source = doc.source
+      } else {
+        const window = sliceTextLines(doc.source, range?.startLine, range?.endLine, 16 * 1024)
+        sourceRange = {
+          sourceStartLine: window.startLine,
+          sourceEndLine: window.endLine,
+          sourceTotalLines: window.totalLines,
+          sourceTruncated: window.truncated,
+        }
+        source = window.truncated
+          ? `${window.content}\n/* truncated: 共 ${window.totalLines} 行，当前第 ${window.startLine}-${window.endLine} 行；传 startLine=${window.endLine + 1} 或用 read_file("${doc.file}", startLine=${window.endLine + 1}) 读取后续内容 */`
+          : window.content
+      }
+    }
     return {
       id: doc.id,
       file: doc.file,
@@ -1086,14 +1284,26 @@ export class StewardTools {
         'setStages：替换阶段列表',
         'setMeta / setMetaValue：修改流程元信息',
       ],
-      source: includeSource
-        ? doc.source.length > 16 * 1024
-          ? `${doc.source.slice(0, 16 * 1024)}\n/* truncated */`
-          : doc.source
-        : undefined,
+      source,
+      ...sourceRange,
     }
   }
   private delegationFile(messageId: string): string { return `delegations/${sha256(messageId)}.json` }
+
+  delegationRecord(messageId: string): Promise<DelegationRecord | undefined> {
+    return this.store.read<DelegationRecord>(this.delegationFile(messageId))
+  }
+
+  /** 原子占位异步续说标记，确保同一条转达回执最多唤醒管家一次。 */
+  claimDelegationResume(messageId: string, at: string): Promise<boolean> {
+    return this.store.serial(async () => {
+      const record = await this.store.read<DelegationRecord>(this.delegationFile(messageId))
+      if (!record || record.resumedAt) return false
+      record.resumedAt = at
+      await this.store.write(this.delegationFile(messageId), record)
+      return true
+    })
+  }
 
   private async saveDelegation(record: DelegationRecord, context?: ToolContext): Promise<void> {
     await this.store.write(this.delegationFile(record.delegation.messageId), record)
@@ -1114,18 +1324,21 @@ export class StewardTools {
     // 把旧消息里的 answered / failed 归一化；旧消息仍可用于显式重发。
     for (const thread of await this.store.threads('', null)) for (const message of await this.store.messages(thread.id)) {
       for (const delegation of message.delegations ?? []) if (!(await this.store.read(this.delegationFile(delegation.messageId)))) {
-        const space = await this.delegationSpace(delegation.spaceId)
+        const actorId = await this.resolveActorId({ threadId: thread.id })
+        const space = await this.runWithActor({ threadId: thread.id, actorId }, () => this.delegationSpace(delegation.spaceId))
         if (!space) continue
         const original = (await space.stores.chat.list(delegation.requirementId)).find(item => item.id === delegation.messageId)
-        await this.store.write(this.delegationFile(delegation.messageId), { delegation: { ...delegation }, threadId: thread.id, text: original?.text ?? '', sentAt: delegation.at } satisfies DelegationRecord)
+        await this.store.write(this.delegationFile(delegation.messageId), { delegation: { ...delegation }, threadId: thread.id, text: original?.text ?? '', sentAt: delegation.at, ...(actorId ? { actorId } : {}) } satisfies DelegationRecord)
       }
     }
     const results: StewardDelegation[] = []
+    const settled: DelegationRecord[] = []
     for (const record of await this.store.list<DelegationRecord>('delegations')) {
       const before = JSON.stringify(record.delegation)
       const delegation = record.delegation
-      delegation.status = delegationStatus(delegation.status)
-      const space = await this.delegationSpace(delegation.spaceId)
+      const priorStatus = delegationStatus(delegation.status)
+      delegation.status = priorStatus
+      const space = await this.runWithActor(record, () => this.delegationSpace(delegation.spaceId))
       if (!space) { results.push({ ...delegation }); continue }
       for (const message of await space.stores.chat.list(delegation.requirementId)) {
         if (message.replyTo !== delegation.messageId || message.author.type !== 'agent' || message.author.role !== 'lead') continue
@@ -1141,7 +1354,14 @@ export class StewardTools {
         delegation.status = 'expired'; delegation.at = timestamp(this.deps)
       }
       if (before !== JSON.stringify(delegation)) await this.saveDelegation(record)
+      if (!['replied', 'refused'].includes(priorStatus) && ['replied', 'refused'].includes(delegation.status)
+        && !record.resumedAt && !this.pendingSync.has(delegation.messageId)) {
+        settled.push({ ...record, delegation: { ...delegation } })
+      }
       results.push({ ...delegation })
+    }
+    for (const record of settled) {
+      void Promise.resolve(this.onDelegationSettled?.(record)).catch(() => {})
     }
     return results
   }
@@ -1160,40 +1380,85 @@ export class StewardTools {
   }
 
   private async askLead(spaceId: string, requirementId: string, text: string, context: ToolContext): Promise<StewardDelegation> {
+    const startedAt = Date.now()
     const space = await this.deps.open(spaceId)
     if (!(await space.stores.workspaces.getRequirement(requirementId))) throw new StewardError(404, '需求不存在，请检查引用')
+    let actorId: string | undefined
+    try { actorId = this.deps.actingUser?.() ?? this.userId } catch { actorId = await this.resolveActorId({ threadId: context.threadId }) }
     const delegation: StewardDelegation = { spaceId, requirementId, messageId: `uncertain-${randomUUID()}`, status: 'sent', at: timestamp(this.deps) }
-    const record: DelegationRecord = { delegation, threadId: context.threadId, text, sentAt: delegation.at }
+    const record: DelegationRecord = { delegation, threadId: context.threadId, text, sentAt: delegation.at, ...(actorId ? { actorId } : {}) }
     context.delegations.push(delegation)
+    const waitMs = Math.min(MAX_LEAD_WAIT_MS, this.deps.leadTimeoutMs ?? DEFAULT_LEAD_WAIT_MS)
+    const remainingWait = () => Math.max(1, waitMs - (Date.now() - startedAt))
     let resolveWait!: (delegation: StewardDelegation) => void
     const wait = new Promise<StewardDelegation>(resolve => { resolveWait = resolve })
-    let sent = false, finished = false
-    let waitTimer: ReturnType<typeof setTimeout> | undefined, expiryTimer: ReturnType<typeof setTimeout> | undefined
+    let sent = false, finished = false, waitResolved = false, returnedAsync = false
+    let waitTimer: ReturnType<typeof setTimeout> | undefined
+    let graceTimer: ReturnType<typeof setTimeout> | undefined
+    let expiryTimer: ReturnType<typeof setTimeout> | undefined
+    let watchdogTimer: ReturnType<typeof setTimeout> | undefined
     const pending: RoomMessage[] = []
     let updates = Promise.resolve()
+    const finishWait = (asyncReturn: boolean) => {
+      if (waitResolved) return
+      waitResolved = true
+      if (asyncReturn) returnedAsync = true
+      clearTimeout(waitTimer)
+      clearTimeout(graceTimer)
+      this.pendingSync.delete(delegation.messageId)
+      resolveWait(delegation)
+    }
     const receive = (message: RoomMessage) => {
       if (!sent) { pending.push(message); return }
       if (message.replyTo !== delegation.messageId || message.author.type !== 'agent' || message.author.role !== 'lead') return
       updates = updates.then(async () => {
         if (finished) return
-        if (message.receipt?.status === 'taken') { delegation.status = 'taken'; clearTimeout(expiryTimer) }
-        else if (message.receipt?.status === 'replied' || !message.receipt && message.kind === 'text') {
+        if (message.receipt?.status === 'taken') {
+          delegation.status = 'taken'
+          clearTimeout(expiryTimer)
+          clearTimeout(watchdogTimer)
+          watchdogTimer = setTimeout(() => { void this.refreshDelegations().finally(cleanup).catch(() => {}) }, TAKEN_WATCHDOG_MS)
+          watchdogTimer.unref()
+          delegation.at = message.at
+          await this.saveDelegation(record, context)
+          // Lead 已确认接手：仅留短暂宽限给快任务，长任务立刻返回 taken，避免死等撞上 MCP 客户端超时
+          if (!waitResolved && !finished) {
+            clearTimeout(graceTimer)
+            graceTimer = setTimeout(() => { if (!finished) finishWait(true) }, Math.min(TAKEN_GRACE_MS, remainingWait()))
+          }
+          return
+        } else if (message.receipt?.status === 'replied' || !message.receipt && message.kind === 'text') {
           delegation.status = 'replied'; delegation.reply = message.text; finished = true
-        } else if (message.receipt?.status === 'refused') { delegation.status = 'refused'; delegation.reply = message.text; finished = true }
-        else return
+        } else if (message.receipt?.status === 'refused') {
+          delegation.status = 'refused'; delegation.reply = message.text; finished = true
+        } else return
+        clearTimeout(waitTimer)
+        clearTimeout(graceTimer)
         delegation.at = message.at
+        if (!returnedAsync) record.resumedAt = message.at
         await this.saveDelegation(record, context)
-        if (finished) { cleanup(); resolveWait(delegation) }
+        cleanup()
+        if (!returnedAsync) finishWait(false)
+        else void Promise.resolve(this.onDelegationSettled?.({ ...record, delegation: { ...delegation } })).catch(() => {})
       }).catch(error => {
         delegation.status = 'uncertain'; delegation.reply = `回执保存失败：${String(error)}`
-        cleanup(); resolveWait(delegation)
+        cleanup(); finishWait(false)
       })
     }
     const unsubscribe = space.onChat(requirementId, receive)
-    const cleanup = () => { unsubscribe(); clearTimeout(waitTimer); clearTimeout(expiryTimer); this.cleanups.delete(cleanup) }
+    const cleanup = () => {
+      unsubscribe()
+      clearTimeout(waitTimer)
+      clearTimeout(graceTimer)
+      clearTimeout(expiryTimer)
+      clearTimeout(watchdogTimer)
+      this.pendingSync.delete(delegation.messageId)
+      this.cleanups.delete(cleanup)
+    }
     this.cleanups.add(cleanup)
     try {
       delegation.messageId = await space.postToLead(requirementId, `${text}\n\n来源：/solo?thread=${context.threadId}`)
+      this.pendingSync.add(delegation.messageId)
       sent = true
     } catch (error) {
       delegation.status = 'uncertain'; delegation.reply = `发送结果不确定：${String(error)}；请检查群聊后决定是否重发`
@@ -1202,17 +1467,17 @@ export class StewardTools {
       return delegation
     }
     await this.saveDelegation(record, context)
-    for (const message of pending) receive(message)
-    waitTimer = setTimeout(() => resolveWait(delegation), Math.min(60000, this.deps.leadTimeoutMs ?? 60000))
+    waitTimer = setTimeout(() => { if (!finished) finishWait(true) }, remainingWait())
     expiryTimer = setTimeout(() => {
       updates = updates.then(async () => {
         if (delegation.status !== 'sent') return
         delegation.status = 'expired'; delegation.at = timestamp(this.deps)
         await this.saveDelegation(record, context)
-        cleanup(); resolveWait(delegation)
-      }).catch(() => { cleanup(); resolveWait(delegation) })
+        cleanup(); finishWait(true)
+      }).catch(() => { cleanup(); finishWait(true) })
     }, DEFAULT_RECEIPT_TIMEOUT_MINUTES * 60_000)
     expiryTimer.unref()
+    for (const message of pending) receive(message)
     return wait
   }
 }

@@ -4,6 +4,7 @@ import { buildRunGraph, stageProgress } from '../insights/graph.js'
 import { currentNode } from '../insights/current-node.js'
 import { deriveRequirementState } from '../insights/requirement.js'
 import { nodeActivity } from '../insights/activity.js'
+import { isBtwRun, resolvePrimaryWorkflow } from '../insights/primary-workflow.js'
 import { loadRunGraph } from '../store/run-graph.js'
 import { type StewardDeps, type StewardSpace, StewardError } from './contracts.js'
 
@@ -16,7 +17,7 @@ const stateWord = (status: string) => stateWords[status] ?? status
 
 export async function pipelineRuns(space: StewardSpace, requirementId: string): Promise<RunState[]> {
   return (await space.stores.runs.list({ requirementId }))
-    .filter(run => run.kind !== 'task' && run.workflowId !== 'lead' && !run.workflowId.startsWith('task:'))
+    .filter(run => !isBtwRun(run))
     .sort((a, b) => b.startedAt.localeCompare(a.startedAt) || b.runId.localeCompare(a.runId))
 }
 
@@ -28,15 +29,17 @@ export async function entityRun(space: StewardSpace, id: string) {
   return { run, workflow, graph: buildRunGraph(workflow, run, records), stages: stageProgress(workflow, run, records) }
 }
 
-/** 旧泳道和实体卡共用状态口径，Lead 临时任务不改变需求的交付阶段。 */
+/** 旧泳道和实体卡共用状态口径，优先按主流程/主运行解析，避免辅助子流程顶掉主进度。 */
 export async function requirementState(space: StewardSpace, id: string) {
   const requirement = await space.stores.workspaces.getRequirement(id)
   if (!requirement) throw new StewardError(404, '需求不存在，请刷新后重新选择需求')
   const runs = await pipelineRuns(space, id)
+  const { primaryRun, latestSubflowRun } = resolvePrimaryWorkflow(requirement, runs)
+  const activeRun = primaryRun ?? runs[0]
   const attention = await space.stores.attention.list({ requirementId: id, pending: true })
-  const detail = runs[0] ? await entityRun(space, runs[0].runId) : undefined
+  const detail = activeRun ? await entityRun(space, activeRun.runId) : undefined
   const derived = detail && requirement.status !== 'archived' ? deriveRequirementState(detail.workflow, detail.run) : undefined
-  return { requirement, runs, attention, detail, status: derived?.status ?? requirement.status, stage: derived?.stage ?? requirement.stage }
+  return { requirement, runs, primaryRun: activeRun, latestSubflowRun, attention, detail, status: derived?.status ?? requirement.status, stage: derived?.stage ?? requirement.stage }
 }
 
 function runStatus(detail: Awaited<ReturnType<typeof entityRun>>): string {

@@ -1,4 +1,5 @@
-import { resolve } from 'node:path'
+import { hostname } from 'node:os'
+import { join, resolve } from 'node:path'
 import { githubChannel } from './github-channel.js'
 import { GitForgeCliManager } from './gitforge-cli.js'
 import { githubConfig, githubCallbackPath } from './github-wire.js'
@@ -23,12 +24,15 @@ import type { Handler } from './routes.js'
 import { attachCrudServices, discoverSpaces, spaceSummary, spaceId } from './space.js'
 import type { LeadMention } from './space-routes.js'
 import type { CatalogCallbacks } from './catalog.js'
-import { actor, assertApiIdentity, authorize, localRequest, requireExplicitMembership, routeRole, validateWriteRequest, fail, HttpError, json } from './http.js'
+import { actor, assertApiIdentity, authorize, decode, localRequest, relativePath, requireExplicitMembership, routeRole, validateWriteRequest, fail, HttpError, json } from './http.js'
+import { attachNodeTerminalWs, closeAllNodeTerminals } from './node-terminal-runtime.js'
+import { acceptWebSocket, rejectUpgrade } from './ws-server.js'
 import { FeishuBindings } from './feishu-bindings.js'
 import { createAuthHttp } from './identity/http.js'
 import { loginProvidersFromEnv } from './identity/providers.js'
 import { IdentityService } from './identity/service.js'
 import { createLoginSetup, publicLoginOrigin } from './identity/setup.js'
+export { readSetupCodeFile, type SetupCodeRecord } from './identity/setup.js'
 import { routes, STREAMING } from './routes.js'
 import { createPreviewServer } from './preview.js'
 import { attachLessons } from './commands.js'
@@ -43,8 +47,10 @@ import { accountDeviceRoutes } from './account-device-routes.js'
 import { MobileAuthService, readMobileBearer, type MobileSessionRecord } from './mobile-auth.js'
 import { createMobileHttp } from './mobile-http.js'
 import { createMobilePushDispatcher } from './mobile-push.js'
+import { LocalDeviceManager, type LocalWorkerLaunchOptions, type LocalWorkerRunner } from './local-device.js'
 import { SshDeviceManager } from './team-ssh.js'
 export { LINK_HARNESSES }
+export { LocalDeviceManager, type LocalWorkerLaunchOptions, type LocalWorkerRunner } from './local-device.js'
 export { SshDeviceManager, buildRemoteSshScript, buildSshArgs } from './team-ssh.js'
 export { runTeamWorker } from './team-workflow.js'
 export { createRemoteHarnessResolver } from './remote-harness.js'
@@ -69,6 +75,12 @@ export interface ServerOptions extends CatalogCallbacks, M3Callbacks, RuntimeCal
   host?: string
   webDir?: string
   onAnswer?: (item: AttentionItem) => void | Promise<void>
+  /** 由 CLI serve 注入：进程内直接运行宿主机本机设备 Worker，免去下载 meshonal-link.mjs 与配对码。 */
+  runLocalWorker?: LocalWorkerRunner
+  /** 本机 serve 模式首次启动时，若默认账号尚未配置过设备，自动接入本机。 */
+  autoLocalDevice?: boolean
+  /** SSH 托管直连的进程启动器覆盖（测试注入）。 */
+  sshSpawn?: typeof import('node:child_process').spawn
 }
 
 export interface RunningServer {
@@ -113,8 +125,12 @@ export async function createServer(options: ServerOptions): Promise<RunningServe
   const gitForges = new GitForgeCliManager(() => spaces, options)
   const teamRoot = options.spacesDir ? resolve(options.spacesDir, '.meshonal-team-link') : resolve(spaces[0]!.meshonalDir, 'runs', '.team-link')
   const teamAdmissions = new TeamAdmissions(teamRoot, process.env.MESHONAL_TEAM_NODES)
-  const sshDevices = new SshDeviceManager(teamAdmissions)
-  const accountDevices = new AccountDevices(teamAdmissions, teamRoot)
+  const sshDevices = new SshDeviceManager(teamAdmissions, options.sshSpawn ? { spawnFn: options.sshSpawn } : {})
+  const localDevices = new LocalDeviceManager(teamAdmissions, {
+    runner: options.runLocalWorker,
+    scriptPath: options.webDir ? join(options.webDir, 'downloads', 'meshonal-link.mjs') : undefined,
+  })
+  const accountDevices = new AccountDevices(teamAdmissions, teamRoot, sshDevices, localDevices)
   const linkBundle = createLinkBundleProvider(options.webDir)
   const routeOptions = { ...options, bridge, automationRuntime, preview, feishu, teamAdmissions, sshDevices, linkBundle }
   const routers = new Map(spaces.map((space) => [spaceId(space), routes(connections,
@@ -270,11 +286,34 @@ export async function createServer(options: ServerOptions): Promise<RunningServe
   })
   serverCrudRoutes(admin.add, adminDeps, { server: serverRead, spaces: spacesRead })
   // 我的设备（docs/design/46 §5）：和个人管家同一个身份
+  const hostPlatform = process.platform === 'darwin' ? 'mac' as const : process.platform === 'linux' ? 'linux' as const : undefined
+  const localDefaults = () => hostPlatform ? {
+    hostname: hostname(),
+    platform: hostPlatform,
+    projectDir: spaces[0]?.projectDir,
+    extraDirs: spaces.slice(1, 16).map(space => space.projectDir),
+  } : undefined
+  const canUseHost = (request: import('node:http').IncomingMessage) => {
+    if (!identity.enabled && !gatewayToken) return true
+    if (auth.session(request)?.user.admin) return true
+    const m = mobile.session(request)
+    return Boolean(m && (m.localDefault || identity.store.user(m.userId)?.admin))
+  }
   accountDeviceRoutes(admin.add, accountDevices, request => {
     const by = actor(request, spaces[0])
     if (by.type !== 'human') throw new HttpError(403, '我的设备需要用户身份')
     return stewardUserId(by.id)
-  })
+  }, async request => {
+    const allowed = canUseHost(request)
+    const defaults = localDefaults()
+    const localSupported = Boolean(allowed && defaults && await localDevices.supported())
+    return {
+      canUseHost: allowed,
+      ...(allowed && defaults ? { hostname: defaults.hostname, platform: defaults.platform, defaultProjectDir: defaults.projectDir } : {}),
+      localSupported,
+      sshSupported: allowed,
+    }
+  }, localDefaults)
   const steward = registerStewardRoutes(admin, {
     ...stewardOptions,
     onMobileNotify: (userId, event) => { void mobilePush.notify(userId, event) },
@@ -310,6 +349,10 @@ export async function createServer(options: ServerOptions): Promise<RunningServe
       if (url.pathname === '/api' || url.pathname.startsWith('/api/')) {
         // MCP 使用独立的当轮令牌，设备与外部回调也各自验证身份；手机端使用可吊销的 Bearer 会话令牌。
         if (url.pathname !== '/api/steward/mcp') {
+          const queryUser = url.searchParams.get('user')?.trim()
+          if (queryUser && !identity.enabled && !gatewayToken && localRequest(request) && !request.headers['x-meshonal-user']) {
+            request.headers['x-meshonal-user'] = queryUser
+          }
           const mobileToken = readMobileBearer(request)
           if (mobileToken) {
             response.setHeader('cache-control', 'private, no-store')
@@ -400,6 +443,50 @@ export async function createServer(options: ServerOptions): Promise<RunningServe
       await staticFile(options.webDir, url.pathname, response, request.method === 'HEAD')
     })().catch((error: unknown) => fail(response, error))
   })
+  server.on('upgrade', (request, socket, head) => {
+    void (async () => {
+      if (closing) { rejectUpgrade(socket, 503, 'Service Unavailable'); return }
+      let url: URL
+      try { url = new URL(request.url ?? '/', 'http://localhost') } catch { rejectUpgrade(socket, 400, 'Bad URL'); return }
+      const match = /^\/api(?:\/s\/([^/]+))?\/runs\/([^/]+)\/nodes\/([^/]+)\/session\/terminal\/ws$/.exec(url.pathname)
+      if (!match) { rejectUpgrade(socket, 404, 'Not Found'); return }
+      const origin = request.headers.origin
+      const hostHeader = request.headers.host ?? ''
+      const allowedOrigin = !origin
+        || origin === `http://${hostHeader}`
+        || origin === `https://${hostHeader}`
+        || origin === 'http://localhost:5173'
+        || origin === 'http://127.0.0.1:5173'
+      if (!allowedOrigin) { rejectUpgrade(socket, 403, 'Forbidden Origin'); return }
+      const queryUser = url.searchParams.get('user')?.trim()
+      if (queryUser && !identity.enabled && !gatewayToken && localRequest(request) && !request.headers['x-meshonal-user']) {
+        request.headers['x-meshonal-user'] = queryUser
+      }
+      const mobileToken = readMobileBearer(request)
+      const mobileSession = mobileToken ? mobileAuth.authenticate(mobileToken) : undefined
+      if (mobileToken && !mobileSession) { rejectUpgrade(socket, 401, 'Unauthorized'); return }
+      assertApiIdentity(
+        request,
+        host,
+        gatewayToken,
+        identity.enabled ? { user: auth.session(request)?.user.id } : undefined,
+        mobileSession ? { user: mobileSession.userId, localDefault: mobileSession.localDefault } : undefined,
+      )
+      if (Date.now() - refreshedAt > 2000) await refresh()
+      const selected = match[1] ? byId.get(decode(match[1])) : spaces[0]
+      if (!selected) { rejectUpgrade(socket, 404, 'Space Not Found'); return }
+      const fresh = await openProject(selected.projectDir)
+      authorize(request, fresh, 'member', '连接节点交互终端')
+      const targetRunId = decode(match[2]!)
+      const targetNodeId = relativePath(decode(match[3]!))
+      const paneId = url.searchParams.get('paneId') || undefined
+      const ws = acceptWebSocket(request, socket, head)
+      await attachNodeTerminalWs(fresh, targetRunId, targetNodeId, paneId, ws, actor(request, fresh), connections)
+    })().catch((error: unknown) => {
+      const status = error instanceof HttpError ? error.status : 500
+      rejectUpgrade(socket, status, status === 401 ? 'Unauthorized' : status === 403 ? 'Forbidden' : status === 400 ? 'Bad Request' : 'Upgrade Error')
+    })
+  })
   try {
     await new Promise<void>((resolve, reject) => {
       server.once('error', reject)
@@ -409,8 +496,17 @@ export async function createServer(options: ServerOptions): Promise<RunningServe
   const maintenance = startMaintenance(() => spaces, (stores, item) => options.onSpaceAnswer ? options.onSpaceAnswer(stores.projectDir, item) : options.onAnswer?.(item))
   const address = server.address() as AddressInfo
   sshDevices.setHubPort(address.port)
+  localDevices.setHubPort(address.port)
+  void accountDevices.startManaged()
+  if (options.autoLocalDevice && !identity.enabled && !gatewayToken) {
+    const defaults = localDefaults()
+    if (defaults) {
+      const ownerId = stewardUserId(spaces[0]?.config.members?.find(member => member.role === 'owner' && member.id !== 'web')?.id ?? 'web')
+      void accountDevices.ensureAutoLocal(ownerId, defaults)
+    }
+  }
   const bindUrl = `http://${address.address.includes(':') ? `[${address.address}]` : address.address}:${address.port}`
-  loginSetup.notice(bindUrl)
+  await loginSetup.notice(bindUrl)
   if (identity.bootstrapPath) {
     const base = publicUrl ?? bindUrl
     process.stderr.write(`已启用登录，还没有任何账号：用下面的一次性链接登录，认领第一个管理员账号（也可以改用 MESHONAL_AUTH_ADMINS 指定管理员）\n  ${base}${identity.bootstrapPath}\n`)
@@ -428,7 +524,7 @@ export async function createServer(options: ServerOptions): Promise<RunningServe
   }
   try { await syncAutomations() } catch (error) {
     gitForges.close()
-    await sshDevices.close(); await maintenance.close(); await steward.close(); await preview.close()
+    await sshDevices.close(); await localDevices.close(); await loginSetup.close(); await maintenance.close(); await steward.close(); await preview.close()
     for (const pending of automations.values()) await (await pending).close()
     await new Promise<void>(resolve => server.close(() => resolve()))
     throw error
@@ -466,7 +562,8 @@ export async function createServer(options: ServerOptions): Promise<RunningServe
       clearInterval(automationScanner)
       clearInterval(feishuScanner)
       gitForges.close()
-      closePromise = Promise.all([automationRefresh, refreshing, feishuScan]).then(() => Promise.all([sshDevices.close(), feishu.close(), github.close()])).then(async () => { for (const pending of automations.values()) await (await pending).close() }).then(() => maintenance.close()).then(() => steward.close()).then(() => new Promise<void>((resolve, reject) => {
+      closeAllNodeTerminals()
+      closePromise = Promise.all([automationRefresh, refreshing, feishuScan]).then(() => Promise.all([sshDevices.close(), localDevices.close(), loginSetup.close(), feishu.close(), github.close()])).then(async () => { for (const pending of automations.values()) await (await pending).close() }).then(() => maintenance.close()).then(() => steward.close()).then(() => new Promise<void>((resolve, reject) => {
         for (const close of connections) close()
         server.close((error) => { if (error) reject(error); else resolve() })
         server.closeAllConnections()

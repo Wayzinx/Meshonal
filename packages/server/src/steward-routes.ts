@@ -98,7 +98,11 @@ export interface StewardRouteDeps {
     Pick<StewardDeps, 'chat' | 'now' | 'extraRisks' | 'systemPrompt' | 'leadTimeoutMs'>
   >
 }
-export function createStewardDeps(options: StewardRouteDeps, userId: string, shared?: { stores: ProjectStores; actingUser(): string }): StewardDeps {
+export function createStewardDeps(
+  options: StewardRouteDeps,
+  userId: string,
+  shared?: { stores: ProjectStores; actingUser(): string; runAs?<T>(id: string, fn: () => Promise<T>): Promise<T> },
+): StewardDeps {
   const by = () => ({ type: 'human' as const, id: shared?.actingUser() ?? stewardUserId(userId) })
   const requireViewer = (stores: ProjectStores) => {
     const actor = by()
@@ -122,6 +126,7 @@ export function createStewardDeps(options: StewardRouteDeps, userId: string, sha
     ...options.steward,
     identity: shared ? 'space' : 'personal',
     actingUser: shared?.actingUser,
+    runAs: shared?.runAs,
     dataDir: (id) => shared ? join(shared.stores.meshonalDir, 'space-steward') :
       options.spacesDir
         ? join(resolve(options.spacesDir), '.steward', stewardUserId(id))
@@ -260,6 +265,7 @@ export function createStewardDeps(options: StewardRouteDeps, userId: string, sha
                 author: { type: 'agent', role: 'lead', harness: 'steward' },
                 kind: 'text',
                 replyTo: posted.id,
+                receipt: { status: 'refused' },
                 text: `Lead 执行失败，请重试：${String(error)}`,
               })
             })
@@ -322,13 +328,14 @@ export function registerStewardRoutes(
     if (!id) throw new StewardError(403, '找不到本轮总管的操作者')
     return id
   }
+  const runAs = <T>(id: string, fn: () => Promise<T>) => turnActor.run(stewardUserId(id), fn)
   const ensureAgent = (id: string, shared?: ProjectStores) => {
     const key = shared ? `space/${shared.projectDir}` : id
     let agent = agents.get(key)
     if (!agent) {
       if (agents.size >= 128)
         throw new HttpError(429, '管家活跃用户已达上限，请稍后重试或联系管理员')
-      agent = new StewardAgent('dataDir' in deps ? deps : createStewardDeps(deps, id, shared ? { stores: shared, actingUser } : undefined), id)
+      agent = new StewardAgent('dataDir' in deps ? deps : createStewardDeps(deps, id, shared ? { stores: shared, actingUser, runAs } : undefined), id)
       if (!('dataDir' in deps)) {
         const base = stewardRuntime(agent.deps, id, mcp, deps.mcpUrl ?? (() => { throw new StewardError(503, 'MCP 地址尚未就绪，请稍后重试') }), undefined, deps.bridge)
         const devices = !shared && deps.accountDevices ? deviceSessions(deps.accountDevices, id, agent.store) : undefined

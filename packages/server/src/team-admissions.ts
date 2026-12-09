@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import { constants } from 'node:fs'
-import { lstat, mkdir, open } from 'node:fs/promises'
+import { lstat, mkdir, open, readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { sha256 } from '@meshonal/core'
 import { deviceLinkHarnesses } from '@meshonal/harness'
@@ -41,6 +41,65 @@ export interface SshDeviceConfig {
   projectDir: string
   concurrency?: number
   worktree?: boolean
+}
+
+export interface LocalDeviceConfig {
+  projectDir: string
+  dirs?: string[]
+  workspaceRoots?: string[]
+  concurrency?: number
+}
+
+function validateDirPath(raw: unknown, field: string, label: string): string {
+  const dir = text(raw, field).trim()
+  if (dir.length > 1024 || /[\p{Cc}\u2028\u2029]/u.test(dir)) {
+    throw new HttpError(400, `${label}格式不合法`)
+  }
+  if ((!dir.startsWith('/') && !dir.startsWith('~/')) || dir === '/' || dir === '~/') {
+    throw new HttpError(400, `${label}必须是绝对路径或 ~/子目录（不能是根目录或 $HOME 本身）`)
+  }
+  return dir
+}
+
+export function validateLocalConfig(raw: unknown): LocalDeviceConfig {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new HttpError(400, '缺少本机目录配置')
+  const input = raw as Record<string, unknown>
+  const projectDir = validateDirPath(input.projectDir, 'local.projectDir', '主工作目录')
+  let dirs: string[] | undefined
+  if (input.dirs !== undefined) {
+    if (!Array.isArray(input.dirs) || input.dirs.length > 15) throw new HttpError(400, '额外工作目录最多 15 个')
+    const seen = new Set<string>([projectDir])
+    const list: string[] = []
+    for (const item of input.dirs) {
+      const dir = validateDirPath(item, 'local.dirs', '额外工作目录')
+      if (!seen.has(dir)) { seen.add(dir); list.push(dir) }
+    }
+    if (list.length) dirs = list
+  }
+  let workspaceRoots: string[] | undefined
+  if (input.workspaceRoots !== undefined) {
+    if (!Array.isArray(input.workspaceRoots) || input.workspaceRoots.length > 8) throw new HttpError(400, '自动发现根目录最多 8 个')
+    const seen = new Set<string>()
+    const list: string[] = []
+    for (const item of input.workspaceRoots) {
+      const dir = validateDirPath(item, 'local.workspaceRoots', '自动发现根目录')
+      if (!seen.has(dir)) { seen.add(dir); list.push(dir) }
+    }
+    if (list.length) workspaceRoots = list
+  }
+  let concurrency: number | undefined
+  if (input.concurrency !== undefined) {
+    if (typeof input.concurrency !== 'number' || !Number.isSafeInteger(input.concurrency) || input.concurrency < 1 || input.concurrency > 16) {
+      throw new HttpError(400, '并发槽位必须是 1–16 的整数')
+    }
+    concurrency = input.concurrency
+  }
+  return {
+    projectDir,
+    ...(dirs ? { dirs } : {}),
+    ...(workspaceRoots ? { workspaceRoots } : {}),
+    ...(concurrency !== undefined ? { concurrency } : {}),
+  }
 }
 
 const SSH_TARGET = /^[A-Za-z0-9._@:+-][A-Za-z0-9._@:+%-]{0,255}$/
@@ -104,8 +163,9 @@ export interface Enrolled extends Partial<Computer> {
   nodeId: string
   harness: LinkHarness
   tags?: string[]
-  source?: 'link' | 'ssh'
+  source?: 'link' | 'ssh' | 'local'
   ssh?: SshDeviceConfig
+  local?: LocalDeviceConfig
   tokenHash: string
   generation: string
   personal?: PersonalLink
@@ -185,6 +245,7 @@ function decodeRegistry(value: { version: number; links: Link[] }): Registry {
     if (record.personal && (typeof record.personal.ownerId !== 'string' || !record.personal.ownerId || typeof record.personal.approved !== 'boolean' || !Array.isArray(record.personal.allowedAgents) || !record.personal.allowedAgents.length || record.personal.allowedAgents.some(id => typeof id !== 'string' || id === 'auto' || teamId(id) !== id))) throw new Error('个人设备授权格式不合法')
     if (record.account && (typeof record.account.ownerId !== 'string' || !record.account.ownerId || record.personal)) throw new Error('账号设备格式不合法')
     if ('ssh' in record && record.ssh !== undefined) validateSshConfig(record.ssh)
+    if ('local' in record && record.local !== undefined) validateLocalConfig(record.local)
     const valid = 'codeHash' in record
       ? typeof record.codeHash === 'string' && DIGEST.test(record.codeHash) && Number.isSafeInteger(record.expiresAt) && !('tokenHash' in record) && !('generation' in record)
       : typeof record.tokenHash === 'string' && DIGEST.test(record.tokenHash) && typeof record.generation === 'string' && record.generation.length > 0
@@ -229,6 +290,28 @@ export class TeamAdmissions {
       return decodeRegistry(JSON.parse(await file.readFile('utf8')))
     } catch { throw new Error('无法读取 Team Link 注册表') }
     finally { await file.close() }
+  }
+
+  async listAccountOwners(): Promise<string[]> {
+    if (!await this.checkRoot()) return []
+    const files = await readdir(this.root).catch(() => [] as string[])
+    const owners = new Set<string>()
+    for (const name of files) {
+      if (!/^[a-f0-9]{64}\.json$/.test(name)) continue
+      const path = join(this.root, name)
+      const handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK).catch(() => undefined)
+      if (!handle) continue
+      try {
+        const info = await handle.stat()
+        if (!info.isFile() || info.nlink > 1 || (info.mode & 0o077) || (process.getuid && info.uid !== process.getuid())) continue
+        const records = decodeRegistry(JSON.parse(await handle.readFile('utf8')))
+        for (const record of records.values()) {
+          if (record.account?.ownerId) owners.add(record.account.ownerId)
+        }
+      } catch {}
+      finally { await handle.close() }
+    }
+    return [...owners]
   }
 
   private async write(space: string, links: Registry): Promise<void> {
@@ -417,18 +500,139 @@ export class TeamAdmissions {
     })
   }
 
-  rotateSshToken(space: string, nodeId: string) {
+  enrollAccountSsh(
+    scope: string,
+    nodeId: string,
+    reset: () => Promise<void>,
+    computer: Computer,
+    ssh: SshDeviceConfig,
+    ownerId: string,
+  ) {
+    return this.locked(scope, true, async records => {
+      if (records.has(nodeId)) throw new HttpError(409, '设备已登记')
+      if (records.size >= 32) throw new HttpError(409, '最多登记 32 台设备，请先移除不用的')
+      await reset()
+      const token = newSecret()
+      const enrolled: Enrolled = {
+        nodeId,
+        harness: 'auto',
+        displayName: computer.displayName,
+        platform: computer.platform,
+        source: 'ssh',
+        ssh,
+        account: { ownerId },
+        tokenHash: sha256(token),
+        generation: randomUUID(),
+      }
+      records.set(nodeId, enrolled)
+      await this.write(scope, records)
+      return { record: enrolled, token }
+    })
+  }
+
+  enrollAccountLocal(
+    scope: string,
+    nodeId: string,
+    reset: () => Promise<void>,
+    computer: Computer,
+    local: LocalDeviceConfig,
+    ownerId: string,
+  ) {
+    return this.locked(scope, true, async records => {
+      if ([...records.values()].some(record => 'source' in record && record.source === 'local')) {
+        throw new HttpError(409, '已接入本机设备，可直接修改工作目录或重连')
+      }
+      if (records.has(nodeId)) throw new HttpError(409, '设备已登记')
+      if (records.size >= 32) throw new HttpError(409, '最多登记 32 台设备，请先移除不用的')
+      await reset()
+      const token = newSecret()
+      const enrolled: Enrolled = {
+        nodeId,
+        harness: 'auto',
+        displayName: computer.displayName,
+        platform: computer.platform,
+        source: 'local',
+        local,
+        account: { ownerId },
+        tokenHash: sha256(token),
+        generation: randomUUID(),
+      }
+      records.set(nodeId, enrolled)
+      await this.write(scope, records)
+      return { record: enrolled, token }
+    })
+  }
+
+  updateAccountLocal(
+    scope: string,
+    nodeId: string,
+    ownerId: string,
+    local: LocalDeviceConfig,
+    computer?: Partial<Computer>,
+  ) {
+    return this.locked(scope, false, async records => {
+      const current = records.get(nodeId)
+      if (!current?.account || current.account.ownerId !== ownerId || !('tokenHash' in current) || current.source !== 'local') {
+        throw new HttpError(404, '本机设备不存在')
+      }
+      const token = newSecret()
+      const updated: Enrolled = {
+        ...current,
+        ...(computer?.displayName !== undefined ? { displayName: computer.displayName } : {}),
+        ...(computer?.platform !== undefined ? { platform: computer.platform } : {}),
+        local,
+        tokenHash: sha256(token),
+        generation: randomUUID(),
+      }
+      records.set(nodeId, updated)
+      await this.write(scope, records)
+      return { record: updated, token }
+    })
+  }
+
+  rotateSshToken(space: string, nodeId: string, ownerId?: string) {
     return this.locked(space, false, async records => {
       const current = records.get(nodeId)
       if (!current || !('tokenHash' in current) || current.source !== 'ssh' || !current.ssh) {
         throw new HttpError(404, 'SSH 托管设备不存在')
       }
+      if (ownerId !== undefined && current.account?.ownerId !== ownerId) {
+        throw new HttpError(404, 'SSH 托管设备不存在')
+      }
       const token = newSecret()
-      const updated: Enrolled = { ...current, tokenHash: sha256(token) }
+      // 同步轮换 generation，让重连后的新隧道立即接管，不必等待旧会话 30 秒租约自然过期。
+      const updated: Enrolled = { ...current, tokenHash: sha256(token), generation: randomUUID() }
       records.set(nodeId, updated)
       await this.write(space, records)
       return { record: updated, token }
     })
+  }
+
+  rotateLocalToken(scope: string, nodeId: string, ownerId?: string) {
+    return this.locked(scope, false, async records => {
+      const current = records.get(nodeId)
+      if (!current || !('tokenHash' in current) || current.source !== 'local' || !current.local) {
+        throw new HttpError(404, '本机设备不存在')
+      }
+      if (ownerId !== undefined && current.account?.ownerId !== ownerId) {
+        throw new HttpError(404, '本机设备不存在')
+      }
+      const token = newSecret()
+      const updated: Enrolled = { ...current, tokenHash: sha256(token), generation: randomUUID() }
+      records.set(nodeId, updated)
+      await this.write(scope, records)
+      return { record: updated, token }
+    })
+  }
+
+  async listLocalEntries(scope: string): Promise<Enrolled[]> {
+    const records = await this.read(scope)
+    if (!records) return []
+    const list: Enrolled[] = []
+    for (const record of records.values()) {
+      if ('tokenHash' in record && record.source === 'local' && record.local) list.push(record)
+    }
+    return list
   }
 
   async listSshEntries(space: string): Promise<Enrolled[]> {

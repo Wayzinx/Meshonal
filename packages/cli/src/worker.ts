@@ -52,6 +52,8 @@ export { workerDirs, type WorkerDir } from './worker-directories.js'
 type Call = (action: 'poll' | 'heartbeat' | 'events' | 'finish' | 'update-ack' | 'setup-report', payload: object, signal?: AbortSignal, timeout?: number) => Promise<unknown>
 type Report = (message: string) => void
 const POLL_MS = 2000
+const POLL_MAX_BACKOFF_MS = 10_000
+const FINISH_DEADLINE_MS = 30_000
 const HEARTBEAT_MS = 5000
 const UPDATE_BACKOFF_MS = 10 * 60 * 1000
 const EVENT_FLUSH_MS = 250
@@ -59,10 +61,13 @@ const EVENT_BATCH_SIZE = 10
 const REFRESH_AGENTS_MS = 60_000
 const REFRESH_DIRS_MS = 15_000
 const retryable = (error: unknown) => error instanceof RemoteError && error.retryable
+const authError = (error: unknown) => error instanceof RemoteError && (error.status === 401 || error.status === 403)
 
-function connection(url: URL, { token, harness }: WorkerOptions): Call {
-  const session = randomUUID()
-  return (action, payload, signal, timeout) => postTeamJson(url, action, { ...payload, session, harness }, { token, signal, timeout })
+function createConnection(url: URL, { token, harness }: WorkerOptions) {
+  let session = randomUUID()
+  const call: Call = (action, payload, signal, timeout) => postTeamJson(url, action, { ...payload, session, harness }, { token, signal, timeout })
+  const resetSession = () => { session = randomUUID() }
+  return { call, resetSession }
 }
 
 function assignment(value: unknown): Job | null {
@@ -111,19 +116,23 @@ async function renew(call: Call, job: object, signal: AbortSignal, deadline: num
 }
 
 async function finish(call: Call, payload: object, stop: AbortSignal, report: Report): Promise<void> {
-  const deadline = performance.now() + 20_000
+  const deadline = performance.now() + FINISH_DEADLINE_MS
   for (;;) {
     try {
       const ack = await call('finish', payload)
       if (!record(ack) || ack.ok !== true) throw new Error('Team Worker 完成响应不合法')
       return
     } catch (error) {
+      if (stop.aborted) return
       if (error instanceof RemoteError && error.status === 409) {
         report('任务认领已失效；请检查工作目录，Worker 不会重跑。')
         return
       }
-      if (!retryable(error) || stop.aborted || performance.now() >= deadline) {
-        throw new Error('无法确认任务结果是否送达；Worker 已停止且不会重跑，请检查 Hub 与工作目录。', { cause: error })
+      if (authError(error)) throw error
+      if (!retryable(error) || performance.now() >= deadline) {
+        // 断网超时不应杀掉整个常驻 Link：放弃这一单回执，让主循环继续重连保活。
+        report('无法确认任务结果是否送达（连接中断），该作业不会重跑；Link 将继续保持在线并等待重连。')
+        return
       }
       await delay(1000, undefined, { signal: stop }).catch(() => {})
     }
@@ -293,7 +302,7 @@ export async function runTeamWorker(options: WorkerOptions, stop: AbortSignal, r
     && !options.worktree
     && (options.concurrency === undefined || options.concurrency === 1)
 
-  const call = connection(endpoint, options)
+  const { call, resetSession } = createConnection(endpoint, options)
 
   const linkVersion = options.linkVersion ?? currentLinkBuildId()
   const scriptPath = options.scriptPath ?? process.argv[1]
@@ -388,6 +397,8 @@ export async function runTeamWorker(options: WorkerOptions, stop: AbortSignal, r
     const run = await localCodex(cwd)
     let poll = 1
     let disconnected = false
+    let conflictReported = false
+    let retryDelayMs = POLL_MS
     while (!stop.aborted) {
       let reply: unknown
       let job: Job | null
@@ -397,13 +408,26 @@ export async function runTeamWorker(options: WorkerOptions, stop: AbortSignal, r
         job = assignment(reply)
       } catch (error) {
         if (stop.aborted) return
+        if (error instanceof RemoteError && error.status === 409) {
+          if (!conflictReported) report('等待旧 Link 会话租约释放或状态同步，稍后自动恢复连接…')
+          conflictReported = true
+          // 旧进程刚退出或轮询序号失步：换新 session 从 poll=1 退避重试，避免 30 秒租约窗口直接把新进程撞死。
+          resetSession()
+          poll = 1
+          await delay(POLL_MS, undefined, { signal: stop }).catch(() => {})
+          continue
+        }
         if (!retryable(error)) throw error
-        if (!disconnected) report('暂时无法连到 Team Hub；将重试同一次轮询。')
+        if (!disconnected) report('暂时无法连到 Team Hub；将自动重试并恢复连接。')
         disconnected = true
-        await delay(POLL_MS, undefined, { signal: stop }).catch(() => {})
+        await delay(retryDelayMs, undefined, { signal: stop }).catch(() => {})
+        retryDelayMs = Math.min(POLL_MAX_BACKOFF_MS, retryDelayMs * 2)
         continue
       }
+      if (disconnected || conflictReported) report('已恢复与 Team Hub 的连接。')
       disconnected = false
+      conflictReported = false
+      retryDelayMs = POLL_MS
       poll++
       if (record(reply) && reply.setup) dispatchSetup(reply.setup)
       const update = record(reply) ? parseLinkUpdateDirective(reply.update) : undefined
@@ -438,6 +462,8 @@ export async function runTeamWorker(options: WorkerOptions, stop: AbortSignal, r
   const active = new Set<Promise<void>>()
   let poll = 1
   let disconnected = false
+  let conflictReported = false
+  let retryDelayMs = POLL_MS
   let fatalError: unknown
 
   try {
@@ -468,13 +494,27 @@ export async function runTeamWorker(options: WorkerOptions, stop: AbortSignal, r
         job = assignment(reply)
       } catch (error) {
         if (stop.aborted) break
+        if (error instanceof RemoteError && error.status === 409) {
+          if (!conflictReported) report('等待旧 Link 会话租约释放或状态同步，稍后自动恢复连接…')
+          conflictReported = true
+          if (active.size === 0) {
+            resetSession()
+            poll = 1
+          }
+          await delay(POLL_MS, undefined, { signal: stop }).catch(() => {})
+          continue
+        }
         if (!retryable(error)) throw error
-        if (!disconnected) report('暂时无法连到 Team Hub；将重试同一次轮询。')
+        if (!disconnected) report('暂时无法连到 Team Hub；将自动重试并恢复连接。')
         disconnected = true
-        await delay(POLL_MS, undefined, { signal: stop }).catch(() => {})
+        await delay(retryDelayMs, undefined, { signal: stop }).catch(() => {})
+        retryDelayMs = Math.min(POLL_MAX_BACKOFF_MS, retryDelayMs * 2)
         continue
       }
+      if (disconnected || conflictReported) report('已恢复与 Team Hub 的连接。')
       disconnected = false
+      conflictReported = false
+      retryDelayMs = POLL_MS
       poll++
       if (record(reply) && reply.setup) {
         dispatchSetup(reply.setup, (next) => { detected = next; discovering = modelCache.refresh(next.catalogs, stop); refreshedAt = Date.now() })
@@ -498,7 +538,8 @@ export async function runTeamWorker(options: WorkerOptions, stop: AbortSignal, r
           stop,
           report,
         }).catch((error: unknown) => {
-          fatalError ??= error
+          if (authError(error)) fatalError ??= error
+          else if (!stop.aborted) report(`作业执行异常：${error instanceof Error ? error.message : String(error)}`)
         }).finally(() => {
           active.delete(running)
         })

@@ -226,3 +226,96 @@ it('节点结束后可打开会话继续对话：支持原生 resume、流式 SS
     await rm(root, { force: true, recursive: true })
   }
 }, 15_000)
+
+it('节点续聊支持上传图片附件：魔数校验、落盘回读、向执行器透传路径且不改动原运行审计链', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-node-followup-img-'))
+  const stores = await initProject(root)
+  await writeFile(join(root, 'meshonal.config.json'), JSON.stringify({
+    ...stores.config,
+    members: [{ id: 'dev', name: 'Dev', role: 'member' }],
+  }))
+  const requirementId = (await stores.workspaces.createRequirement({ title: '图片续聊' })).id
+  const calls: HarnessRequest[] = []
+  const harness: HarnessAdapter = {
+    id: 'codex', displayName: 'Codex', capabilities: { resume: true }, available: async () => ({ ok: true }),
+    async run(req, emit) {
+      calls.push(req)
+      const sid = req.sessionId ?? 'codex-img-1'
+      emit({ type: 'started', sessionId: sid })
+      const text = `收到 ${req.images?.length ?? 0} 张图`
+      emit({ type: 'message', role: 'assistant', text })
+      return { ok: true, sessionId: sid, finalText: text }
+    },
+  }
+  const profiles = { dev: { role: 'dev', title: 'Dev', description: '', instructions: '', skills: [], writeScope: [], harness: { harness: 'codex' } } }
+  const engine = createEngine({ stores, harnesses: { codex: harness }, knowledge: [], profiles })
+  const server = await createServer({
+    projectDir: root, port: 0,
+    resolveRuntime: fresh => ({ stores: fresh, profiles, harnesses: { codex: harness }, knowledge: [] }),
+  })
+  // 1x1 透明 PNG
+  const pngBytes = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=',
+    'base64',
+  )
+  try {
+    const finished = await engine.start({
+      requirementId,
+      workflow: { id: 'wf', title: '图片测试', version: '1', stages: [], nodes: [agent({ id: 'impl', role: 'dev', title: '实现', prompt: '完成实现' })] },
+    })
+    const runId = finished.runId
+    const beforeEvents = (await stores.events.read(runId)).length
+    const followupUrl = `${server.url}/api/runs/${runId}/nodes/impl/session/followup`
+    const threadUrl = `${server.url}/api/runs/${runId}/nodes/impl/session/thread`
+
+    // 伪造 PNG 魔数必须返回 400
+    const badRes = await fetch(followupUrl, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-meshonal-user': 'dev' },
+      body: JSON.stringify({
+        text: '看图',
+        images: [{ name: 'fake.png', mediaType: 'image/png', dataBase64: Buffer.from('not-a-png').toString('base64') }],
+      }),
+    })
+    expect(badRes.status).toBe(400)
+
+    // 纯图片无文字也允许发送
+    const okRes = await fetch(followupUrl, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-meshonal-user': 'dev' },
+      body: JSON.stringify({
+        text: '',
+        mode: 'readonly',
+        images: [{ name: 'bug-screen.png', mediaType: 'image/png', dataBase64: pngBytes.toString('base64') }],
+      }),
+    })
+    expect(okRes.status).toBe(200)
+    const { turn } = await okRes.json() as { turn: { id: string; userText: string; images?: Array<{ id: string; name: string; mediaType: string; size: number }> } }
+    expect(turn.userText).toContain('请查看附带的图片')
+    expect(turn.images).toHaveLength(1)
+    expect(turn.images![0]).toMatchObject({ id: 'img-1', name: 'bug-screen.png', mediaType: 'image/png', size: pngBytes.length })
+
+    await vi.waitFor(async () => {
+      const t = await fetch(threadUrl, { headers: { 'x-meshonal-user': 'dev' } }).then(r => r.json()) as { turns: Array<{ status: string; reply: string }> }
+      expect(t.turns[0]?.status).toBe('done')
+      expect(t.turns[0]?.reply).toBe('收到 1 张图')
+    })
+
+    expect(calls[1]?.images).toHaveLength(1)
+    expect(calls[1]?.images?.[0]?.path).toContain('node-followups/attachments/')
+    expect(calls[1]?.prompt).toContain(calls[1]!.images![0]!.path)
+
+    // 图片读取接口返回原始字节与正确 content-type
+    const imgRes = await fetch(`${followupUrl}/${turn.id}/images/img-1`, { headers: { 'x-meshonal-user': 'dev' } })
+    expect(imgRes.status).toBe(200)
+    expect(imgRes.headers.get('content-type')).toBe('image/png')
+    expect(Buffer.from(await imgRes.arrayBuffer())).toEqual(pngBytes)
+
+    // 原运行审计哈希链完全冻结
+    expect(await stores.events.read(runId)).toHaveLength(beforeEvents)
+    expect(await stores.events.verify(runId)).toEqual({ ok: true })
+  } finally {
+    await server.close()
+    await rm(root, { force: true, recursive: true })
+  }
+}, 15_000)

@@ -42,7 +42,10 @@ export class WorktreeRecoveryError extends BlockedError {}
 export type Emit = <T extends EventType>(type: T, data: EventPayloads[T], nodeId?: string, actor?: Actor) => Promise<void>
 export interface HarnessHost {
   deps: EngineDeps
-  graph?: { get(id: string): { def: NodeDef } | undefined }
+  graph?: {
+    get(id: string): { def: NodeDef; parent?: string } | undefined
+    entries?(): IterableIterator<[string, { def: NodeDef; parent?: string }]>
+  }
   state: RunState
   emit: Emit
   save(): Promise<void>
@@ -67,7 +70,7 @@ export async function callHarness(host: HarnessHost, node: AgentNodeDef, ctx: No
     if (producesOutputs) {
       // 声明的产出写不了，跑完也必缺产物或判越界；开跑前就停，别白花一整轮。
       const unwritable = unwritableOutputs(node.outputs ?? [], relative(stores.projectDir, ctx.workspaceDir), profile.writeScope, node.writeScope)
-      if (unwritable.length) throw new BlockedError(unwritableMessage(node.id, node.role, unwritable, intersectWriteScopes(profile.writeScope, node.writeScope)))
+      if (unwritable.length) throw new BlockedError(unwritableMessage(node.id, node.role, unwritable, intersectWriteScopes(profile.writeScope, node.writeScope), profile.writeScope, node.writeScope))
     }
     const cwd = await workingDirectory(host, node, ctx, ns)
     ctx = { ...ctx, projectDir: cwd }

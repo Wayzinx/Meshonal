@@ -767,3 +767,75 @@ it('Lead retry_run 通过 write 命令审计后重试失败运行，事件归属
   const logs = await stores.events.read(turn.run.runId, { types: ['log'] })
   expect(logs.some(event => JSON.stringify(event.data).includes('run.retry'))).toBe(true)
 })
+
+it('dispatch_task 热加载磁盘角色写权限并接受相对需求目录的 writeScope', async () => {
+  const spec = task({
+    role: 'qa-disk',
+    inputs: [],
+    outputs: [{ path: 'reports/retest-result.json', kind: 'report' }],
+    writeScope: ['reports/retest-result.json'],
+    review: false,
+  })
+  const { stores, lead, requirement, message } = await setup([], {
+    task: async (request) => {
+      await mkdir(join(request.env!.MESHONAL_WORKSPACE!, 'reports'), { recursive: true })
+      await writeFile(join(request.env!.MESHONAL_WORKSPACE!, 'reports/retest-result.json'), '{"ok":true}')
+    },
+  })
+  // 在 Lead 运行时创建之后才落盘的新角色档案，必须能被 dispatch_task 热加载。
+  await mkdir(stores.paths.agents, { recursive: true })
+  await writeFile(join(stores.paths.agents, 'qa-disk.md'), '---\nharness: mock\nwriteScope:\n  - "requirements/**"\n---\n测试角色')
+  const dispatched = await lead.executeAction({ type: 'dispatch_task', task: spec }, requirement.id, await message(), undefined, 0)
+  expect(dispatched.ok, dispatched.message).toBe(true)
+  await lead.drain()
+  const run = await stores.runs.get(dispatched.refs!.taskRunId!)
+  expect(run?.status, JSON.stringify(run?.nodes)).toBe('succeeded')
+})
+
+it('磁盘角色经 dispatch_task 收窄 writeScope 后，review 修订轮作者仍继承收窄后的写范围', async () => {
+  const seenAuthorScopes: string[][] = []
+  let reviewRound = 0
+  const spec = task({
+    role: 'qa-disk',
+    inputs: [],
+    outputs: [{ path: 'reports/retest-result.json', kind: 'report' }],
+    writeScope: ['reports/retest-result.json'],
+    review: { reviewers: ['reviewer'], maxRounds: 2 },
+  })
+  const { stores, requirement, profiles, message } = await setup([])
+  const customHarness: HarnessAdapter = {
+    id: 'mock', displayName: 'Mock', capabilities: { structuredOutput: true }, available: async () => ({ ok: true }),
+    async run(request) {
+      if (request.env?.MESHONAL_ROLE === 'qa-disk') {
+        seenAuthorScopes.push(request.tools?.writeScope ?? [])
+        await mkdir(join(request.env!.MESHONAL_WORKSPACE!, 'reports'), { recursive: true })
+        await writeFile(join(request.env!.MESHONAL_WORKSPACE!, 'reports/retest-result.json'), JSON.stringify({ round: seenAuthorScopes.length }))
+        if (seenAuthorScopes.length === 2) {
+          return { ok: true, finalText: '已修订', structured: { responses: [{ reviewer: 'reviewer', issueId: 'I1', round: 1, action: 'fixed', note: '已补全' }] } }
+        }
+        return { ok: true, finalText: '初稿' }
+      }
+      reviewRound++
+      return { ok: true, finalText: 'ok', structured: reviewRound === 1
+        ? { verdict: 'reject', summary: '需补充', issues: [{ id: 'I1', severity: 'major', description: '缺字段' }] }
+        : { verdict: 'approve', summary: '通过', issues: [] } }
+    },
+  }
+  const lead = createLeadRuntime({
+    stores, profiles, harnesses: { mock: customHarness },
+    engineFactory: (deps) => createEngine({ ...deps, knowledge: [] }),
+  })
+  await mkdir(stores.paths.agents, { recursive: true })
+  await writeFile(join(stores.paths.agents, 'qa-disk.md'), '---\nharness: mock\nwriteScope:\n  - "requirements/**"\n---\n测试角色')
+  const dispatched = await lead.executeAction({ type: 'dispatch_task', task: spec }, requirement.id, await message(), undefined, 0)
+  expect(dispatched.ok, dispatched.message).toBe(true)
+  await lead.drain()
+  const run = await stores.runs.get(dispatched.refs!.taskRunId!)
+  expect(run?.status, JSON.stringify(run?.nodes)).toBe('succeeded')
+  expect(seenAuthorScopes).toHaveLength(2)
+  // 初稿与评审修订轮都必须收窄在单个产出文件上，不能回退成磁盘角色的全量 requirements/**
+  for (const scope of seenAuthorScopes) {
+    expect(scope.some((pattern) => matchGlob(pattern, `requirements/${requirement.id}/reports/retest-result.json`))).toBe(true)
+    expect(scope.some((pattern) => matchGlob(pattern, `requirements/${requirement.id}/other.md`))).toBe(false)
+  }
+})

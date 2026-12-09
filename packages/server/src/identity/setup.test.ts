@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { initProject } from '@meshonal/core'
 import { afterEach, expect, it, vi } from 'vitest'
-import { createServer, type RunningServer } from '../index.js'
+import { createServer, readSetupCodeFile, type RunningServer } from '../index.js'
 import * as identityStore from './store.js'
 
 let server: RunningServer | undefined
@@ -97,4 +97,45 @@ it('网页首次配置：需要运维配置码及同源，只有 OAuth 成功才
   const state2 = new URL(again.headers.get('location')!).searchParams.get('state')
   const cookie2 = again.headers.getSetCookie().find(row => row.startsWith('meshonal_login='))!.split(';')[0]!
   expect((await call(`/api/auth/callback/github?code=valid&state=${state2}`, { headers: { cookie: cookie2 } })).headers.getSetCookie().some(row => row.startsWith('meshonal_session='))).toBe(true)
+}, 15_000)
+
+it('纯本机 Hub 可在页面按需生成新配置码并写私有 0600 文件；公网部署拒绝网页自生成，关闭时清理文件', async () => {
+  for (const key of Object.keys(process.env)) if (/^MESHONAL_AUTH_|^MESHONAL_(PUBLIC_URL|IDENTITY_GATEWAY_TOKEN|VAULT_MASTER_KEY)$/.test(key)) vi.stubEnv(key, undefined)
+  dir = await mkdtemp(join(tmpdir(), 'meshonal-login-setup-code-'))
+  const projectDir = join(dir, 'alpha')
+  const stores = await initProject(projectDir)
+  await writeFile(join(projectDir, 'meshonal.config.json'), JSON.stringify({ ...stores.config, space: { id: 'alpha' }, members: [{ id: 'local-owner', name: 'Owner', role: 'owner' }] }))
+  vi.stubEnv('MESHONAL_VAULT_DIR', join(dir, 'vault'))
+  vi.spyOn(process.stderr, 'write').mockImplementation(() => true)
+  const identityRoot = join(stores.meshonalDir, 'runs', '.identity')
+
+  // 1) 纯本机直连：支持 POST /api/auth/setup/code，拒绝跨源与反代头
+  server = await createServer({ projectDir, port: 0 })
+  const info = await (await fetch(`${server.url}/api/auth/setup`)).json() as { available: boolean; localDirect: boolean }
+  expect(info).toMatchObject({ available: true, localDirect: true })
+  const initialSaved = await readSetupCodeFile(identityRoot)
+  expect(initialSaved?.code).toMatch(/^[\w-]{43}$/)
+
+  expect((await fetch(`${server.url}/api/auth/setup/code`, { method: 'POST', headers: { 'content-type': 'application/json', origin: 'https://evil.example' }, body: '{}' })).status).toBe(403)
+  expect((await fetch(`${server.url}/api/auth/setup/code`, { method: 'POST', headers: { 'content-type': 'application/json', origin: server.url, 'x-forwarded-for': '203.0.113.1' }, body: '{}' })).status).toBe(403)
+  const rotatedRes = await fetch(`${server.url}/api/auth/setup/code`, { method: 'POST', headers: { 'content-type': 'application/json', origin: server.url }, body: '{}' })
+  expect(rotatedRes.status).toBe(200)
+  const rotated = await rotatedRes.json() as { code: string; origin: string }
+  expect(rotated.code).not.toBe(initialSaved!.code)
+  expect((await readSetupCodeFile(identityRoot))?.code).toBe(rotated.code)
+  // 旧启动码立即失效
+  expect((await fetch(`${server.url}/api/auth/setup`, {
+    method: 'POST', headers: { 'content-type': 'application/json', origin: server.url },
+    body: JSON.stringify({ provider: 'github', clientId: 'a', secret: 'b', code: initialSaved!.code }),
+  })).status).toBe(403)
+  await server.close()
+  expect(await readSetupCodeFile(identityRoot)).toBeUndefined()
+
+  // 2) 公网部署（配置了 MESHONAL_PUBLIC_URL）：禁止网页自生成，但宿主机私有文件可供 CLI 读取
+  vi.stubEnv('MESHONAL_PUBLIC_URL', 'https://hub.example.com')
+  server = await createServer({ projectDir, port: 0 })
+  const pubInfo = await (await fetch(`${server.url}/api/auth/setup`)).json() as { available: boolean; localDirect: boolean }
+  expect(pubInfo).toMatchObject({ available: true, localDirect: false })
+  expect((await fetch(`${server.url}/api/auth/setup/code`, { method: 'POST', headers: { 'content-type': 'application/json', origin: 'https://hub.example.com' }, body: '{}' })).status).toBe(403)
+  expect((await readSetupCodeFile(identityRoot))?.url).toBe('https://hub.example.com/login/setup')
 }, 15_000)

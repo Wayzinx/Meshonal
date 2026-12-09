@@ -1,6 +1,7 @@
 import type { StewardContextRef, StewardFindResult, StewardFindType, StewardPrefs } from '../api.js'
 import type { RunState } from '../types.js'
 import { entityRun, entitySnapshot, pipelineRuns } from './entity.js'
+import { resolvePrimaryWorkflow } from '../insights/primary-workflow.js'
 import { runLastEventAt } from '../insights/run-digest.js'
 import { type StewardDeps, type StewardSpace, StewardError, timestamp } from './contracts.js'
 
@@ -91,7 +92,8 @@ export async function findEntities(deps: StewardDeps, input: StewardFindInput, p
       if (!types.has('node')) continue
       const matched = matchEntity(q, req.id, req.title, 'requirement', identities)
       if (!matched && !context.some(ref => ref.type === 'requirement' && ref.id === req.id && ref.spaceId === space.id)) continue
-      const latest = (await pipelineRuns(space, req.id))[0]
+      const runs = await pipelineRuns(space, req.id)
+      const latest = resolvePrimaryWorkflow(req, runs).primaryRun ?? runs[0]
       if (!latest) continue
       const detail = await entityRun(space, latest.runId)
       for (const node of detail.graph.nodes) add('node', node.id, node.title, () => runActivityAt(space, latest), latest.runId)

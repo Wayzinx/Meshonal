@@ -121,3 +121,44 @@ setTimeout(() => process.stdout.write('Codex output\\n' + '界'.repeat(9000)), 5
   expect(failure).toMatchObject({ status: 'failed', result: expect.stringContaining('7') })
   expect(stderr).not.toContain(TOKEN)
 })
+
+it('poll 遇到 409 租约冲突时不崩溃，换新 session 自动重试恢复在线', async () => {
+  root = await mkdtemp(join(tmpdir(), 'meshonal-worker-409-'))
+  const checkout = join(root, 'checkout'), bin = join(root, 'bin'), home = join(root, 'home')
+  await Promise.all([mkdir(checkout), mkdir(bin), mkdir(home)])
+  await writeFile(join(bin, 'codex'), '#!/bin/sh\nexit 0\n', { mode: 0o700 })
+  vi.stubEnv('HOME', home)
+  vi.stubEnv('PATH', [bin, process.env.PATH].join(delimiter))
+  const seen: Array<{ session: string; poll: number }> = []
+  let rejectedOnce = false
+  proxy = httpServer((request, response) => {
+    void (async () => {
+      const chunks: Buffer[] = []
+      for await (const chunk of request) chunks.push(Buffer.from(chunk))
+      const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as { session: string; poll: number }
+      seen.push({ session: body.session, poll: body.poll })
+      if (!rejectedOnce) {
+        rejectedOnce = true
+        response.writeHead(409, { 'content-type': 'application/json' }).end(JSON.stringify({ error: '此 Worker 节点已有活跃进程' }))
+        return
+      }
+      response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ job: null }))
+    })()
+  })
+  proxy.listen(0, '127.0.0.1')
+  await once(proxy, 'listening')
+  const endpoint = `http://127.0.0.1:${(proxy.address() as AddressInfo).port}`
+  const stop = new AbortController()
+  const logs: string[] = []
+  const running = runTeamWorker({
+    hub: endpoint, space: 'alpha', node: 'desktop', harness: 'auto', project: await realpath(checkout), token: TOKEN,
+  }, stop.signal, (msg) => logs.push(msg))
+  await vi.waitFor(() => expect(seen.length).toBeGreaterThanOrEqual(2), { timeout: 8000 })
+  stop.abort()
+  await running
+  expect(seen[0]!.poll).toBe(1)
+  expect(seen[1]!.poll).toBe(1)
+  expect(seen[1]!.session).not.toBe(seen[0]!.session)
+  expect(logs.some(line => line.includes('租约释放'))).toBe(true)
+  expect(logs.some(line => line.includes('已恢复'))).toBe(true)
+}, 15_000)

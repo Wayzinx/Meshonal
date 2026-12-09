@@ -43,3 +43,28 @@ it('只列 Lead 能调的命令且写成字段清单；Lead 回复前看过的�
   expect(context).toMatch(/#\d+ \S+ lead：看过了/)
   expect(context).toContain('"outputs":["spec.md@v1"]')
 })
+
+it('leadContext 优先使用需求的 primaryRunId / primaryWorkflowId，不被后启动的辅助子流程顶掉', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-lead-primary-'))
+  roots.push(root)
+  const stores = await initProject(root)
+  const requirement = await stores.workspaces.createRequirement({ title: '主流程识别' })
+  await stores.workspaces.updateRequirement(requirement.id, { primaryWorkflowId: 'main-flow', primaryRunId: 'run-main' })
+  await stores.runs.create({
+    runId: 'run-main', requirementId: requirement.id, workflowId: 'main-flow', workflowVersion: '1', status: 'failed',
+    startedAt: '2026-11-24T03:00:00.000Z', args: {}, expansions: [],
+    nodes: { 'release-check': { id: 'release-check', status: 'blocked', attempts: 1, outputs: [], error: 'worktree fail' } },
+  }, { id: 'main-flow', title: '主流程', version: '1', leadInstructions: '严格沿主流程推进', stages: [{ id: 'release', title: '准出' }],
+    nodes: [{ id: 'release-check', kind: 'agent', title: '准出检查', stage: 'release', needs: [] }] })
+  await stores.runs.create({
+    runId: 'run-score', requirementId: requirement.id, workflowId: 'flow-scorecard', workflowVersion: '1', status: 'succeeded',
+    startedAt: '2026-11-24T09:00:00.000Z', args: {}, expansions: [],
+    nodes: { score: { id: 'score', status: 'succeeded', attempts: 1, outputs: [] } },
+  }, { id: 'flow-scorecard', title: '记分卡', version: '1', stages: [{ id: 'score', title: '生成记分卡' }],
+    nodes: [{ id: 'score', kind: 'script', title: '记分卡', stage: 'score', needs: [] }] })
+  const trigger = await stores.chat.post(requirement.id, { author: { type: 'human', id: 'alice' }, kind: 'text', text: '@lead 进度如何' })
+  const context = await leadContext(stores, requirement.id, trigger)
+  expect(context).toContain('严格沿主流程推进')
+  expect(context).toContain('"title":"准出"')
+  expect(context).not.toContain('"title":"生成记分卡"')
+})

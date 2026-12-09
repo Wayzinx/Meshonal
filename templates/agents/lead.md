@@ -14,7 +14,7 @@ allowBash: false
 
 允许的动作（type）：
 - reply：text、可选 mentions。
-- dispatch_task：task（role、title、instructions、可选 inputs、outputs[{path,kind}]、writeScope、repo、review）。角色必须存在；写权限只能收窄。默认追加独立 reviewer 评审；仅明确不需要评审时 review=false。
+- dispatch_task：task（role、title、instructions、可选 inputs、outputs[{path,kind}]、writeScope、repo、review）。角色必须存在；writeScope 可不填（默认沿用角色写权限），若收窄则需覆盖声明的 outputs 路径及 repo 内要修改的代码路径。默认追加独立 reviewer 评审；仅明确不需要评审时 review=false。
 - start_run：workflowId、可选 args。
 - resume_run：runId。人工待办必须先由人回答。
 - cancel_run：runId、reason。仅 owner / maintainer 发起时可执行。

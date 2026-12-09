@@ -84,10 +84,14 @@ export function createRepoManager(options: { projectDir: string; meshonalDir: st
         await assertNoSymlinks(options.meshonalDir, path)
         const existingBranch = !input.merge?.length && input.base === `refs/heads/${branch}`
         const historical = existingBranch || input.base === `refs/heads/takt/${input.runId}/${input.nodeId}`
-        // 节点自己的历史分支就在绑定仓库中；离线恢复不依赖默认分支或远端可用。
-        const latest = historical ? undefined : await sync(repo)
+        // 节点历史分支或本运行已有的本地提交就在绑定仓库中；离线恢复或叠加上游时不依赖远端可用。
+        const localBase = typeof input.base === 'string' && (
+          /^(?:refs\/heads\/)?(?:meshonal|takt)\//.test(input.base)
+          || /^(?:[a-f\d]{40}|[a-f\d]{64})$/i.test(input.base)
+        ) ? await git(source(repo), ['rev-parse', '--verify', '--end-of-options', `${input.base}^{commit}`]).then(out => out.trim(), () => undefined) : undefined
+        const latest = historical || localBase ? undefined : await sync(repo)
         await git(source(repo), ['check-ref-format', '--branch', branch])
-        const base = input.base === undefined ? latest! : (await git(source(repo), ['rev-parse', '--verify', '--end-of-options', `${input.base}^{commit}`])).trim()
+        const base = input.base === undefined ? latest! : localBase ?? (await git(source(repo), ['rev-parse', '--verify', '--end-of-options', `${input.base}^{commit}`])).trim()
         await mkdir(dirname(path), { recursive: true })
         // 从本节点原分支恢复时不覆盖或强占其它检出；Git 会拒绝仍在使用的分支。
         await git(source(repo), existingBranch ? ['worktree', 'add', path, branch] : ['worktree', 'add', '-b', branch, path, base])

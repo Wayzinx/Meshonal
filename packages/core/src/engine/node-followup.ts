@@ -11,6 +11,22 @@ import type { NodeSessionTurn } from './node-session.js'
 
 export type NodeFollowupMode = 'readonly' | 'workspace'
 export type NodeFollowupStatus = 'running' | 'done' | 'stopped' | 'error'
+export type NodeFollowupImageMediaType = 'image/png' | 'image/jpeg' | 'image/webp' | 'image/gif'
+
+export interface NodeFollowupImage {
+  id: string
+  name: string
+  mediaType: NodeFollowupImageMediaType
+  size: number
+  /** 落盘文件名（位于 node-followups/attachments/ 下），仅服务端内部解析用。 */
+  file?: string
+}
+
+export interface NodeFollowupImageUpload {
+  name: string
+  mediaType: NodeFollowupImageMediaType
+  dataBase64: string
+}
 
 export interface NodeFollowupTool {
   id: string
@@ -25,6 +41,8 @@ export interface NodeFollowupTurn {
   id: string
   status: NodeFollowupStatus
   userText: string
+  /** 随本轮消息一起发送给 Agent 的图片附件元数据（实际二进制按 id 经专用接口读取）。 */
+  images?: NodeFollowupImage[]
   actor: Extract<Actor, { type: 'human' }>
   mode: NodeFollowupMode
   createdAt: Timestamp
@@ -83,6 +101,11 @@ export interface RunAgentSessionSummary {
   messageCount: number
   followupCount: number
   lastActivityAt?: Timestamp
+}
+
+/** 节点续聊附件目录（独立落在 node-followups/attachments 下，不影响原运行产物与审计链）。 */
+export function nodeFollowupAttachmentsDir(stores: ProjectStores, runId: string): string {
+  return join(runDir(stores.meshonalDir, runId), 'node-followups', 'attachments')
 }
 
 /** 节点结束后的派生续聊独立落盘，不写入原 run 的 events.jsonl，保持原运行审计哈希链冻结。 */

@@ -1,11 +1,14 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { EventEmitter } from 'node:events'
+import { PassThrough } from 'node:stream'
+import type { ChildProcess, spawn } from 'node:child_process'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { initProject, type StewardMessage, type StewardThread, type UserDevice, type UserDevicePairing } from '@meshonal/core'
+import { initProject, type StewardMessage, type StewardThread, type UserDevice, type UserDeviceHostInfo, type UserDevicePairing } from '@meshonal/core'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { accountScope } from './account-devices.js'
 import { devicePrompt } from './device-sessions.js'
-import { createServer, type RunningServer } from './index.js'
+import { createServer, type LocalWorkerLaunchOptions, type RunningServer } from './index.js'
 
 const json = { 'content-type': 'application/json' }
 let root: string
@@ -282,4 +285,125 @@ it('续不上原会话时把前文和附件一起带上，能续时只发新话'
   expect(fresh).toContain('我：第一句\n\n你：第一句的回答')
   expect(fresh.endsWith('第二句\n\n附件 a.txt：\n```\nhello\n```')).toBe(true)
   expect(Buffer.byteLength(devicePrompt({ text: 'x'.repeat(200_000), history: [] }, true))).toBeLessThanOrEqual(60 * 1024 + 3)
+})
+
+function fakeSshProcess() {
+  const proc = new EventEmitter() as ChildProcess & { stdinData: string; killedSignals: string[] }
+  const stdin = new PassThrough()
+  const stderr = new PassThrough()
+  proc.stdinData = ''
+  proc.killedSignals = []
+  stdin.on('data', (chunk: Buffer) => { proc.stdinData += chunk.toString('utf8') })
+  Object.assign(proc, {
+    stdin, stderr, exitCode: null, signalCode: null,
+    kill(sig: NodeJS.Signals = 'SIGTERM') {
+      proc.killedSignals.push(sig)
+      ;(proc as { signalCode: NodeJS.Signals | null }).signalCode = sig
+      proc.emit('close', null, sig)
+      return true
+    },
+  })
+  return proc
+}
+
+it('账号设备支持本机免配对直连、SSH 一键托管重连与 Hub 重启自动恢复', async () => {
+  await server.close()
+  const extraDir = join(root, 'extra-work')
+  await mkdir(extraDir, { recursive: true })
+  const localLaunches: LocalWorkerLaunchOptions[] = []
+  const spawnedSsh: Array<{ args: string[]; proc: ReturnType<typeof fakeSshProcess> }> = []
+  const runLocalWorker = async (opts: LocalWorkerLaunchOptions, signal: AbortSignal) => {
+    localLaunches.push(opts)
+    // 模拟本机 Worker 立即向 Hub 上报在线
+    await fetch(`${opts.hub}/api/team-worker/v1/${opts.space}/${opts.node}/poll`, {
+      method: 'POST',
+      headers: { ...json, authorization: `Bearer ${opts.token}` },
+      body: JSON.stringify({ harness: 'auto', session: `local-${localLaunches.length}`, poll: 1, agents, dirs }),
+      signal,
+    }).catch(() => {})
+    await new Promise<void>(resolve => {
+      if (signal.aborted) resolve()
+      else signal.addEventListener('abort', () => resolve(), { once: true })
+    })
+  }
+  const sshSpawn = ((_cmd: string, args: string[]) => {
+    const proc = fakeSshProcess()
+    spawnedSsh.push({ args, proc })
+    return proc
+  }) as unknown as typeof spawn
+  server = await createServer({ spacesDir: root, port: 0, runLocalWorker, sshSpawn })
+
+  const host = await (await api('/api/me/devices/host')).json() as UserDeviceHostInfo
+  expect(host).toMatchObject({ canUseHost: true, localSupported: true, sshSupported: true, defaultProjectDir: join(root, 'alpha') })
+
+  // 1) 一键接入本机，无需配对码
+  const createdLocal = await api('/api/me/devices/local', 'POST', 'owner', { displayName: '我的 Mac' })
+  expect(createdLocal.status).toBe(200)
+  const localDev = await createdLocal.json() as UserDevice
+  expect(localDev).toMatchObject({ displayName: '我的 Mac', source: 'local', local: { projectDir: join(root, 'alpha') } })
+  // 不能重复接入第二台本机，且不支持领配对码
+  expect((await api('/api/me/devices/local', 'POST', 'owner', {})).status).toBe(409)
+  expect((await api(`/api/me/devices/${localDev.id}/pair`, 'POST', 'owner')).status).toBe(400)
+  await until(async () => {
+    const list = await (await api('/api/me/devices')).json() as UserDevice[]
+    return list.find(d => d.id === localDev.id && d.status === 'online')
+  }, '本机设备上线')
+
+  // 更新本机工作目录后自动热重启 Worker
+  const updated = await api(`/api/me/devices/${localDev.id}`, 'PATCH', 'owner', {
+    local: { projectDir: join(root, 'alpha'), dirs: [extraDir] },
+  })
+  expect(updated.status).toBe(200)
+  expect(localLaunches.at(-1)?.dirs).toEqual([extraDir])
+
+  // 2) SSH 一键托管接入 Devbox + 重连轮换 token
+  const createdSsh = await api('/api/me/devices/ssh', 'POST', 'owner', {
+    displayName: '公司 Devbox',
+    platform: 'linux',
+    ssh: { target: 'dev@10.0.0.10', projectDir: '~/work/app', concurrency: 2, worktree: true },
+  })
+  expect(createdSsh.status).toBe(200)
+  const sshDev = await createdSsh.json() as UserDevice
+  expect(sshDev).toMatchObject({ displayName: '公司 Devbox', source: 'ssh', ssh: { target: 'dev@10.0.0.10', projectDir: '~/work/app' } })
+  expect(spawnedSsh).toHaveLength(1)
+  const firstSshToken = spawnedSsh[0]!.proc.stdinData.trim()
+  const reconn = await api(`/api/me/devices/${sshDev.id}/reconnect`, 'POST', 'owner')
+  expect(reconn.status).toBe(200)
+  expect(spawnedSsh).toHaveLength(2)
+  expect(spawnedSsh[1]!.proc.stdinData.trim()).not.toBe(firstSshToken)
+
+  // 3) 重启 Hub 后，本机与 SSH 设备自动恢复，无需重新配对
+  const launchesBefore = localLaunches.length
+  const sshBefore = spawnedSsh.length
+  await server.close()
+  server = await createServer({ spacesDir: root, port: 0, runLocalWorker, sshSpawn })
+  await until(async () => (localLaunches.length > launchesBefore && spawnedSsh.length > sshBefore) ? true : undefined, '重启后自动恢复本机与 SSH 设备')
+  expect((await api(`/api/me/devices/${sshDev.id}`, 'DELETE', 'owner')).status).toBe(204)
+  expect(spawnedSsh.at(-1)!.proc.killedSignals).toContain('SIGTERM')
+})
+
+it('autoLocalDevice 仅在全新账号首次启动时自动接入本机，手动移除后不强行复活', async () => {
+  await server.close()
+  const launches: LocalWorkerLaunchOptions[] = []
+  const runLocalWorker = async (opts: LocalWorkerLaunchOptions, signal: AbortSignal) => {
+    launches.push(opts)
+    await new Promise<void>(resolve => {
+      if (signal.aborted) resolve()
+      else signal.addEventListener('abort', () => resolve(), { once: true })
+    })
+  }
+  server = await createServer({ spacesDir: root, port: 0, runLocalWorker, autoLocalDevice: true })
+  const first = await until(async () => {
+    const list = await (await api('/api/me/devices')).json() as UserDevice[]
+    return list.length === 1 ? list[0] : undefined
+  }, '首次启动自动接入本机')
+  expect(first.source).toBe('local')
+  expect((await api(`/api/me/devices/${first.id}`, 'DELETE', 'owner')).status).toBe(204)
+
+  await server.close()
+  const before = launches.length
+  server = await createServer({ spacesDir: root, port: 0, runLocalWorker, autoLocalDevice: true })
+  await new Promise(resolve => setTimeout(resolve, 100))
+  expect(await (await api('/api/me/devices')).json()).toEqual([])
+  expect(launches.length).toBe(before)
 })

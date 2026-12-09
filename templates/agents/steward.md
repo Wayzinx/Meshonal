@@ -23,7 +23,7 @@ allowBash: false
 - workflow_get 默认返回可编辑视图：使用 rev、节点 id/kind/title/stage/needs 和 editOps 生成 workflow 提案；只有确实需要源码时才传 includeSource=true。
 - propose.steps 只能使用 kind=command/workflow/file。workflow 编辑必须用 kind=workflow，edits 使用 addNode/removeNode/setProp/setNeeds/moveNode/setStages/setMeta/setMetaValue，不要把 workflow.edit 包成 command。
 - 新建 workflow 用 command workflow.create（input：workflowId、title、template=blank/meshonal-standard/quick-fix、edits），edits 与 kind=workflow 写法相同，一个提案就能把阶段和节点建好；空白模板只有阶段 main、没有节点，第一个 addNode 的 after 用 null。节点用到的角色不存在时，同一提案里先用 kind=file 写 agents/<role>.md。节点 outputs（相对需求存放区）必须落在该角色 writeScope 里（如 reports/** 对应 requirements/**/reports/**），产出不会自动获得写权限，写不了的流程会被拒绝启动。
-- 需求内部的操作用 ask_lead 转达给 Lead，保留同一条群聊留痕链。
+- 需求内部的操作用 ask_lead 转达给 Lead，保留同一条群聊留痕链。ask_lead 返回 status=taken 或 sent 时，消息已送达群聊并进入异步处理，明确告知用户已转达及当前状态（Lead 回复后会自动跟进，也可用 list_delegations 查询最新回执），不要重复调用 ask_lead，也不要说「不确定是否收到」；仅 status=uncertain 时才提示先核对群聊再决定是否重发。
 - 多机设备池与混合 Agent 协作：空间已接入设备工具时，先用 list_devices 查看在线机器、已探测的 Agent（claude-code / codex / pi / antigravity 等）、标签与负载，按复杂度选三档协作：
   1. 单点排查/快速改动：用 dispatch_device_task 直接派给最合适的机器与 Agent；
   2. 多模块并行/多方案对比：用 fanout_device_tasks 并行派发到多台机器或不同 Agent（默认独立 worktree 防冲突），随后用 list_device_jobs 跟进并汇总结果；

@@ -90,3 +90,127 @@ it.each(['缺少分支', '符号链接', '错误分支'])('%s：不接管目标�
   expect(state.nodes[nodeId]?.error).toContain('不能恢复节点'); expect(state.nodes[nodeId]?.error).toContain(f.expected)
   if (issue === '错误分支') expect((await rewindGit(f.expected, ['branch', '--show-current'])).trim()).toBe('main')
 })
+
+it.each([false, true])('迁移后下游节点叠加上游 worktree 时走受管目录或历史分支，不被旧绝对路径拦下（循环体内有新 worktree：%s）', async hasLoopWorktree => {
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-moved-stack-')); roots.push(root)
+  const rid = 'run-moved-stack'
+  const oldExecute = nodeWorktreePath(join(root, 'old-space/.takt'), rid, 'execute')
+  await mkdir(oldExecute, { recursive: true })
+  const git = async (dir: string, ...args: string[]) => (await rewindGit(dir, args)).trim()
+  await git(oldExecute, 'init', '-b', 'main')
+  await git(oldExecute, 'config', 'user.name', 'Test')
+  await git(oldExecute, 'config', 'user.email', 'test@example.invalid')
+  await writeFile(join(oldExecute, 'a.txt'), 'base\n')
+  await git(oldExecute, 'add', '.'); await git(oldExecute, 'commit', '-m', 'base')
+  const base = await git(oldExecute, 'rev-parse', 'HEAD')
+  const oldBranch = `takt/${rid}/execute`
+  await git(oldExecute, 'switch', '-c', oldBranch)
+  await writeFile(join(oldExecute, 'a.txt'), 'from-execute\n')
+  await git(oldExecute, 'add', '.'); await git(oldExecute, 'commit', '-m', 'execute work')
+
+  const stores = await initProject(join(root, 'new-space'))
+  const mirror = join(stores.meshonalDir, 'repos/app'); await mkdir(dirname(mirror), { recursive: true })
+  await git(oldExecute, 'clone', '--mirror', '--', oldExecute, mirror)
+  stores.config.repos = [{ id: 'app', path: 'app', url: join(root, 'offline'), defaultBranch: 'main' }]
+  const manager = await repoManager(stores)
+
+  let retestTree: NodeState['worktree']
+  if (hasLoopWorktree) {
+    const created = await manager.createWorktree({ repoId: 'app', runId: rid, nodeId: 'loop/retest', base: `refs/heads/${oldBranch}` })
+    await writeFile(join(created.path, 'a.txt'), 'from-retest\n')
+    retestTree = { repo: 'app', path: created.path, branch: created.branch, base: created.base }
+  }
+
+  const workflow: WorkflowDefinition = { id: 'wf', title: 'wf', version: '1', stages: [], nodes: [
+    { id: 'execute', kind: 'agent', title: '执行', role: 'qa', repo: 'app', prompt: 'execute' },
+    { id: 'loop', kind: 'loop', title: '复测循环', needs: ['execute'], maxIterations: 1, until: () => true, body: [
+      { id: 'retest', kind: 'agent', title: '复测', role: 'qa', repo: 'app', prompt: 'retest' },
+    ] },
+    { id: 'release-check', kind: 'agent', title: '准出检查', needs: ['loop'], role: 'qa', repo: 'app',
+      base: hasLoopWorktree ? retestTree!.branch : undefined, prompt: 'release' },
+  ] }
+  const req = await stores.workspaces.createRequirement({ title: 'migrated downstream' })
+  const state: RunState = { runId: rid, requirementId: req.id, workflowId: 'wf', workflowVersion: '1', startedAt: new Date().toISOString(), status: 'failed', args: {}, expansions: [], nodes: {
+    execute: { id: 'execute', status: 'succeeded', attempts: 1, outputs: [], worktree: { repo: 'app', path: oldExecute, branch: oldBranch, base } },
+    loop: { id: 'loop', status: 'succeeded', attempts: 1, iteration: 1, outputs: [] },
+    'loop/retest': { id: 'loop/retest', status: hasLoopWorktree ? 'succeeded' : 'skipped', attempts: hasLoopWorktree ? 1 : 0, iteration: 1, outputs: [], ...(retestTree ? { worktree: retestTree } : {}) },
+    'release-check': { id: 'release-check', status: 'blocked', attempts: 1, outputs: [], error: 'worktree 引导失败：Worktree path is outside managed run/node directories' },
+  } }
+  await stores.runs.create(state, snapshotWorkflow(workflow))
+
+  let observed = ''
+  const engine = createEngine({ stores, repos: manager, knowledge: [],
+    profiles: { qa: { role: 'qa', title: 'qa', description: '', instructions: '', skills: [], writeScope: ['**'], harness: { harness: 'mock' } } },
+    harnesses: { mock: { id: 'mock', displayName: 'mock', available: async () => ({ ok: true }), run: async (request) => {
+      observed = await readFile(join(request.cwd, 'a.txt'), 'utf8')
+      return { ok: true, finalText: 'ok' }
+    } } },
+  })
+  const retried = await engine.retry(rid, workflow, { nodeIds: ['release-check'] })
+  expect(retried.nodes['release-check']?.error).toBeUndefined()
+  expect(retried.status).toBe('succeeded')
+  expect(observed).toBe(hasLoopWorktree ? 'from-retest\n' : 'from-execute\n')
+})
+
+it('迁移后代码评审节点自动恢复上游旧工作树到受管目录，评审与作者修订后保存 diff 均正常', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-moved-review-')); roots.push(root)
+  const rid = 'run-moved-review'
+  const oldCode = nodeWorktreePath(join(root, 'old-space/.takt'), rid, 'code')
+  await mkdir(oldCode, { recursive: true })
+  const git = async (dir: string, ...args: string[]) => (await rewindGit(dir, args)).trim()
+  await git(oldCode, 'init', '-b', 'main')
+  await git(oldCode, 'config', 'user.name', 'Test')
+  await git(oldCode, 'config', 'user.email', 'test@example.invalid')
+  await writeFile(join(oldCode, 'app.ts'), 'export const v = 1\n')
+  await git(oldCode, 'add', '.'); await git(oldCode, 'commit', '-m', 'base')
+  const base = await git(oldCode, 'rev-parse', 'HEAD')
+  const oldBranch = `takt/${rid}/code`
+  await git(oldCode, 'switch', '-c', oldBranch)
+  await writeFile(join(oldCode, 'app.ts'), 'export const v = 2\n')
+  await git(oldCode, 'add', '.'); await git(oldCode, 'commit', '-m', 'code work')
+
+  const stores = await initProject(join(root, 'new-space'))
+  const mirror = join(stores.meshonalDir, 'repos/app'); await mkdir(dirname(mirror), { recursive: true })
+  await git(oldCode, 'clone', '--mirror', '--', oldCode, mirror)
+  stores.config.repos = [{ id: 'app', path: 'app', url: join(root, 'offline'), defaultBranch: 'main' }]
+  const manager = await repoManager(stores)
+
+  const workflow: WorkflowDefinition = { id: 'wf', title: 'wf', version: '1', stages: [], nodes: [
+    { id: 'code', kind: 'agent', title: '实现', role: 'dev', repo: 'app', writeScope: ['app.ts'], prompt: '实现' },
+    { id: 'review', kind: 'review', title: '代码评审', needs: ['code'], target: { code: { repo: 'app' } }, author: { role: 'dev' }, reviewers: [{ role: 'reviewer' }], maxRounds: 2 },
+  ] }
+  const req = await stores.workspaces.createRequirement({ title: 'migrated code review' })
+  await stores.workspaces.writeArtifact({ ref: { workspace: req.id, path: 'tasks/code.diff' }, content: 'diff --git a/app.ts b/app.ts\n', kind: 'code-change', author: { type: 'system', id: 'engine' }, reason: 'initial' })
+  const state: RunState = { runId: rid, requirementId: req.id, workflowId: 'wf', workflowVersion: '1', startedAt: new Date().toISOString(), status: 'failed', args: {}, expansions: [], nodes: {
+    code: { id: 'code', status: 'succeeded', attempts: 1, outputs: [{ workspace: req.id, path: 'tasks/code.diff', version: 1 }], worktree: { repo: 'app', path: oldCode, branch: oldBranch, base } },
+    review: { id: 'review', status: 'failed', attempts: 1, outputs: [], error: 'prev' },
+  } }
+  await stores.runs.create(state, snapshotWorkflow(workflow))
+
+  const expectedCode = nodeWorktreePath(stores.meshonalDir, rid, 'code')
+  let rounds = 0
+  let authorCwd = ''
+  const engine = createEngine({ stores, repos: manager, knowledge: [],
+    profiles: {
+      dev: { role: 'dev', title: 'dev', description: '', instructions: '', skills: [], writeScope: ['**'], harness: { harness: 'mock' } },
+      reviewer: { role: 'reviewer', title: 'reviewer', description: '', instructions: '', skills: [], writeScope: [], harness: { harness: 'mock' } },
+    },
+    harnesses: { mock: { id: 'mock', displayName: 'mock', available: async () => ({ ok: true }), run: async (request) => {
+      if (request.env!.MESHONAL_ROLE === 'reviewer') {
+        rounds++
+        return { ok: true, finalText: 'review', structured: rounds === 1
+          ? { verdict: 'reject', summary: '改一下', issues: [{ id: 'I1', severity: 'major', description: '改为 3' }] }
+          : { verdict: 'approve', summary: '通过', issues: [] } }
+      }
+      authorCwd = request.cwd
+      await writeFile(join(request.cwd, 'app.ts'), 'export const v = 3\n')
+      return { ok: true, finalText: 'fixed', structured: { responses: [{ reviewer: 'reviewer', issueId: 'I1', round: 1, action: 'fixed', note: '已改为 3' }] } }
+    } } },
+  })
+  const retried = await engine.retry(rid, workflow, { nodeIds: ['review'] })
+  expect(retried.status, JSON.stringify(retried.nodes)).toBe('succeeded')
+  expect(authorCwd).toBe(expectedCode)
+  expect(retried.nodes.code!.worktree!.path).toBe(expectedCode)
+  const diff = (await stores.workspaces.readArtifact({ workspace: req.id, path: 'tasks/code.diff' }))!.toString('utf8')
+  expect(diff).toContain('+export const v = 3')
+})

@@ -69,8 +69,8 @@ it('草稿路由预览与创建路由使用同一套规则', async () => {
 
 it('修订 GET 不写文件，初始时间取源文件 mtime，读取与移动视口不产生布局 PUT', async () => {
   const { root, stores, file } = await setup()
-  const before = await readdir(stores.meshonalDir, { recursive: true })
   const server = await start({ projectDir: root })
+  const before = await readdir(stores.meshonalDir, { recursive: true })
   const response = await request(server, '/api/workflows/quick/revisions')
   expect(response.status).toBe(200)
   expect(response.data[0].at).toBe(new Date((await stat(file)).mtimeMs).toISOString())

@@ -3,7 +3,7 @@ import { mkdtemp, writeFile, rm } from 'node:fs/promises'
 import { listClaudeModels } from './model-list.js'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import type { HarnessCapabilities, HarnessRequest } from '@meshonal/core'
 import type { HarnessAdapter } from '@meshonal/core'
@@ -153,6 +153,11 @@ export function createClaudeCodeHarness(options: ClaudeCodeOptions = {}): Harnes
       if (req.effort) args.push('--effort', req.effort)
       if (req.sessionId) args.push('--resume', req.sessionId)
       if (req.systemAppend) args.push('--append-system-prompt', req.systemAppend)
+      if (req.images?.length) {
+        for (const dir of new Set(req.images.map(image => dirname(image.path)))) {
+          args.push('--add-dir', dir)
+        }
+      }
       args.push('--permission-mode', 'bypassPermissions')
       // 流水线里的 agent 不加载个人 ~/.claude 设置（钩子、插件、env、个人 skills）：结果可复现，也不会被个人钩子拖到超时
       args.push('--setting-sources', processReq.env?.MESHONAL_CLAUDE_SETTING_SOURCES ?? process.env.MESHONAL_CLAUDE_SETTING_SOURCES ?? 'project,local')
@@ -160,7 +165,15 @@ export function createClaudeCodeHarness(options: ClaudeCodeOptions = {}): Harnes
       const sink = req.provider ? withoutCost(onEvent) : onEvent
       const parser = createClaudeCodeParser(sink)
       // 自动记忆会往个人 ~/.claude/projects 写东西，流水线里关掉（env 里显式给了就按给的）
-      processReq = { ...processReq, env: { CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1', ...processReq.env } }
+      // 接入 MCP 时显式放宽 MCP_TOOL_TIMEOUT（默认 60s 容易与后端工具等待撞车）
+      processReq = {
+        ...processReq,
+        env: {
+          CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1',
+          ...(req.mcpServers?.length ? { MCP_TOOL_TIMEOUT: process.env.MCP_TOOL_TIMEOUT ?? '180000' } : {}),
+          ...processReq.env,
+        },
+      }
       let tempDir: string | undefined
       let proc: Awaited<ReturnType<typeof runProcess>>
       try {

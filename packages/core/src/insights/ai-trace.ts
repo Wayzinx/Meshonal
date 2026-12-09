@@ -103,10 +103,17 @@ const fmtMs = (ms: number): string => {
   return mins >= 60 ? `${Math.floor(mins / 60)}h ${mins % 60}m` : `${mins}m ${secs}s`
 }
 
-function summarizeNode(node: TraceNode, maxAttempts: number, maxFailures: number): AiTraceNodeDigest {
+function summarizeNode(node: TraceNode, maxAttempts: number, maxFailures: number, focused = false): AiTraceNodeDigest {
   const attempts = node.attempts.length <= maxAttempts
     ? node.attempts
     : [node.attempts[0]!, ...node.attempts.slice(-(maxAttempts - 1))]
+  // 指定单节点深入排查时放宽结论与报错上限，避免长回复或完整失败清单在半途被截断。
+  const toolOutputMax = focused ? 800 : 320
+  const thoughtMax = focused ? 600 : 280
+  const conclusionMax = focused ? 2400 : 360
+  const errorMax = focused ? 600 : 260
+  const nodeErrorMax = focused ? 600 : 300
+  const summaryMax = focused ? 600 : 280
 
   const digestAttempts: AiTraceAttemptDigest[] = attempts.map((att) => {
     const harnesses = new Set<string>()
@@ -142,24 +149,24 @@ function summarizeNode(node: TraceNode, maxAttempts: number, maxFailures: number
             seq: tool.seqEnd ?? tool.seqStart,
             tool: tool.tool,
             input: clip(tool.input, 220) ?? '',
-            ...(tool.output ? { output: clip(tool.output, 320) } : {}),
+            ...(tool.output ? { output: clip(tool.output, toolOutputMax) } : {}),
             ...(tool.durationMs !== undefined ? { durationMs: tool.durationMs } : {}),
             status: tool.ok === false ? 'failed' : 'unclosed',
           })
         }
       }
       for (const msg of inv.messages) {
-        if (msg.kind === 'thought') lastThought = clip(msg.text, 280)
-        else if (msg.kind === 'reply' || msg.role === 'assistant') assistantConclusion = clip(msg.text, 360)
+        if (msg.kind === 'thought') lastThought = clip(msg.text, thoughtMax)
+        else if (msg.kind === 'reply' || msg.role === 'assistant') assistantConclusion = clip(msg.text, conclusionMax)
       }
-      if (!assistantConclusion && inv.assistantSummary) assistantConclusion = clip(inv.assistantSummary, 360)
+      if (!assistantConclusion && inv.assistantSummary) assistantConclusion = clip(inv.assistantSummary, conclusionMax)
     }
 
     return {
       attempt: att.attempt,
       status: att.status,
       ...(att.durationMs !== undefined ? { durationMs: att.durationMs } : {}),
-      ...(att.error ? { error: clip(att.error, 260) } : {}),
+      ...(att.error ? { error: clip(att.error, errorMax) } : {}),
       harnesses: [...harnesses],
       toolSummary,
       failedOrAnomalousTools,
@@ -180,8 +187,8 @@ function summarizeNode(node: TraceNode, maxAttempts: number, maxFailures: number
     tokens: node.tokens,
     toolCallCount: node.toolCallCount,
     fallbackCount: node.fallbackCount,
-    ...(node.error ? { error: clip(node.error, 300) } : {}),
-    ...(node.summary ? { summary: clip(node.summary, 280) } : {}),
+    ...(node.error ? { error: clip(node.error, nodeErrorMax) } : {}),
+    ...(node.summary ? { summary: clip(node.summary, summaryMax) } : {}),
     bottlenecks: node.bottlenecks.slice(0, 5).map(({ kind, severity, summary }) => ({ kind, severity, summary })),
     outputs: node.outputs.slice(0, 12),
     attempts: digestAttempts,
@@ -300,7 +307,7 @@ export function projectTraceForAI(trace: RunExecutionTrace, options: AiTraceOpti
     bottlenecks,
     causalChain,
     evidence,
-    nodes: targetNodes.map(n => summarizeNode(n, maxAttempts, maxFailures)),
+    nodes: targetNodes.map(n => summarizeNode(n, maxAttempts, maxFailures, Boolean(focusNodeId))),
   }
 
   const markdown = buildMarkdown(base)

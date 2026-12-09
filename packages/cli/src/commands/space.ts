@@ -9,6 +9,7 @@ import { expectPositionals, UsageError, type ParsedCli } from '../args.js'
 import { postToLead } from '../lead.js'
 import { loadRuntime, openStores } from '../project.js'
 import { createPrinter } from '../output.js'
+import { reportWorker, runTeamWorker } from '../worker.js'
 
 export async function runSpaceCommand(cli: ParsedCli): Promise<number> {
   const { command, positionals: args, options } = cli
@@ -160,6 +161,8 @@ export async function runSpaceServer(options: import('./serve.js').ServeOptions)
     for (const stores of await discoverSpaces(options.spaces!)) await ensure(stores.projectDir)
     server = await createServer({ spacesDir: options.spaces, port: options.port, host: options.host,
       webDir: await access(webDir).then(() => webDir, () => undefined),
+      runLocalWorker: (opts, signal) => runTeamWorker(opts, signal, reportWorker),
+      autoLocalDevice: true,
       ...catalog,
       prepareRuntime: async (stores, config) => (await ensure(stores.projectDir)).prepareRuntime(config),
       getCommands: async (stores) => (await ensure(stores.projectDir)).getCommands(stores),

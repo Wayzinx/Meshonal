@@ -178,9 +178,14 @@
  * —— 我的设备（docs/design/46 §5–§6）；账号级，只有机主本人能看到和使用 ——
  * 设备会话就是个人管家的会话：POST /api/steward/threads 时 runtime 带 device（+ harness、dir、workspace），之后照常发消息、停止、订阅。
  * | GET  | /api/me/devices                                | UserDevice[] |
+ * | GET  | /api/me/devices/host                           | UserDeviceHostInfo（当前账号是否可用 Hub 本机直连与本机 SSH 托管） |
  * | POST | /api/me/devices                                | 请求体 UserDeviceCreateRequest → UserDevicePairing（新设备，等配对） |
+ * | POST | /api/me/devices/local                          | 请求体 UserDeviceCreateLocalRequest → UserDevice（Hub 本机免配对直连） |
+ * | POST | /api/me/devices/ssh                            | 请求体 UserDeviceCreateSshRequest → UserDevice（Hub 托管 SSH 反向隧道，自动断线重连） |
  * | POST | /api/me/devices/:id/pair                       | 无请求体 → UserDevicePairing（重新领配对码；已连上的设备换新凭据后旧 Link 失效） |
- * | DELETE| /api/me/devices/:id                           | → 204（撤销凭据，结束排队和在跑的作业） |
+ * | POST | /api/me/devices/:id/reconnect                  | 无请求体 → UserDeviceReconnectResponse（重连 SSH 或本机托管设备） |
+ * | PATCH| /api/me/devices/:id                            | 改名或更新本机/SSH 目录配置 → UserDevice |
+ * | DELETE| /api/me/devices/:id                           | → 204（撤销凭据，断开隧道/本机 Worker，结束排队和在跑的作业） |
  *
  * —— 项目空间管家；显式空间在 /api 后加 /s/:spaceId，省略时使用默认空间 ——
  * 与个人管家复用消息、提案、工具和事件格式。成员共同读取，会话记录每条消息的实际作者。
@@ -1825,6 +1830,21 @@ export interface DeviceDir {
   git?: boolean
 }
 
+export interface UserDeviceSshConfig {
+  target: string
+  port?: number
+  projectDir: string
+  concurrency?: number
+  worktree?: boolean
+}
+
+export interface UserDeviceLocalConfig {
+  projectDir: string
+  dirs?: string[]
+  workspaceRoots?: string[]
+  concurrency?: number
+}
+
 /** 账号级设备（docs/design/46 §5）：机主在 Hub 登记一次，自己用不需要任何空间批准；其他成员和总管都看不到。 */
 export interface UserDevice {
   id: string
@@ -1832,6 +1852,16 @@ export interface UserDevice {
   platform: 'mac' | 'linux'
   /** pending：还没配对，expiresAt 前用配对码连上。 */
   status: 'pending' | 'online' | 'offline'
+  /** 接入方式：local（Hub 本机免配对直连）、ssh（Hub 托管 SSH 反向隧道）、link（远端 Link 配对）。 */
+  source?: 'local' | 'ssh' | 'link'
+  /** 账号作用域（u.<hash>）；离线 Link 设备用于展示无需配对码的重连命令。 */
+  scope?: string
+  ssh?: UserDeviceSshConfig
+  sshState?: 'connecting' | 'connected' | 'reconnecting' | 'error' | 'stopped'
+  sshError?: string
+  local?: UserDeviceLocalConfig
+  localState?: 'starting' | 'connected' | 'reconnecting' | 'error' | 'stopped'
+  localError?: string
   expiresAt?: string
   lastSeenAt?: string
   agents?: DeviceAgentCapability[]
@@ -1845,6 +1875,42 @@ export interface UserDevice {
 export interface UserDeviceCreateRequest {
   displayName: string
   platform: 'mac' | 'linux'
+}
+
+export interface UserDeviceCreateSshRequest {
+  displayName: string
+  platform?: 'mac' | 'linux'
+  ssh: UserDeviceSshConfig
+}
+
+export interface UserDeviceCreateLocalRequest {
+  displayName?: string
+  projectDir?: string
+  dirs?: string[]
+  workspaceRoots?: string[]
+  concurrency?: number
+}
+
+export interface UserDevicePatchRequest {
+  displayName?: string
+  platform?: 'mac' | 'linux'
+  local?: UserDeviceLocalConfig
+}
+
+export interface UserDeviceReconnectResponse {
+  ok: true
+  id: string
+  state: 'connecting' | 'starting' | 'connected' | 'reconnecting' | 'error' | 'stopped'
+  error?: string
+}
+
+export interface UserDeviceHostInfo {
+  canUseHost: boolean
+  hostname?: string
+  platform?: 'mac' | 'linux'
+  defaultProjectDir?: string
+  localSupported: boolean
+  sshSupported: boolean
 }
 
 /** 新建或重新配对时返回；配对码只出现这一次。scope 是 Link 启动命令里 --space 的值。 */
@@ -2433,6 +2499,24 @@ export interface TerminalMenuPrompt {
   kind: 'folder_trust' | 'numbered_menu' | 'yes_no'
   title: string
   options: Array<{ label: string; key: string }>
+}
+
+export interface NodeTerminalView {
+  paneId: string
+  runId: string
+  nodeId: string
+  mode: 'shell' | 'resume'
+  command: string
+  cwd: string
+  running: boolean
+  exitCode?: number | null
+  startedAt: string
+  cols: number
+  rows: number
+  /** 最近屏显快照（含 ANSI 序列，最多 64KB），便于页面重连或切换标签后立刻恢复画面。 */
+  snapshot: string
+  /** 若终端正停留在交互确认菜单 / 目录信任 / (y/N)，自动提取为一键响应卡片。 */
+  prompt?: TerminalMenuPrompt
 }
 
 export interface DeviceTaskClaimCheck {
