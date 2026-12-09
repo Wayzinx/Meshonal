@@ -22,15 +22,38 @@ function isActiveRun(run: RunSummary): boolean {
   return run.status === 'running' || run.status === 'waiting_human'
 }
 
-/** 活跃运行优先，其余按最近活动时间补足，总请求上限 8 条以控制并发扇出。 */
-function pickSessionRuns(runs: RunSummary[]): RunSummary[] {
-  return [...runs]
-    .sort((a, b) => {
-      const activeDelta = Number(isActiveRun(b)) - Number(isActiveRun(a))
-      if (activeDelta !== 0) return activeDelta
-      return (Date.parse(b.endedAt ?? b.startedAt) || 0) - (Date.parse(a.endedAt ?? a.startedAt) || 0)
-    })
-    .slice(0, MAX_SESSION_RUNS)
+/**
+ * 选取要展开节点会话的运行（上限 8 条）：
+ * 1) 所有运行中 / 等人的活跃运行；
+ * 2) 每个需求的主流程运行（防止被频繁的 Lead 单回合刷屏挤掉）；
+ * 3) 其余按最近时间补足（历史已结束的 Lead 单回合最多保留最近 3 条）。
+ */
+function pickSessionRuns(runs: RunSummary[], primaryRunIds: Set<string>): RunSummary[] {
+  const byRecency = [...runs].sort(
+    (a, b) => (Date.parse(b.endedAt ?? b.startedAt) || 0) - (Date.parse(a.endedAt ?? a.startedAt) || 0),
+  )
+  const picked: RunSummary[] = []
+  const seen = new Set<string>()
+  const add = (r: RunSummary) => {
+    if (seen.has(r.runId) || picked.length >= MAX_SESSION_RUNS) return
+    seen.add(r.runId)
+    picked.push(r)
+  }
+
+  for (const r of byRecency) if (isActiveRun(r)) add(r)
+  for (const r of byRecency) if (primaryRunIds.has(r.runId)) add(r)
+
+  const finishedLeadByReq = new Set<string>()
+  for (const r of byRecency) {
+    const isFinishedLead = r.workflowId === 'lead' && !isActiveRun(r) && r.status !== 'failed'
+    if (isFinishedLead) {
+      // 同一需求已结束的历史 Lead 单回合只留最近 1 条，避免待验收列堆满重复的“Lead 回合”卡片
+      if (finishedLeadByReq.has(r.requirementId)) continue
+      finishedLeadByReq.add(r.requirementId)
+    }
+    add(r)
+  }
+  return picked
 }
 
 function mergeDeviceNames(
@@ -57,7 +80,13 @@ async function fetchBoardSnapshot(ds: DataSource, spaceId?: string): Promise<Boa
     ds.stewardThreads().catch(() => []),
   ])
 
-  const targetRuns = pickSessionRuns(runs)
+  const primaryRunIds = new Set<string>()
+  for (const r of project.requirements) {
+    if (r.primaryRunId) primaryRunIds.add(r.primaryRunId)
+    else if (r.latestRunId) primaryRunIds.add(r.latestRunId)
+  }
+
+  const targetRuns = pickSessionRuns(runs, primaryRunIds)
   const sessionEntries = await Promise.all(
     targetRuns.map(async (r): Promise<[string, RunAgentSessionSummary[]]> => [
       r.runId,

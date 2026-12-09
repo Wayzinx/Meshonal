@@ -72,6 +72,7 @@ const HARNESS_NAMES: Record<string, string> = {
   'claude-code': 'Claude Code',
   codex: 'Codex',
   antigravity: 'Antigravity',
+  trae: 'Trae',
   gemini: 'Gemini',
   cursor: 'Cursor',
   opencode: 'OpenCode',
@@ -231,12 +232,19 @@ export function buildSpaceBoardCards(params: {
         waitingUntil: s.waitingUntil,
       })
       const meta = NODE_STATUS[s.activeFollowup ? 'running' : s.status]
+      // 避免“Lead 回合”卡片正文重复写“Lead 回合 · 角色 lead”，优先展示需求标题或来源摘要
+      const workflowLabel = run.workflowTitle ?? run.workflowId
+      const originTitle = run.origin?.title?.trim()
+      const cleanSubtitle =
+        (originTitle && originTitle !== s.title ? originTitle : undefined) ??
+        (workflowLabel && workflowLabel !== s.title ? workflowLabel : undefined) ??
+        (req?.title && req.title !== s.title ? req.title : undefined)
       cards.push({
         id: `node:${run.runId}:${s.nodeId}`,
         kind: 'node',
         autoColumn: col,
         title: s.title,
-        subtitle: [run.workflowTitle ?? run.workflowId, s.role && `角色 ${s.role}`].filter(Boolean).join(' · '),
+        subtitle: cleanSubtitle,
         statusLabel: s.activeFollowup ? '续聊中' : s.waitingUntil ? '等追问' : meta.label,
         statusTone: spinning ? 'running' : meta.tone,
         spinning,

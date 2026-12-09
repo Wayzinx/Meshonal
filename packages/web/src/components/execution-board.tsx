@@ -228,12 +228,12 @@ function BoardCardItem({
         </div>
       </div>
 
-      <div className="eb-meta">
+      <div className="eb-context">
         {card.requirementId &&
           (card.taskHref ? (
             <Link
               to={card.taskHref}
-              className="eb-chip eb-chip-task pressable"
+              className="eb-ctx-task truncate"
               title={card.requirementTitle ? `${card.requirementId} · ${card.requirementTitle}` : card.requirementId}
               onClick={(e) => e.stopPropagation()}
             >
@@ -241,41 +241,45 @@ function BoardCardItem({
             </Link>
           ) : (
             <span
-              className="eb-chip eb-chip-task"
+              className="eb-ctx-task truncate"
               title={card.requirementTitle ? `${card.requirementId} · ${card.requirementTitle}` : card.requirementId}
             >
               {card.requirementId}
             </span>
           ))}
-
-        {card.stage && (
-          <span className="eb-chip eb-chip-stage truncate" title={`阶段：${card.stage}`}>
-            <span className="truncate">{card.stage}</span>
-          </span>
-        )}
-
+        {card.requirementId && <span className="eb-ctx-dot" aria-hidden>·</span>}
         <span
-          className="eb-chip eb-chip-machine truncate"
+          className="eb-ctx-machine truncate"
           title={card.cwd ? `${card.machineLabel}\n${card.cwd}` : card.machineLabel}
         >
           <Laptop size={11} aria-hidden />
           <span className="truncate">{card.machineLabel}</span>
         </span>
-
-        {agentText && (
-          <span className="eb-chip eb-chip-agent" title={agentTip}>
-            {card.harnessKey ? (
-              <AgentIcon harness={card.harnessKey} size={12} />
-            ) : agentText === '总管' ? (
-              <BeeGlyph className="eb-bee-glyph" aria-hidden />
-            ) : null}
-            <span className="eb-chip-harness">{agentText}</span>
-            {showRole && <span className="eb-chip-role truncate">· {card.role}</span>}
-          </span>
-        )}
-
-        {archived && <span className="eb-chip eb-chip-archived">已归档</span>}
       </div>
+
+      {(agentText || card.stage || archived) && (
+        <div className="eb-meta">
+          {agentText && (
+            <span className="eb-chip eb-chip-agent" title={agentTip}>
+              {card.harnessKey ? (
+                <AgentIcon harness={card.harnessKey} size={12} />
+              ) : agentText === '总管' ? (
+                <BeeGlyph className="eb-bee-glyph" aria-hidden />
+              ) : null}
+              <span className="eb-chip-harness">{agentText}</span>
+              {showRole && <span className="eb-chip-role truncate">· {card.role}</span>}
+            </span>
+          )}
+
+          {card.stage && (
+            <span className="eb-chip eb-chip-stage truncate" title={`阶段：${card.stage}`}>
+              <span className="truncate">{card.stage}</span>
+            </span>
+          )}
+
+          {archived && <span className="eb-chip eb-chip-archived">已归档</span>}
+        </div>
+      )}
 
       {card.subtitle && (
         <p
@@ -698,15 +702,11 @@ export function ExecutionBoard({
           )}
         </div>
 
-        {(!embedded || prefs.mode === 'manual') && (
-          <div className="eb-legend">
-            <span>
-              {prefs.mode === 'auto'
-                ? '各列按 Agent 实时状态自动流转：需要你 → 进行中 → 待验收 → 待办 → 空闲。验收完成后可归档移出，手动视图列序不受影响。'
-                : '手动编排模式：可通过卡片右上角菜单调整列位，切回「自动」即可恢复实时流转。'}
-            </span>
-            {prefs.mode === 'manual' && manualOverrideCount > 0 && (
-              <button type="button" className="eb-legend-reset" onClick={handleResetAllManual}>
+        {prefs.mode === 'manual' && (
+          <div className="eb-legend view-fade">
+            <span>手动编排模式：可通过卡片右上角菜单调整列位，切回「自动」即可恢复实时流转。</span>
+            {manualOverrideCount > 0 && (
+              <button type="button" className="eb-legend-reset pressable" onClick={handleResetAllManual}>
                 恢复默认列位
               </button>
             )}

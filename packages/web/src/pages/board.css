@@ -1,15 +1,33 @@
-/* 空间执行看板：铺满工作区面板，不留额外页边距，由看板各列独立纵向滚动。 */
+/* 空间执行看板：锁定单屏视口高度，外层面板不滚动，由 5 列看板各自独立纵向滚动。 */
+.shell-main:has(.board-page) {
+  overflow: hidden;
+}
+
 .shell-content:has(> .page-view > .board-page),
 .shell-content:has(> .board-page) {
   padding: 0;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.shell-content:has(> .page-view > .board-page) > .page-view {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
 }
 
 .board-page {
+  flex: 1;
   display: flex;
   flex-direction: column;
-  height: calc(var(--panel-h) - var(--topbar-h));
+  height: 100%;
   min-height: 0;
   min-width: 0;
+  overflow: hidden;
   background: var(--bg);
 }
 

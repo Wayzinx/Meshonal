@@ -18,7 +18,6 @@ import { Bee } from './mascot'
 import './layout.css'
 import './topbar.css'
 import { setTitleContext, usePulse } from './pulse'
-import { BeeGlyph } from './identity'
 import { onTabReturn } from '../lib/visible'
 import { useOnline } from '../lib/connection'
 import { railMode, SPACE_NAV, type RailMode } from '../lib/nav'
@@ -83,14 +82,17 @@ function useStewardUnreadSync() {
   }, [ds])
 }
 
-/** 导轨顶部的图标按钮：管家停靠面板 ⌘J（只在空间模式；管家模式本身就是整页对话）/ 搜索 ⌘K / 收起 ⌘B。 */
+/** 导轨顶部的图标按钮：总管停靠面板 ⌘J（只在空间其他页；总控与个人页本身就是整页对话）/ 搜索 ⌘K / 收起 ⌘B。 */
 function RailTools({ collapsed, mode }: { collapsed: boolean; mode: RailMode }) {
+  const { path, query } = useLocation()
   const unread = useStewardUnread()
   const dock = useStewardDock()
   const Collapse = collapsed ? PanelLeftOpen : PanelLeftClose
+  const fullThread = ['/solo', '/steward', '/personal'].includes(path) && query.get('room') !== 'team'
+  const showDock = mode === 'space' && !fullThread
   return (
     <div className="sb-tools">
-      {mode === 'space' && (
+      {showDock && (
         <button type="button" className={`sb-tool${dock.open ? ' on' : ''}`} onClick={toggleSteward} title={tip('在旁边问总管', SHORTCUTS.steward)} aria-label={`在旁边问总管${unread ? `，${unread} 条未读` : ''}`} aria-pressed={dock.open}>
           <MessagesSquare aria-hidden />
           {unread > 0 && <span className="sb-tool-dot num">{unread > 9 ? '9+' : unread}</span>}
@@ -124,33 +126,31 @@ function ThemeSwitch() {
   )
 }
 
-/** 管家和总管模式的左栏（新对话 + 会话 / 动态）跟着对话页一起按需加载。 */
+/** 个人模式的左栏（新对话 + 等我处理 + 会话 / 动态 + 我的设备）跟着对话页一起按需加载。 */
 const SoloRail = lazy(() => import('../pages/solo/rail'))
 
-/** 总管和空间模式按空间各记住最后去过的地址：切回来时回到原处（总管回到原会话，空间回到原页面）。 */
-const lastHref = new Map<string | undefined, Partial<Record<RailMode, string>>>()
-/** 管家不属于任何空间，只记一份；一律写成 /personal，在空间页里 /solo 会被补成总管的地址。 */
+/** 空间模式按空间记住最后去过的地址：从个人切回来时回到原处（含总控会话或空间业务页）。 */
+const lastHref = new Map<string | undefined, string>()
+/** 个人页不属于任何空间，只记一份；一律写成 /personal，在空间页里 /solo 会被补成总控的地址。 */
 let lastPersonal: string | undefined
 
 /**
- * 侧栏分三种模式（docs/design/46 §1）：
- * - 管家：个人的，跨空间，左栏是新对话、等我处理、会话和动态；
- * - 总管：当前空间成员共享的对话，左栏是空间选择、新对话、空间讨论、会话和需求的 Agent 会话；
- * - 空间：空间选择 + 总览、需求、待办等导航 + 最近的需求。
+ * 侧栏分两种模式：
+ * - 个人：你自己的管家，跨空间，左栏是新对话、等我处理、会话动态与我的设备；
+ * - 空间：空间选择 + 总控（空间总管）、总览、需求、待办等导航 + 最近的需求。
  */
 function Sidebar({ open, onClose, mode }: { open: boolean; onClose: () => void; mode: RailMode }) {
   const collapsed = useSidebarCollapsed()
   const { spaceId } = useLocation()
   const identity = currentPlatformIdentity()
   const account = identity?.account
-  // 管家页不带空间前缀：切回总管或空间时回到上次的空间，不落到默认空间
+  // 个人页不带空间前缀：切回空间时回到上次的空间，不落到默认空间
   const space = spaceId ?? (mode === 'personal' ? lastSpaceId() : undefined)
-  const destinations: Partial<Record<RailMode, string>> = { ...lastHref.get(space), personal: lastPersonal }
-  const home: Record<RailMode, string> = { personal: '/personal', solo: space ? spacePath(space, '/solo') : '/steward', space: space ? spacePath(space) : '/' }
+  const destinations: Partial<Record<RailMode, string>> = { personal: lastPersonal, space: lastHref.get(space) }
+  const home: Record<RailMode, string> = { personal: '/personal', space: space ? spacePath(space) : '/' }
   const modes = [
-    { mode: 'personal' as const, label: '管家', icon: UserRound, title: '你自己的管家：跨空间的待办与查询，其他成员看不到' },
-    { mode: 'solo' as const, label: '总管', icon: BeeGlyph, title: '当前空间的总管：成员共享的会话、空间讨论与开发' },
-    { mode: 'space' as const, label: '空间', icon: Boxes, title: '当前空间的总览、需求、待办与设置' },
+    { mode: 'personal' as const, label: '个人', icon: UserRound, title: '你自己的管家：跨空间的待办、设备与查询，其他成员看不到' },
+    { mode: 'space' as const, label: '空间', icon: Boxes, title: '当前空间的总控（总管）、总览、需求、待办与设置' },
   ]
   return (
     <aside className={`sidebar${open ? ' open' : ''}${collapsed ? ' collapsed' : ''}`} data-mode={mode} aria-label="主导航">
@@ -350,7 +350,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const mode = railMode(path, location.pathname)
   const qs = query.toString()
   if (mode === 'personal') lastPersonal = `/personal${qs ? `?${qs}` : ''}`
-  else if (!personalSteward(location.pathname)) lastHref.set(spaceId, { ...lastHref.get(spaceId), [mode]: `${spaceId ? spacePath(spaceId, path) : path}${qs ? `?${qs}` : ''}` })
+  else if (!personalSteward(location.pathname)) lastHref.set(spaceId, `${spaceId ? spacePath(spaceId, path) : path}${qs ? `?${qs}` : ''}`)
   const collapsed = useSidebarCollapsed()
   const dockOpen = useStewardDock().open
   const ds = useSource()
