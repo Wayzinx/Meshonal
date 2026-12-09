@@ -1,0 +1,270 @@
+name: Release Mobile
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v0.1.0)'
+        required: false
+        default: 'v0.1.0'
+
+permissions:
+  contents: write
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+    steps:
+      - name: Resolve release tag
+        id: meta
+        run: |
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            TAG="${{ github.event.inputs.tag }}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          TAG="${TAG:-v0.1.0}"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+  android:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Build core protocol types
+        run: |
+          npm ci
+          npx tsc -b packages/core
+
+      - name: Install mobile dependencies and typecheck
+        working-directory: packages/mobile
+        run: |
+          npm ci
+          npm run typecheck
+
+      - name: Prebuild Android project
+        working-directory: packages/mobile
+        run: npx expo prebuild --platform android --non-interactive
+
+      - name: Build Android Release APK
+        working-directory: packages/mobile/android
+        env:
+          GRADLE_OPTS: -Dorg.gradle.jvmargs=-Xmx4g
+        run: ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=arm64-v8a,armeabi-v7a
+
+      - name: Sign and verify Android APK
+        env:
+          TAG: ${{ needs.prepare.outputs.tag }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          OUT_DIR="${RUNNER_TEMP}/release-android"
+          mkdir -p "${OUT_DIR}"
+          RAW_APK="$(find packages/mobile/android/app/build/outputs/apk/release -maxdepth 2 -name '*.apk' | head -n 1)"
+          if [[ -z "${RAW_APK}" ]]; then
+            echo "No release APK produced" >&2
+            exit 1
+          fi
+          echo "Found raw APK: ${RAW_APK}"
+
+          BUILD_TOOLS_DIR="$(ls -d "${ANDROID_SDK_ROOT:-$ANDROID_HOME}"/build-tools/* | sort -V | tail -n 1)"
+          ZIPALIGN="${BUILD_TOOLS_DIR}/zipalign"
+          APKSIGNER="${BUILD_TOOLS_DIR}/apksigner"
+
+          FINAL_APK="${OUT_DIR}/Meshonal-${TAG}-android.apk"
+
+          if [[ -n "${ANDROID_KEYSTORE_BASE64}" ]]; then
+            KEYSTORE="${RUNNER_TEMP}/release.keystore"
+            printf '%s' "${ANDROID_KEYSTORE_BASE64}" | base64 --decode > "${KEYSTORE}"
+            "${ZIPALIGN}" -f -p 4 "${RAW_APK}" "${RUNNER_TEMP}/aligned.apk"
+            "${APKSIGNER}" sign \
+              --ks "${KEYSTORE}" \
+              --ks-key-alias "${ANDROID_KEY_ALIAS}" \
+              --ks-pass "pass:${ANDROID_KEYSTORE_PASSWORD}" \
+              --key-pass "pass:${ANDROID_KEY_PASSWORD:-$ANDROID_KEYSTORE_PASSWORD}" \
+              --out "${FINAL_APK}" \
+              "${RUNNER_TEMP}/aligned.apk"
+          elif "${APKSIGNER}" verify "${RAW_APK}" >/dev/null 2>&1; then
+            cp "${RAW_APK}" "${FINAL_APK}"
+          else
+            KEYSTORE="${RUNNER_TEMP}/ephemeral.keystore"
+            keytool -genkeypair -v -keystore "${KEYSTORE}" -alias meshonal \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass meshonal -keypass meshonal \
+              -dname "CN=Meshonal, O=Meshonal"
+            "${ZIPALIGN}" -f -p 4 "${RAW_APK}" "${RUNNER_TEMP}/aligned.apk"
+            "${APKSIGNER}" sign \
+              --ks "${KEYSTORE}" \
+              --ks-key-alias meshonal \
+              --ks-pass pass:meshonal \
+              --key-pass pass:meshonal \
+              --out "${FINAL_APK}" \
+              "${RUNNER_TEMP}/aligned.apk"
+          fi
+
+          "${APKSIGNER}" verify --print-certs "${FINAL_APK}"
+          (cd "${OUT_DIR}" && sha256sum "Meshonal-${TAG}-android.apk" > "Meshonal-${TAG}-android.apk.sha256")
+          ls -lh "${OUT_DIR}"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-android
+          path: ${{ runner.temp }}/release-android/*
+
+  ios:
+    needs: prepare
+    runs-on: macos-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Build core protocol types
+        run: |
+          npm ci
+          npx tsc -b packages/core
+
+      - name: Install mobile dependencies and typecheck
+        working-directory: packages/mobile
+        run: |
+          npm ci
+          npm run typecheck
+
+      - name: Prebuild iOS project and install CocoaPods
+        working-directory: packages/mobile
+        run: |
+          npx expo prebuild --platform ios --non-interactive --no-install
+          cd ios
+          pod install
+
+      - name: Build iOS Release IPA
+        working-directory: packages/mobile/ios
+        env:
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          set -euo pipefail
+          export NODE_BINARY="$(which node)"
+          OUT_DIR="${RUNNER_TEMP}/release-ios"
+          mkdir -p "${OUT_DIR}"
+
+          WORKSPACE="$(ls -d *.xcworkspace | head -n 1)"
+          SCHEME="${WORKSPACE%.xcworkspace}"
+          echo "Building workspace=${WORKSPACE} scheme=${SCHEME}"
+
+          xcodebuild \
+            -workspace "${WORKSPACE}" \
+            -scheme "${SCHEME}" \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            COMPILER_INDEX_STORE_ENABLE=NO \
+            build
+
+          APP_PATH="$(find build/Build/Products/Release-iphoneos -maxdepth 2 -name '*.app' | head -n 1)"
+          if [[ -z "${APP_PATH}" || ! -d "${APP_PATH}" ]]; then
+            echo "No Release-iphoneos .app produced" >&2
+            exit 1
+          fi
+          echo "Built app bundle: ${APP_PATH}"
+          ls -la "${APP_PATH}"
+          if [[ ! -f "${APP_PATH}/main.jsbundle" ]]; then
+            echo "Warning: main.jsbundle not found in ${APP_PATH}" >&2
+            exit 1
+          fi
+
+          STAGE="${RUNNER_TEMP}/ipa-stage"
+          rm -rf "${STAGE}"
+          mkdir -p "${STAGE}/Payload"
+          cp -R "${APP_PATH}" "${STAGE}/Payload/"
+          IPA_NAME="Meshonal-${TAG}-ios-unsigned.ipa"
+          (cd "${STAGE}" && zip -r -y "${OUT_DIR}/${IPA_NAME}" Payload >/dev/null)
+          (cd "${OUT_DIR}" && shasum -a 256 "${IPA_NAME}" > "${IPA_NAME}.sha256")
+          ls -lh "${OUT_DIR}"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-ios
+          path: ${{ runner.temp }}/release-ios/*
+
+  release:
+    needs: [prepare, android, ios]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-android
+          path: dist-release
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-ios
+          path: dist-release
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          set -euo pipefail
+          cd dist-release
+          cat *.sha256 > SHA256SUMS.txt
+          rm -f *.sha256
+          ls -lh
+
+          cat > /tmp/release-notes.md <<EOF
+          ## Meshonal Mobile ${TAG}
+
+          Meshonal 手机端伴侣 App（Android & iOS），支持一次性二维码扫码配对自托管 Hub，与个人管家及你的 Mac / Linux 设备上的 Agent 实时流式对话与审批。
+
+          ### 安装说明
+
+          #### Android（直接安装）
+          - 下载 \`Meshonal-${TAG}-android.apk\` 在手机上直接安装（若系统提示来源未知，允许安装即可）。
+          - 已放开局域网明文 HTTP（推荐配合 \`tailscale serve\` 使用 HTTPS）。
+
+          #### iPhone / iOS（自签侧载）
+          - 本仓库暂未配置 Apple 开发者签名证书，提供真机 ARM64 Release 包 \`Meshonal-${TAG}-ios-unsigned.ipa\`。
+          - 可使用 **AltStore / SideStore / Sideloadly / TrollStore**（使用个人免费 Apple ID 即可）导入该 \`.ipa\` 安装到 iPhone。
+          - 若希望免签名直接体验，也可在本地 \`packages/mobile\` 运行 \`npx expo start\` 并使用 **Expo Go** 扫码打开。
+
+          ### 连接你的 Hub
+          1. 在电脑端启动 Meshonal Hub 并通过 Tailscale Serve（推荐）或局域网暴露地址；
+          2. 在 Web 控制台打开「我的设备 → 配对手机」生成一次性二维码；
+          3. 在手机 App 点击「扫描配对二维码」完成绑定。
+          EOF
+
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release edit "${TAG}" --title "Meshonal ${TAG}" --notes-file /tmp/release-notes.md
+            gh release upload "${TAG}" * --clobber
+          else
+            gh release create "${TAG}" * \
+              --title "Meshonal ${TAG}" \
+              --notes-file /tmp/release-notes.md
+          fi

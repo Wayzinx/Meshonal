@@ -109,9 +109,9 @@ function CopyRow({ label, value, secret }: { label: string; value: string; secre
 const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`
 
 const LOCAL_STATE_LABELS = {
-  starting: '本机连接启动中…',
+  starting: '等待本机连接就绪',
   connected: '本机直连已就绪',
-  reconnecting: '本机连接自动恢复中…',
+  reconnecting: '等待本机自动重连',
   error: '本机连接异常',
   stopped: '已停止',
 } as const
@@ -617,7 +617,7 @@ function DeviceCard({ device, onPair, onReconnectGuide, onEditDirs, onChanged, o
           })}
         </div>
       ) : (
-        <p className="faint mydev-note">{source === 'local' ? '正在探测本机已安装的 Agent…' : source === 'ssh' ? '正在通过 SSH 隧道探测远端 Agent…' : '设备上线后会列出上面装了哪些 Agent。'}</p>
+        <p className="faint mydev-note">{source === 'local' ? '等待本机上报已安装的 Agent，几秒内自动刷新。' : source === 'ssh' ? '等待远端通过 SSH 隧道上报 Agent，几秒内自动刷新。' : '设备上线后会列出上面装了哪些 Agent。'}</p>
       )}
       {(device.dirs ?? []).length > 0 && (
         <ul className="mydev-dirs" aria-label="可用的目录">
@@ -728,8 +728,8 @@ export function MyDevicesDrawer({ open, onClose, devices, adding: addingFromUrl 
         <strong><Laptop aria-hidden /> Hub 本机直连（{host.hostname ?? '本机'}）</strong>
         <span className="faint">Hub 就运行在这台电脑上，一键接入即可直接使用本机已登录的 Agent，无需配对码，重启自动恢复。</span>
       </div>
-      <button type="button" className="btn btn-primary btn-sm" disabled={quickBusy} onClick={() => void quickConnectLocal()}>
-        {quickBusy ? '正在接入…' : '一键接入本机'}
+      <button type="button" className="btn btn-primary btn-sm" disabled={quickBusy} aria-busy={quickBusy || undefined} onClick={() => void quickConnectLocal()}>
+        一键接入本机
       </button>
     </div>
   ) : null

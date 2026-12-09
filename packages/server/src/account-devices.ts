@@ -130,7 +130,8 @@ export class AccountDevices {
 
   async createLocal(ownerId: string, input: UserDeviceCreateLocalRequest, defaults: LocalDeviceDefaults): Promise<UserDevice> {
     if (!this.localDevices || !await this.localDevices.supported()) throw new HttpError(503, '当前 Hub 未启用本机直连运行时')
-    const displayName = input.displayName?.trim() || defaults.hostname || (defaults.platform === 'mac' ? '本机 Mac' : '本机 Linux')
+    const defaultHost = defaults.hostname.replace(/[\p{Cc}\u2028\u2029\u202a-\u202e\u2066-\u2069]/gu, '').trim().slice(0, 64)
+    const displayName = input.displayName?.trim() || defaultHost || (defaults.platform === 'mac' ? '本机 Mac' : '本机 Linux')
     const projectDir = input.projectDir?.trim() || defaults.projectDir
     if (!projectDir) throw new HttpError(400, '请指定一个工作目录')
     const dirs = input.dirs !== undefined ? input.dirs : (!input.projectDir?.trim() ? defaults.extraDirs : undefined)

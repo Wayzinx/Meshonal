@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { ArrowRight, Check, Copy, Sparkles } from 'lucide-react'
+import { ArrowRight, Check, Copy, KeyRound } from 'lucide-react'
 import { generateSetupCode, setupLogin, startLoginSetup, type HubLoginSetup, type SetupProvider } from '../api/auth.js'
 import { SelectMenu, SkeletonRows } from '../components/ui.js'
 import { LoginShell } from './login.js'
@@ -103,8 +103,8 @@ export function LoginSetupPage() {
         <div className="login-setup-inline">
           <input id="setup-code" className="input mono" type="password" value={code} onChange={e => { setCode(e.target.value); setGeneratedNotice('') }} maxLength={96} autoComplete="off" required disabled={busy} />
           {info.localDirect && (
-            <button type="button" className="btn btn-sm" disabled={busy || generating} onClick={() => void generateCode()}>
-              <Sparkles aria-hidden /> {generating ? '生成中…' : '直接生成'}
+            <button type="button" className="btn btn-sm" disabled={busy || generating} aria-busy={generating || undefined} onClick={() => void generateCode()}>
+              <KeyRound aria-hidden /> {generating ? '生成配置码' : '直接生成'}
             </button>
           )}
         </div>
