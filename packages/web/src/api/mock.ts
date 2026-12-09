@@ -446,8 +446,57 @@ export function createProjectMock(db: MockDb): ProjectSource {
       }, 100)
     },
     postNodeFollowup: async () => { throw new Error('演示数据不支持继续对话。') },
+    nodeFollowupImageHref: () => '',
     stopNodeFollowup: async () => ({ stopped: false }),
     subscribeNodeSession: () => () => {},
+    nodeTerminal: async () => null,
+    startNodeTerminal: async (runId, nodeId, body) => ({
+      paneId: `mock-pty-${nodeId}`,
+      runId,
+      nodeId,
+      mode: body?.mode === 'resume' ? 'resume' : 'shell',
+      command: body?.mode === 'resume' ? 'codex resume mock-session' : '/bin/zsh',
+      cwd: '/workspace/demo',
+      running: true,
+      exitCode: null,
+      startedAt: new Date().toISOString(),
+      cols: body?.cols ?? 96,
+      rows: body?.rows ?? 24,
+      snapshot: '\x1b[32mdemo@meshonal\x1b[0m \x1b[36m~/workspace\x1b[0m $ ',
+    }),
+    writeNodeTerminal: async () => ({ ok: true }),
+    resizeNodeTerminal: async (_r, _n, body) => ({ cols: body.cols, rows: body.rows }),
+    closeNodeTerminal: async () => ({ closed: true }),
+    connectNodeTerminal: (runId, nodeId, paneId, onEvent, onStatus) => {
+      onStatus?.('sse')
+      let buf = '\x1b[32mdemo@meshonal\x1b[0m \x1b[36m~/workspace\x1b[0m $ '
+      onEvent({
+        type: 'snapshot',
+        terminal: {
+          paneId,
+          runId,
+          nodeId,
+          mode: 'shell',
+          command: '/bin/zsh',
+          cwd: '/workspace/demo',
+          running: true,
+          exitCode: null,
+          startedAt: new Date().toISOString(),
+          cols: 96,
+          rows: 24,
+          snapshot: buf,
+        },
+      })
+      return {
+        sendInput(data) {
+          const out = data === '\r' || data === '\n' ? '\r\n\x1b[32mdemo@meshonal\x1b[0m \x1b[36m~/workspace\x1b[0m $ ' : data
+          buf += out
+          onEvent({ type: 'output', paneId, data: out })
+        },
+        resize() {},
+        close() { onStatus?.('closed') },
+      }
+    },
     timeline(runId) {
       const run = getRun(runId)
       return run ? delay(mockTimeline(run), 140) : fail(`运行 ${runId} 不存在`)

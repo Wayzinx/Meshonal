@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { Background, BackgroundVariant, Controls, MiniMap, Panel, ReactFlow, type ReactFlowInstance } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
-import { Crosshair, Fingerprint, GanttChartSquare, History, ListTree, Map as MapIcon, Maximize2, MessagesSquare, OctagonX, Play, RotateCw, Settings2, Square, Unplug, Workflow } from 'lucide-react'
+import { Columns3, Crosshair, Fingerprint, GanttChartSquare, History, ListTree, Map as MapIcon, Maximize2, MessagesSquare, OctagonX, Play, RotateCw, Settings2, Square, Unplug, Workflow } from 'lucide-react'
 import type { RunDetail, RunSummary } from '@meshonal/core'
 import { supersededBy } from './run-context'
 import { useAsync, useSource } from '../../api'
@@ -21,6 +21,7 @@ import { edgeTypes } from './dag-edges'
 import { EventTicker } from '../../components/event-ticker'
 import { NodeDrawer } from './node-drawer'
 import { isEnvFailure } from './recovery'
+import { RunBoardView } from './run-board-view'
 import { RunCounters } from './run-counters'
 import { RunSessionsView } from './sessions-view'
 import { TimeView } from './time/time-view'
@@ -54,9 +55,9 @@ function useMiniMapPref(): [boolean, (v: boolean) => void] {
   return [on, set]
 }
 
-type RunView = 'canvas' | 'sessions' | 'trace' | 'time'
+type RunView = 'canvas' | 'board' | 'sessions' | 'trace' | 'time'
 
-/** 画布 / 会话 / 轨迹 / 时间切换：四个视图在同一位置放同一个开关，写进 URL 的 view。 */
+/** 画布 / 看板 / 会话 / 轨迹 / 时间切换：五个视图在同一位置放同一个开关，写进 URL 的 view。 */
 function ViewSwitch({ value }: { value: RunView }) {
   return (
     <Segmented<RunView>
@@ -66,6 +67,7 @@ function ViewSwitch({ value }: { value: RunView }) {
       onChange={(v) => setQuery({ view: v === 'canvas' ? undefined : v })}
       options={[
         { value: 'canvas', label: '画布', icon: Workflow },
+        { value: 'board', label: '看板', icon: Columns3 },
         { value: 'sessions', label: '会话', icon: MessagesSquare },
         { value: 'trace', label: '轨迹', icon: ListTree },
         { value: 'time', label: '时间', icon: GanttChartSquare },
@@ -93,7 +95,17 @@ export function RunPage({ runId }: { runId: string }) {
   const selected = query.get('node') ?? undefined
   const stageFocus = query.get('stage') ?? undefined
   const viewParam = query.get('view')
-  const view: RunView = viewParam === 'time' ? 'time' : viewParam === 'trace' ? 'trace' : viewParam === 'sessions' ? 'sessions' : 'canvas'
+  const view: RunView =
+    viewParam === 'time'
+      ? 'time'
+      : viewParam === 'trace'
+        ? 'trace'
+        : viewParam === 'sessions'
+          ? 'sessions'
+          : viewParam === 'board'
+            ? 'board'
+            : 'canvas'
+  const fullBleed = view === 'sessions' || view === 'board'
   const suggestions = useStewardSuggestions('run', runId)
   const q = useAsync((s) => s.run(runId), [runId])
   const audit = useAsync((s) => s.audit(runId), [runId])
@@ -221,17 +233,26 @@ export function RunPage({ runId }: { runId: string }) {
         </div>
         {/* 等运行列表到了再画：先画红色"重试"再换成"已被取代"，正好是误点的时候 */}
         {d && (d.interrupted || d.run.status === 'failed') && (runs.data || runs.error) && <RecoveryBar detail={d} newer={newer} delivered={runs.data?.status === 'delivered'} historyUnknown={!!runs.error} onDone={q.reload} />}
-        {view !== 'sessions' && (
+        {!fullBleed && (
           <div className="run-stage-row">
             {d ? <StageRail size="sm" stages={stages} empty="这个流程没有划分阶段" onStage={(id) => setQuery({ stage: id === stageFocus ? undefined : id })} activeId={stageFocus} /> : <Skeleton h={26} />}
           </div>
         )}
-        {view !== 'sessions' && d && suggestions.length > 0 && <SuggestionChips className="run-suggest" items={suggestions} context={[{ type: 'run', id: runId, label: runId }]} />}
+        {!fullBleed && d && suggestions.length > 0 && <SuggestionChips className="run-suggest" items={suggestions} context={[{ type: 'run', id: runId, label: runId }]} />}
       </header>
       <div className="run-body">
         {!d ? (
-          <div className="run-canvas-skeleton">
-            <Skeleton w="100%" h={9999} r={0} />
+          <div className="run-loading-shell" aria-label="加载运行视图">
+            <Skeleton w="260px" h={28} />
+            <div className="run-loading-grid">
+              <Skeleton w="100%" h={180} />
+              <Skeleton w="100%" h={180} />
+              <Skeleton w="100%" h={180} />
+            </div>
+          </div>
+        ) : view === 'board' ? (
+          <div key="board" className="run-view">
+            <RunBoardView runId={runId} detail={d} liveTick={liveTick} requirementTitle={runs.data?.title} toolbar={<ViewSwitch value="board" />} />
           </div>
         ) : view === 'sessions' ? (
           <div key="sessions" className="run-view">
@@ -250,11 +271,11 @@ export function RunPage({ runId }: { runId: string }) {
             <RunCanvas detail={d} selected={selected} stageFocus={stageFocus} />
           </div>
         )}
-        {d && view !== 'sessions' && (view !== 'trace' || Boolean(query.get('dtab'))) && drawerPresence.mounted && drawerNodeId && d.run.nodes[drawerNodeId] && (
+        {d && !fullBleed && (view !== 'trace' || Boolean(query.get('dtab'))) && drawerPresence.mounted && drawerNodeId && d.run.nodes[drawerNodeId] && (
           <NodeDrawer presence={drawerPresence.state} runId={runId} requirementId={d.run.requirementId} nodeId={drawerNodeId} graphNode={d.graph.nodes.find((n) => n.id === drawerNodeId)} expansions={d.run.expansions} liveTick={liveTick} />
         )}
       </div>
-      {d && view !== 'sessions' && <EventTicker runId={runId} live={live} liveTick={liveTick} onLocate={(node) => setQuery({ node, dtab: undefined })} />}
+      {d && !fullBleed && <EventTicker runId={runId} live={live} liveTick={liveTick} onLocate={(node) => setQuery({ node, dtab: undefined })} />}
     </div>
   )
 }
@@ -296,7 +317,10 @@ function RecoveryBar({ detail, newer, delivered, historyUnknown, onDone }: { det
     return (
       <div className="run-recover" data-mode="superseded" role="status">
         <History aria-hidden />
-        <span className="run-recover-text">
+        <span
+          className="run-recover-text"
+          title={`${newer ? `这次运行已被取代：之后的运行 ${newer.runId}` : ''}${firstError ? ` · ${targets.join('、')}：${firstError}` : ''}`}
+        >
           {newer ? <><b>这次运行已被取代</b>：之后的运行 <Link to={`/run/${newer.runId}`} className="mono">{newer.runId}</Link>
             {newer.status === 'succeeded' ? ' 已完成' : `（${runStatusMeta(newer.status, newer.interrupted).label}）`}，需求的进展以它为准。</>
             : <b>{delivered ? '需求已交付，请先查看需求进展再重跑旧运行。' : '无法读取需求的运行历史，重试前请确认是否已有更新的运行。'}</b>}
@@ -435,9 +459,14 @@ function RunCanvas({ detail, selected, stageFocus }: { detail: RunDetail; select
         colorMode={dark ? 'dark' : 'light'}
         onInit={(i) => {
           rf.current = i
-          // 中小型流水线初始默认展示完整画布，避免一进来被裁到最右侧；带明确阶段/节点聚焦或超大图才局部聚焦
-          if (!stageFocus && !selected && detail.graph.nodes.length <= 16) {
-            void i.fitView({ padding: { top: `${PANEL_CLEARANCE}px`, bottom: '24px', left: '24px', right: drawerOpen ? '600px' : '24px' }, duration: 0 })
+          // 多阶段长流水线（>5 阶段或 >10 节点）直接全局 fitView 会把节点缩成不可读像素块，默认聚焦活跃/失败阶段，右上角「全部」可一键看全局
+          if (!stageFocus && !selected && stages.length <= 5 && detail.graph.nodes.length <= 10) {
+            void i.fitView({
+              padding: { top: `${PANEL_CLEARANCE}px`, bottom: '24px', left: '24px', right: drawerOpen ? '600px' : '24px' },
+              minZoom: 0.62,
+              maxZoom: 1,
+              duration: 0,
+            })
           } else {
             focusStage(i, false, stageFocus)
           }

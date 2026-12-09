@@ -1,4 +1,4 @@
-import { BookOpen, FlaskConical, Inbox, Laptop, LayoutDashboard, ListTodo, Settings, Workflow, Zap, type LucideIcon } from 'lucide-react'
+import { BookOpen, Columns3, FlaskConical, Inbox, Laptop, LayoutDashboard, ListTodo, Settings, Workflow, Zap, type LucideIcon } from 'lucide-react'
 import { personalSteward } from './space'
 
 /** 空间侧栏的导航项（components/layout 渲染）。⌘K 的“页面”分组必须一一覆盖（command-palette/pages.test.ts）。 */
@@ -17,6 +17,7 @@ const under = (path: string, base: string) => path === base || path.startsWith(`
 
 export const SPACE_NAV: NavItem[] = [
   { to: '/', label: '总览', icon: LayoutDashboard, motion: 'tiles', active: (p) => p === '/' },
+  { to: '/board', label: '执行看板', icon: Columns3, motion: 'tiles', active: (p) => p === '/board' },
   { to: '/devices', label: '设备与 Agent', icon: Laptop, motion: 'pop', active: (p) => p === '/devices' },
   { to: '/requirements', label: '需求', icon: ListTodo, motion: 'drop', active: (p) => under(p, '/requirements') || under(p, '/req') || under(p, '/run') },
   { to: '/attention', label: '待办', icon: Inbox, motion: 'pop', active: (p) => p === '/attention' },

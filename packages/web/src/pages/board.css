@@ -1,0 +1,20 @@
+/* 空间执行看板：铺满工作区面板，不留额外页边距，由看板各列独立纵向滚动。 */
+.shell-content:has(> .page-view > .board-page),
+.shell-content:has(> .board-page) {
+  padding: 0;
+}
+
+.board-page {
+  display: flex;
+  flex-direction: column;
+  height: calc(var(--panel-h) - var(--topbar-h));
+  min-height: 0;
+  min-width: 0;
+  background: var(--bg);
+}
+
+.board-page > * {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+}

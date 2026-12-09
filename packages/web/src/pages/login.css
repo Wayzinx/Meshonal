@@ -90,5 +90,9 @@
 .login-setup-fields { grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr)); }
 .login-setup-field { display: grid; justify-items: start; gap: var(--sp-1); min-width: 0; font-size: var(--text-ui); }
 .login-setup-field .input { width: 100%; min-width: 0; }
+.login-setup-inline { display: flex; align-items: center; gap: var(--sp-2); width: 100%; min-width: 0; }
+.login-setup-inline .input { flex: 1; min-width: 0; }
+.login-setup-inline .btn { flex: none; }
+.login-setup-ok { font-size: var(--text-meta); color: var(--st-success); }
 .login-setup-check { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--text-ui); }
 .login-setup-form .login-alert { margin: 0; }

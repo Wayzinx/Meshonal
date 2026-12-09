@@ -12,9 +12,9 @@
 .lead-light.with-label {
   height: 24px;
   padding: 0 var(--sp-2);
-  border: 1px solid var(--border);
+  border: 1px solid var(--divider);
   border-radius: var(--radius-pill);
-  background: var(--surface);
+  background: color-mix(in oklch, var(--surface) 82%, transparent);
   cursor: default;
 }
 .lead-light.with-label:focus-visible {
@@ -26,11 +26,11 @@
   flex: none;
   border-radius: 50%;
   background: var(--text-3);
-  transition: background-color var(--dur) var(--ease);
+  transition: background-color var(--dur) var(--ease-codex);
 }
 .lead-light-label {
   font-weight: 500;
-  animation: lead-label-in 120ms var(--ease) both;
+  animation: lead-label-in 140ms var(--ease-codex) both;
 }
 @keyframes lead-label-in {
   from {
@@ -39,10 +39,15 @@
   }
 }
 
-/* working：一拍一跳，与全站运行中状态点同拍 */
+/* working：Codex 风格细环顺滑旋转 */
 .lead-light[data-state='working'] .lead-light-dot {
-  background: var(--st-running);
-  animation: meshonal-beat var(--beat) var(--ease) infinite;
+  width: 11px;
+  height: 11px;
+  background: transparent;
+  border: 1.5px solid color-mix(in oklch, var(--st-running) 24%, transparent);
+  border-top-color: var(--st-running);
+  border-right-color: color-mix(in oklch, var(--st-running) 72%, transparent);
+  animation: spin 850ms linear infinite;
 }
 .lead-light[data-state='working'] .lead-light-label {
   color: var(--st-running);
@@ -78,10 +83,20 @@
     opacity: 0.85;
   }
 }
-/* thinking：节拍橙一道窄光扫过圆点；文字用共享 .shimmer-text */
+/* thinking：Codex 风格极简单色转圈 + 右侧文字镜面扫光 */
 .lead-light[data-state='thinking'] .lead-light-dot {
-  background: linear-gradient(100deg, var(--text-3) 35%, var(--accent-text) 50%, var(--text-3) 65%) 0 0 / 300% 100%;
-  animation: shimmer-text var(--beat) linear infinite;
+  width: 11px;
+  height: 11px;
+  background: transparent;
+  border: 1.5px solid color-mix(in oklch, var(--text-3) 26%, transparent);
+  border-top-color: var(--text);
+  border-right-color: color-mix(in oklch, var(--text) 68%, transparent);
+  animation: spin 900ms linear infinite;
+}
+.lead-light[data-state='thinking'] .lead-light-label.shimmer-text {
+  animation:
+    lead-label-in 140ms var(--ease-codex) both,
+    shimmer-text calc(var(--beat) * 1.65) linear infinite;
 }
 /* failed：最近一回合失败，红色实心点 + 文字，不脉动 */
 .lead-light[data-state='failed'] .lead-light-dot {
@@ -111,8 +126,8 @@
   opacity: 0;
   transform: translateY(-4px);
   transition:
-    opacity 120ms var(--ease),
-    transform 120ms var(--ease);
+    opacity 120ms var(--ease-codex),
+    transform 120ms var(--ease-codex);
 }
 .lead-light-tip-state {
   display: block;
@@ -129,14 +144,15 @@
 
 @media (prefers-reduced-motion: reduce) {
   .lead-light .lead-light-dot,
-  .lead-light-label {
+  .lead-light-label,
+  .lead-light[data-state='thinking'] .lead-light-label.shimmer-text {
     animation: none;
   }
   .lead-light[data-state='idle'] .lead-light-dot {
     opacity: 0.7;
   }
   .lead-light[data-state='thinking'] .lead-light-dot {
-    background: var(--accent-text);
+    border-color: color-mix(in oklch, var(--text-2) 60%, transparent);
   }
   .lead-light-tip {
     transition: none;

@@ -7,13 +7,16 @@
   gap: var(--sp-3);
   height: var(--topbar-h);
   padding: 0 var(--sp-8);
-  background: color-mix(in oklch, var(--bg) 86%, transparent);
-  backdrop-filter: saturate(1.4) blur(12px);
+  background: color-mix(in oklch, var(--bg) 88%, transparent);
+  backdrop-filter: saturate(1.2) blur(10px);
   border-bottom: 1px solid transparent;
-  transition: border-color var(--dur) var(--ease);
+  transition:
+    border-color var(--dur) var(--ease-codex),
+    background var(--dur) var(--ease-codex);
 }
 .topbar.is-scrolled {
-  border-bottom-color: var(--border);
+  background: color-mix(in oklch, var(--bg) 82%, transparent);
+  border-bottom-color: var(--divider);
 }
 .topbar-spacer {
   flex: 1;
@@ -22,13 +25,27 @@
   display: none;
 }
 .topbar-search {
-  gap: var(--sp-2);
-  padding: 0 6px 0 9px;
+  gap: 6px;
+  padding: 0 6px 0 8px;
+  border-color: var(--divider);
+  background: color-mix(in oklch, var(--surface-2) 72%, transparent);
+  box-shadow: none;
   color: var(--text-3);
+}
+.topbar-search:hover {
+  border-color: var(--border);
+  background: var(--surface-hover);
+  color: var(--text);
+}
+.topbar-search:active {
+  background: var(--surface-active);
 }
 .topbar-search .kbd {
   border: none;
-  background: var(--bg-sunken);
+  padding: 1px 4px;
+  background: transparent;
+  color: inherit;
+  font-weight: 500;
 }
 
 /* ---------------------------------------------------------------- 面包屑 */
@@ -49,32 +66,36 @@
   align-items: center;
   min-width: 0;
   white-space: nowrap;
-  color: var(--text-2);
+  color: var(--text-3);
 }
 .crumb:last-child {
   overflow: hidden;
 }
 .crumb a {
-  color: var(--text-2);
+  color: var(--text-3);
   border-radius: var(--radius-xs);
-  padding: 2px 4px;
-  margin: 0 -4px;
-  transition: color var(--dur) var(--ease), background var(--dur) var(--ease);
+  padding: 2px 5px;
+  margin: 0 -5px;
+  transition:
+    color var(--dur-fast) var(--ease-codex),
+    background var(--dur-fast) var(--ease-codex);
 }
 .crumb a:hover {
   color: var(--text);
   background: var(--surface-hover);
 }
 .crumb-sep {
-  width: 14px;
-  height: 14px;
-  margin: 0 6px;
+  width: 13px;
+  height: 13px;
+  margin: 0 5px;
   flex: none;
   color: var(--text-3);
+  opacity: 0.55;
 }
 .crumb-current {
   color: var(--text);
   font-weight: 500;
+  letter-spacing: -0.005em;
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -95,7 +116,7 @@
   cursor: help;
   opacity: 0;
   pointer-events: none;
-  transition: opacity var(--dur-fast) var(--ease);
+  transition: opacity var(--dur-fast) var(--ease-codex);
 }
 .topbar.is-scrolled .demo-badge {
   opacity: 1;

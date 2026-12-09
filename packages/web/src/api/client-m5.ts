@@ -1,9 +1,18 @@
 import { ApiRequestError, qs } from './client'
-import { RevisionConflictError, RewindConflictError, type M5Source, type NodeSessionStreamEvent } from './source-m5'
+import {
+  RevisionConflictError,
+  RewindConflictError,
+  type M5Source,
+  type NodeSessionStreamEvent,
+  type NodeTerminalConnection,
+  type NodeTerminalStreamEvent,
+} from './source-m5'
 
 interface Http {
   req: <T>(method: string, path: string, body?: unknown) => Promise<T>
   get: <T>(path: string) => Promise<T>
+  url: (path: string) => string
+  userHeader: () => Record<string, string>
   subscribe: <T>(path: string, on: (event: T) => void) => () => void
 }
 
@@ -19,16 +28,117 @@ function on409<T>(p: Promise<T>, err: (message: string) => Error): Promise<T> {
   })
 }
 
+function toWebSocketUrl(httpPath: string): string | null {
+  if (typeof location === 'undefined' || typeof WebSocket === 'undefined') return null
+  const proto = location.protocol === 'https:' ? 'wss:' : 'ws:'
+  if (httpPath.startsWith('http://') || httpPath.startsWith('https://')) {
+    return httpPath.replace(/^http/, 'ws')
+  }
+  return `${proto}//${location.host}${httpPath.startsWith('/') ? httpPath : `/${httpPath}`}`
+}
+
 /** M5 接口的 HTTP 实现（docs/design/21、26）。 */
-export function createM5Http({ req, get, subscribe }: Http): M5Source {
+export function createM5Http({ req, get, url, userHeader, subscribe }: Http): M5Source {
+  const postInput = (runId: string, nodeId: string, body: { paneId?: string; data: string; promptChoice?: string }) =>
+    req<{ ok: true }>('POST', `${NODE(runId, nodeId)}/session/terminal/input`, body)
+  const postResize = (runId: string, nodeId: string, body: { paneId?: string; cols: number; rows: number }) =>
+    req<{ cols: number; rows: number }>('POST', `${NODE(runId, nodeId)}/session/terminal/resize`, body)
+
   return {
     runSessions: (runId) => get(`/runs/${enc(runId)}/sessions`),
     nodeSession: (runId, nodeId) => get(`${NODE(runId, nodeId)}/session`),
     postNodeSession: (runId, nodeId, token, input) => req('POST', `${NODE(runId, nodeId)}/session`, { token, ...input }),
     nodeSessionThread: (runId, nodeId) => get(`${NODE(runId, nodeId)}/session/thread`),
     postNodeFollowup: (runId, nodeId, body) => req('POST', `${NODE(runId, nodeId)}/session/followup`, body),
+    nodeFollowupImageHref: (runId, nodeId, turnId, imageId) => {
+      const user = userHeader()['x-meshonal-user']
+      return `${url(`${NODE(runId, nodeId)}/session/followup/${enc(turnId)}/images/${enc(imageId)}`)}${qs({ user })}`
+    },
     stopNodeFollowup: (runId, nodeId, turnId) => req('POST', `${NODE(runId, nodeId)}/session/followup/${enc(turnId)}/stop`, {}),
     subscribeNodeSession: (runId, nodeId, onEvent) => subscribe<NodeSessionStreamEvent>(`${NODE(runId, nodeId)}/session/stream`, onEvent),
+    nodeTerminal: (runId, nodeId) => get(`${NODE(runId, nodeId)}/session/terminal`),
+    startNodeTerminal: (runId, nodeId, body = {}) => req('POST', `${NODE(runId, nodeId)}/session/terminal/start`, body),
+    writeNodeTerminal: postInput,
+    resizeNodeTerminal: postResize,
+    closeNodeTerminal: (runId, nodeId, paneId) => req('POST', `${NODE(runId, nodeId)}/session/terminal/close`, paneId ? { paneId } : {}),
+    connectNodeTerminal(runId, nodeId, paneId, onEvent, onStatus): NodeTerminalConnection {
+      let disposed = false
+      let ws: WebSocket | null = null
+      let wsOpened = false
+      let stopSse: (() => void) | null = null
+
+      const startSseFallback = () => {
+        if (disposed || stopSse) return
+        onStatus?.('sse')
+        stopSse = subscribe<NodeTerminalStreamEvent>(`${NODE(runId, nodeId)}/session/terminal/stream${qs({ paneId })}`, onEvent)
+      }
+
+      const user = userHeader()['x-meshonal-user']
+      const wsUrl = toWebSocketUrl(`${url(`${NODE(runId, nodeId)}/session/terminal/ws`)}${qs({ paneId, user })}`)
+      if (wsUrl) {
+        try {
+          const sock = new WebSocket(wsUrl)
+          ws = sock
+          sock.onopen = () => {
+            if (disposed) { sock.close(); return }
+            wsOpened = true
+            onStatus?.('ws')
+          }
+          sock.onmessage = (ev) => {
+            if (disposed || typeof ev.data !== 'string') return
+            try {
+              const parsed = JSON.parse(ev.data) as NodeTerminalStreamEvent | { type: 'pong' }
+              if (parsed.type !== 'pong') onEvent(parsed)
+            } catch { /* 忽略非 JSON 帧 */ }
+          }
+          sock.onerror = () => {
+            if (!wsOpened && !disposed) {
+              try { sock.close() } catch { /* 忽略 */ }
+              ws = null
+              startSseFallback()
+            }
+          }
+          sock.onclose = () => {
+            if (disposed) return
+            if (!wsOpened) startSseFallback()
+            else onStatus?.('closed')
+          }
+        } catch {
+          startSseFallback()
+        }
+      } else {
+        startSseFallback()
+      }
+
+      return {
+        sendInput(data: string, promptChoice?: string) {
+          if (disposed) return
+          if (ws && ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({ type: 'input', data, ...(promptChoice ? { promptChoice } : {}) }))
+          } else {
+            void postInput(runId, nodeId, { paneId, data, ...(promptChoice ? { promptChoice } : {}) }).catch(() => {})
+          }
+        },
+        resize(cols: number, rows: number) {
+          if (disposed) return
+          if (ws && ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({ type: 'resize', cols, rows }))
+          } else {
+            void postResize(runId, nodeId, { paneId, cols, rows }).catch(() => {})
+          }
+        },
+        close() {
+          if (disposed) return
+          disposed = true
+          if (stopSse) { stopSse(); stopSse = null }
+          if (ws) {
+            try { ws.close(1000, 'client detach') } catch { /* 忽略 */ }
+            ws = null
+          }
+          onStatus?.('closed')
+        },
+      }
+    },
     timeline: (runId) => get(`/runs/${enc(runId)}/timeline`),
     runTrace: (runId) => get(`/runs/${enc(runId)}/trace`),
     runTraceAI: async (runId, nodeId) => {

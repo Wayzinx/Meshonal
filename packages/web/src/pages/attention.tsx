@@ -50,14 +50,22 @@ export function AttentionPage() {
   const flash = useFlashRows(allIds)
   const groupCount = q.data ? new Set((q.data.items ?? []).map((a) => a.requirementId)).size : 0
   const st = useStagger(groupCount)
-  // 有活跃待办或刚提交推进时，每 6 秒轻量同步，避免运行继续后产生的新卡点/状态看不见
+  // 正在播确认 + 收起离场动效期间暂缓 6 秒后台轮询，避免打断卡片离场动画
+  const resolvingRef = useRef(new Set<string>())
+  const [exitingGroups, setExitingGroups] = useState<Set<string>>(() => new Set())
+  // 等新数据真正落地后再清理已离场分组，避免 invalidate() 拉数途中分组闪回展开
+  useEffect(() => {
+    if (resolvingRef.current.size === 0) {
+      setExitingGroups((prev) => (prev.size > 0 ? new Set() : prev))
+    }
+  }, [q.data])
   const reloadRef = useRef(q.reload)
   reloadRef.current = q.reload
   const hasActiveReq = Boolean(q.data?.reqs.some((r) => r.status === 'active'))
   useEffect(() => {
     if (!hasActiveReq) return
     const timer = setInterval(() => {
-      if (!document.hidden) reloadRef.current()
+      if (!document.hidden && resolvingRef.current.size === 0) reloadRef.current()
     }, 6000)
     return () => clearInterval(timer)
   }, [hasActiveReq])
@@ -136,7 +144,7 @@ export function AttentionPage() {
           <SkeletonRows rows={4} gap={30} />
         </div>
       ) : groups.length === 0 ? (
-        <div className="card">
+        <div key={`${view}-${scope}-empty`} className="card view-fade">
           <EmptyState
             icon={Inbox}
             title={scope === 'mine' ? (view === 'pending' ? `没有派给 ${me?.name ?? '你'} 的待办` : `${me?.name ?? '你'} 名下还没有处理过的事项`) : view === 'pending' ? '全部处理完了' : '还没有处理过的事项'}
@@ -146,26 +154,53 @@ export function AttentionPage() {
           />
         </div>
       ) : (
-        <div className="att-groups">
+        <div key={`${view}-${scope}`} className="att-groups view-fade">
           {groups.map(({ r, items }, i) => (
-            <section key={r.id} className={`card ${st(i).className ?? ''}`} style={st(i).style}>
-              <div className="card-head att-group-head">
-                <Link to={`/req/${r.id}`} className="mono req-id">
-                  {r.id}
-                </Link>
-                <Link to={`/req/${r.id}`} className="card-title">
-                  {r.title}
-                </Link>
-                <StatusBadge meta={REQ_STATUS[r.status]} />
-                <span className="spacer" />
-                <span className="faint num att-group-count">{items.length} 项</span>
+            <div key={r.id} className="collapse-exit" data-exiting={exitingGroups.has(r.id) || undefined}>
+              <div>
+                <section className={`card ${st(i).className ?? ''}`} style={st(i).style}>
+                  <div className="card-head att-group-head">
+                    <Link to={`/req/${r.id}`} className="mono req-id">
+                      {r.id}
+                    </Link>
+                    <Link to={`/req/${r.id}`} className="card-title">
+                      {r.title}
+                    </Link>
+                    <StatusBadge meta={REQ_STATUS[r.status]} />
+                    <span className="spacer" />
+                    <span className="faint num att-group-count">{items.length} 项</span>
+                  </div>
+                  {items.map((a) => (
+                    <div key={a.requestId} className={flash(a.requestId)}>
+                      <AttentionCard
+                        item={a}
+                        fallback={fallbackAssigneeOf(a, members, reqs)}
+                        collapseOnResolve={view === 'pending'}
+                        onWillResolve={(id) => {
+                          resolvingRef.current.add(id)
+                        }}
+                        onStartExit={() => {
+                          if (view === 'pending' && items.length === 1) {
+                            setExitingGroups((prev) => new Set(prev).add(r.id))
+                          }
+                        }}
+                        onFinishResolve={(id, failed) => {
+                          resolvingRef.current.delete(id)
+                          if (failed) {
+                            setExitingGroups((prev) => {
+                              if (!prev.has(r.id)) return prev
+                              const next = new Set(prev)
+                              next.delete(r.id)
+                              return next
+                            })
+                          }
+                        }}
+                      />
+                    </div>
+                  ))}
+                </section>
               </div>
-              {items.map((a) => (
-                <div key={a.requestId} className={flash(a.requestId)}>
-                  <AttentionCard item={a} fallback={fallbackAssigneeOf(a, members, reqs)} />
-                </div>
-              ))}
-            </section>
+            </div>
           ))}
         </div>
       )}

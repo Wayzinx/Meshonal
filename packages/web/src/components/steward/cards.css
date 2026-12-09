@@ -76,6 +76,7 @@
   overflow: auto;
   margin: 0;
   padding: var(--sp-1) 0;
+  border: 1px solid var(--divider);
   border-radius: var(--r-sm);
   background: var(--bg-sunken);
   font: 12px/1.6 var(--font-mono);
@@ -103,15 +104,16 @@
   display: grid;
   gap: var(--sp-3);
   padding: var(--sp-4);
+  border: 1px solid var(--border);
   border-radius: var(--r-md);
-  background: var(--surface-raised, var(--surface));
-  box-shadow: var(--elev-1);
+  background: var(--surface);
+  box-shadow: 0 1px 2px var(--shadow-color);
 }
 .stw-proposal[data-status='rejected'],
 .stw-proposal[data-status='reverted'] {
   background: var(--surface-2);
   box-shadow: none;
-  border: 1px dashed var(--border-strong);
+  border: 1px dashed var(--border);
 }
 .stw-proposal-head {
   display: flex;
@@ -221,9 +223,9 @@
   display: grid;
   gap: var(--sp-2);
   padding: var(--sp-2) var(--sp-3) var(--sp-3);
-  border: 1px solid var(--border);
+  border: 1px solid var(--divider);
   border-radius: var(--r-sm);
-  background: var(--surface);
+  background: var(--bg);
 }
 .stw-step-head {
   display: flex;
@@ -332,21 +334,22 @@
   display: grid;
   gap: var(--sp-2);
   padding: var(--sp-3) var(--sp-4);
+  border: 1px solid var(--border);
   border-radius: var(--r-md);
   background: var(--surface);
-  box-shadow: var(--elev-1);
+  box-shadow: 0 1px 2px var(--shadow-color);
 }
 .stw-risk.compact {
   padding: var(--sp-2) var(--sp-3);
   gap: 6px;
   box-shadow: none;
-  border: 1px solid var(--border);
+  border: 1px solid var(--divider);
 }
 .stw-risk[data-state='snoozed'],
 .stw-risk[data-state='ignored'] {
   background: var(--surface-2);
   box-shadow: none;
-  border: 1px solid var(--border);
+  border: 1px solid var(--divider);
 }
 .stw-risk[data-state='ignored'] .stw-risk-title {
   color: var(--text-2);
@@ -403,9 +406,10 @@
   display: grid;
   gap: var(--sp-4);
   padding: var(--sp-5) var(--sp-6) var(--sp-6);
+  border: 1px solid var(--border);
   border-radius: var(--r-md);
   background: var(--surface);
-  box-shadow: var(--elev-1);
+  box-shadow: 0 1px 2px var(--shadow-color);
 }
 .stw-digest-head {
   display: flex;

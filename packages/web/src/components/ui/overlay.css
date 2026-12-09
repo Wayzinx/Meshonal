@@ -1,6 +1,6 @@
 /* 共享弹层原语：对话框、气泡、下拉菜单、风险标签（进出场样式见 styles/motion.css 的 .presence-*） */
 
-/* ---------------------------------------------------------------- 对话框 */
+/* ---------------------------------------------------------------- 对话框（进 200ms / 出 140ms --ease-codex） */
 .ov-scrim {
   position: fixed;
   inset: 0;
@@ -10,6 +10,14 @@
   align-items: flex-start;
   padding: 14vh var(--sp-4) var(--sp-4);
   background: var(--scrim);
+  backdrop-filter: blur(2px);
+}
+.ov-scrim.presence-scrim {
+  transition: opacity var(--dur-enter) var(--ease-codex);
+}
+.ov-scrim.presence-scrim[data-state='exit'] {
+  transition-duration: 140ms;
+  transition-timing-function: var(--ease-codex);
 }
 .ov-dialog {
   display: flex;
@@ -21,6 +29,22 @@
   background: var(--surface-overlay);
   box-shadow: var(--elev-3);
   outline: none;
+}
+.ov-dialog.presence-dialog {
+  transition:
+    opacity var(--dur-enter) var(--ease-codex),
+    transform var(--dur-enter) var(--ease-codex);
+}
+.ov-dialog.presence-dialog[data-state='enter'] {
+  opacity: 0;
+  transform: translateY(-6px) scale(0.985);
+}
+.ov-dialog.presence-dialog[data-state='exit'] {
+  opacity: 0;
+  transform: translateY(-3px) scale(0.99);
+  transition-duration: 140ms;
+  transition-timing-function: var(--ease-codex);
+  pointer-events: none;
 }
 .ov-dialog.ov-sm {
   width: min(440px, 100%);
@@ -42,6 +66,7 @@
   margin: 0;
   font-size: var(--text-title);
   font-weight: 600;
+  letter-spacing: -0.012em;
   line-height: 1.35;
   color: var(--text);
 }
@@ -114,22 +139,42 @@
   color: var(--accent-text);
 }
 
-/* ---------------------------------------------------------------- 气泡 / 下拉 */
+/* ---------------------------------------------------------------- 气泡 / 下拉（进 150ms / 出 110ms --ease-codex） */
 .ov-pop {
   position: fixed;
   z-index: 120;
   max-width: min(360px, calc(100vw - 16px));
+  overflow: hidden;
   border-radius: var(--r-md);
   background: var(--surface-overlay);
   box-shadow: var(--elev-2);
 }
+.ov-pop.presence-pop {
+  transition:
+    opacity var(--dur-pop) var(--ease-codex),
+    transform var(--dur-pop) var(--ease-codex);
+}
+.ov-pop.presence-pop[data-state='enter'] {
+  opacity: 0;
+  transform: translateY(var(--pop-dy, -4px)) scale(0.985);
+}
+.ov-pop.presence-pop[data-state='exit'] {
+  opacity: 0;
+  transform: translateY(calc(var(--pop-dy, -4px) * 0.5)) scale(0.99);
+  transition-duration: 110ms;
+  transition-timing-function: var(--ease-codex);
+  pointer-events: none;
+}
 .ov-menu-list {
   display: grid;
-  gap: 1px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
   min-width: 180px;
-  max-height: min(360px, 60vh);
+  max-height: min(380px, 64vh);
   overflow-y: auto;
-  padding: 6px;
+  overscroll-behavior: contain;
+  scroll-padding-block: 5px;
+  padding: 5px;
   outline: none;
 }
 .ov-mi {
@@ -137,19 +182,36 @@
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
   height: 30px;
-  padding: 0 8px;
-  border-radius: calc(var(--r-md) - 6px);
+  padding: 0 10px;
+  border-radius: var(--r-sm);
   font-size: var(--text-ui);
   color: var(--text-2);
   cursor: pointer;
   user-select: none;
+  transition:
+    background var(--dur-fast) var(--ease-codex),
+    color var(--dur-fast) var(--ease-codex);
+}
+.ov-mi[aria-checked='true'] {
+  color: var(--text);
+}
+.ov-mi[aria-checked='true'] .ov-mi-label {
+  font-weight: 500;
 }
 .ov-mi.on {
   background: var(--surface-hover);
   color: var(--text);
 }
+.ov-mi:active:not(.disabled) {
+  background: var(--surface-active);
+}
 .ov-mi.danger {
+  color: var(--st-failed);
+}
+.ov-mi.danger.on {
+  background: var(--st-failed-soft);
   color: var(--st-failed);
 }
 .ov-mi.disabled {
@@ -160,29 +222,35 @@
   width: 14px;
   height: 14px;
   flex: none;
+  color: var(--text-3);
+  transition: color var(--dur-fast) var(--ease-codex);
+}
+.ov-mi.on .ov-mi-icon {
+  color: var(--text);
+}
+.ov-mi.danger .ov-mi-icon {
+  color: var(--st-failed);
 }
 .ov-mi-label {
   flex: 1;
+  min-width: 0;
 }
 .ov-mi.has-desc {
   height: auto;
-  min-height: 30px;
-  padding-block: 6px;
-  align-items: flex-start;
-}
-.ov-mi.has-desc > .ov-mi-icon,
-.ov-mi.has-desc > .ov-mi-check {
-  margin-top: 2px;
+  min-height: 32px;
+  padding: 6px 10px;
+  align-items: center;
+  gap: 10px;
 }
 .ov-mi-text {
   flex: 1;
   min-width: 0;
   display: grid;
-  gap: 1px;
+  gap: 2px;
 }
 .ov-mi-desc {
-  font-size: var(--text-meta);
-  line-height: 1.35;
+  font-size: var(--text-label);
+  line-height: 1.3;
   color: var(--text-3);
   white-space: normal;
 }
@@ -192,8 +260,8 @@
   color: var(--text-3);
 }
 .ov-mi-check {
-  width: 13px;
-  height: 13px;
+  width: 14px;
+  height: 14px;
   flex: none;
   color: var(--accent-text);
 }
@@ -226,9 +294,22 @@
   font-size: var(--text-meta);
   color: var(--text-2);
 }
-.ov-hovercard.presence-pop[data-state='enter'],
-.ov-hovercard.presence-pop[data-state='exit'] {
+.ov-hovercard.presence-pop[data-state='enter'] {
   transform: translateX(var(--pop-dx, -4px)) scale(0.985);
+}
+.ov-hovercard.presence-pop[data-state='exit'] {
+  transform: translateX(calc(var(--pop-dx, -4px) * 0.5)) scale(0.99);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ov-dialog.presence-dialog[data-state='enter'],
+  .ov-dialog.presence-dialog[data-state='exit'],
+  .ov-pop.presence-pop[data-state='enter'],
+  .ov-pop.presence-pop[data-state='exit'],
+  .ov-hovercard.presence-pop[data-state='enter'],
+  .ov-hovercard.presence-pop[data-state='exit'] {
+    transform: none;
+  }
 }
 
 /* 提交中的按钮：aria-disabled 而不是 disabled（保留焦点），样子与禁用一致 */

@@ -1,0 +1,320 @@
+/* 交互式 Web Terminal 面板（interactive-terminal.tsx） */
+
+@keyframes it-cursor-blink {
+  0%, 49% {
+    opacity: 0.9;
+  }
+  50%, 100% {
+    opacity: 0.15;
+  }
+}
+
+.it-launch {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 28px 16px;
+  text-align: center;
+}
+
+.it-launch-icon {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text-2);
+}
+
+.it-launch-title {
+  font-size: var(--text-ui);
+  font-weight: 600;
+  color: var(--text);
+}
+
+.it-launch-desc {
+  max-width: 320px;
+  margin: 0;
+  font-size: var(--text-meta);
+  line-height: 1.5;
+  color: var(--text-3);
+}
+
+.it-launch-cwd {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  padding: 3px 8px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  font-size: var(--text-label);
+  color: var(--text-3);
+}
+
+.it-launch-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 2px;
+}
+
+.it-resume-copy {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  max-width: 360px;
+  padding: 4px 6px 4px 8px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--border);
+  background: var(--bg);
+  font-size: var(--text-label);
+  color: var(--text-3);
+}
+
+.it-resume-copy code {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+}
+
+.it-shell {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  gap: 8px;
+}
+
+.it-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 8px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  flex: none;
+}
+
+.it-bar-left,
+.it-bar-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.it-bar-mode {
+  font-size: var(--text-label);
+  font-weight: 500;
+  color: var(--text);
+}
+
+.it-bar-chip {
+  padding: 1px 5px;
+  border-radius: var(--r-xs);
+  background: var(--surface-active);
+  color: var(--text-2);
+  font-size: var(--text-label);
+}
+
+.it-bar-dim {
+  font-size: var(--text-label);
+  color: var(--text-3);
+}
+
+.it-close-btn:hover {
+  color: var(--st-failed);
+}
+
+.it-screen {
+  flex: 1;
+  min-height: 220px;
+  overflow: auto;
+  padding: 10px 10px 14px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  font-size: var(--text-code);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-all;
+  outline: none;
+  cursor: text;
+  transition:
+    border-color var(--dur-fast) var(--ease-codex),
+    box-shadow var(--dur-fast) var(--ease-codex);
+}
+
+.it-screen.is-focused,
+.it-screen:focus-visible {
+  border-color: color-mix(in oklch, var(--accent) 55%, var(--border-strong));
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+
+.it-line {
+  min-height: 18px;
+}
+
+.it-cursor {
+  display: inline-block;
+  width: 7px;
+  height: 13px;
+  margin-left: 1px;
+  vertical-align: -2px;
+  border-radius: 1px;
+  background: var(--accent);
+  animation: it-cursor-blink 1.05s steps(1, end) infinite;
+}
+
+.it-screen:not(.is-focused) .it-cursor {
+  opacity: 0.35;
+  animation: none;
+}
+
+.it-bold { font-weight: 600; }
+.it-dim { opacity: 0.62; }
+.it-ul { text-decoration: underline; }
+.it-fg-red { color: var(--st-failed); }
+.it-fg-green { color: var(--st-success); }
+.it-fg-yellow { color: var(--st-waiting); }
+.it-fg-blue { color: var(--st-running); }
+.it-fg-cyan { color: var(--accent-text); }
+.it-fg-magenta { color: color-mix(in oklch, var(--st-running) 58%, var(--st-failed)); }
+.it-fg-muted { color: var(--text-3); }
+.it-fg-bright { color: var(--text); }
+
+.it-prompt-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: var(--r-sm);
+  border: 1px solid color-mix(in oklch, var(--st-waiting) 45%, var(--border));
+  background: color-mix(in oklch, var(--st-waiting) 10%, var(--surface));
+  flex: none;
+  transition:
+    opacity 160ms var(--ease-codex),
+    transform 160ms var(--ease-codex);
+}
+.it-prompt-card[data-state='enter'],
+.it-prompt-card[data-state='exit'] {
+  opacity: 0;
+  transform: translateY(5px) scale(0.985);
+}
+.it-prompt-card[data-state='exit'] {
+  pointer-events: none;
+}
+
+.it-prompt-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-meta);
+  font-weight: 500;
+  color: var(--st-waiting);
+}
+
+.it-prompt-opts {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.it-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: none;
+}
+
+.it-keys {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.it-key {
+  padding: 2px 7px;
+  border-radius: var(--r-xs);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: var(--text-label);
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) var(--ease-codex),
+    color var(--dur-fast) var(--ease-codex),
+    border-color var(--dur-fast) var(--ease-codex);
+}
+
+.it-key:hover:not(:disabled) {
+  background: var(--surface-hover);
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+
+.it-key:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.it-cmd-form {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 4px 3px 8px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--bg);
+}
+
+.it-cmd-prefix {
+  font-size: var(--text-code);
+  color: var(--text-3);
+  flex: none;
+}
+
+.it-cmd-input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font-size: var(--text-code);
+  line-height: 1.5;
+}
+
+.it-cmd-input::placeholder {
+  color: var(--text-3);
+}
+
+.it-err {
+  margin: 0;
+  font-size: var(--text-meta);
+  color: var(--st-failed);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .it-cursor {
+    animation: none;
+  }
+  .it-prompt-card[data-state='enter'],
+  .it-prompt-card[data-state='exit'] {
+    transform: none;
+  }
+}

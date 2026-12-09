@@ -61,5 +61,10 @@ describe('动作行：管家工具', () => {
     expect(stewardAction(call('knowledge_search', { text: '导出权限' }, { hits: [1, 2] }))).toMatchObject({ verb: '检索', target: '「导出权限」', result: '2 条命中' })
     expect(stewardAction(call('list_risks', {}, '[{"x":1}…', '风险：返回 40 条'))).toMatchObject({ result: '40 条' })
     expect(stewardAction({ id: 'x', tool: 'mystery', input: {}, ok: false })).toMatchObject({ verb: '调用', target: 'mystery', result: '失败' })
+    expect(stewardAction({ id: 'b1', tool: 'Bash', input: { command: "git log -18 --format='%h %cs %s' main" } })).toMatchObject({
+      kind: 'command',
+      verb: '运行',
+      target: "git log -18 --format='%h %cs %s' main",
+    })
   })
 })

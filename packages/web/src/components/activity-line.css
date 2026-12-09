@@ -1,31 +1,33 @@
-/* 动作行（docs/design/26 §1）：运行中节点的副标题；换动作时整行淡入（不位移，动作切得快时位移看着像抖）。 */
+/* 动作行（docs/design/26 §1）：运行中节点的实时副标题；切换动作时复用 .shimmer-reveal 左向右显影 + 镜面扫光。 */
 .act-line {
   display: inline-flex;
   align-items: baseline;
-  gap: 5px;
+  gap: 6px;
   min-width: 0;
   max-width: 100%;
-  font-size: 11px;
+  font-size: var(--text-label);
   color: var(--text-2);
 }
-.act-verb {
-  flex: none;
-  font-weight: 600;
-  color: var(--st-running);
-}
-.act-line[data-state='compacting'] .act-verb {
-  color: var(--accent-text);
-}
-.act-line[data-state='waiting_tool'] .act-verb {
-  color: var(--text-2);
-}
-.act-target {
+.act-phrase {
   min-width: 0;
   flex: 0 1 auto;
+}
+.act-line-verb {
+  font-weight: 500;
+}
+.act-line-target {
+  font-weight: 400;
+}
+.act-line[data-state='compacting'] .act-phrase {
+  --shimmer-base: color-mix(in oklch, var(--accent-text) 72%, var(--shimmer-muted));
+}
+.act-line[data-state='waiting_tool'] .act-phrase {
+  --shimmer-base: color-mix(in oklch, var(--text-3) 85%, var(--shimmer-muted));
 }
 .act-time {
   flex: none;
   color: var(--text-3);
+  opacity: 0.72;
 }
 .act-long {
   flex: none;
@@ -36,56 +38,15 @@
   color: var(--st-waiting);
   background: color-mix(in oklch, var(--st-waiting) 13%, transparent);
 }
-.act-dots {
-  display: inline-flex;
-  gap: 2px;
-  align-self: center;
-}
-.act-dots i {
-  width: 3px;
-  height: 3px;
-  border-radius: 50%;
-  background: var(--st-running);
-  opacity: 0.45;
-}
 
 @media (prefers-reduced-motion: no-preference) {
-  .act-line {
-    animation: actline-in 200ms var(--ease-out-soft) both;
-  }
-  .act-dots i {
-    animation: act-dot calc(var(--beat) * 1.5) var(--ease-in-out) infinite;
-  }
-  .act-dots i:nth-child(2) {
-    animation-delay: calc(var(--beat) * 0.25);
-  }
-  .act-dots i:nth-child(3) {
-    animation-delay: calc(var(--beat) * 0.5);
-  }
   .act-line.is-long .act-long {
-    animation: act-long-in 320ms var(--ease-spring) both;
-  }
-}
-@keyframes actline-in {
-  from {
-    opacity: 0.2;
-  }
-}
-@keyframes act-dot {
-  0%,
-  60%,
-  100% {
-    opacity: 0.35;
-    transform: none;
-  }
-  30% {
-    opacity: 1;
-    transform: translateY(-1.5px);
+    animation: act-long-in 240ms var(--ease-codex) both;
   }
 }
 @keyframes act-long-in {
   from {
     opacity: 0;
-    transform: scale(0.9);
+    transform: scale(0.985);
   }
 }

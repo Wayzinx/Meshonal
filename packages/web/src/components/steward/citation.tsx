@@ -3,6 +3,7 @@ import { ArrowUpRight, BookOpen, CircleAlert, Copy, FileText, FolderKanban, Inbo
 import type { StewardCitation } from '@meshonal/core'
 import { Popover, toast } from '../ui'
 import { CodeBlock, Markdown } from '../../lib/markdown'
+import { stripTrailingCitationBlock } from './cite-text'
 import { jumpTo } from './jump'
 import { filePagePath, fileFocusOf, useEntityFocus } from './focus'
 import { href as routeHref, useLocation } from '../../lib/router'
@@ -93,8 +94,9 @@ export function CitationRef({ n, c }: { n: number; c: StewardCitation }) {
   )
 }
 
-/** 粗体、行内代码、Markdown 链接 [文字](/站内路径 或 http(s) 地址)、指向引用的链接 [文字]([n])、[n] 引用。 */
-const INLINE = /(\*\*[^*]+\*\*)|(`[^`]+`)|\[([^\]\n]+)\]\(((?:\/|https?:\/\/)[^)\s]*)\)|\[([^\]\n]+)\]\(\[(\d+)\]\)|(\[\d+\])/g
+/** 粗体、行内代码、Markdown 链接 [文字](/站内路径 或 http(s) 地址)、指向引用的链接 [文字]([n])、[n] 引用、以及漏写方括号的裸站内路径 (/s/...)。 */
+const INLINE =
+  /(\*\*[^*]+\*\*)|(`[^`]+`)|\[([^\]\n]+)\]\(((?:\/|https?:\/\/)[^)\s]*)\)|\[([^\]\n]+)\]\(\[(\d+)\]\)|(\[\d+\])|[（(](\/(?:s|api)\/[^)\s）]+)[）)]/g
 
 function inline(text: string, cites: StewardCitation[] | undefined, key: string, opener: LinkOpener): ReactNode[] {
   const out: ReactNode[] = []
@@ -137,10 +139,25 @@ function inline(text: string, cites: StewardCitation[] | undefined, key: string,
           <Fragment key={k}>{m[5]}</Fragment>
         ),
       )
-    } else {
-      const n = Number(m[7]!.slice(1, -1))
+    } else if (m[7]) {
+      const n = Number(m[7].slice(1, -1))
       const c = cites?.[n - 1]
       out.push(c ? <CitationRef key={k} n={n} c={c} /> : <Fragment key={k}>{m[7]}</Fragment>)
+    } else if (m[8]) {
+      // 模型偶发把站内路径直接写在括号里（如「运行轨迹 run-xxx(/s/dataleap/...)」）：收成干净的引用角标或可点链接，不裸露长路由
+      const href = m[8]
+      const ci = cites?.findIndex((c) => c.href === href) ?? -1
+      if (ci >= 0) {
+        out.push(<CitationRef key={k} n={ci + 1} c={cites![ci]!} />)
+      } else {
+        const link = opener(href)
+        out.push(
+          <a key={k} href={link.href} className="stw-link" title={href} onClick={(e) => (e.preventDefault(), link.go())}>
+            查看
+            <ArrowUpRight aria-hidden />
+          </a>,
+        )
+      }
     }
     last = m.index + m[0].length
   }
@@ -168,15 +185,48 @@ function StewardCode({ lang, code }: { lang: string; code: string }) {
   )
 }
 
-/**
- * 管家正文：用 lib/markdown 渲染标题、列表（含有序）、表格、代码块、引用；行内是粗体、行内代码、链接、[n] 引用；
- * 段内换行保留。流式时还没闭合的代码围栏先按代码块显示，最后一段末尾带光标（样式见 steward.css）。
- */
-export function StewardText({ text, citations, streaming }: { text: string; citations?: StewardCitation[]; streaming?: boolean }) {
+/** 渐进式来源清单：用户点开底栏「N 个来源」后展示干净的可点击来源条目，不暴露原始站内路由。 */
+export function CitationList({ citations }: { citations: StewardCitation[] }) {
   const opener = useLinkOpener()
   return (
-    <div className="stw-text" data-streaming={streaming || undefined}>
-      <Markdown source={text} breaks inline={(t, key) => inline(t, citations, key, opener)} code={(lang, code) => <StewardCode lang={lang} code={code} />} />
+    <ul className="stw-sources-list" aria-label="引用来源">
+      {citations.map((c, i) => {
+        const k = citationKind(c)
+        const Icon = k.icon
+        const link = opener(c.href, c.label)
+        return (
+          <li key={`${i}-${c.href}`}>
+            <a
+              href={link.href}
+              className="stw-source-item"
+              onClick={(e) => {
+                e.preventDefault()
+                link.go()
+              }}
+            >
+              <span className="stw-source-num num">{i + 1}</span>
+              <Icon className="stw-source-icon" aria-hidden />
+              <span className="stw-source-label truncate">{c.label}</span>
+              <span className="stw-source-kind">{k.label}</span>
+              <ArrowUpRight className="stw-source-go" aria-hidden />
+            </a>
+          </li>
+        )
+      })}
+    </ul>
+  )
+}
+
+/**
+ * 管家正文：用 lib/markdown 渲染标题、列表（含有序）、表格、代码块、引用；行内是粗体、行内代码、链接、[n] 引用；
+ * 段内换行保留。自动裁掉模型手写在文末的原始路由「引用：」块（底栏来源抽屉已结构化承接）。
+ */
+export function StewardText({ text, citations, streaming, preamble }: { text: string; citations?: StewardCitation[]; streaming?: boolean; preamble?: boolean }) {
+  const opener = useLinkOpener()
+  const display = streaming ? text : stripTrailingCitationBlock(text)
+  return (
+    <div className="stw-text" data-streaming={streaming || undefined} data-preamble={preamble || undefined}>
+      <Markdown source={display} breaks inline={(t, key) => inline(t, citations, key, opener)} code={(lang, code) => <StewardCode lang={lang} code={code} />} />
     </div>
   )
 }

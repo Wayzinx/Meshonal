@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { ArrowDown } from 'lucide-react'
 import { Bee } from '../mascot'
 import type { StewardContextRef, StewardRuntime, StewardThread, UserDevice } from '@meshonal/core'
-import { ErrorState, Skeleton, SkeletonText, toast } from '../ui'
+import { ErrorState, Skeleton, SkeletonText, TypewriterGlint, toast } from '../ui'
 import { Composer } from './composer'
 import { RuntimePicker } from './runtime-picker'
 import { agentName, findTarget, submitDraft } from './talk'
@@ -78,11 +79,15 @@ export function ThreadView({ threadId, initialRuntime, onThreadCreated, draft, o
   }
   const list = useRef<HTMLDivElement>(null)
   const stick = useRef(true)
+  const [awayFromBottom, setAwayFromBottom] = useState(false)
+  const [scrolledUp, setScrolledUp] = useState(false)
   const lastSteward = [...t.messages].reverse().find((m) => m.role === 'steward')?.id
 
   const landed = useRef<string>(undefined)
   useEffect(() => {
     stick.current = true
+    setAwayFromBottom(false)
+    setScrolledUp(false)
   }, [threadId])
   // 首屏：有待你决定的提案就停在它那里（并高亮），否则到底；之后只有贴底时才跟随
   useLayoutEffect(() => {
@@ -95,16 +100,38 @@ export function ThreadView({ threadId, initialRuntime, onThreadCreated, draft, o
       if (target) {
         el.scrollTop = target.offsetTop - 16
         stick.current = false
+        const dist = el.scrollHeight - el.scrollTop - el.clientHeight
+        setAwayFromBottom(dist > 120)
+        setScrolledUp(dist > 12)
         target.classList.add('jump-highlight')
         setTimeout(() => target.classList.remove('jump-highlight'), 2500)
         return
       }
     }
-    if (stick.current) el.scrollTop = el.scrollHeight
+    if (stick.current) {
+      el.scrollTop = el.scrollHeight
+      setAwayFromBottom(false)
+      setScrolledUp(false)
+    } else {
+      const dist = el.scrollHeight - el.scrollTop - el.clientHeight
+      setAwayFromBottom(dist > 120)
+      setScrolledUp(dist > 12)
+    }
   }, [threadId, t.messages, t.proposals, t.loading, t.waiting])
+
+  const scrollToBottom = () => {
+    const el = list.current
+    if (!el) return
+    stick.current = true
+    setAwayFromBottom(false)
+    setScrolledUp(false)
+    const reduced = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    el.scrollTo({ top: el.scrollHeight, behavior: reduced ? 'auto' : 'smooth' })
+  }
 
   const send = (text: string, extra: { context: StewardContextRef[]; attachments: Array<{ name: string; content: string }> }) => {
     stick.current = true
+    setAwayFromBottom(false)
     const fixed = (scope ?? []).filter((s) => !extra.context.some((c) => c.type === s.type && c.id === s.id))
     const context = [...fixed, ...extra.context]
     return t.send(text, { context: context.length ? context : undefined, attachments: extra.attachments.length ? extra.attachments : undefined, runtime: draftRuntime })
@@ -164,7 +191,10 @@ export function ThreadView({ threadId, initialRuntime, onThreadCreated, draft, o
         aria-live="polite"
         onScroll={(e) => {
           const el = e.currentTarget
-          stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48
+          const dist = el.scrollHeight - el.scrollTop - el.clientHeight
+          stick.current = dist < 48
+          setAwayFromBottom(dist > 120)
+          setScrolledUp(dist > 12)
         }}
       >
         {t.error && !t.messages.length ? (
@@ -182,6 +212,7 @@ export function ThreadView({ threadId, initialRuntime, onThreadCreated, draft, o
                 proposals={t.proposals}
                 animate={!t.initialIds.has(m.id)}
                 showSuggestions={m.id === lastSteward}
+                isLatest={m.id === lastSteward}
                 onProposal={t.upsertProposal}
                 onPatch={(patch) => t.patchMessage(m.id, patch)}
                 onSuggest={(s, c) => void send(s, { context: c ?? context, attachments: [] })}
@@ -196,11 +227,11 @@ export function ThreadView({ threadId, initialRuntime, onThreadCreated, draft, o
                     <AgentIcon harness={device.harness ?? ''} size={18} />
                   </span>
                 ) : (
-                  <Bee className="stw-avatar" state="think" size={30} />
+                  <Bee className="stw-avatar" state="think" calm size={30} />
                 )}
                 <div className="stw-msg-main">
-                  <div className="stw-thinking">
-                    <span className="shimmer-text">{device ? '正在发到设备' : '正在读你的问题'}</span>
+                  <div className="stw-live" role="status">
+                    <TypewriterGlint text={device ? '正在发到设备' : '正在读你的问题'} />
                   </div>
                 </div>
               </div>
@@ -208,7 +239,23 @@ export function ThreadView({ threadId, initialRuntime, onThreadCreated, draft, o
           </div>
         )}
       </div>
-      <div className="stw-thread-foot">{composer}</div>
+      <div className="stw-thread-foot" data-scrolled-up={scrolledUp || undefined}>
+        {!showEmpty && (
+          <button
+            type="button"
+            className="stw-to-bottom pressable"
+            data-visible={awayFromBottom || undefined}
+            aria-label="回到底部"
+            title="回到底部"
+            tabIndex={awayFromBottom ? 0 : -1}
+            aria-hidden={!awayFromBottom}
+            onClick={scrollToBottom}
+          >
+            <ArrowDown aria-hidden />
+          </button>
+        )}
+        {composer}
+      </div>
       {talk && <SubmitToSpaceDialog draft={submitting} onClose={() => setSubmitting(undefined)} />}
     </div>
   )

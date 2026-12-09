@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { CornerDownRight, ShieldCheck } from 'lucide-react'
 import type { Risk, StewardContextRef } from '@meshonal/core'
 import { useAsync, useSource } from '../../api'
@@ -6,6 +6,15 @@ import { DigestCard } from '../../components/steward/digest-card'
 import { markDigestSeen, peekDigest } from '../../components/steward/digest-session'
 import { RiskCard } from '../../components/steward/risk-card'
 import { EmptyState, ErrorState, Skeleton, SkeletonCard, SkeletonText, useStagger } from '../../components/ui'
+
+export interface StewardHomeSummary {
+  summary: string
+  at?: string
+  attentionCount: number
+  riskCount: number
+  highRiskCount: number
+  error?: string
+}
 
 function HomeSkeleton() {
   return (
@@ -23,23 +32,52 @@ function HomeSkeleton() {
 }
 
 /**
- * 管家页没选会话时的右栏："今天"——最新汇报 + 风险清单 + 可以直接问的问题；打开即标已读（digest-session.ts）。
- * ask：直接用这句话开一个新会话。
+ * 管家页没选会话时的右栏："今天"——最新汇报 + 风险清单 + 可以直接问的问题；展开 / 打开即标已读（digest-session.ts）。
+ * ask：直接用这句话开一个新会话；markSeen=false 时仅预览不标已读（折叠条展开后再标）；onSummary 供折叠摘要条同步实时结论与计数。
  */
-export function StewardHome({ ask, suggestions }: { ask: (text: string, ctx?: StewardContextRef[]) => void; suggestions: string[] }) {
+export function StewardHome({
+  ask,
+  suggestions,
+  markSeen = true,
+  onSummary,
+}: {
+  ask: (text: string, ctx?: StewardContextRef[]) => void
+  suggestions: string[]
+  markSeen?: boolean
+  onSummary?: (info: StewardHomeSummary) => void
+}) {
   const ds = useSource()
   const digest = useAsync((d) => peekDigest(d), [])
   const risks = useAsync((d) => d.risks(), [])
   const [local, setLocal] = useState<Record<string, Risk>>({})
   const [showQuiet, setShowQuiet] = useState(false)
-  // 打开管家页就算看过汇报：标已读一次（服务端记 digest.open、清未读）
+  const onSummaryRef = useRef(onSummary)
+  onSummaryRef.current = onSummary
+  // 打开或展开汇报后标已读一次（服务端记 digest.open、清未读）
   const digestId = digest.data?.id
   useEffect(() => {
-    if (digestId) markDigestSeen(ds, digestId)
-  }, [ds, digestId])
+    if (markSeen && digestId) markDigestSeen(ds, digestId)
+  }, [ds, digestId, markSeen])
   const all = (risks.data ?? []).map((r) => local[r.key] ?? r)
   const open = all.filter((r) => r.state === 'open').sort((a, b) => (a.level === b.level ? b.lastSeenAt.localeCompare(a.lastSeenAt) : a.level === 'high' ? -1 : 1))
   const quiet = all.filter((r) => r.state === 'snoozed' || r.state === 'ignored')
+  const openRiskCount = open.length
+  const highRiskCount = open.filter((r) => r.level === 'high').length
+  useEffect(() => {
+    const report = onSummaryRef.current
+    if (!report) return
+    if (digest.data) {
+      report({
+        summary: digest.data.summary,
+        at: digest.data.at,
+        attentionCount: digest.data.attention.length,
+        riskCount: risks.data ? openRiskCount : digest.data.risks.length,
+        highRiskCount: risks.data ? highRiskCount : digest.data.risks.filter((r) => r.level === 'high').length,
+      })
+    } else if (digest.error) {
+      report({ summary: digest.error.message, attentionCount: 0, riskCount: 0, highRiskCount: 0, error: digest.error.message })
+    }
+  }, [digest.data, digest.error, risks.data, openRiskCount, highRiskCount])
   const st = useStagger(risks.data ? open.length : 0)
   const onRisk = (r: Risk) => setLocal((cur) => ({ ...cur, [r.key]: r }))
   const onAsk = (text: string, ctx: StewardContextRef[]) => ask(text, ctx)

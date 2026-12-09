@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Activity, CircleAlert, CircleCheck, Cog, CornerUpLeft, Info, UserRoundCheck, type LucideIcon } from 'lucide-react'
+import { Activity, ChevronRight, CircleAlert, CircleCheck, Cog, CornerUpLeft, Info, UserRoundCheck, type LucideIcon } from 'lucide-react'
 import type { AttentionItem, RoomMember, RoomMessage } from '@meshonal/core'
 import { AgentMark } from '../../../components/agent-mark'
 import { LeadMark, StewardMark } from '../../../components/identity'
@@ -91,6 +91,59 @@ function PipelineItem({ m, ctx }: { m: RoomMessage; ctx: MessageCtx }) {
   )
 }
 
+function ReceiptRow({ r, failed }: { r: RoomMessage; failed: boolean }) {
+  const text = tidyText(r.text)
+  return (
+    <div className={`chat-receipt${failed ? ' is-failed' : ''}`} title={text}>
+      {failed ? <CircleAlert aria-hidden /> : <CircleCheck aria-hidden />}
+      <span className="chat-receipt-text">{text}</span>
+      <MessageRefs m={r} />
+    </div>
+  )
+}
+
+/**
+ * Lead 动作回执：失败回执永远直接外露；成功回执超过 2 条时默认收折为单行汇总，点击平滑展开明细。
+ */
+function LeadReceipts({ receipts }: { receipts: RoomMessage[] }) {
+  const [open, setOpen] = useState(false)
+  const failed: RoomMessage[] = []
+  const ok: RoomMessage[] = []
+  for (const r of receipts) (receiptFailed(r.text) ? failed : ok).push(r)
+  if (ok.length <= 2) {
+    return (
+      <div className="chat-receipts">
+        {receipts.map((r) => (
+          <ReceiptRow key={r.id} r={r} failed={receiptFailed(r.text)} />
+        ))}
+      </div>
+    )
+  }
+  return (
+    <div className="chat-receipts">
+      {failed.map((r) => (
+        <ReceiptRow key={r.id} r={r} failed />
+      ))}
+      <div className="chat-receipt-group">
+        <button type="button" className="chat-receipt-summary pressable" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+          <CircleCheck aria-hidden />
+          <span className="chat-receipt-summary-text">已执行 {ok.length} 项流水线动作</span>
+          <ChevronRight className="chat-receipt-chev" aria-hidden />
+        </button>
+        <div className="expand" data-open={open}>
+          <div inert={!open || undefined}>
+            <div className="chat-receipt-list">
+              {ok.map((r) => (
+                <ReceiptRow key={r.id} r={r} failed={false} />
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 /** 一条消息；grouped 时与上一条同作者，省掉头像和名字。receipts：挂在这条 Lead 回复下的动作回执。 */
 export function MessageItem({ m, grouped, ctx, receipts }: { m: RoomMessage; grouped: boolean; ctx: MessageCtx; receipts?: RoomMessage[] }) {
   const [streamDone, setStreamDone] = useState(false)
@@ -165,20 +218,7 @@ export function MessageItem({ m, grouped, ctx, receipts }: { m: RoomMessage; gro
           </button>
         )}
         {body}
-        {receipts?.length ? (
-          <div className="chat-receipts">
-            {receipts.map((r) => {
-              const failed = receiptFailed(r.text)
-              return (
-                <div key={r.id} className={`chat-receipt${failed ? ' is-failed' : ''}`} title={tidyText(r.text)}>
-                  {failed ? <CircleAlert aria-hidden /> : <CircleCheck aria-hidden />}
-                  <span className="chat-receipt-text">{tidyText(r.text)}</span>
-                  <MessageRefs m={r} />
-                </div>
-              )
-            })}
-          </div>
-        ) : null}
+        {receipts?.length ? <LeadReceipts receipts={receipts} /> : null}
         <MessageRefs m={m} />
       </div>
       {m.kind !== 'attention' && m.kind !== 'task' && (

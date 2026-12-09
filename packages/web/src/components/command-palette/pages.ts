@@ -1,4 +1,4 @@
-import { BookOpen, Boxes, FlaskConical, Inbox, Laptop, LayoutDashboard, LayoutGrid, ListTodo, Settings, Shapes, UserRound, UserRoundCog, Workflow, Zap, type LucideIcon } from 'lucide-react'
+import { BookOpen, Boxes, Columns3, FlaskConical, Inbox, Laptop, LayoutDashboard, LayoutGrid, ListTodo, Settings, Shapes, UserRound, UserRoundCog, Workflow, Zap, type LucideIcon } from 'lucide-react'
 import { BeeGlyph } from '../bee-glyph'
 
 export interface PageEntry {
@@ -14,6 +14,7 @@ export interface PageEntry {
 /** ⌘K 的“页面”分组；侧栏的每个导航项都要在这里（pages.test.ts 检查）。 */
 export const PAGES: PageEntry[] = [
   { to: '/', label: '总览', icon: LayoutDashboard, keywords: 'overview home zonglan' },
+  { to: '/board', label: '执行看板', icon: Columns3, keywords: 'board kanban execution zhixing agent 看板 执行 泳道 会话' },
   { to: '/requirements', label: '需求列表', icon: ListTodo, keywords: 'requirements xuqiu' },
   { to: '/devices', label: '设备与 Agent', icon: Laptop, keywords: 'device node mac server worker hub codex shebei 连接 配对 执行节点' },
   { to: '/attention', label: '待办', icon: Inbox, keywords: 'attention todo daiban' },

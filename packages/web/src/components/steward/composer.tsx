@@ -186,14 +186,6 @@ export function Composer({ draft, onDraft, context, onContext, onSend, busy, onS
       }}
       onDrop={onDrop}
     >
-      {onStop && (
-        // 回复进行中：一道光沿边框匀速绕圈（亮头 + 两段渐隐的尾巴，前端对齐）
-        <svg className="stw-orbit" aria-hidden>
-          <rect className="stw-orbit-tail" pathLength={100} />
-          <rect className="stw-orbit-mid" pathLength={100} />
-          <rect className="stw-orbit-head" pathLength={100} />
-        </svg>
-      )}
       {(context.length > 0 || files.length > 0) && (
         <div className="stw-composer-ctx">
           {context.length > 0 && <Chips items={context.map((c) => ({ id: refKey(c), label: c.label ?? c.id, title: `${CTX_LABEL[c.type]}：${c.id}` }))} onRemove={(id) => onContext(context.filter((c) => refKey(c) !== id))} />}
@@ -235,7 +227,7 @@ export function Composer({ draft, onDraft, context, onContext, onSend, busy, onS
         </button>
         <input ref={file} type="file" multiple hidden accept=".md,.txt,.json,.ts,.tsx,.js,.yaml,.yml,.csv,.log,text/*" onChange={(e) => void addFiles(e.target.files).then(() => (e.target.value = ''))} />
         {tools}
-        <span className="stw-composer-hint faint">{onStop ? `${spaced.trimStart()}正在回复 · Esc 停止` : 'Enter 发送 · Shift+Enter 换行'}</span>
+        <span className="stw-composer-hint faint">{onStop ? 'Esc 停止' : 'Enter 发送 · Shift+Enter 换行'}</span>
         {onStop ? (
           <button type="button" className="btn btn-icon btn-sm stw-send stw-stop" title="停止（Esc）" aria-label="停止回复" onClick={onStop}>
             <Square />

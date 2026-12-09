@@ -166,6 +166,11 @@ const str = (v: unknown) => (typeof v === 'string' ? v : v === undefined ? '' : 
 const STEWARD_KIND: Record<string, ActionKind> = { 查看: 'read', 核对: 'search', 查找: 'search', 读取: 'read', 检索: 'knowledge', 起草: 'edit', 转达: 'delegate' }
 
 export function stewardAction(t: StewardToolCall): Action {
+  if (!STEWARD[t.tool] && actionKind(t.tool) !== 'other') {
+    const rawIn = typeof t.input === 'string' ? t.input : JSON.stringify(t.input ?? {})
+    const rawOut = typeof t.output === 'string' ? t.output : undefined
+    return toolAction(t.tool, rawIn, rawOut, t.ok)
+  }
   const [verb, target] = STEWARD[t.tool]?.(t.input ?? {}) ?? ['调用', t.tool]
   const a: Action = { kind: STEWARD_KIND[verb] ?? 'other', verb, target, full: `${verb} ${target}`, ok: t.ok }
   if (t.ok === false) a.result = '失败'

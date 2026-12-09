@@ -1,0 +1,509 @@
+/* 内联富工具步骤渲染（session-rich-step.tsx）：统一 Diff、终端卡片、子 Agent 卡片、媒体缩略条 */
+
+.srs-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.srs-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.srs-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 6px 8px 6px 10px;
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--divider);
+  font-size: var(--text-meta);
+}
+
+.srs-head-main {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+}
+
+.srs-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+
+.srs-head-icon {
+  flex: none;
+  width: 13px;
+  height: 13px;
+  color: var(--text-3);
+}
+
+.srs-path {
+  flex: 1;
+  min-width: 0;
+  color: var(--text);
+  font-weight: 500;
+}
+
+.srs-mode {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-hover);
+  color: var(--text-3);
+  font-size: var(--text-label);
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+.srs-stat {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  font-size: var(--text-label);
+  font-weight: 500;
+}
+
+.srs-stat .is-add {
+  color: var(--st-success);
+}
+
+.srs-stat .is-del {
+  color: var(--st-failed);
+}
+
+/* ---------------------------------------------------------------- 统一 Diff 区块 */
+.srs-diff-scroll {
+  max-height: 280px;
+  overflow: auto;
+  background: var(--bg-sunken);
+  font-size: var(--text-meta);
+  line-height: 1.55;
+}
+
+.srs-diff-line {
+  display: grid;
+  grid-template-columns: 20px minmax(max-content, 1fr);
+  padding: 0 10px 0 6px;
+  min-width: max-content;
+}
+
+.srs-diff-line[data-kind='add'] {
+  background: var(--st-success-soft);
+}
+
+.srs-diff-line[data-kind='del'] {
+  background: var(--st-failed-soft);
+}
+
+.srs-diff-line[data-kind='hunk'] {
+  grid-template-columns: minmax(max-content, 1fr);
+  padding: 2px 10px;
+  background: color-mix(in oklch, var(--st-running) 8%, var(--bg-sunken));
+  color: var(--text-3);
+  font-size: var(--text-label);
+}
+
+.srs-diff-line[data-kind='ctx'] {
+  color: var(--text-2);
+}
+
+.srs-diff-sign {
+  user-select: none;
+  text-align: center;
+  color: var(--text-3);
+}
+
+.srs-diff-line[data-kind='add'] .srs-diff-sign {
+  color: var(--st-success);
+}
+
+.srs-diff-line[data-kind='del'] .srs-diff-sign {
+  color: var(--st-failed);
+}
+
+.srs-diff-code {
+  white-space: pre;
+  color: var(--text);
+}
+
+.srs-diff-line[data-kind='ctx'] .srs-diff-code {
+  color: var(--text-2);
+}
+
+.srs-foot-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 10px;
+  border-top: 1px solid var(--divider);
+  background: var(--surface-2);
+  font-size: var(--text-label);
+  color: var(--text-3);
+}
+
+.srs-err-banner {
+  padding: 6px 10px;
+  border-top: 1px solid var(--divider);
+  background: var(--st-failed-soft);
+  color: var(--st-failed);
+  font-size: var(--text-meta);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 120px;
+  overflow-y: auto;
+}
+
+/* ---------------------------------------------------------------- 终端命令卡片 */
+.srs-prompt {
+  flex: none;
+  color: var(--accent-text);
+  font-weight: 600;
+  user-select: none;
+}
+
+.srs-cmd {
+  flex: 1;
+  min-width: 0;
+  color: var(--text);
+  font-weight: 500;
+}
+
+.srs-cmd-multi {
+  margin: 0;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--divider);
+  background: var(--surface);
+  color: var(--text);
+  font-size: var(--text-meta);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 140px;
+  overflow-y: auto;
+}
+
+.srs-subbar {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-bottom: 1px solid var(--divider);
+  background: var(--surface);
+  color: var(--text-3);
+  font-size: var(--text-label);
+}
+
+.srs-subbar svg {
+  flex: none;
+  width: 11px;
+  height: 11px;
+}
+
+.srs-exit {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  padding: 1px 6px;
+  border-radius: var(--radius-pill);
+  font-size: var(--text-label);
+  font-weight: 500;
+  line-height: 1.4;
+  background: var(--surface-hover);
+  color: var(--text-2);
+}
+
+.srs-exit[data-tone='success'] {
+  background: var(--st-success-soft);
+  color: var(--st-success);
+}
+
+.srs-exit[data-tone='failed'] {
+  background: var(--st-failed-soft);
+  color: var(--st-failed);
+}
+
+.srs-exit[data-tone='running'] {
+  background: var(--st-running-soft);
+  color: var(--st-running);
+}
+
+.srs-term-out {
+  margin: 0;
+  padding: 8px 10px;
+  background: var(--bg-sunken);
+  color: var(--text-2);
+  font-size: var(--text-meta);
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.srs-term-empty {
+  padding: 8px 10px;
+  background: var(--bg-sunken);
+  color: var(--text-3);
+  font-size: var(--text-label);
+}
+
+/* ---------------------------------------------------------------- 子 Agent 卡片与内联行 */
+.srs-sub-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  padding: 8px 10px;
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--divider);
+}
+
+.srs-sub-ok {
+  flex: none;
+  color: var(--st-success);
+}
+
+.srs-sub-fail {
+  flex: none;
+  color: var(--st-failed);
+}
+
+.srs-sub-title {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--text-meta);
+  font-weight: 600;
+  color: var(--text);
+}
+
+.srs-role-tag {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-hover);
+  color: var(--text-2);
+  font-size: var(--text-label);
+  font-weight: 500;
+}
+
+.srs-sub-harness {
+  flex: none;
+  font-size: var(--text-label);
+  color: var(--text-3);
+}
+
+.srs-sub-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  font-size: var(--text-meta);
+}
+
+.srs-sub-prompt {
+  margin: 0;
+  padding: 6px 8px;
+  border-radius: var(--r-sm);
+  background: var(--bg-sunken);
+  color: var(--text-2);
+  line-height: 1.5;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.srs-sub-summary {
+  margin: 0;
+  color: var(--text);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.srs-sub-foot {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 6px 10px;
+  border-top: 1px solid var(--divider);
+  background: var(--surface);
+}
+
+.srs-sub-raw-btn {
+  margin-left: auto;
+}
+
+/* 活动组下方的轻量内联子 Agent 条（折叠态也直接可见、可点击进入） */
+.srs-sub-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 4px 0 2px 8px;
+  padding-left: 14px;
+  border-left: 1px solid var(--divider);
+}
+
+.srs-sub-pill {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  max-width: 560px;
+  min-width: 0;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  color: var(--text);
+  font-size: var(--text-meta);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) var(--ease-codex),
+    border-color var(--dur-fast) var(--ease-codex);
+}
+
+.srs-sub-pill:hover {
+  background: var(--surface-hover);
+  border-color: var(--border-strong);
+}
+
+.srs-sub-pill[data-status='running'] {
+  border-color: color-mix(in oklch, var(--st-running) 35%, var(--border));
+}
+
+.srs-sub-pill[data-status='failed'] {
+  border-color: color-mix(in oklch, var(--st-failed) 35%, var(--border));
+}
+
+.srs-sub-pill-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+  font-size: var(--text-label);
+  color: var(--text-3);
+}
+
+.srs-sub-pill:hover .srs-sub-pill-action {
+  color: var(--text);
+}
+
+/* ---------------------------------------------------------------- 内联媒体缩略条与灯箱 */
+.srs-media-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.srs-media-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: var(--text-label);
+  color: var(--text-3);
+}
+
+.srs-media-strip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.srs-media-thumb {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 80px;
+  height: 58px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--bg-sunken);
+  overflow: hidden;
+  cursor: pointer;
+  transition:
+    border-color var(--dur-fast) var(--ease-codex),
+    box-shadow var(--dur-fast) var(--ease-codex);
+}
+
+.srs-media-thumb:hover {
+  border-color: var(--border-strong);
+  box-shadow: var(--elev-1);
+}
+
+.srs-media-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: var(--radius-xs);
+}
+
+.srs-lightbox-stage {
+  display: grid;
+  place-items: center;
+  padding: 12px;
+  border-radius: var(--r-sm);
+  background: var(--bg-sunken);
+  min-height: 200px;
+}
+
+.srs-lightbox-img {
+  max-width: 100%;
+  max-height: 68vh;
+  object-fit: contain;
+  border-radius: var(--radius-xs);
+}
+
+/* ---------------------------------------------------------------- 回退原始参数 */
+.srs-raw {
+  display: grid;
+  gap: 6px;
+  padding: 8px 10px;
+  background: var(--surface);
+}
+
+.srs-raw.is-bare {
+  padding: 0;
+  background: transparent;
+}
+
+.srs-raw-label {
+  font-size: var(--text-label);
+  font-weight: 500;
+  color: var(--text-3);
+}
+
+.srs-raw pre {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: var(--r-sm);
+  background: var(--bg-sunken);
+  font-size: var(--text-meta);
+  color: var(--text-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 220px;
+  overflow-y: auto;
+}

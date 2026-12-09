@@ -53,24 +53,26 @@
   letter-spacing: -0.005em;
 }
 
-/* ---------------------------------------------------------------- 模式：Solo（和管家对话）/ 空间（项目导航） */
+/* ---------------------------------------------------------------- 模式：管家 / 总管 / 空间 */
 .sb-modes {
   display: flex;
   gap: var(--sp-4);
   margin: 0 0 var(--sp-3);
   padding: 0 var(--sp-1);
-  border-bottom: 1px solid var(--rail-border);
+  border-bottom: 1px solid var(--divider);
 }
 .sb-mode {
   position: relative;
   display: inline-flex;
   align-items: center;
-  height: 34px;
+  height: 32px;
   padding: 0 2px;
-  color: var(--rail-text-3);
+  color: var(--rail-text-2);
   font-size: var(--text-ui);
   font-weight: 500;
-  transition: color var(--dur-fast) var(--ease);
+  transition:
+    color var(--dur-fast) var(--ease-codex),
+    background var(--dur-fast) var(--ease-codex);
 }
 .sb-mode svg {
   display: none;
@@ -91,14 +93,19 @@
   left: 0;
   right: 0;
   bottom: -1px;
-  height: 2px;
+  height: 1.5px;
   border-radius: 2px 2px 0 0;
   background: var(--rail-text);
+  transform-origin: center;
   transform: scaleX(0);
-  transition: transform var(--dur-tab) var(--ease);
+  opacity: 0;
+  transition:
+    transform var(--dur) var(--ease-codex),
+    opacity var(--dur-fast) var(--ease-codex);
 }
 .sb-mode[aria-current='page']::after {
-  transform: none;
+  transform: scaleX(1);
+  opacity: 1;
 }
 
 /* 空间模式：空间选择框（字母标 + 名称 + 切换箭头） */
@@ -107,7 +114,7 @@
   margin-bottom: var(--sp-3);
   border-radius: var(--r-sm);
   background: var(--rail-field);
-  box-shadow: 0 0 0 1px var(--rail-border);
+  box-shadow: 0 0 0 1px color-mix(in oklch, var(--rail-border) 80%, transparent);
 }
 .sb-space .space-trigger {
   gap: var(--sp-2);
@@ -125,7 +132,7 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: var(--sp-3);
+  gap: var(--sp-2);
 }
 .sb-solo .sb-space {
   margin-bottom: 0;
@@ -136,35 +143,46 @@
   flex: none;
   overflow-y: visible;
 }
+/* 新对话：Codex 式安静轻触感条，默认无重框，悬停轻亮 */
 .sb-new {
   display: flex;
   align-items: center;
-  justify-content: center;
-  gap: var(--sp-2);
-  height: 34px;
+  justify-content: flex-start;
+  gap: 9px;
+  width: 100%;
+  height: 32px;
+  padding: 0 var(--sp-2) 0 10px;
   flex: none;
   border: 0;
-  border-radius: var(--r-sm);
-  background: var(--rail-field);
-  box-shadow: 0 0 0 1px var(--rail-border);
+  border-radius: var(--radius-sm);
+  background: transparent;
   color: var(--rail-text);
   font: inherit;
   font-size: var(--text-ui);
   font-weight: 500;
   cursor: pointer;
   transition:
-    background var(--dur-fast) var(--ease),
-    transform var(--dur-press) var(--ease-out-soft);
+    background var(--dur-fast) var(--ease-codex),
+    color var(--dur-fast) var(--ease-codex),
+    transform var(--dur-press) var(--ease-codex);
 }
 .sb-new svg {
-  width: 16px;
-  height: 16px;
+  width: 15px;
+  height: 15px;
+  flex: none;
   stroke-width: 1.75;
+  color: var(--rail-text-2);
+  transition: color var(--dur-fast) var(--ease-codex);
 }
 .sb-new:hover {
-  background: var(--surface-hover);
+  background: var(--rail-hover);
+  color: var(--rail-text);
+}
+.sb-new:hover svg {
+  color: var(--rail-text);
 }
 .sb-new:active {
+  background: var(--rail-active);
   transform: scale(0.98); /* motion-audit: ok 体验基线 6 按压 */
 }
 .sidebar .stwp-side {
@@ -186,7 +204,7 @@
 .sidebar .stwp-search {
   margin: 0 0 var(--sp-2);
   background: var(--rail-field);
-  box-shadow: 0 0 0 1px var(--rail-border);
+  box-shadow: 0 0 0 1px var(--divider);
 }
 .sidebar .stwp-item:hover {
   background: var(--rail-hover);
@@ -206,7 +224,7 @@
   position: relative;
   display: grid;
   place-items: center;
-  width: 26px;
+  width: 28px;
   height: 28px;
   border: none;
   border-radius: var(--r-sm);
@@ -214,13 +232,13 @@
   color: var(--rail-text-3);
   cursor: pointer;
   transition:
-    background var(--dur-fast) var(--ease),
-    color var(--dur-fast) var(--ease),
-    transform var(--dur-press) var(--ease-out-soft);
+    background var(--dur-fast) var(--ease-codex),
+    color var(--dur-fast) var(--ease-codex),
+    transform var(--dur-press) var(--ease-codex);
 }
 .sb-tool svg {
-  width: 16px;
-  height: 16px;
+  width: 15px;
+  height: 15px;
   stroke-width: 1.75;
 }
 .sb-tool:hover {
@@ -255,12 +273,6 @@
   flex: 1;
   min-width: 0;
   line-height: 1.3;
-}
-.sb-product {
-  color: var(--rail-text);
-  font-size: var(--text-body);
-  font-weight: 600;
-  letter-spacing: -0.005em;
 }
 .sb-project {
   font-size: var(--text-meta);
@@ -308,9 +320,9 @@
   color: var(--rail-text-3);
   cursor: pointer;
   transition:
-    background var(--dur-fast) var(--ease),
-    color var(--dur-fast) var(--ease),
-    transform var(--dur-press) var(--ease-out-soft);
+    background var(--dur-fast) var(--ease-codex),
+    color var(--dur-fast) var(--ease-codex),
+    transform var(--dur-press) var(--ease-codex);
 }
 .sb-create svg {
   width: 15px;
@@ -327,20 +339,24 @@
   position: relative;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 9px;
   height: 32px;
   padding: 0 var(--sp-2) 0 10px;
   border-radius: var(--radius-sm);
   color: var(--rail-text-2);
   font-size: var(--text-ui);
   font-weight: 500;
-  transition: background var(--dur) var(--ease), color var(--dur) var(--ease);
+  transition:
+    background var(--dur-fast) var(--ease-codex),
+    color var(--dur-fast) var(--ease-codex);
 }
 .sb-item svg {
-  width: 16px;
-  height: 16px;
+  width: 15px;
+  height: 15px;
   flex: none;
   stroke-width: 1.75;
+  color: var(--rail-text-3);
+  transition: color var(--dur-fast) var(--ease-codex);
 }
 /* 导航图标悬停：各做一次 300ms 的小动作（docs/design/30 §1）——总览方块错位、需求下沉、待办弹一下、知识库翻开、
    Workflow 往前推、评测晃瓶子、设置拧半格。只在移入时播一次，减少动效时不动。 */
@@ -443,6 +459,9 @@
   background: var(--rail-hover);
   color: var(--rail-text);
 }
+.sb-item:hover svg {
+  color: var(--rail-text);
+}
 /* 当前位置：左缘一道节拍刻度，和命令面板选中行同一个记号 */
 .sb-item.active {
   background: var(--rail-active);
@@ -456,8 +475,8 @@
   content: '';
   position: absolute;
   left: -12px;
-  top: 8px;
-  bottom: 8px;
+  top: 7px;
+  bottom: 7px;
   width: 3px;
   border-radius: 0 2px 2px 0;
   background: var(--accent);
@@ -472,13 +491,14 @@
 .sb-glide {
   border-radius: var(--radius-sm);
   background: var(--rail-active);
+  transition: transform 200ms var(--ease-codex);
 }
 .sb-glide::before {
   content: '';
   position: absolute;
   left: -12px;
-  top: 8px;
-  bottom: 8px;
+  top: 7px;
+  bottom: 7px;
   width: 3px;
   border-radius: 0 2px 2px 0;
   background: var(--accent);
@@ -491,9 +511,6 @@
 }
 .sb-nav.has-glide .sb-item.active::before {
   content: none;
-}
-.sb-item svg {
-  transition: color var(--dur) var(--ease);
 }
 .sb-badge {
   margin-left: auto;
@@ -514,18 +531,19 @@
   color: var(--rail-text-3);
 }
 .sb-section {
-  margin-top: var(--sp-6);
+  margin-top: var(--sp-5);
   display: grid;
   grid-template-columns: minmax(0, 1fr);
+  align-content: start;
   overflow-x: hidden;
-  gap: 1px;
+  gap: 2px;
   min-height: 0;
   overflow-y: auto;
 }
 .sb-section-title {
-  padding: 0 10px var(--sp-2);
+  padding: 0 10px 6px;
   font-size: var(--text-label);
-  font-weight: 600;
+  font-weight: 500;
   letter-spacing: var(--tracking-label);
   color: var(--rail-text-3);
 }
@@ -538,17 +556,35 @@
   border-radius: var(--radius-sm);
   font-size: var(--text-meta);
   color: var(--rail-text-2);
-  transition: background var(--dur) var(--ease), color var(--dur) var(--ease);
+  transition:
+    background var(--dur-fast) var(--ease-codex),
+    color var(--dur-fast) var(--ease-codex);
 }
-.sb-req:hover,
-.sb-req.active {
+.sb-req svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  color: var(--rail-text-3);
+  transition: color var(--dur-fast) var(--ease-codex);
+}
+.sb-req:hover {
   background: var(--rail-hover);
   color: var(--rail-text);
+}
+.sb-req.active {
+  background: var(--rail-active);
+  color: var(--rail-text);
+  font-weight: 500;
+}
+.sb-req:hover svg,
+.sb-req.active svg {
+  color: var(--rail-text-2);
 }
 .sb-req-id {
   flex: none;
   color: var(--rail-text-3);
   font-size: var(--text-label);
+  font-variant-numeric: tabular-nums;
 }
 /* 选中的需求行：REQ-001 这类 id 用 text-3 时对比度不足，跟随行文字提到 text-2 */
 .sb-req.active .sb-req-id {
@@ -578,12 +614,14 @@
   font-size: var(--text-label);
   color: var(--rail-text-3);
 }
+/* 同心圆角：外圆角 = 内圆角(--r-sm 6px) + 内边距(2px) = 8px */
 .theme-switch {
   display: inline-flex;
   padding: 2px;
   gap: 2px;
   border-radius: calc(var(--r-sm) + 2px);
   background: var(--rail-hover);
+  box-shadow: inset 0 0 0 1px var(--divider);
 }
 .theme-switch button {
   display: grid;
@@ -591,11 +629,15 @@
   width: 28px;
   height: 24px;
   border: none;
-  border-radius: var(--radius-sm);
+  border-radius: var(--r-sm);
   background: transparent;
   color: var(--rail-text-3);
   cursor: pointer;
-  transition: background var(--dur) var(--ease), color var(--dur) var(--ease);
+  transition:
+    background var(--dur-fast) var(--ease-codex),
+    color var(--dur-fast) var(--ease-codex),
+    box-shadow var(--dur-fast) var(--ease-codex),
+    transform var(--dur-press) var(--ease-codex);
 }
 .theme-switch button svg {
   width: 14px;
@@ -604,14 +646,21 @@
 .theme-switch button:hover {
   color: var(--rail-text);
 }
+.theme-switch button:active {
+  transform: scale(0.98); /* motion-audit: ok 体验基线 6 按压 */
+}
 .theme-switch button.on {
   background: var(--rail-field);
   color: var(--rail-text);
-  box-shadow: 0 0 0 1px var(--rail-border);
+  box-shadow:
+    inset 0 1px 0 color-mix(in oklch, var(--edge-light) 70%, transparent),
+    0 0 0 1px color-mix(in oklch, var(--rail-border) 80%, transparent),
+    0 1px 2px light-dark(oklch(0.25 0.01 70 / 0.05), oklch(0 0 0 / 0.22));
 }
 
 /* ---------------------------------------------------------------- 工作区：嵌在外壳里的圆角面板，自己滚动（顶栏吸在面板顶部） */
 .shell-main {
+  --topbar-h: 46px;
   flex: 1;
   min-width: 0;
   display: flex;
@@ -623,8 +672,9 @@
   border-radius: var(--r-md);
   background: var(--bg);
   box-shadow:
-    0 0 0 1px var(--rail-border),
-    0 1px 3px light-dark(oklch(0.25 0.01 70 / 0.05), oklch(0 0 0 / 0.25));
+    inset 0 1px 0 color-mix(in oklch, var(--edge-light) 65%, transparent),
+    0 0 0 1px color-mix(in oklch, var(--rail-border) 78%, transparent),
+    0 1px 2px light-dark(oklch(0.25 0.01 70 / 0.03), oklch(0 0 0 / 0.16));
 }
 /* 面板定高、内部滚动：顶栏和正文都不许被 flex 压扁 */
 .shell-main > .topbar {
@@ -698,6 +748,7 @@
     background: var(--rail-hover);
   }
   .sidebar.collapsed .sb-new {
+    justify-content: center;
     width: 100%;
     padding: 0;
   }
@@ -707,6 +758,15 @@
   .sidebar.collapsed .sb-item {
     justify-content: center;
     padding: 0;
+  }
+  .sidebar.collapsed .sb-item svg {
+    color: var(--rail-text-2);
+  }
+  .sidebar.collapsed .sb-item:hover svg {
+    color: var(--rail-text);
+  }
+  .sidebar.collapsed .sb-item.active svg {
+    color: var(--accent);
   }
   .sidebar.collapsed .sb-row.has-create .sb-item {
     padding-right: 0;
@@ -737,7 +797,7 @@
     top: 0;
     z-index: 60;
     transform: translateX(-100%);
-    transition: transform var(--dur-slow) var(--ease-spring);
+    transition: transform 240ms var(--ease-codex);
     box-shadow: var(--shadow-lg);
   }
   .sidebar.open {
@@ -761,10 +821,18 @@
     --shell-gap: 0px;
   }
   .shell-main {
+    --topbar-h: 48px;
     border-radius: 0;
     box-shadow: none;
   }
   .shell-content {
     padding: var(--sp-5) var(--sp-4) var(--sp-10);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sb-glide,
+  .sb-mode::after,
+  .sidebar {
+    transition: none;
   }
 }

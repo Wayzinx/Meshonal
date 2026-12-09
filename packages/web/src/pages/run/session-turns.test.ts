@@ -62,4 +62,29 @@ describe('session-turns 与 Antigravity/Codex 工具解析', () => {
       target: 'ls -l test-plan',
     })
   })
+
+  it('合并 ACP/Antigravity 流式文本分片并去重末尾完整回复，保持 Markdown 链接与行内代码完整', () => {
+    const ev = (seq: number, text: string): EventEnvelope => ({
+      runId: 'r1',
+      seq,
+      ts: `2026-12-05T10:00:${String(seq).padStart(2, '0')}.000Z`,
+      type: 'harness.message',
+      nodeId: 'n',
+      actor: { type: 'agent', role: 'qa', harness: 'antigravity', invocationId: 'inv-1' },
+      data: { role: 'assistant', text },
+      prevHash: '',
+      hash: '',
+    })
+    const full = '已完成 commit `1e7f69b9` 复核，详见 [execution-summary.json](file:///tmp/execution-summary.json)。'
+    const events: EventEnvelope[] = [
+      ev(1, '已完成 commit `1e7f'),
+      ev(2, '69b9` 复核，详见 [execution-summary.json'),
+      ev(3, '](file:///tmp/execution-summary.json)。'),
+      ev(4, full),
+    ]
+    const vm = buildSessionViewModel(events, false)
+    const replies = vm.attempts[0]!.items.filter((i) => i.kind === 'reply')
+    expect(replies).toHaveLength(1)
+    expect(replies[0]!.text).toBe(full)
+  })
 })

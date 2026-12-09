@@ -118,6 +118,57 @@ button.sb-device {
   display: grid;
   gap: var(--sp-3);
 }
+.mydev-row {
+  display: flex;
+  gap: var(--sp-3);
+  align-items: flex-start;
+}
+.mydev-row > .ov-field {
+  flex: 1;
+  min-width: 0;
+}
+.mydev-row > .mydev-port {
+  flex: 0 0 110px;
+}
+.mydev-check {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding-top: 24px;
+  font-size: var(--text-meta);
+}
+.mydev-inline-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  align-items: center;
+}
+.mydev-local-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  padding: var(--sp-3) var(--sp-4);
+}
+.mydev-local-copy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.mydev-local-copy strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-ui);
+}
+.mydev-local-copy svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+}
+.mydev-local-copy .faint {
+  font-size: var(--text-meta);
+}
 .mydev-add-foot {
   display: flex;
   justify-content: flex-end;

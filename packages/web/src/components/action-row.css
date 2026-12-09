@@ -1,4 +1,4 @@
-/* 动作行（docs/design/25 §1）：动词在前、对象可截断、结果词着色；管家动作清单与运行页滚动条共用 ActionText。 */
+/* 动作行（docs/design/25 §1 + Codex 极简样式）：裸线稿图标、无外框、渐进展开、运行中光学扫光显影。 */
 
 .act-text {
   display: inline-flex;
@@ -7,14 +7,18 @@
   min-width: 0;
   max-width: 100%;
 }
+.act-text-inline {
+  display: inline;
+}
 .act-verb {
   flex: none;
   font-weight: 500;
-  color: var(--text);
+  color: var(--text-2);
 }
 .act-target {
   min-width: 0;
   color: var(--text-2);
+  opacity: 0.86;
 }
 .act-target.mono {
   font-size: 0.94em;
@@ -23,9 +27,12 @@
   flex: none;
   padding: 0 5px;
   border-radius: 999px;
-  background: var(--bg-sunken);
-  font-size: var(--text-meta);
+  background: var(--surface-hover);
+  font-size: var(--text-label);
   color: var(--text-3);
+}
+.act-n-inline {
+  font-size: var(--text-label);
 }
 .act-diff {
   display: inline-flex;
@@ -51,24 +58,15 @@
   color: var(--st-failed);
 }
 
-/* ---------------------------------------------------------------- 清单 */
+/* ---------------------------------------------------------------- 清单：无图标方框，轻量行间距 */
 .act-list {
   position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
+  gap: 1px;
   margin: 0;
   padding: 0;
   list-style: none;
-}
-/* 左侧一条细线把一串动作串起来（像提交记录），图标压在线上 */
-.act-list::before {
-  content: '';
-  position: absolute;
-  top: 14px;
-  bottom: 14px;
-  left: 13px;
-  width: 1px;
-  background: var(--divider);
 }
 .act-row {
   position: relative;
@@ -77,18 +75,18 @@
 .act-head {
   display: flex;
   align-items: center;
-  gap: var(--sp-2);
+  gap: 7px;
   width: 100%;
-  min-height: 28px;
-  padding: 2px 6px 2px 4px;
+  min-height: 26px;
+  padding: 3px 6px 3px 4px;
   border: 0;
   border-radius: var(--r-sm);
   background: none;
   font-size: var(--text-meta);
   text-align: left;
-  color: var(--text-2);
+  color: var(--text-3);
   cursor: pointer;
-  transition: background var(--dur-fast) var(--ease);
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
 }
 .act-head:disabled {
   cursor: default;
@@ -96,52 +94,71 @@
 @media (hover: hover) and (pointer: fine) {
   .act-head:hover:not(:disabled) {
     background: var(--surface-hover);
+    color: var(--text-2);
+  }
+  .act-head:hover:not(:disabled) .act-verb {
+    color: var(--text);
+  }
+  .act-head:hover:not(:disabled) .act-target {
+    color: var(--text-2);
   }
 }
+/* 裸线稿图标：像 Codex 展开树一样干净，不套小方框 */
 .act-icon {
-  --live-color: var(--accent);
-  display: grid;
+  display: inline-grid;
   place-items: center;
   flex: none;
-  width: 20px;
-  height: 20px;
-  border-radius: 6px;
-  background: var(--surface);
-  box-shadow: inset 0 0 0 1px var(--border);
+  width: 15px;
+  height: 15px;
   color: var(--text-3);
+  transition: color var(--dur-fast) var(--ease);
 }
 .act-icon svg {
-  width: 12px;
-  height: 12px;
+  width: 13px;
+  height: 13px;
+  stroke-width: 1.75;
 }
 .act-row[data-state='running'] .act-icon {
-  color: var(--accent);
-  box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--accent) 40%, transparent);
+  color: var(--text-2);
 }
 .act-row[data-state='failed'] .act-icon {
-  background: var(--st-failed-soft);
-  box-shadow: none;
+  color: var(--st-failed);
+}
+.act-row[data-state='failed'] .act-verb {
   color: var(--st-failed);
 }
 .act-live {
   flex: 1;
   min-width: 0;
   display: flex;
-}
-.act-live.shimmer-text {
-  --shimmer-base: var(--text-2);
+  align-items: baseline;
 }
 .act-ms {
   flex: none;
-  font-size: var(--text-meta);
+  font-size: var(--text-label);
   color: var(--text-3);
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease);
+}
+.act-head:hover .act-ms,
+.act-head:focus-visible .act-ms,
+.act-head[aria-expanded='true'] .act-ms,
+.act-row[data-state='failed'] .act-ms,
+.act-row[data-state='stopped'] .act-ms {
+  opacity: 1;
 }
 .act-chev {
   flex: none;
-  width: 13px;
-  height: 13px;
+  width: 12px;
+  height: 12px;
   color: var(--text-3);
-  transition: transform var(--dur-item) var(--ease-out-soft);
+  opacity: 0;
+  transition: transform 180ms var(--ease-codex), opacity var(--dur-fast) var(--ease);
+}
+.act-head:hover .act-chev,
+.act-head:focus-visible .act-chev,
+.act-head[aria-expanded='true'] .act-chev {
+  opacity: 1;
 }
 [aria-expanded='true'] > .act-chev {
   transform: rotate(90deg);
@@ -150,7 +167,7 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--sp-1);
-  padding: var(--sp-1) var(--sp-2) var(--sp-2) 32px;
+  padding: var(--sp-1) var(--sp-2) var(--sp-2) 26px;
 }
 
 @keyframes act-in {
@@ -160,7 +177,7 @@
   }
 }
 .act-in {
-  animation: act-in var(--dur-item) var(--ease-out-soft) backwards;
+  animation: act-in var(--dur-item) var(--ease-codex) backwards;
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -28,6 +28,7 @@ const TITLE: Record<Decision, (other: string) => string> = {
 export function MergeCard({ d, suggestions, defects }: { d: DefectDetail; suggestions: DefectMergeSuggestion[]; defects: DefectDetail[] }) {
   const ds = useSource()
   const [pending, setPending] = useState<{ s: DefectMergeSuggestion; decision: Decision }>()
+  const [flashedId, setFlashedId] = useState<string | null>(null)
   const mine = suggestions.filter((s) => s.defects.includes(d.id))
   if (!mine.length) return null
   const title = (id: string) => defects.find((x) => x.id === id)?.title
@@ -41,13 +42,13 @@ export function MergeCard({ d, suggestions, defects }: { d: DefectDetail; sugges
         const [keep, dup] = s.defects
         const open = s.status === 'suggested' || s.status === 'undone'
         return (
-          <div key={s.id} className={`df-merge st-${s.status}`}>
+          <div key={s.id} className={`df-merge st-${s.status}${flashedId === s.id ? ' flash-row' : ''}`}>
             <GitMerge className="df-merge-ic" aria-hidden />
             <div className="df-merge-main">
               <p className="df-merge-line">
                 可能和
                 {others.map((o) => (
-                  <button key={o} type="button" className="df-merge-link" onClick={() => setQuery({ defect: o })}>
+                  <button key={o} type="button" className="df-merge-link pressable" onClick={() => setQuery({ defect: o })}>
                     <span className="mono">{o}</span> {title(o)}
                   </button>
                 ))}
@@ -95,7 +96,9 @@ export function MergeCard({ d, suggestions, defects }: { d: DefectDetail; sugges
         confirmLabel={pending?.decision === 'accept' ? '确认合并' : '确认'}
         onSubmit={async (reason) => {
           if (!pending) return
-          await ds.decideMerge(d.requirementId, pending.s.id, { decision: pending.decision, reason })
+          const targetId = pending.s.id
+          await ds.decideMerge(d.requirementId, targetId, { decision: pending.decision, reason })
+          setFlashedId(targetId)
           invalidate()
           toast(pending.decision === 'accept' ? '已合并' : pending.decision === 'undo' ? '已撤销' : '已记下：不是同一个', { tone: 'success' })
         }}

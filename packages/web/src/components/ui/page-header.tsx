@@ -38,17 +38,19 @@ export function PageHeader({ title, description, sub, actions, suggestions, sugg
   const desc = description ?? sub
   const chips = (suggestions ?? []).slice(0, 3)
   return (
-    <header className="page-header">
-      {icon && <span className="page-header-icon">{icon}</span>}
-      <div className="page-header-main">
-        {eyebrow && <div className="page-eyebrow">{eyebrow}</div>}
-        <h1 className="page-title" style={titleTransitionName ? { viewTransitionName: titleTransitionName } : undefined}>
-          {title}
-        </h1>
-        {desc && <div className="page-sub">{desc}</div>}
-        {chips.length > 0 && <SuggestionChips items={chips} context={suggestionContext} onPick={onSuggestion} />}
+    <header className={`page-header${chips.length > 0 ? ' has-suggestions' : ''}`}>
+      <div className="page-header-top">
+        {icon && <span className="page-header-icon">{icon}</span>}
+        <div className="page-header-main">
+          {eyebrow && <div className="page-eyebrow">{eyebrow}</div>}
+          <h1 className="page-title" style={titleTransitionName ? { viewTransitionName: titleTransitionName } : undefined}>
+            {title}
+          </h1>
+          {desc && <div className="page-sub">{desc}</div>}
+        </div>
+        {actions && <div className="page-actions">{actions}</div>}
       </div>
-      {actions && <div className="page-actions">{actions}</div>}
+      {chips.length > 0 && <SuggestionChips className="page-header-suggest" items={chips} context={suggestionContext} onPick={onSuggestion} />}
     </header>
   )
 }

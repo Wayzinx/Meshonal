@@ -68,10 +68,11 @@ export function linkHub(value: string): string | undefined {
 
 const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`
 
-export function linkCommand(hub: string, spaceId: string, nodeId: string, options?: { harness?: string; tags?: string[] }): string {
+export function linkCommand(hub: string, spaceId: string, nodeId: string, options?: { harness?: string; tags?: string[]; relink?: boolean }): string {
   const parts = [`node ~/Downloads/meshonal-link.mjs --hub ${quote(hub)} --space ${quote(spaceId)} --node ${quote(nodeId)}`]
   if (options?.harness && options.harness !== 'codex') parts.push(`--harness ${quote(options.harness)}`)
   for (const tag of options?.tags ?? []) parts.push(`--tag ${quote(tag)}`)
+  if (options?.relink) parts.push('--relink')
   return parts.join(' ')
 }
 

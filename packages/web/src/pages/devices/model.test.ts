@@ -42,6 +42,8 @@ describe('设备配对', () => {
       'node', `${process.env.HOME}/Downloads/meshonal-link.mjs`, '--hub', hub, '--space', 'shop', '--node', 'mac-1',
       '--harness', 'auto', '--tag', 'macos', '--tag', 'xcode',
     ])
+    const relink = linkCommand(hub, 'u.demo', 'device-1', { harness: 'auto', relink: true })
+    expect(relink).toContain('--relink')
     expect(parseTagsInput('macos, xcode，gpu macos')).toEqual({ tags: ['macos', 'xcode', 'gpu'] })
     expect(parseTagsInput('good, ../bad').invalid).toBe('../bad')
     expect(linkInstallServiceCommand(hub, 'ddt', 'mac-1', { harness: 'auto', tags: ['macos'] }))

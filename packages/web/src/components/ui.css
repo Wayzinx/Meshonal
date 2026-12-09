@@ -29,14 +29,21 @@
   background: var(--tone);
   flex: none;
 }
+/* 运行中（pulse）：切换为 Codex 风格细环转圈，清晰区分静态进行态与实时执行中 */
 .status-dot.pulse {
-  animation: meshonal-beat var(--beat) var(--ease-in-out) infinite;
+  width: 11px;
+  height: 11px;
+  background: transparent;
+  border: 1.5px solid color-mix(in oklch, var(--tone) 24%, transparent);
+  border-top-color: var(--tone);
+  border-right-color: color-mix(in oklch, var(--tone) 70%, transparent);
+  animation: spin 850ms linear infinite;
 }
 @media (prefers-reduced-motion: reduce) {
-  /* 静止的实心点 + 柔和外环，仍能看出"在跑" */
+  /* 静止细环，仍能看出"在跑" */
   .status-dot.pulse {
     animation: none;
-    box-shadow: 0 0 0 2px color-mix(in oklch, var(--tone) 22%, transparent);
+    border-color: var(--tone);
   }
 }
 

@@ -43,15 +43,53 @@ export type NodeSessionStreamEvent =
   | { type: 'turn'; turn: import('@meshonal/core').NodeFollowupTurn }
   | { type: 'done'; turnId: string; status: import('@meshonal/core').NodeFollowupStatus }
 
+export type NodeTerminalStreamEvent =
+  | { type: 'snapshot'; terminal: import('@meshonal/core').NodeTerminalView }
+  | { type: 'output'; paneId: string; data: string }
+  | { type: 'prompt'; paneId: string; prompt: import('@meshonal/core').TerminalMenuPrompt | null }
+  | { type: 'exit'; paneId: string; exitCode: number | null }
+
+export interface NodeTerminalConnection {
+  sendInput(data: string, promptChoice?: string): void
+  resize(cols: number, rows: number): void
+  close(): void
+}
+
 /** M5 接口：运行透明与回退（docs/design/26）、归因可信度（docs/design/21）。路由见 packages/core/src/api.ts 顶部的接口表。 */
 export interface M5Source {
   runSessions(runId: string): Promise<import('@meshonal/core').RunAgentSessionSummary[]>
   nodeSession(runId: string, nodeId: string): Promise<import('@meshonal/core').NodeSessionTurn | null>
   postNodeSession(runId: string, nodeId: string, token: string, input: import('@meshonal/core').NodeSessionInput): Promise<{ seq: number }>
   nodeSessionThread(runId: string, nodeId: string): Promise<import('@meshonal/core').NodeSessionThreadView>
-  postNodeFollowup(runId: string, nodeId: string, body: { text: string; mode?: import('@meshonal/core').NodeFollowupMode; freshSession?: boolean }): Promise<{ turn: import('@meshonal/core').NodeFollowupTurn }>
+  postNodeFollowup(
+    runId: string,
+    nodeId: string,
+    body: {
+      text: string
+      mode?: import('@meshonal/core').NodeFollowupMode
+      freshSession?: boolean
+      images?: import('@meshonal/core').NodeFollowupImageUpload[]
+    },
+  ): Promise<{ turn: import('@meshonal/core').NodeFollowupTurn }>
+  nodeFollowupImageHref(runId: string, nodeId: string, turnId: string, imageId: string): string
   stopNodeFollowup(runId: string, nodeId: string, turnId: string): Promise<{ stopped: boolean }>
   subscribeNodeSession(runId: string, nodeId: string, onEvent: (event: NodeSessionStreamEvent) => void): () => void
+  nodeTerminal(runId: string, nodeId: string): Promise<import('@meshonal/core').NodeTerminalView | null>
+  startNodeTerminal(
+    runId: string,
+    nodeId: string,
+    body?: { mode?: 'shell' | 'resume'; cols?: number; rows?: number; restart?: boolean },
+  ): Promise<import('@meshonal/core').NodeTerminalView>
+  writeNodeTerminal(runId: string, nodeId: string, body: { paneId?: string; data: string; promptChoice?: string }): Promise<{ ok: true }>
+  resizeNodeTerminal(runId: string, nodeId: string, body: { paneId?: string; cols: number; rows: number }): Promise<{ cols: number; rows: number }>
+  closeNodeTerminal(runId: string, nodeId: string, paneId?: string): Promise<{ closed: boolean }>
+  connectNodeTerminal(
+    runId: string,
+    nodeId: string,
+    paneId: string,
+    onEvent: (event: NodeTerminalStreamEvent) => void,
+    onStatus?: (status: 'ws' | 'sse' | 'closed') => void,
+  ): NodeTerminalConnection
   // ---- 运行透明与回退
   timeline(runId: string): Promise<RunTimeline>
   runTrace(runId: string): Promise<RunExecutionTrace>

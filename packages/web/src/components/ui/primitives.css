@@ -2,50 +2,61 @@
 @import './feedback.css';
 
 /* ---------------------------------------------------------------- 页头 */
-/* 窄屏放不下时操作区整体换到标题下面一行，标题不被挤成一字一行（TF-018） */
+/* 窄屏放不下时操作区整体换到标题下面一行，标题不被挤成一字一行（TF-018）；建议行独立占满宽，不与右侧动作争抢 */
 .page-header {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  margin-bottom: var(--sp-5);
+}
+.page-header.has-suggestions {
+  margin-bottom: var(--sp-4);
+}
+.page-header-top {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-start;
-  gap: var(--sp-4);
-  margin-bottom: var(--sp-6);
+  gap: var(--sp-3) var(--sp-4);
 }
 .page-header-icon {
   display: grid;
   place-items: center;
   flex: none;
-  width: 40px;
-  height: 40px;
-  border-radius: var(--r-md);
-  background: var(--surface);
-  box-shadow: var(--elev-1);
+  width: 36px;
+  height: 36px;
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--border);
   color: var(--text-2);
 }
 .page-header-icon svg {
-  width: 18px;
-  height: 18px;
+  width: 17px;
+  height: 17px;
 }
 .page-header-main {
   flex: 1 1 0;
   min-width: min(240px, 100%);
 }
 .page-eyebrow {
-  margin-bottom: var(--sp-1);
-  font-size: var(--text-meta);
+  margin-bottom: 3px;
+  font-size: var(--text-label);
+  font-weight: 500;
+  letter-spacing: var(--tracking-label);
   color: var(--text-3);
 }
 .page-title {
   font-size: var(--text-headline);
   font-weight: 600;
-  letter-spacing: -0.012em;
-  line-height: 1.3;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+  color: var(--text);
 }
 .page-sub {
-  margin-top: var(--sp-1);
+  margin-top: 4px;
   font-size: var(--text-ui);
   color: var(--text-2);
-  line-height: 1.55;
-  max-width: 72ch;
+  line-height: 1.5;
+  max-width: 68ch;
 }
 .page-actions {
   display: flex;
@@ -54,49 +65,63 @@
   align-items: center;
   flex: none;
   max-width: 100%;
-  padding-top: 2px;
 }
 
-/* ---------------------------------------------------------------- 管家建议胶囊：低调的描边胶囊，hover 才显出节拍橙 */
+/* ---------------------------------------------------------------- 管家建议胶囊：极简幽灵微胶囊，默认退后，悬停轻亮 */
 .suggest-row {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--sp-2);
-  margin-top: var(--sp-3);
+  align-items: center;
+  gap: 6px;
+  margin-top: var(--sp-2);
+}
+.page-header-suggest {
+  margin-top: 0;
 }
 .suggest-chip {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  max-width: 320px;
-  height: 26px;
-  padding: 0 10px 0 8px;
-  border: 1px solid var(--border);
+  gap: 5px;
+  max-width: min(320px, 100%);
+  height: 24px;
+  padding: 0 9px 0 7px;
+  border: 1px solid color-mix(in oklch, var(--divider) 90%, transparent);
   border-radius: var(--radius-pill);
-  background: var(--surface);
-  color: var(--text-2);
+  background: transparent;
+  color: var(--text-3);
   font-size: var(--text-meta);
+  font-weight: 400;
+  line-height: 1;
   cursor: pointer;
   transition:
-    color var(--dur-fast) var(--ease),
-    border-color var(--dur-fast) var(--ease),
-    background var(--dur-fast) var(--ease),
-    transform var(--dur-press) var(--ease-out-soft);
+    color var(--dur-fast) var(--ease-codex),
+    border-color var(--dur-fast) var(--ease-codex),
+    background var(--dur-fast) var(--ease-codex),
+    transform var(--dur-press) var(--ease-codex);
 }
 .suggest-chip svg {
-  width: 13px;
-  height: 13px;
+  width: 12px;
+  height: 12px;
   flex: none;
   color: var(--text-3);
-  transition: color var(--dur-fast) var(--ease);
+  opacity: 0.72;
+  transition:
+    color var(--dur-fast) var(--ease-codex),
+    opacity var(--dur-fast) var(--ease-codex);
 }
-.suggest-chip:hover {
+.suggest-chip:hover,
+.suggest-chip:focus-visible {
   color: var(--text);
-  border-color: var(--border-strong);
+  border-color: var(--border);
   background: var(--surface-hover);
 }
-.suggest-chip:hover svg {
+.suggest-chip:hover svg,
+.suggest-chip:focus-visible svg {
   color: var(--accent-text);
+  opacity: 1;
+}
+.suggest-chip:active {
+  background: var(--surface-active);
 }
 
 /* ---------------------------------------------------------------- 骨架容器 */
@@ -270,7 +295,7 @@
   color: var(--text);
   border-color: var(--text-3);
 }
-/* 开关 */
+/* 开关：弹性滑钮 + 按压横向拉伸微手势（纯 transform，不触发布局） */
 .ui-switch {
   position: relative;
   flex: none;
@@ -280,18 +305,27 @@
   border: none;
   border-radius: var(--radius-pill);
   background: var(--border-strong);
+  box-shadow: inset 0 1px 2px light-dark(oklch(0.2 0.01 70 / 0.14), oklch(0 0 0 / 0.35));
   cursor: pointer;
-  transition: background var(--dur-fast) var(--ease);
+  transition:
+    background var(--dur) var(--ease-codex),
+    box-shadow var(--dur) var(--ease-codex);
+}
+.ui-switch:hover:not(:disabled) {
+  background: color-mix(in oklch, var(--text-3) 45%, var(--border-strong));
 }
 .ui-switch[aria-checked='true'] {
   background: var(--accent);
 }
+.ui-switch[aria-checked='true']:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
 .ui-switch:disabled {
-  opacity: 0.6;
+  opacity: 0.55;
   cursor: default;
 }
 .ui-switch:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--accent-ring);
   outline-offset: 2px;
 }
 .ui-switch-knob {
@@ -302,11 +336,21 @@
   height: 14px;
   border-radius: 50%;
   background: var(--surface);
-  box-shadow: var(--elev-1);
-  transition: transform 240ms var(--ease-spring);
+  box-shadow:
+    0 1px 2px light-dark(oklch(0.2 0.01 70 / 0.22), oklch(0 0 0 / 0.45)),
+    0 0 0 0.5px light-dark(oklch(0.2 0.01 70 / 0.08), oklch(1 0 0 / 0.1));
+  transition:
+    transform 240ms var(--ease-spring),
+    box-shadow var(--dur-fast) var(--ease-codex);
+}
+.ui-switch:active:not(:disabled) .ui-switch-knob {
+  transform: translateX(1px) scaleX(1.14);
 }
 .ui-switch[aria-checked='true'] .ui-switch-knob {
   transform: translateX(14px);
+}
+.ui-switch[aria-checked='true']:active:not(:disabled) .ui-switch-knob {
+  transform: translateX(13px) scaleX(1.14);
 }
 
 /* 多选标签：未选是描边，选中是强调色底 + 勾 */
@@ -325,9 +369,9 @@
   font-size: var(--text-meta);
   cursor: pointer;
   transition:
-    background var(--dur-fast) var(--ease),
-    border-color var(--dur-fast) var(--ease),
-    color var(--dur-fast) var(--ease);
+    background var(--dur-fast) var(--ease-codex),
+    border-color var(--dur-fast) var(--ease-codex),
+    color var(--dur-fast) var(--ease-codex);
 }
 .ui-tchip:hover {
   border-color: var(--border-strong);
@@ -360,7 +404,9 @@
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
   background: var(--surface);
-  transition: border-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
+  transition:
+    border-color var(--dur) var(--ease-codex),
+    box-shadow var(--dur) var(--ease-codex);
 }
 .ui-taginput-box:focus-within {
   border-color: var(--accent);
@@ -390,6 +436,15 @@
 @media (prefers-reduced-motion: reduce) {
   .ui-chip.leaving {
     transform: none;
+  }
+  .ui-switch-knob {
+    transition: none;
+  }
+  .ui-switch:active:not(:disabled) .ui-switch-knob {
+    transform: none;
+  }
+  .ui-switch[aria-checked='true']:active:not(:disabled) .ui-switch-knob {
+    transform: translateX(14px);
   }
 }
 

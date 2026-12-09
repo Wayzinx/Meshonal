@@ -30,22 +30,42 @@
 .stwp-search {
   display: flex;
   align-items: center;
-  gap: var(--sp-2);
-  height: 32px;
+  gap: 6px;
+  height: 28px;
   margin: 0 var(--sp-1) var(--sp-2);
-  padding: 0 var(--sp-2);
+  padding: 0 4px 0 8px;
   border-radius: var(--r-sm);
-  background: var(--bg-sunken);
+  background: color-mix(in oklch, var(--bg-sunken) 75%, transparent);
+  box-shadow: inset 0 0 0 1px var(--divider);
   color: var(--text-3);
-  transition: box-shadow var(--dur-fast) var(--ease);
+  transition: background var(--dur-fast) var(--ease-codex), box-shadow var(--dur-fast) var(--ease-codex);
 }
-.stwp-search:focus-within {
-  box-shadow: 0 0 0 2px var(--accent-ring);
+.sidebar .stwp-search {
+  background: color-mix(in oklch, var(--rail-field) 72%, transparent);
+  box-shadow: inset 0 0 0 1px var(--rail-border);
+}
+.stwp-search:focus-within,
+.sidebar .stwp-search:focus-within {
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--border-strong), 0 0 0 2px var(--accent-soft);
 }
 .stwp-search > svg {
-  width: 14px;
-  height: 14px;
+  width: 13px;
+  height: 13px;
   flex: none;
+  opacity: 0.75;
+}
+.stwp-search .btn-icon {
+  width: 22px;
+  height: 22px;
+  color: var(--text-3);
+}
+.stwp-search .btn-icon:hover {
+  color: var(--text);
+}
+.stwp-search .btn-icon svg {
+  width: 13px;
+  height: 13px;
 }
 .stwp-search-input {
   flex: 1;
@@ -55,13 +75,16 @@
   background: none;
   color: var(--text);
   font: inherit;
-  font-size: var(--text-ui);
+  font-size: var(--text-meta);
+}
+.stwp-search-input::placeholder {
+  color: var(--text-3);
 }
 .stwp-list {
   display: grid;
   /* 轨道不按内容撑开：长标题在条目内截断，右侧时间不被挤出面板 */
   grid-template-columns: minmax(0, 1fr);
-  gap: 2px;
+  gap: 1px;
   padding: 0;
   list-style: none;
 }
@@ -81,7 +104,7 @@
   text-align: left;
   font-size: var(--text-ui);
   cursor: pointer;
-  transition: background var(--dur-fast) var(--ease);
+  transition: background var(--dur-fast) var(--ease-codex), box-shadow var(--dur-fast) var(--ease-codex);
 }
 .stwp-item:hover {
   background: var(--surface-hover);
@@ -172,7 +195,7 @@
   font-size: var(--text-meta);
 }
 .stwp-thread .stw-thread-list {
-  padding: var(--sp-6) var(--sp-8) var(--sp-4);
+  padding: var(--sp-6) var(--sp-8) var(--sp-6);
 }
 .stwp-thread .stw-thread-foot {
   padding: var(--sp-2) var(--sp-8) var(--sp-6);
@@ -183,7 +206,7 @@
 }
 .stwp-home {
   display: grid;
-  gap: var(--sp-8);
+  gap: var(--sp-5);
   max-width: 960px;
   margin: 0 auto;
 }
@@ -195,8 +218,10 @@
   display: flex;
   align-items: center;
   gap: var(--sp-2);
-  font-size: var(--text-title);
+  margin: 0;
+  font-size: var(--text-ui);
   font-weight: 600;
+  color: var(--text-2);
 }
 .stwp-sec-more {
   margin-left: auto;
@@ -204,8 +229,8 @@
 }
 .stwp-risks {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
-  gap: var(--sp-3);
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: var(--sp-2);
 }
 .stwp-risks-quiet {
   padding-top: var(--sp-3);
@@ -410,20 +435,43 @@
   }
 }
 
-/* 右栏本身是卡片：首页的汇报不再套一层卡片，用分隔线分组 */
+/* 详情收轻：去掉嵌套卡片边框、圆角、阴影与厚分隔，层次清晰克制 */
 .stwp-home .stw-digest {
+  gap: var(--sp-4);
   padding: 0;
+  border: 0;
+  border-radius: 0;
   background: none;
   box-shadow: none;
 }
+.stwp-home .stw-digest-summary {
+  font-size: var(--text-body);
+  line-height: 1.65;
+}
+.stwp-home .stw-digest-grid {
+  gap: var(--sp-5) var(--sp-6);
+}
+.stwp-home .stw-digest-h {
+  padding-bottom: 6px;
+  font-size: var(--text-meta);
+  color: var(--text-2);
+}
+.stwp-home .stw-risk:not(.compact) {
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--divider);
+  transition: box-shadow var(--dur-fast) var(--ease-codex);
+}
+.stwp-home .stw-risk:not(.compact):hover {
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+}
 .stwp-home > .stwp-sec {
-  padding-top: var(--sp-6);
+  padding-top: var(--sp-5);
   border-top: 1px solid var(--divider);
 }
 
-/* ---------------------------------------------------------------- 会话分组、行操作、状态徽标（docs/design/30 §2） */
+/* ---------------------------------------------------------------- 会话分组、Codex 单行条目、悬停卡 */
 .stwp-group + .stwp-group {
-  margin-top: var(--sp-2);
+  margin-top: var(--sp-3);
 }
 .stwp-group-head {
   display: flex;
@@ -431,85 +479,174 @@
   gap: 6px;
   width: 100%;
   margin: 0;
-  padding: var(--sp-1) var(--sp-2);
+  padding: 4px 10px;
   border: 0;
   background: none;
   font-size: var(--text-label);
-  font-weight: 600;
-  letter-spacing: var(--tracking-label);
+  font-weight: 500;
+  letter-spacing: 0.04em;
   color: var(--text-3);
   text-align: left;
 }
 .stwp-group-head:not(.is-static) {
   cursor: pointer;
   border-radius: var(--r-sm);
+  transition: color var(--dur-fast) var(--ease-codex), background var(--dur-fast) var(--ease-codex);
 }
 .stwp-group-head:not(.is-static):hover {
   color: var(--text-2);
-  background: var(--surface-hover);
+  background: var(--rail-hover);
 }
 .stwp-group-head .num {
-  font-weight: 500;
+  font-weight: 400;
+  opacity: 0.78;
 }
 .stwp-chev {
   width: 12px;
   height: 12px;
-  transition: transform var(--dur-fast) var(--ease);
+  transition: transform var(--dur-fast) var(--ease-codex);
 }
 .stwp-group-head[aria-expanded='true'] .stwp-chev {
   transform: rotate(90deg);
 }
 .stwp-group-empty {
   margin: 0;
-  padding: var(--sp-1) var(--sp-3) var(--sp-2);
+  padding: var(--sp-1) 10px var(--sp-2);
   font-size: var(--text-meta);
 }
 .stwp-archived {
   margin-top: var(--sp-3);
   padding-top: var(--sp-2);
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--divider);
 }
 
-/* 行：右上角的"⋯"悬停 / 聚焦时才出现，菜单开着时保持 */
+/* Codex 单行会话行：32px 利落单行，左侧可选 6px 状态点，右侧时间悬停平滑让位给 ⋯ */
 .stwp-row {
   position: relative;
 }
-.stwp-row .stwp-item {
-  padding-right: 30px;
+.stwp-thread-row {
+  display: block;
+}
+.stwp-thread-row .stwp-thread-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 8px 0 10px;
+  font-size: var(--text-ui);
+}
+.stwp-thread-row:not(.is-editing):hover > .stwp-thread-item,
+.stwp-thread-row.menu-open > .stwp-thread-item {
+  background: var(--surface-hover);
+}
+.stwp-thread-row .stwp-thread-item[aria-current='true'] {
+  background: var(--surface-active);
+  box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--border-strong) 70%, transparent);
+}
+.sidebar .stwp-thread-row:not(.is-editing):hover > .stwp-thread-item,
+.sidebar .stwp-thread-row.menu-open > .stwp-thread-item {
+  background: var(--rail-hover);
+}
+.sidebar .stwp-thread-row .stwp-thread-item[aria-current='true'] {
+  background: var(--rail-active);
+  box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--border-strong) 65%, transparent);
+}
+.stwp-thread-title {
+  flex: 1;
+  min-width: 0;
+  font-weight: 400;
+  color: var(--text);
+}
+.stwp-thread-item[aria-current='true'] .stwp-thread-title {
+  font-weight: 500;
+}
+.stwp-dot {
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--text-3);
+}
+.stwp-dot[data-tone='running'] {
+  width: 11px;
+  height: 11px;
+  background: transparent;
+  border: 1.5px solid color-mix(in oklch, var(--st-running) 24%, transparent);
+  border-top-color: var(--st-running);
+  border-right-color: color-mix(in oklch, var(--st-running) 72%, transparent);
+  animation: spin 850ms linear infinite;
+}
+.stwp-dot[data-tone='waiting'] {
+  background: var(--st-waiting);
+}
+.stwp-dot[data-tone='failed'] {
+  background: var(--st-failed);
+}
+.stwp-dot[data-tone='stale'] {
+  background: var(--st-stale);
+}
+.stwp-thread-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  transition: opacity var(--dur-fast) var(--ease-codex);
+}
+.stwp-thread-count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: var(--radius-pill);
+  background: var(--st-waiting-soft);
+  color: var(--st-waiting);
+  font-size: var(--text-label);
+  font-weight: 500;
+  line-height: 1;
+}
+.stwp-thread-time {
+  font-size: var(--text-label);
+  color: var(--text-3);
+  opacity: 0.8;
 }
 .stwp-more {
   position: absolute;
-  top: 6px;
+  top: 50%;
   right: 4px;
+  width: 24px;
+  height: 24px;
+  transform: translateY(-50%);
   opacity: 0;
-  transition: opacity var(--dur-fast) var(--ease);
-}
-.stwp-row:hover .stwp-more,
-.stwp-row:focus-within .stwp-more,
-.stwp-row.menu-open .stwp-more {
-  opacity: 1;
-}
-/* "⋯"出现时把时间让开 */
-.stwp-row:hover .stwp-item-top > .faint,
-.stwp-row.menu-open .stwp-item-top > .faint {
-  visibility: hidden;
-}
-.stwp-pin {
-  flex: none;
-  align-self: center;
-  width: 12px;
-  height: 12px;
+  pointer-events: none;
   color: var(--text-3);
+  transition: opacity var(--dur-fast) var(--ease-codex), background var(--dur-fast) var(--ease-codex), color var(--dur-fast) var(--ease-codex);
+}
+.stwp-more:hover {
+  color: var(--text);
+}
+.stwp-thread-row:not(.is-editing):hover .stwp-more,
+.stwp-thread-row:not(.is-editing):focus-within .stwp-more,
+.stwp-thread-row.menu-open .stwp-more {
+  opacity: 1;
+  pointer-events: auto;
+}
+/* "⋯" 出现时，右侧时间与徽标平滑隐退让位 */
+.stwp-thread-row:not(.is-editing):hover .stwp-thread-meta,
+.stwp-thread-row:not(.is-editing):focus-within .stwp-thread-meta,
+.stwp-thread-row.menu-open .stwp-thread-meta {
+  opacity: 0;
+}
+.stwp-thread-row.is-editing .stwp-more {
+  opacity: 0;
+  pointer-events: none;
 }
 .stwp-rename {
   flex: 1;
   min-width: 0;
   height: 24px;
-}
-.stwp-tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
+  padding: 0 6px;
+  font-size: var(--text-ui);
 }
 .stw-tag[data-tone='running'] {
   color: var(--st-running);
@@ -523,12 +660,29 @@
   margin: -2px 0;
 }
 
-/* 悬停卡内容 */
+/* 悬停卡内容：渐进展示状态标签、最近消息预览与完整元信息 */
 .stwp-card-title {
-  margin-bottom: var(--sp-2);
+  margin-bottom: 6px;
   font-size: var(--text-ui);
   font-weight: 600;
   color: var(--text);
+  overflow-wrap: anywhere;
+}
+.stwp-card-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: var(--sp-2);
+}
+.stwp-card-last {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  margin: 0 0 var(--sp-2);
+  font-size: var(--text-meta);
+  line-height: 1.5;
+  color: var(--text-2);
   overflow-wrap: anywhere;
 }
 .stwp-card-facts {
@@ -548,4 +702,11 @@
   margin: var(--sp-2) 0 0;
   color: var(--st-failed);
   overflow-wrap: anywhere;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stwp-dot[data-tone='running'] {
+    animation: none;
+    border-color: var(--st-running);
+  }
 }

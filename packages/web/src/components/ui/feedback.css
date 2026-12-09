@@ -28,17 +28,18 @@
   min-height: 44px;
   padding: 10px 8px 10px 12px;
   border-radius: var(--r-lg);
-  background: var(--surface-overlay);
+  background: color-mix(in oklch, var(--surface-overlay) 92%, transparent);
+  backdrop-filter: saturate(1.2) blur(12px);
   box-shadow: var(--elev-3);
   pointer-events: auto;
-  animation: toast-rise var(--dur-enter) var(--ease-out-soft) both;
+  animation: toast-rise 220ms var(--ease-codex) both;
   transition:
-    opacity var(--dur-exit) var(--ease),
-    transform var(--dur-exit) var(--ease);
+    opacity 140ms var(--ease-codex),
+    transform 140ms var(--ease-codex);
 }
 .toast[data-state='exit'] {
   opacity: 0;
-  transform: translateY(6px) scale(0.985);
+  transform: translateY(5px) scale(0.985);
   pointer-events: none;
 }
 .toast-icon {
@@ -95,7 +96,9 @@
   font-size: var(--text-meta);
   font-weight: 500;
   cursor: pointer;
-  transition: background var(--dur-fast) var(--ease), transform var(--dur-press) var(--ease-out-soft);
+  transition:
+    background var(--dur-fast) var(--ease-codex),
+    transform var(--dur-press) var(--ease-codex);
 }
 .toast-btn:hover {
   background: var(--surface-active);
@@ -118,22 +121,37 @@
   background: transparent;
   color: var(--text-3);
   cursor: pointer;
+  transition:
+    background var(--dur-fast) var(--ease-codex),
+    color var(--dur-fast) var(--ease-codex),
+    transform var(--dur-press) var(--ease-codex);
 }
 .toast-close:hover {
   background: var(--surface-hover);
   color: var(--text);
+}
+.toast-close:active {
+  transform: scale(0.98); /* motion-audit: ok 体验基线 6 按压 */
 }
 .toast-close svg {
   width: 13px;
   height: 13px;
 }
 
-/* ---------------------------------------------------------------- 抽屉 / 停靠面板：右侧，translateX(16px) + 淡入 220ms */
+/* ---------------------------------------------------------------- 抽屉 / 停靠面板：右侧，translateX(16px) + 淡入 220ms 进、150ms 出 */
 .ui-drawer-scrim {
   position: fixed;
   inset: 0;
   z-index: 105;
   background: var(--scrim);
+  backdrop-filter: blur(2px);
+}
+.ui-drawer-scrim.presence-scrim {
+  transition: opacity var(--dur-dock) var(--ease-codex);
+}
+.ui-drawer-scrim.presence-scrim[data-state='exit'] {
+  transition-duration: 150ms;
+  transition-timing-function: var(--ease-codex);
 }
 .ui-drawer {
   position: fixed;
@@ -148,10 +166,10 @@
   box-shadow: var(--elev-3);
   outline: none;
   transition:
-    opacity var(--dur-dock) var(--ease-out-soft),
-    transform var(--dur-dock) var(--ease-out-soft);
+    opacity var(--dur-dock) var(--ease-codex),
+    transform var(--dur-dock) var(--ease-codex);
 }
-/* 管家停靠面板：和工作区一样是嵌在外壳里的圆角面板（docs/design/29）；宽屏与工作区并排，只描一圈边 */
+/* 管家停靠面板：和工作区一样是嵌在外壳里的圆角面板（docs/design/29）；宽屏与工作区并排，描边与外壳保持一致 */
 .ui-drawer-dock {
   z-index: 90;
   top: var(--shell-gap);
@@ -165,18 +183,20 @@
   .ui-drawer-dock {
     background: var(--bg);
     box-shadow:
-      0 0 0 1px var(--rail-border),
-      0 1px 3px light-dark(oklch(0.25 0.01 70 / 0.05), oklch(0 0 0 / 0.25));
+      inset 0 1px 0 color-mix(in oklch, var(--edge-light) 65%, transparent),
+      0 0 0 1px color-mix(in oklch, var(--rail-border) 78%, transparent),
+      0 1px 2px light-dark(oklch(0.25 0.01 70 / 0.03), oklch(0 0 0 / 0.16));
   }
 }
-.ui-drawer[data-state='enter'],
-.ui-drawer[data-state='exit'] {
+.ui-drawer[data-state='enter'] {
   opacity: 0;
   transform: translateX(16px);
 }
 .ui-drawer[data-state='exit'] {
-  transition-duration: 160ms;
-  transition-timing-function: cubic-bezier(0.4, 0, 1, 1);
+  opacity: 0;
+  transform: translateX(12px);
+  transition-duration: 150ms;
+  transition-timing-function: var(--ease-codex);
   pointer-events: none;
 }
 .ui-drawer-head {
@@ -193,7 +213,8 @@
 .ui-drawer-title {
   font-size: var(--text-title);
   font-weight: 600;
-  line-height: 1.4;
+  letter-spacing: -0.012em;
+  line-height: 1.35;
 }
 .ui-drawer-desc {
   margin-top: 2px;
@@ -213,7 +234,7 @@
   border-top: 1px solid var(--divider);
 }
 
-/* ---------------------------------------------------------------- 分段选择：选中块平移（transform），不动画 width */
+/* ---------------------------------------------------------------- 分段选择：同心圆角（外 --r-sm + 2px，内 --r-sm），选中块 transform 平移 */
 .segmented {
   position: relative;
   display: inline-flex;
@@ -221,7 +242,9 @@
   gap: 2px;
   border-radius: calc(var(--r-sm) + 2px);
   background: var(--bg-sunken);
-  box-shadow: inset 0 0 0 1px var(--border);
+  box-shadow:
+    inset 0 0 0 1px var(--divider),
+    inset 0 1px 2px light-dark(oklch(0.25 0.01 70 / 0.04), oklch(0 0 0 / 0.2));
 }
 .segmented-thumb {
   position: absolute;
@@ -229,11 +252,15 @@
   bottom: 2px;
   left: 0;
   border-radius: var(--r-sm);
-  background: var(--surface);
-  box-shadow: var(--elev-1);
+  background: var(--surface-raised);
+  box-shadow:
+    inset 0 1px 0 var(--edge-light),
+    0 0 0 1px light-dark(oklch(0.3 0.008 75 / 0.07), oklch(0.95 0.008 80 / 0.08)),
+    0 1px 2px light-dark(oklch(0.25 0.01 70 / 0.06), oklch(0 0 0 / 0.3));
+  pointer-events: none;
   /* 只平移（宽度由 JS 直接设定、不过渡）：scaleX 会把阴影描边一起拉宽 */
   transform: translateX(var(--seg-x));
-  transition: transform var(--dur-tab) var(--ease-out-soft);
+  transition: transform 200ms var(--ease-codex);
 }
 .segmented button {
   position: relative;
@@ -251,7 +278,9 @@
   font-weight: 500;
   cursor: pointer;
   white-space: nowrap;
-  transition: color var(--dur-fast) var(--ease);
+  transition:
+    color var(--dur-fast) var(--ease-codex),
+    transform var(--dur-press) var(--ease-codex);
 }
 .segmented button svg {
   width: 13px;
@@ -259,6 +288,9 @@
 }
 .segmented button:hover:not(:disabled) {
   color: var(--text);
+}
+.segmented button:active:not(:disabled) {
+  transform: scale(0.985);
 }
 .segmented button.on {
   color: var(--text);
@@ -270,6 +302,10 @@
 .segmented-count {
   color: var(--text-3);
   font-size: var(--text-label);
+  transition: color var(--dur-fast) var(--ease-codex);
+}
+.segmented button.on .segmented-count {
+  color: var(--text-2);
 }
 .segmented-sm button {
   height: 22px;
@@ -285,14 +321,58 @@
 .ov-mi-section {
   padding: 8px 10px 4px;
   font-size: var(--text-label);
-  font-weight: 600;
+  font-weight: 500;
   letter-spacing: var(--tracking-label);
   color: var(--text-3);
 }
 
-/* ---------------------------------------------------------------- Tab：单个指示器平移 + 缩放（transform），内容交叉淡化见 .tab-panel */
+/* ---------------------------------------------------------------- Tab：轻柔悬停胶囊 + 单个指示器 --ease-codex 平移缩放 */
+.tabs-wrap {
+  border-bottom-color: var(--divider);
+}
 .tabs {
   position: relative;
+  border-bottom-color: var(--divider);
+}
+.tabs-wrap .tab,
+.tabs .tab {
+  z-index: 1;
+  transition: color var(--dur-fast) var(--ease-codex);
+}
+.tabs-wrap .tab::before,
+.tabs .tab::before {
+  content: '';
+  position: absolute;
+  inset: 5px 2px;
+  z-index: -1;
+  border-radius: var(--r-sm);
+  background: transparent;
+  pointer-events: none;
+  transition: background var(--dur-fast) var(--ease-codex);
+}
+.tabs-wrap .tab:hover::before,
+.tabs .tab:hover::before {
+  background: var(--surface-hover);
+}
+.tabs-wrap .tab svg,
+.tabs .tab svg {
+  transition:
+    opacity var(--dur-fast) var(--ease-codex),
+    color var(--dur-fast) var(--ease-codex);
+}
+.tabs-wrap .tab:hover svg,
+.tabs .tab:hover svg,
+.tabs .tab.active svg {
+  opacity: 1;
+}
+.tabs-wrap .tab-count,
+.tabs .tab-count {
+  transition:
+    background var(--dur-fast) var(--ease-codex),
+    color var(--dur-fast) var(--ease-codex);
+}
+.tabs-sm .tab::before {
+  inset: 4px 2px;
 }
 .tabs-indicator {
   position: absolute;
@@ -302,9 +382,10 @@
   height: 2px;
   border-radius: 2px 2px 0 0;
   background: var(--accent);
+  pointer-events: none;
   transform-origin: left center;
   transform: translateX(var(--tab-x)) scaleX(var(--tab-s));
-  transition: transform var(--dur-tab) var(--ease-out-soft);
+  transition: transform 200ms var(--ease-codex);
 }
 .tabs.has-indicator .tab.active::after {
   background: transparent;
@@ -318,7 +399,7 @@
   right: 0;
   pointer-events: none;
   transform: translateY(var(--glide-y));
-  transition: transform 220ms var(--ease-out-soft);
+  transition: transform 200ms var(--ease-codex);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -328,7 +409,8 @@
   .toast,
   .toast[data-state='exit'],
   .ui-drawer[data-state='enter'],
-  .ui-drawer[data-state='exit'] {
+  .ui-drawer[data-state='exit'],
+  .segmented button:active:not(:disabled) {
     transform: none;
   }
   .toast {

@@ -8,9 +8,9 @@
   flex-direction: column;
   max-width: 85vw;
   background: var(--surface);
-  border-left: 1px solid var(--border-strong);
+  border-left: 1px solid var(--border);
   box-shadow: var(--shadow-lg);
-  /* 进出场见 run-motion.css（弹簧进、快速收） */
+  /* 进出场见 run-motion.css（Codex 指数缓出进场、快速收起） */
 }
 .drawer-resize {
   position: absolute;
@@ -32,33 +32,82 @@
   border-radius: 2px;
   background: var(--border-strong);
   opacity: 0;
-  transition: opacity var(--dur) var(--ease);
+  transition: opacity var(--dur) var(--ease-codex);
 }
 .drawer-resize:hover::after {
   opacity: 1;
 }
 .drawer-head {
   flex: none;
-  padding: 14px 16px 0;
-  border-bottom: 1px solid var(--border);
+  padding: 16px 20px 0;
+  border-bottom: 1px solid var(--divider);
 }
 .drawer-head .tabs-wrap {
   border-bottom: none;
-  margin: 10px -6px 0;
+  margin: 12px -8px 0;
 }
-/* Tab 多：收紧左右内边距，放不下的收进「更多」（见 Tabs） */
+/* Tab 多：收紧左右内边距、压轻未选中态与计数角标，放不下的收进「更多」（见 Tabs） */
 .drawer-head .tab {
-  padding: 0 8px;
+  height: 34px;
+  padding: 0 9px;
   gap: 5px;
+  border-radius: var(--r-sm) var(--r-sm) 0 0;
+  font-size: var(--text-meta);
+  font-weight: 500;
+  color: var(--text-3);
+  transition:
+    color var(--dur-fast) var(--ease-codex),
+    background-color var(--dur-fast) var(--ease-codex);
+}
+.drawer-head .tab svg {
+  width: 13px;
+  height: 13px;
+  opacity: 0.65;
+  transition: opacity var(--dur-fast) var(--ease-codex);
+}
+.drawer-head .tab:hover {
+  color: var(--text-2);
+  background: var(--surface-hover);
+}
+.drawer-head .tab:hover svg {
+  opacity: 0.9;
+}
+.drawer-head .tab.active {
+  color: var(--text);
+  font-weight: 600;
+  background: transparent;
+}
+.drawer-head .tab.active svg {
+  opacity: 1;
 }
 .drawer-head .tab::after {
-  left: 6px;
-  right: 6px;
+  left: 8px;
+  right: 8px;
+  border-radius: var(--radius-pill);
+  transition: background-color var(--dur) var(--ease-codex);
+}
+.drawer-head .tab-count {
+  min-width: auto;
+  height: 16px;
+  padding: 0 3px;
+  background: transparent;
+  color: var(--text-3);
+  font-size: var(--text-label);
+  line-height: 16px;
+  transition:
+    background-color var(--dur-fast) var(--ease-codex),
+    color var(--dur-fast) var(--ease-codex);
+}
+.drawer-head .tab.active .tab-count {
+  min-width: 18px;
+  padding: 0 5px;
+  background: var(--accent-soft);
+  color: var(--accent-text);
 }
 .drawer-title-row {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
 }
 .drawer-title {
   font-size: var(--text-title);
@@ -67,8 +116,8 @@
 }
 .drawer-sub {
   display: flex;
-  gap: 10px;
-  margin-top: 1px;
+  gap: 8px;
+  margin-top: 2px;
   font-size: var(--text-meta);
   color: var(--text-3);
   min-width: 0;
@@ -79,7 +128,7 @@
   overflow: auto;
 }
 .dpad {
-  padding: 16px 18px 24px;
+  padding: 18px 20px 28px;
 }
 .d-toolbar {
   display: flex;
@@ -957,7 +1006,7 @@
 
 /* ---------------------------------------------------------------- 头部：目标 / 小结与操作（M3） */
 .node-brief {
-  margin-top: 10px;
+  margin-top: 12px;
 }
 .node-brief-lines {
   display: grid;
@@ -1010,4 +1059,23 @@
 }
 .node-brief-stale ~ .btn-primary {
   margin-left: 0;
+}
+.node-brief-approved {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 9px;
+  margin-left: auto;
+  border-radius: var(--radius-sm);
+  border: 1px solid color-mix(in oklch, var(--st-success) 32%, transparent);
+  background: var(--st-success-soft);
+  color: var(--st-success);
+  font-size: var(--text-meta);
+  font-weight: 600;
+}
+.node-brief-check {
+  width: 13px;
+  height: 13px;
+  flex: none;
 }

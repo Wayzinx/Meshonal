@@ -643,6 +643,9 @@ button.df-dup:hover {
   border-radius: var(--radius);
   border: 1px dashed color-mix(in oklch, var(--accent) 45%, transparent);
   background: color-mix(in oklch, var(--accent) 5%, transparent);
+  transition:
+    background-color 220ms var(--ease-codex),
+    border-color 220ms var(--ease-codex);
 }
 .df-merge.st-accepted,
 .df-merge.st-rejected {
@@ -693,6 +696,9 @@ button.df-dup:hover {
   line-height: 18px;
   color: var(--text-2);
   background: var(--surface-hover);
+  transition:
+    background-color var(--dur-fast) var(--ease-codex),
+    color var(--dur-fast) var(--ease-codex);
 }
 .df-merge-st.st-suggested {
   color: var(--accent-text);

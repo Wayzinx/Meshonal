@@ -138,25 +138,38 @@ export function SoloPage() {
     <EntityFocusContext.Provider value={api}>
       <div className="solo" data-panel={focus ? 'open' : undefined}>
         <section className="solo-main" aria-label={threadId ? '对话' : `${name}首页`}>
-          <header className="solo-head">
-            {threadId && <h2 className="solo-head-title truncate">{current?.title ?? '会话'}</h2>}
-            {device && (
-              <span className="solo-head-device truncate" title={blocker ?? '设备会话绑定了设备、Agent 和目录；要换请开新会话'} data-warn={blocker ? '' : undefined}>
-                <AgentIcon harness={device.harness ?? ''} size={13} />
-                {devicePath(device, devices.data ?? undefined)}
-                {DIR_MODE_LABEL[dirMode(device)] && ` · ${DIR_MODE_LABEL[dirMode(device)]}`}
-              </span>
+          <header className="solo-head" data-mode={threadId ? 'thread' : 'home'}>
+            {threadId && (
+              <>
+                <h2 className="solo-head-title truncate">{current?.title ?? '会话'}</h2>
+                {device && (
+                  <span className="solo-head-device truncate" title={blocker ?? '设备会话绑定了设备、Agent 和目录；要换请开新会话'} data-warn={blocker ? '' : undefined}>
+                    <AgentIcon harness={device.harness ?? ''} size={13} />
+                    {devicePath(device, devices.data ?? undefined)}
+                    {DIR_MODE_LABEL[dirMode(device)] && ` · ${DIR_MODE_LABEL[dirMode(device)]}`}
+                  </span>
+                )}
+                <span className="solo-head-meta faint" title={shared ? '本空间成员可见' : '会话保存在 Hub 上，其他成员看不到'}>
+                  {current && <span className="num">{fmtRelative(current.updatedAt)}</span>}
+                  {current && (
+                    <span className="solo-head-sep" aria-hidden>
+                      ·
+                    </span>
+                  )}
+                  <span className="solo-head-scope">{shared ? '空间可见' : '仅自己可见'}</span>
+                </span>
+                <span className="solo-head-gap" />
+              </>
             )}
-            {current && <span className="faint num">更新于 {fmtRelative(current.updatedAt)}</span>}
-            {shared ? <span className="faint">本空间成员可见</span> : <span className="faint" title="会话保存在 Hub 上">其他成员看不到</span>}
-            <span className="solo-head-gap" />
-            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setQuery({ drawer: 'health' })}>
-              <Activity />
-              产品健康
-            </button>
-            <button type="button" className="btn btn-ghost btn-icon btn-sm" title={`${name}设置`} aria-label={`${name}设置`} onClick={() => setQuery({ drawer: 'settings' })}>
-              <Settings2 />
-            </button>
+            <span className="solo-head-tools">
+              <button type="button" className="btn btn-ghost btn-sm solo-head-btn" onClick={() => setQuery({ drawer: 'health' })}>
+                <Activity aria-hidden />
+                产品健康
+              </button>
+              <button type="button" className="btn btn-ghost btn-icon btn-sm solo-head-icon" title={`${name}设置`} aria-label={`${name}设置`} onClick={() => setQuery({ drawer: 'settings' })}>
+                <Settings2 aria-hidden />
+              </button>
+            </span>
           </header>
           <ThreadView
             className="solo-thread"
@@ -177,6 +190,7 @@ export function SoloPage() {
             hero={<SoloHero />}
             empty={(ask) => (
               <SoloHome
+                defaultBriefOpen={Boolean(rawFocus && !focus)}
                 ask={(text, c) => {
                   if (c) setCtx(c)
                   ask(text, c)

@@ -84,7 +84,7 @@ export function RequirementCard({ id, target, snapshot, inPanel }: { id: string;
       {!inPanel && focus ? (
         pending.length > 0 && <AttentionRows items={pending.slice(0, 3)} target={target} />
       ) : (
-        pending.slice(0, 2).map((a) => <AttentionCard key={a.requestId} item={a} reqTitle={r.title} compact={!inPanel || pending.length > 1} />)
+        pending.slice(0, 2).map((a) => <AttentionCard key={a.requestId} item={a} reqTitle={r.title} compact={!inPanel || pending.length > 1} collapseOnResolve />)
       )}
       {pending.length > (!inPanel && focus ? 3 : 2) && <p className="ent-note">还有 {pending.length - (!inPanel && focus ? 3 : 2)} 件，在右侧或需求页处理。</p>}
       <EntityFoot target={target} live={live} at={r.updatedAt} inPanel={inPanel} />
@@ -133,11 +133,11 @@ function AttentionRows({ items, target }: { items: AttentionItem[]; target: Focu
         return (
           <li key={a.requestId}>
             {focus ? (
-              <button type="button" className="ent-att-row" onClick={() => focus.open(target)}>
+              <button type="button" className="ent-att-row pressable" onClick={() => focus.open(target)}>
                 {body}
               </button>
             ) : (
-              <Link className="ent-att-row" to={`/run/${a.runId}?node=${encodeURIComponent(a.nodeId)}`}>
+              <Link className="ent-att-row pressable" to={`/run/${a.runId}?node=${encodeURIComponent(a.nodeId)}`}>
                 {body}
               </Link>
             )}
@@ -166,7 +166,7 @@ export function AttentionView({ requirementId, target, inPanel }: { requirementI
       ) : !inPanel && (focus || items.length > 1) ? (
         <AttentionRows items={items.slice(0, 4)} target={target} />
       ) : (
-        items.slice(0, 4).map((a) => <AttentionCard key={a.requestId} item={a} compact={items.length > 1} />)
+        items.slice(0, 4).map((a) => <AttentionCard key={a.requestId} item={a} compact={items.length > 1} collapseOnResolve />)
       )}
       {items.length > 4 && <p className="ent-note">还有 {items.length - 4} 件，去待办页处理。</p>}
       <EntityFoot target={target} at={items[0]?.createdAt} inPanel={inPanel} />

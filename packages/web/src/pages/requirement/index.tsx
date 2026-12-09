@@ -188,9 +188,9 @@ export function RequirementPage({ id }: { id: string }) {
               主流程
             </span>
             {r && workflows.length > 0 ? (
-              <SelectMenu ariaLabel="选择需求主流程" value={primaryWorkflowId} disabled={switchingPrimary || r.status === 'archived'} className="req-primary-select"
+              <SelectMenu ariaLabel="选择需求主流程" value={primaryWorkflowId} size="sm" disabled={switchingPrimary || r.status === 'archived'} className="req-primary-select"
                 placeholder={primaryWorkflowId ? primaryWorkflowTitle : '未绑定主流程（选择或启动后自动锁定）'} onChange={workflowId => void switchPrimaryWorkflow(workflowId)}
-                options={workflows.map(w => ({ value: w.id, label: w.title, description: w.id }))} />
+                options={workflows.map(w => ({ value: w.id, label: w.title, description: w.id !== w.title ? w.id : undefined }))} />
             ) : (
               <span className="req-primary-title truncate">{primaryWorkflowTitle ?? '尚未绑定主流程'}</span>
             )}

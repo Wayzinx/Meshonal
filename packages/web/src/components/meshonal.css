@@ -104,9 +104,13 @@ button.meshonal-beat:hover {
   box-shadow: inset 0 0 0 1.5px var(--text-3);
 }
 .meshonal-beat.live .meshonal-beat-dot {
-  background: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-soft);
-  animation: meshonal-beat var(--beat) var(--ease-in-out) infinite;
+  width: 11px;
+  height: 11px;
+  background: transparent;
+  border: 1.5px solid color-mix(in oklch, var(--accent) 26%, transparent);
+  border-top-color: var(--accent);
+  border-right-color: color-mix(in oklch, var(--accent) 72%, transparent);
+  animation: spin 850ms linear infinite;
 }
 
 /* 减少动态效果：所有节律静止，但"在跑"的信号仍可见 */
@@ -119,5 +123,6 @@ button.meshonal-beat:hover {
   }
   .meshonal-beat.live .meshonal-beat-dot {
     animation: none;
+    border-color: var(--accent);
   }
 }

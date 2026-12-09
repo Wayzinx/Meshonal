@@ -3,27 +3,141 @@
  * 进度 / 用量一律 transform: scaleX()；无限动画在 reduced-motion 下静止且仍可见。
  */
 
-/* ---------------------------------------------------------------- 运行中标题的扫光：一道很窄的节拍橙高光，两拍扫过一次 */
+/* ---------------------------------------------------------------- 运行中 / 思考中光学反光与打字机显影（参考 Codex） */
 @keyframes shimmer-text {
   from {
     background-position: 100% 0;
+  }
+  to {
+    background-position: 0 0;
+  }
+}
+@keyframes codex-text-wipe {
+  from {
     -webkit-mask-position: 100% 0;
     mask-position: 100% 0;
   }
   to {
-    background-position: 0 0;
     -webkit-mask-position: 0 0;
     mask-position: 0 0;
   }
 }
-/* 文字保持实色，只用遮罩让一道窄亮带扫过（不用渐变文字） */
+/* 持续反光扫过：哑光字色基底上，一道锐利的镜面高光从左向右匀速掠过 */
 .shimmer-text {
-  --shimmer-base: var(--text);
-  --shimmer-mask: linear-gradient(100deg, rgb(0 0 0 / 0.5) 40%, #000 50%, rgb(0 0 0 / 0.5) 60%) 0 0 / 300% 100%;
-  color: var(--shimmer-base);
-  -webkit-mask: var(--shimmer-mask);
-  mask: var(--shimmer-mask);
-  animation: shimmer-text calc(var(--beat) * 2) linear infinite;
+  --shimmer-base: var(--shimmer-muted);
+  --shimmer-glint: var(--shimmer-peak);
+  background-image: linear-gradient(
+    104deg,
+    var(--shimmer-base) 0%,
+    var(--shimmer-base) 36%,
+    var(--shimmer-glint) 48%,
+    var(--shimmer-glint) 52%,
+    var(--shimmer-base) 64%,
+    var(--shimmer-base) 100%
+  );
+  background-size: 260% 100%;
+  background-position: 100% 0;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  animation: shimmer-text calc(var(--beat) * 1.65) linear infinite;
+}
+/* 打字机式从左向右光学显影 + 同步反光扫过：文字切换时（配合 key）与高光一道自左向右浮现，随后柔和循环扫光 */
+.shimmer-reveal {
+  --shimmer-base: var(--shimmer-muted);
+  --shimmer-glint: var(--shimmer-peak);
+  display: inline-block;
+  max-width: 100%;
+  background-image: linear-gradient(
+    104deg,
+    var(--shimmer-base) 0%,
+    var(--shimmer-base) 36%,
+    var(--shimmer-glint) 48%,
+    var(--shimmer-glint) 52%,
+    var(--shimmer-base) 64%,
+    var(--shimmer-base) 100%
+  );
+  background-size: 260% 100%;
+  background-position: 100% 0;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 44%, rgb(0 0 0 / 0) 56%);
+  mask-image: linear-gradient(90deg, #000 0%, #000 44%, rgb(0 0 0 / 0) 56%);
+  -webkit-mask-size: 260% 100%;
+  mask-size: 260% 100%;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-position: 0 0;
+  mask-position: 0 0;
+  animation:
+    codex-text-wipe var(--dur-reveal) var(--ease-codex) both,
+    shimmer-text calc(var(--beat) * 1.65) linear infinite;
+}
+.shimmer-text > *,
+.shimmer-reveal > * {
+  color: inherit;
+  -webkit-text-fill-color: inherit;
+}
+/* 一次性从左向右柔边显影（用于刚完成的摘要行 / 新步骤，显影后静止） */
+.codex-reveal-once {
+  -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 44%, rgb(0 0 0 / 0) 56%);
+  mask-image: linear-gradient(90deg, #000 0%, #000 44%, rgb(0 0 0 / 0) 56%);
+  -webkit-mask-size: 260% 100%;
+  mask-size: 260% 100%;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-position: 0 0;
+  mask-position: 0 0;
+  animation: codex-text-wipe var(--dur-reveal) var(--ease-codex) both;
+}
+
+/* Codex 打字机同步高光组件（components/ui/typewriter-glint.tsx）：字逐个向右吐出，高光紧跟最右侧字符前沿 */
+.tw-glint {
+  display: inline-grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  max-width: 100%;
+  vertical-align: bottom;
+}
+.tw-glint-sizer,
+.tw-glint-stage {
+  grid-area: 1 / 1;
+  min-width: 0;
+}
+.tw-glint-sizer {
+  visibility: hidden;
+  pointer-events: none;
+}
+.tw-glint-stage {
+  display: block;
+}
+.tw-settled {
+  color: var(--shimmer-base, var(--shimmer-muted));
+}
+.tw-beam {
+  background-image: linear-gradient(
+    98deg,
+    var(--shimmer-base, var(--shimmer-muted)) 0%,
+    var(--shimmer-base, var(--shimmer-muted)) calc(var(--tw-peak-pos, 100%) - 78%),
+    var(--shimmer-peak) calc(var(--tw-peak-pos, 100%) - 14%),
+    var(--shimmer-peak) calc(var(--tw-peak-pos, 100%) + 6%),
+    var(--shimmer-base, var(--shimmer-muted)) calc(var(--tw-peak-pos, 100%) + 42%)
+  );
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+}
+.tw-tip {
+  color: var(--shimmer-peak);
+  text-shadow: 0 0 8px color-mix(in oklch, var(--shimmer-peak) 34%, transparent);
+}
+/* 吐字结束后若仍在运行，短暂停顿后无缝衔接持续镜面扫光 */
+.tw-glint-idle.shimmer-text {
+  animation-delay: 220ms;
 }
 
 /* ---------------------------------------------------------------- 跳转定位后的高亮：出现即亮，2.4s 内淡出 */
@@ -94,11 +208,21 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .shimmer-text {
+  .shimmer-text,
+  .shimmer-reveal,
+  .codex-reveal-once,
+  .tw-beam {
     animation: none !important;
+    background-image: none;
+    -webkit-background-clip: border-box;
+    background-clip: border-box;
     -webkit-mask: none;
     mask: none;
-    color: var(--shimmer-base);
+    color: var(--shimmer-base, var(--text-2));
+    -webkit-text-fill-color: currentColor;
+  }
+  .tw-tip {
+    text-shadow: none;
   }
   /* 不做淡出：高亮保持 2.4s 后一次性消失，定位提示仍在 */
   .jump-highlight {
@@ -322,35 +446,34 @@
   animation: live-ring calc(var(--beat) * 2) var(--ease-out-soft) infinite;
 }
 
-/* ---------------------------------------------------------------- 流式文本末尾光标：按半拍闪 */
+/* ---------------------------------------------------------------- 流式文本末尾光标：克制细线呼吸 */
 @keyframes caret-blink {
   0%,
-  45% {
-    opacity: 1;
-  }
-  55%,
   100% {
-    opacity: 0;
+    opacity: 0.92;
+  }
+  50% {
+    opacity: 0.18;
   }
 }
 .stream-caret::after {
   content: '';
   display: inline-block;
-  width: 0.5em;
+  width: 2px;
   height: 1.05em;
-  margin-left: 2px;
+  margin-left: 3px;
   vertical-align: -0.15em;
   border-radius: 1px;
-  background: var(--accent);
-  animation: caret-blink var(--beat) steps(1, end) infinite;
+  background: var(--text-2);
+  animation: caret-blink var(--beat) var(--ease-in-out) infinite;
 }
 
-/* ---------------------------------------------------------------- 展开 / 收起：grid-template-rows 0fr → 1fr（不动画 height）
+/* ---------------------------------------------------------------- 展开 / 收起：grid-template-rows 0fr → 1fr + 柔和透明度过渡
  * <div class="expand" data-open="true"><div>内容</div></div> */
 .expand {
   display: grid;
   grid-template-rows: 0fr;
-  transition: grid-template-rows var(--dur-item) var(--ease-out-soft);
+  transition: grid-template-rows 220ms var(--ease-codex);
 }
 .expand[data-open='true'] {
   grid-template-rows: 1fr;
@@ -358,6 +481,11 @@
 .expand > * {
   min-height: 0;
   overflow: hidden;
+  opacity: 0;
+  transition: opacity 180ms var(--ease-codex);
+}
+.expand[data-open='true'] > * {
+  opacity: 1;
 }
 
 /* ---------------------------------------------------------------- 骨架扫光（Skeleton）：纯合成层 translateX 扫光，加载超过 120ms 才淡入 */
@@ -394,6 +522,66 @@
   animation-play-state: paused !important;
 }
 
+/* ---------------------------------------------------------------- 列表项 / 卡片优雅收起离场（待办确认、看板归档 / 移列）
+ * 用 grid-template-rows: 1fr → 0fr + 轻微位移与透明度淡出，避免卡片 0ms 消失导致下方内容硬跳 */
+.collapse-exit {
+  display: grid;
+  grid-template-rows: 1fr;
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+  transition:
+    grid-template-rows 260ms var(--ease-codex),
+    opacity 200ms var(--ease-codex),
+    transform 220ms var(--ease-codex);
+}
+.collapse-exit > * {
+  min-height: 0;
+  overflow: hidden;
+}
+.collapse-exit[data-exiting='true'] {
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transform: translateX(8px) scale(0.985);
+  pointer-events: none;
+}
+
+/* ---------------------------------------------------------------- 局部视图 / 筛选 / 节点切换轻盈交叉淡入 */
+@keyframes view-fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+.view-fade {
+  animation: view-fade-in 170ms var(--ease-codex) backwards;
+}
+
+/* ---------------------------------------------------------------- 操作确认印章 + SVG 路径描边绘制（待办通过/打回/确认等） */
+@keyframes settle-stamp-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.985);
+  }
+}
+@keyframes check-stroke-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+.settle-stamp {
+  animation: settle-stamp-in 210ms var(--ease-codex) backwards;
+}
+.settle-icon-draw path,
+.settle-icon-draw polyline,
+.settle-icon-draw line {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 0;
+  animation: check-stroke-draw 260ms var(--ease-codex) 40ms backwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
   ::view-transition-old(page),
   ::view-transition-new(page) {
@@ -404,7 +592,9 @@
     animation-name: route-out !important;
   }
   .page-enter,
-  .stagger-item {
+  .stagger-item,
+  .view-fade,
+  .settle-stamp {
     animation-name: fade-only-in !important;
     animation-duration: var(--dur-item) !important;
   }
@@ -427,8 +617,19 @@
     animation: none !important;
     opacity: 0.7;
   }
-  .expand {
+  .expand,
+  .expand > *,
+  .collapse-exit {
     transition: none;
+  }
+  .collapse-exit[data-exiting='true'] {
+    transform: none;
+  }
+  .settle-icon-draw path,
+  .settle-icon-draw polyline,
+  .settle-icon-draw line {
+    animation: none !important;
+    stroke-dashoffset: 0;
   }
   .sk::after,
   .sk-delay {

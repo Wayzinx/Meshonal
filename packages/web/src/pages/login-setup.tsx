@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { ArrowRight } from 'lucide-react'
-import { setupLogin, startLoginSetup, type HubLoginSetup, type SetupProvider } from '../api/auth.js'
+import { ArrowRight, Check, Copy, Sparkles } from 'lucide-react'
+import { generateSetupCode, setupLogin, startLoginSetup, type HubLoginSetup, type SetupProvider } from '../api/auth.js'
 import { SelectMenu, SkeletonRows } from '../components/ui.js'
 import { LoginShell } from './login.js'
 
@@ -17,12 +17,36 @@ export function LoginSetupPage() {
   const [region, setRegion] = useState<'cn' | 'intl'>('cn')
   const [clientId, setClientId] = useState(''), [secret, setSecret] = useState(''), [code, setCode] = useState('')
   const [reuse, setReuse] = useState(true), [busy, setBusy] = useState(false)
+  const [generating, setGenerating] = useState(false)
+  const [generatedNotice, setGeneratedNotice] = useState('')
+  const [copiedCallback, setCopiedCallback] = useState(false)
   const [error, setError] = useState(query.get('result') === 'cancelled' ? '授权未完成，登录方式没有启用。'
     : query.get('result') === 'failed' ? '验证没有通过，登录方式未启用。请检查应用 ID、密钥和回调地址后重试。' : '')
   const read = () => setupLogin().then(setInfo, () => setInfo({ available: false, enabled: false, providers: [], reason: '读取登录设置失败。请确认 Hub 已升级并可访问。' }))
   useEffect(() => { if (!demo) void read() }, [demo])
   const useFeishuApp = provider === 'feishu' && !!info?.reuseFeishu && reuse
   const ready = Boolean(info?.available && info.origin && info.origin === location.origin)
+  async function generateCode() {
+    if (demo || !ready || busy || generating) return
+    setGenerating(true); setError(''); setGeneratedNotice('')
+    try {
+      const result = await generateSetupCode()
+      setCode(result.code)
+      setGeneratedNotice('已生成并自动填入本次一次性配置码，直接点击下方验证即可。')
+    } catch (err) {
+      setError((err as Error).message)
+    } finally {
+      setGenerating(false)
+    }
+  }
+  async function copyCallback() {
+    if (!callback) return
+    try {
+      await navigator.clipboard.writeText(callback)
+      setCopiedCallback(true)
+      setTimeout(() => setCopiedCallback(false), 1800)
+    } catch {}
+  }
   async function submit(event: FormEvent) {
     event.preventDefault()
     if (demo || !ready || busy || !code.trim() || !useFeishuApp && (!clientId.trim() || !secret.trim())) return
@@ -64,14 +88,32 @@ export function LoginSetupPage() {
           </label>
         </div>
       </>}
-      <label className="login-setup-field">回调地址
-        <input className="input mono" readOnly value={callback} onFocus={e => e.currentTarget.select()} />
+      <div className="login-setup-field">
+        <label htmlFor="setup-callback">回调地址</label>
+        <div className="login-setup-inline">
+          <input id="setup-callback" className="input mono" readOnly value={callback} onFocus={e => e.currentTarget.select()} />
+          <button type="button" className="btn btn-sm" onClick={() => void copyCallback()}>
+            {copiedCallback ? <><Check aria-hidden /> 已复制</> : <><Copy aria-hidden /> 复制</>}
+          </button>
+        </div>
         <span className="faint">先将这条地址登记到登录方的应用设置。</span>
-      </label>
-      <label className="login-setup-field">一次性配置码
-        <input className="input mono" type="password" value={code} onChange={e => setCode(e.target.value)} maxLength={96} autoComplete="off" required disabled={busy} />
-        <span className="faint">只在本次 Hub 启动日志中显示。请勿发到聊天或填进工单。</span>
-      </label>
+      </div>
+      <div className="login-setup-field">
+        <label htmlFor="setup-code">一次性配置码</label>
+        <div className="login-setup-inline">
+          <input id="setup-code" className="input mono" type="password" value={code} onChange={e => { setCode(e.target.value); setGeneratedNotice('') }} maxLength={96} autoComplete="off" required disabled={busy} />
+          {info.localDirect && (
+            <button type="button" className="btn btn-sm" disabled={busy || generating} onClick={() => void generateCode()}>
+              <Sparkles aria-hidden /> {generating ? '生成中…' : '直接生成'}
+            </button>
+          )}
+        </div>
+        {generatedNotice
+          ? <span className="login-setup-ok" role="status">{generatedNotice}</span>
+          : info.localDirect
+            ? <span className="faint">当前为本机直连 Hub，可直接点击右侧「直接生成」自动填入，或在终端运行 <code>meshonal auth setup-code</code> 查看。</span>
+            : <span className="faint">在 Hub 宿主机运行 <code>meshonal auth setup-code</code> 或查看启动日志获取。请勿发到聊天或填进工单。</span>}
+      </div>
       <p className="login-note">{info.owner ? <>授权成功后将认领 <strong>{info.owner.spaceId} / {info.owner.memberId}</strong>，成为首个 Hub 管理员。</> : '授权成功后将认领第一个空间的 owner，成为首个 Hub 管理员。'} 此后访问 Hub 需要登录；取消授权不会改变当前访问方式。</p>
       {error && <p className="login-alert" role="alert">{error}</p>}
       <button className="btn btn-primary login-wide" type="submit" disabled={busy || !code.trim() || (!useFeishuApp && (!clientId.trim() || !secret.trim()))}>

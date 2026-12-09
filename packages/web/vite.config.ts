@@ -13,9 +13,12 @@ export default defineConfig({
       '/api': {
         target: api,
         changeOrigin: true,
-        // 服务端写请求校验 Origin（只放行同源与 localhost:5173）：经代理转发的请求在服务端看来就是同源的，
-        // 把 Origin 改成目标地址，dev server 换端口（--port 5175）时写操作也不会被 403
-        configure: (proxy) => proxy.on('proxyReq', (req) => req.getHeader('origin') && req.setHeader('origin', api)),
+        ws: true,
+        // 服务端写请求与 WebSocket 升级均校验 Origin：经代理转发的请求改成目标地址，换端口联调也不会 403
+        configure: (proxy) => {
+          proxy.on('proxyReq', (req) => req.getHeader('origin') && req.setHeader('origin', api))
+          proxy.on('proxyReqWs', (req) => req.getHeader('origin') && req.setHeader('origin', api))
+        },
       },
     },
   },

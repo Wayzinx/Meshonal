@@ -3,7 +3,11 @@
   max-width: 1480px;
   margin: 0 auto;
 }
-/* 读数格里的占比条（各需求 Token、拦截来源） */
+/* 读数格里的占比条与紧凑图例（各需求 Token、拦截来源） */
+.share-wrap {
+  display: grid;
+  gap: 6px;
+}
 .share-bar {
   display: flex;
   gap: 2px;
@@ -11,6 +15,26 @@
   margin-top: 2px;
   border-radius: var(--radius-pill);
   overflow: hidden;
+}
+.share-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  font-size: var(--text-label);
+  color: var(--text-3);
+}
+.share-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+.share-legend-item > i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex: none;
 }
 .share-bar span {
   min-width: 3px;
@@ -30,107 +54,248 @@
 .overview > .tiles {
   margin-bottom: var(--sp-3);
 }
-/* 累计用量与质量校验双栏仪表条：承接不参与泳道筛选的全局遥测，避免 6 格挤爆截断 */
+/* 轻盈单行遥测摘要条：默认低对比退居视觉次层，展开后平滑披露分布条、趋势图与质量日志入口；异常态醒目警示 */
 .ov-telemetry {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
   margin-bottom: var(--sp-4);
+  border: 1px solid var(--divider);
   border-radius: var(--r-md);
-  background: var(--surface);
-  box-shadow: var(--elev-1);
-  overflow: hidden;
+  background: color-mix(in oklch, var(--surface) 58%, transparent);
+  transition:
+    border-color var(--dur-fast) var(--ease-codex),
+    background-color var(--dur-fast) var(--ease-codex);
+}
+.ov-telemetry[data-alert='failed'] {
+  border-color: color-mix(in oklch, var(--st-failed) 34%, var(--border));
+  background: color-mix(in oklch, var(--st-failed-soft) 52%, var(--surface));
+}
+.ov-telemetry[data-alert='waiting'] {
+  border-color: color-mix(in oklch, var(--st-waiting) 34%, var(--border));
+  background: color-mix(in oklch, var(--st-waiting-soft) 52%, var(--surface));
 }
 .ov-telemetry.is-sk {
-  display: block;
-  padding: 10px var(--sp-4);
+  padding: 9px 14px;
 }
-.ov-tel-cell {
+.ov-tel-bar {
   display: flex;
   align-items: center;
-  gap: 10px;
-  min-width: 0;
-  min-height: 42px;
-  padding: 8px 16px;
-  border: 0;
-  background: none;
-  color: var(--text);
-  font: inherit;
-  text-align: start;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  min-height: 36px;
+  padding: 5px 12px 5px 14px;
+  font-size: var(--text-meta);
+  color: var(--text-3);
 }
-.ov-tel-cell + .ov-tel-cell {
-  border-left: 1px solid var(--divider);
-}
-.ov-tel-click {
-  cursor: pointer;
-  transition: background-color var(--dur-fast) var(--ease);
-}
-@media (hover: hover) and (pointer: fine) {
-  .ov-tel-click:hover {
-    background: var(--surface-hover);
-  }
-}
-.ov-tel-label {
+.ov-tel-metric {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  flex: none;
-  font-size: var(--text-meta);
-  color: var(--text-3);
-  white-space: nowrap;
-}
-.ov-tel-label svg {
-  width: 14px;
-  height: 14px;
-}
-.ov-tel-cell.toned .ov-tel-label svg,
-.ov-tel-cell.toned .ov-tel-val {
-  color: var(--tel-tone);
-}
-.ov-tel-val {
-  flex: none;
-  font-size: var(--text-body);
-  font-weight: 600;
-  color: var(--text);
-  white-space: nowrap;
-}
-.ov-tel-unit {
-  flex: none;
-  font-size: var(--text-meta);
-  color: var(--text-3);
-  white-space: nowrap;
-}
-.ov-tel-meta {
-  flex: 1 1 auto;
   min-width: 0;
-  font-size: var(--text-meta);
+  white-space: nowrap;
+}
+.ov-tel-metric svg {
+  width: 13px;
+  height: 13px;
+  flex: none;
   color: var(--text-3);
 }
-.ov-tel-meta b {
-  color: var(--text-2);
-  font-weight: 600;
+.ov-tel-k {
+  color: var(--text-3);
 }
-.ov-tel-viz {
+.ov-tel-v {
+  font-weight: 600;
+  color: var(--text-2);
+}
+.ov-tel-sub {
+  color: var(--text-3);
+}
+.ov-tel-sub b {
+  font-weight: 500;
+  color: var(--text-2);
+}
+.ov-tel-sep {
+  width: 1px;
+  height: 12px;
+  flex: none;
+  background: var(--divider);
+}
+.ov-tel-quality {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 2px 7px;
+  margin: -2px -4px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  font: inherit;
+  color: var(--text-3);
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) var(--ease-codex),
+    color var(--dur-fast) var(--ease-codex);
+}
+.ov-tel-quality svg {
+  width: 13px;
+  height: 13px;
+  flex: none;
+  color: var(--text-3);
+}
+@media (hover: hover) and (pointer: fine) {
+  .ov-tel-quality:hover {
+    background: var(--surface-hover);
+    color: var(--text-2);
+  }
+}
+.ov-tel-quality.is-alert {
+  padding: 2px 6px;
+  margin: -2px -4px;
+  background: transparent;
+  color: var(--st-waiting);
+}
+.ov-tel-quality.is-alert[data-tone='failed'] {
+  background: transparent;
+  color: var(--st-failed);
+}
+.ov-tel-quality.is-alert svg {
+  color: currentColor;
+}
+.ov-tel-q-badge {
+  flex: none;
+  font-weight: 600;
+}
+.ov-tel-q-hint {
+  min-width: 0;
+  max-width: 320px;
+  color: var(--text-2);
+}
+.ov-tel-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  padding: 3px 8px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  font: inherit;
+  font-size: var(--text-meta);
+  color: var(--text-3);
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) var(--ease-codex),
+    color var(--dur-fast) var(--ease-codex);
+}
+@media (hover: hover) and (pointer: fine) {
+  .ov-tel-toggle:hover {
+    background: var(--surface-hover);
+    color: var(--text);
+  }
+}
+.ov-tel-chev {
+  width: 13px;
+  height: 13px;
+  transition: transform 200ms var(--ease-codex);
+}
+.ov-tel-toggle[aria-expanded='true'] .ov-tel-chev {
+  transform: rotate(180deg);
+}
+.ov-tel-detail {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: var(--sp-4);
+  padding: 12px 14px 14px;
+  border-top: 1px solid var(--divider);
+}
+.ov-tel-block {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  min-width: 0;
+}
+.ov-tel-block-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: var(--text-label);
+  font-weight: 500;
+  color: var(--text-3);
+}
+.ov-tel-block-meta b {
+  font-weight: 600;
+  color: var(--text-2);
+}
+.ov-tel-spark-wrap {
+  display: flex;
+  align-items: center;
+  min-height: 24px;
+}
+.ov-tel-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   flex: none;
 }
-.ov-tel-viz .share-bar {
-  width: 68px;
-  margin-top: 0;
+.ov-tel-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 4px;
+  margin: -1px -4px;
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  font: inherit;
+  font-size: var(--text-label);
+  font-weight: 500;
+  color: var(--text-2);
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) var(--ease-codex),
+    color var(--dur-fast) var(--ease-codex);
 }
-@container ov (max-width: 860px) {
-  .ov-telemetry {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .ov-tel-cell + .ov-tel-cell {
-    border-left: 0;
-    border-top: 1px solid var(--divider);
+.ov-tel-link svg {
+  width: 12px;
+  height: 12px;
+  color: var(--text-3);
+}
+@media (hover: hover) and (pointer: fine) {
+  .ov-tel-link:hover {
+    background: var(--surface-hover);
+    color: var(--text);
   }
 }
-@container ov (max-width: 520px) {
-  .ov-tel-viz {
+.ov-tel-q-meta {
+  font-size: var(--text-meta);
+  color: var(--text-2);
+}
+.ov-tel-q-meta b {
+  font-weight: 600;
+  color: var(--text);
+}
+.ov-tel-q-meta[data-tone='failed'] {
+  color: var(--st-failed);
+}
+.ov-tel-q-meta[data-tone='waiting'] {
+  color: var(--st-waiting);
+}
+.ov-tel-empty {
+  font-size: var(--text-meta);
+  color: var(--text-3);
+}
+@container ov (max-width: 680px) {
+  .ov-tel-sep {
     display: none;
+  }
+  .ov-tel-q-hint {
+    max-width: 200px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ov-tel-chev {
+    transition: none;
   }
 }
 .ov-main {
@@ -722,7 +887,7 @@
   display: grid;
   gap: 2px;
   margin: 0;
-  padding: 4px 8px 10px;
+  padding: 6px 8px 10px;
   list-style: none;
 }
 .req-lane {
@@ -733,10 +898,10 @@
     'progress progress';
   align-items: center;
   gap: 10px 16px;
-  padding: 12px 12px;
+  padding: 11px 12px;
   border-radius: var(--r-sm);
   cursor: pointer;
-  transition: background-color var(--dur-fast) var(--ease);
+  transition: background-color 150ms var(--ease-codex);
 }
 @media (hover: hover) and (pointer: fine) {
   .req-lane:hover {
@@ -750,7 +915,7 @@
 .rl-main {
   grid-area: main;
   display: grid;
-  gap: 4px;
+  gap: 3px;
   min-width: 0;
 }
 .rl-title-row {
@@ -768,6 +933,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* 次要元数据默认轻退，让标题 + 阶段泳道 + 状态徽标成为绝对主角；悬停或聚焦时柔和提亮 */
 .rl-meta {
   display: flex;
   align-items: center;
@@ -778,9 +944,12 @@
   color: var(--text-3);
   white-space: nowrap;
   overflow: hidden;
+  opacity: 0.72;
+  transition: opacity 150ms var(--ease-codex);
 }
 .rl-meta .mono {
-  color: var(--text-2);
+  color: var(--text-3);
+  transition: color 150ms var(--ease-codex);
 }
 .rl-tier,
 .rl-owner {
@@ -828,6 +997,7 @@
 }
 .rl-cur[data-tone='running'] {
   color: var(--st-running);
+  font-weight: 500;
 }
 .rl-cur[data-tone='waiting'] {
   color: var(--st-waiting);
@@ -839,6 +1009,7 @@
 }
 .rl-cur[data-tone='success'] {
   color: var(--st-success);
+  font-weight: 500;
 }
 .rl-side {
   grid-area: side;
@@ -848,19 +1019,45 @@
   justify-self: end;
 }
 .rl-wait {
-  padding: 1px 8px;
+  padding: 2px 8px;
   border-radius: var(--radius-pill);
   font-size: var(--text-meta);
   font-weight: 600;
   color: var(--st-waiting);
   background: var(--st-waiting-soft);
+  box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--st-waiting) 22%, transparent);
   white-space: nowrap;
 }
+.rl-usage {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  min-width: 112px;
+  gap: 8px;
+  opacity: 0.62;
+  transition: opacity 150ms var(--ease-codex);
+}
 .rl-tokens {
-  min-width: 36px;
+  min-width: 42px;
   font-size: var(--text-meta);
   color: var(--text-3);
   text-align: end;
+}
+@media (hover: hover) and (pointer: fine) {
+  .req-lane:hover .rl-meta,
+  .req-lane:hover .rl-usage {
+    opacity: 1;
+  }
+  .req-lane:hover .rl-meta .mono {
+    color: var(--text-2);
+  }
+}
+.req-lane:focus-visible .rl-meta,
+.req-lane:focus-visible .rl-usage {
+  opacity: 1;
+}
+.req-lane:focus-visible .rl-meta .mono {
+  color: var(--text-2);
 }
 /* 宽容器：标题 | 泳道 + 当前 | 等你 / Token 三列；列宽定在列表上，各行用 subgrid 对齐 */
 @container lanes (min-width: 680px) {

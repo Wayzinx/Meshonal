@@ -45,14 +45,45 @@ function tagsOf(t: StewardThread): Array<{ key: string; tone: string; icon?: typ
   return tags
 }
 
-/** 会话的悬停卡：所在空间 / 需求（可点）、harness · 模型、消息数、更新时间、待决定的提案。 */
+/** 单行列表左侧 6px 极简状态点优先级：回复中 > 出错 > 待决定 > 已中断；无特殊状态不占空间。 */
+function rowStatus(t: StewardThread): { tone: 'running' | 'failed' | 'waiting' | 'stale'; label: string } | undefined {
+  if (t.status === 'replying') return { tone: 'running', label: '回复中' }
+  if (t.status === 'error') return { tone: 'failed', label: '出错' }
+  if ((t.pendingProposals ?? 0) > 0) return { tone: 'waiting', label: `${t.pendingProposals} 个待决定` }
+  if (t.status === 'interrupted') return { tone: 'stale', label: '已中断' }
+  return undefined
+}
+
+/** 会话的悬停卡：标题、状态与设备标签、最近消息摘要、所在空间 / 需求、运行环境、消息数、更新时间、待决定提案。 */
 function ThreadCard({ t, spaceName, devices }: { t: StewardThread; spaceName: (id: string) => string | undefined; devices?: UserDevice[] }) {
   const runtime = t.runtime?.device
     ? devicePath(t.runtime, devices)
     : t.runtime ? [t.runtime.harness === 'native' || !t.runtime.harness ? '内置' : t.runtime.harness, t.runtime.model].filter(Boolean).join(' · ') : '跟随默认设置'
+  const tags = tagsOf(t)
+  const device = t.runtime?.device ? t.runtime : undefined
+  const target = findTarget(device, devices)
+  const preview = t.lastMessage ? plainSummary(t.lastMessage) : ''
   return (
     <div className="stwp-card">
       <div className="stwp-card-title">{t.title}</div>
+      {(tags.length > 0 || device) && (
+        <div className="stwp-card-tags">
+          {device && (
+            <span className="stw-tag">
+              <AgentIcon harness={device.harness ?? ''} size={12} />
+              {agentName(device.harness ?? '', target.agent)}
+              {target.device && ` · ${target.device.displayName}`}
+            </span>
+          )}
+          {tags.map((g) => (
+            <span key={g.key} className="stw-tag" data-tone={g.tone}>
+              {g.live ? <StewardMark size={14} state="work" label="" /> : g.icon && <g.icon aria-hidden />}
+              {g.label}
+            </span>
+          ))}
+        </div>
+      )}
+      {preview && <p className="stwp-card-last">{preview}</p>}
       <dl className="stwp-card-facts">
         {t.spaceId && (
           <>
@@ -145,52 +176,33 @@ function ThreadRow({ t, current, onPick, onChanged, spaceName, devices, rowClass
     { id: 'archive', label: t.archivedAt ? '移出归档' : '归档', icon: t.archivedAt ? ArchiveRestore : Archive, onSelect: () => void patch({ archived: !t.archivedAt }, t.archivedAt ? '已移出归档' : '已归档', { archived: Boolean(t.archivedAt) }) },
     { id: 'delete', label: '删除', icon: Trash2, danger: true, separator: true, onSelect: () => setConfirm(true) },
   ]
-  const tags = tagsOf(t)
-  // 设备会话带「Agent · 设备」小标签（docs/design/46 §4）
-  const device = t.runtime?.device ? t.runtime : undefined
-  const target = findTarget(device, devices)
-  const head = (
-    <span className="stwp-item-top">
-      {t.pinnedAt && <Pin className="stwp-pin" aria-label="已置顶" />}
-      {editing ? (
-        <input className="input input-sm stwp-rename" value={draft} autoFocus maxLength={80} aria-label="会话标题" onChange={(e) => setDraft(e.target.value)} onKeyDown={onKey} onBlur={() => void rename()} onClick={(e) => e.stopPropagation()} />
-      ) : (
-        <span className="stwp-item-title truncate">{t.title}</span>
-      )}
-      <span className="faint num">{fmtRelative(t.updatedAt)}</span>
-    </span>
-  )
-  const body = (
+  const status = rowStatus(t)
+  const pending = t.pendingProposals ?? 0
+  const body = editing ? (
+    <input className="input input-sm stwp-rename" value={draft} autoFocus maxLength={80} aria-label="会话标题" onChange={(e) => setDraft(e.target.value)} onKeyDown={onKey} onBlur={() => void rename()} onClick={(e) => e.stopPropagation()} />
+  ) : (
     <>
-      {head}
-      {t.lastMessage && <span className="stwp-item-last truncate">{plainSummary(t.lastMessage)}</span>}
-      {(tags.length > 0 || device) && (
-        <span className="stwp-tags">
-          {device && (
-            <span className="stw-tag">
-              <AgentIcon harness={device.harness ?? ''} size={12} />
-              {agentName(device.harness ?? '', target.agent)}
-              {target.device && ` · ${target.device.displayName}`}
-            </span>
-          )}
-          {tags.map((g) => (
-            <span key={g.key} className="stw-tag" data-tone={g.tone}>
-              {g.live ? <StewardMark size={14} state="work" label="" /> : g.icon && <g.icon aria-hidden />}
-              {g.label}
-            </span>
-          ))}
-        </span>
-      )}
+      {status && <span className="stwp-dot" data-tone={status.tone} aria-label={status.label} />}
+      <span className="stwp-thread-title truncate">{t.title}</span>
+      <span className="stwp-thread-meta">
+        {pending > 0 ? (
+          <span className="stwp-thread-count num" title={`${pending} 个待决定 · ${fmtRelative(t.updatedAt)}`}>
+            {pending}
+          </span>
+        ) : (
+          <span className="stwp-thread-time faint num">{fmtRelative(t.updatedAt)}</span>
+        )}
+      </span>
     </>
   )
   return (
-    <li ref={hc.ref} className={`stwp-row${menu ? ' menu-open' : ''} ${rowClass ?? ''}`} style={rowStyle} {...hc.bind}>
+    <li ref={hc.ref} className={`stwp-row stwp-thread-row${menu ? ' menu-open' : ''}${editing ? ' is-editing' : ''} ${rowClass ?? ''}`} style={rowStyle} {...hc.bind}>
       {editing ? (
-        <div className="stwp-item" aria-current={t.id === current ? 'true' : undefined}>
+        <div className="stwp-item stwp-thread-item" aria-current={t.id === current ? 'true' : undefined}>
           {body}
         </div>
       ) : (
-        <button type="button" className="stwp-item pressable" aria-current={t.id === current ? 'true' : undefined} onClick={() => onPick(t.id)} disabled={busy}>
+        <button type="button" className="stwp-item stwp-thread-item pressable" aria-current={t.id === current ? 'true' : undefined} onClick={() => onPick(t.id)} disabled={busy}>
           {body}
         </button>
       )}
@@ -244,18 +256,22 @@ function ArchivedGroup({ current, onPick, onChanged, spaceName, devices }: { cur
         已归档
         {q.data && <span className="faint num">{q.data.length}</span>}
       </button>
-      {open &&
-        (!q.data ? (
-          <SkeletonRows rows={2} />
-        ) : q.data.length === 0 ? (
-          <p className="stwp-group-empty faint">没有归档的会话</p>
-        ) : (
-          <ul className="stwp-list" aria-label="已归档的会话">
-            {q.data.map((t) => (
-              <ThreadRow key={t.id} t={t} current={current} onPick={onPick} onChanged={changed} spaceName={spaceName} devices={devices} />
+      <div className="expand" data-open={open}>
+        <div>
+          {open &&
+            (!q.data ? (
+              <SkeletonRows rows={2} />
+            ) : q.data.length === 0 ? (
+              <p className="stwp-group-empty faint">没有归档的会话</p>
+            ) : (
+              <ul className="stwp-list" aria-label="已归档的会话">
+                {q.data.map((t) => (
+                  <ThreadRow key={t.id} t={t} current={current} onPick={onPick} onChanged={changed} spaceName={spaceName} devices={devices} />
+                ))}
+              </ul>
             ))}
-          </ul>
-        ))}
+        </div>
+      </div>
     </section>
   )
 }

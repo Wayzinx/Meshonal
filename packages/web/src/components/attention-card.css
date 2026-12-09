@@ -1,12 +1,32 @@
+.att-card-shell {
+  border-bottom: 1px solid var(--divider);
+  transition:
+    grid-template-rows 260ms var(--ease-codex),
+    opacity 200ms var(--ease-codex),
+    transform 220ms var(--ease-codex),
+    border-bottom-color 180ms var(--ease-codex);
+}
+.att-card-shell[data-exiting='true'],
+.chat-attn .att-card-shell,
+.ent .att-card-shell:last-child,
+.att-groups .card > div:last-child > .att-card-shell,
+.attention-panel-list > div:last-child > .att-card-shell {
+  border-bottom-color: transparent;
+}
 .att-card {
   padding: var(--sp-4) var(--sp-4) var(--sp-4) var(--sp-4);
-  border-bottom: 1px solid var(--divider);
-  transition: background var(--dur-fast) var(--ease);
+  transition:
+    background-color 220ms var(--ease-codex),
+    opacity 200ms var(--ease-codex);
 }
-.att-card:last-child {
-  border-bottom: none;
+.att-card.is-resolved[data-resolve-tone='success'] {
+  background: color-mix(in oklch, var(--st-success) 7%, var(--surface));
 }
-.att-card.answered .att-ask {
+.att-card.is-resolved[data-resolve-tone='failed'] {
+  background: color-mix(in oklch, var(--st-failed) 7%, var(--surface));
+}
+.att-card.answered .att-ask,
+.att-card.is-resolved .att-ask {
   color: var(--text-2);
 }
 .att-head {
@@ -161,9 +181,12 @@
   font-size: var(--text-ui);
   text-align: left;
   cursor: pointer;
-  transition: border-color var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease);
+  transition:
+    border-color var(--dur-fast) var(--ease-codex),
+    background-color var(--dur-fast) var(--ease-codex),
+    transform var(--dur-press) var(--ease-out-soft);
 }
-.att-choice:hover {
+.att-choice:hover:not(:disabled) {
   background: var(--surface-hover);
 }
 /* 选中用墨色，橙色只留给焦点环 */
@@ -178,10 +201,57 @@
   border-radius: 50%;
   border: 1.5px solid var(--border-strong);
   flex: none;
-  transition: border var(--dur-fast) var(--ease);
+  transition: border-width var(--dur-fast) var(--ease-codex), border-color var(--dur-fast) var(--ease-codex);
 }
 .att-choice.on .att-radio {
   border: 4px solid var(--ink);
+}
+/* 确认提交后的即时语义印章：先用描边图标与结果文案回执，再平滑收起或落定 */
+.att-resolve-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: var(--sp-3);
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid color-mix(in oklch, var(--st-success) 32%, transparent);
+  background: color-mix(in oklch, var(--st-success) 10%, var(--surface));
+  font-size: var(--text-meta);
+  min-width: 0;
+}
+.att-resolve-banner.is-failed {
+  border-color: color-mix(in oklch, var(--st-failed) 32%, transparent);
+  background: color-mix(in oklch, var(--st-failed) 10%, var(--surface));
+}
+.att-resolve-badge {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  flex: none;
+  background: color-mix(in oklch, var(--st-success) 18%, transparent);
+  color: var(--st-success);
+}
+.att-resolve-banner.is-failed .att-resolve-badge {
+  background: color-mix(in oklch, var(--st-failed) 18%, transparent);
+  color: var(--st-failed);
+}
+.att-resolve-svg {
+  width: 13px;
+  height: 13px;
+}
+.att-resolve-label {
+  flex: none;
+  font-weight: 600;
+  color: var(--st-success);
+}
+.att-resolve-banner.is-failed .att-resolve-label {
+  color: var(--st-failed);
+}
+.att-resolve-detail {
+  min-width: 0;
+  color: var(--text-2);
 }
 .att-result {
   display: flex;
@@ -424,6 +494,11 @@
   color: var(--text-2);
   font-size: var(--text-label);
   cursor: pointer;
+  transition:
+    border-color var(--dur-fast) var(--ease-codex),
+    color var(--dur-fast) var(--ease-codex),
+    background-color var(--dur-fast) var(--ease-codex),
+    transform var(--dur-press) var(--ease-out-soft);
 }
 .att-bound-toggle:hover {
   border-color: var(--border-strong);
@@ -432,6 +507,12 @@
 .att-bound-toggle svg {
   width: 12px;
   height: 12px;
+}
+.att-bound-chev {
+  transition: transform 180ms var(--ease-codex);
+}
+.att-bound-toggle[aria-expanded='true'] .att-bound-chev {
+  transform: rotate(90deg);
 }
 .att-bound-drawer {
   margin-top: var(--sp-2);
@@ -574,7 +655,11 @@
   color: var(--text);
   font-size: var(--text-label);
   cursor: pointer;
-  transition: border-color var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease);
+  transition:
+    border-color var(--dur-fast) var(--ease-codex),
+    background-color var(--dur-fast) var(--ease-codex),
+    box-shadow var(--dur-fast) var(--ease-codex),
+    transform var(--dur-press) var(--ease-out-soft);
 }
 .att-step:hover {
   border-color: var(--border-strong);
@@ -619,6 +704,7 @@
   font-size: var(--text-label);
 }
 .att-step-detail {
+  margin-top: 2px;
   padding: 8px 10px;
   border-radius: var(--radius-xs);
   background: var(--surface);
@@ -644,4 +730,9 @@
   color: var(--text-2);
   line-height: 1.5;
   white-space: pre-wrap;
+}
+@media (prefers-reduced-motion: reduce) {
+  .att-bound-chev {
+    transition: none;
+  }
 }

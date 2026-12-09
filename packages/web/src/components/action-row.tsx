@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { BookOpen, ChartNoAxesColumn, ChevronRight, Eye, FilePen, FileText, Globe, ScanSearch, Search, Send, SquareTerminal, Wrench, type LucideIcon } from 'lucide-react'
 import type { Action, ActionKind } from '../lib/actions'
+import { TypewriterGlint } from './ui'
 import './action-row.css'
 
 const KIND_ICON: Record<ActionKind, LucideIcon> = {
@@ -21,9 +22,18 @@ export const actionIcon = (a: Action): LucideIcon => VERB_ICON[a.verb] ?? KIND_I
 const MONO: ReadonlySet<ActionKind> = new Set(['read', 'search', 'edit', 'command'])
 const isCode = (a: Action) => MONO.has(a.kind) && /[./_-]/.test(a.target) && !/[一-鿿]/.test(a.target)
 
-/** 一句动作："读取 …/export/csv.ts ×3 · +12 −3"。动词加粗，对象可截断，结果词着色。 */
-export function ActionText({ action: a, count = 1 }: { action: Action; count?: number }) {
+/** 一句动作："读取 …/export/csv.ts ×3 · +12 −3"。动词清晰，对象可截断，结果词着色；inline 用于光学反光扫光行。 */
+export function ActionText({ action: a, count = 1, inline }: { action: Action; count?: number; inline?: boolean }) {
   const tone = a.ok === false ? 'failed' : a.result === '通过' || a.result === '全部通过' ? 'success' : undefined
+  if (inline) {
+    return (
+      <span className="act-text-inline" title={a.full}>
+        <span className="act-verb">{a.verb}</span>
+        {a.target && <span className={`act-target${isCode(a) ? ' mono' : ''}`}> {a.target}</span>}
+        {count > 1 && <span className="act-n-inline num"> ×{count}</span>}
+      </span>
+    )
+  }
   return (
     <span className="act-text" title={a.full}>
       <span className="act-verb">{a.verb}</span>
@@ -47,22 +57,29 @@ export function ActionText({ action: a, count = 1 }: { action: Action; count?: n
 const fmtMs = (ms?: number) => (ms === undefined ? '' : ms >= 1000 ? `${(ms / 1000).toFixed(ms >= 10_000 ? 0 : 1)}s` : `${ms}ms`)
 
 /**
- * 动作清单里的一行：图标（运行中带节拍光环）· 动作 · 耗时 · 展开箭头。
- * 有 children 时可点开看原始输入 / 输出（grid-template-rows 展开，不量高度）。
+ * 动作清单里的一行（Codex 极简样式）：裸线稿图标 · 动作 · 次要耗时 · 展开箭头。
+ * 运行中采用从左向右光学打字机显影 + 镜面反光；有 children 时平滑展开原始输入 / 输出。
  */
 export function ActionRow({ action, count, state, ms, open, onToggle, animate, children }: { action: Action; count?: number; state: 'running' | 'done' | 'failed' | 'stopped'; ms?: number; open?: boolean; onToggle?: () => void; animate?: boolean; children?: ReactNode }) {
   const Icon = actionIcon(action)
   const expandable = !!children && state !== 'running'
+  const liveText = `${action.verb}${action.target ? ` ${action.target}` : ''}${count && count > 1 ? ` ×${count}` : ''}`
   return (
     <li className={`act-row${animate ? ' act-in' : ''}`} data-state={state}>
       <button type="button" className="act-head pressable" aria-expanded={expandable ? !!open : undefined} onClick={expandable ? onToggle : undefined} disabled={!expandable}>
-        <span className={`act-icon${state === 'running' ? ' live-ring' : ''}`} aria-hidden>
+        <span className="act-icon" aria-hidden>
           <Icon />
         </span>
-        <span className={state === 'running' ? 'act-live shimmer-text' : 'act-live'}>
-          <ActionText action={action} count={count} />
-        </span>
-        {state === 'stopped' ? <span className="act-ms">没做完</span> : state !== 'running' && ms !== undefined && <span className="act-ms num">{fmtMs(ms)}</span>}
+        {state === 'running' ? (
+          <span className="act-live">
+            <TypewriterGlint text={liveText} title={action.full} />
+          </span>
+        ) : (
+          <span className="act-live">
+            <ActionText action={action} count={count} />
+          </span>
+        )}
+        {state === 'stopped' ? <span className="act-ms">未完成</span> : state !== 'running' && ms !== undefined && ms > 0 && <span className="act-ms num">{fmtMs(ms)}</span>}
         {expandable && <ChevronRight className="act-chev" aria-hidden />}
       </button>
       {expandable && (

@@ -14,6 +14,7 @@
 
 /* ---------------------------------------------------------------- 对话 */
 .solo-main {
+  position: relative;
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -24,27 +25,86 @@
   display: flex;
   align-items: center;
   gap: var(--sp-2);
-  min-height: 48px;
-  padding: var(--sp-2) var(--sp-4) var(--sp-2) var(--sp-8);
+  height: 42px;
+  min-height: 42px;
+  padding: 0 var(--sp-4) 0 var(--sp-6);
+  border-bottom: 1px solid var(--divider);
+}
+/* 首页：仅悬浮右上角两个轻巧工具按钮，不占视觉高度 */
+.solo-head[data-mode='home'] {
+  position: absolute;
+  top: 8px;
+  right: var(--sp-4);
+  left: auto;
+  z-index: 4;
+  height: auto;
+  min-height: 0;
+  padding: 0;
+  border-bottom: 0;
+  pointer-events: none;
+}
+.solo-head[data-mode='home'] > * {
+  pointer-events: auto;
+}
+.solo-head[data-mode='home'] .solo-head-tools {
+  padding: 2px;
+  border-radius: var(--r-sm);
+  background: color-mix(in oklch, var(--bg) 82%, transparent);
+  backdrop-filter: blur(8px);
 }
 .solo-head-title {
   min-width: 0;
-  font-size: var(--text-body);
-  font-weight: 600;
+  margin: 0;
+  font-size: var(--text-ui);
+  font-weight: 500;
+  color: var(--text);
+}
+.solo-head-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  font-size: var(--text-label);
+  color: var(--text-3);
+  white-space: nowrap;
+}
+.solo-head-sep {
+  opacity: 0.6;
 }
 .solo-head-gap {
   flex: 1;
 }
-.solo-head .faint {
+.solo-head-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
   flex: none;
-  font-size: var(--text-meta);
+}
+.solo-head-btn,
+.solo-head-icon {
+  color: var(--text-3);
+}
+.solo-head-btn {
+  padding: 0 7px;
+  gap: 5px;
+  font-weight: 400;
+}
+.solo-head-btn svg,
+.solo-head-icon svg {
+  width: 14px;
+  height: 14px;
+  stroke-width: 1.75;
+}
+.solo-head-btn:hover,
+.solo-head-icon:hover {
+  color: var(--text);
 }
 .solo-thread {
   flex: 1;
   min-height: 0;
 }
 .solo-thread .stw-thread-list {
-  padding: var(--sp-2) var(--sp-8) var(--sp-4);
+  padding: var(--sp-3) var(--sp-8) var(--sp-6);
 }
 .solo-thread .stw-thread-foot {
   padding: var(--sp-2) var(--sp-8) var(--sp-6);
@@ -54,17 +114,17 @@
   margin: 0 auto;
 }
 
-/* 首页：打招呼 → 大输入框 → 建议 → 你可能想看 → 今天 */
+/* 首页：克制 Hero → 通透大输入框 → 安静建议 → 需要留意（前 3 项） → 今日汇报折叠条 */
 .stw-thread-hero {
   overflow-y: auto;
   overscroll-behavior: contain;
 }
 .stw-hero {
   display: grid;
-  gap: var(--sp-4);
-  width: min(800px, calc(100% - 48px));
+  gap: var(--sp-5);
+  width: min(720px, calc(100% - 48px));
   margin: 0 auto;
-  padding: 4vh 0 48px;
+  padding: clamp(44px, 7.5vh, 76px) 0 56px;
 }
 .solo-hello {
   display: grid;
@@ -73,25 +133,34 @@
   text-align: center;
 }
 .solo-hello-bee {
-  margin-bottom: 4px;
+  margin-bottom: 2px;
 }
 .solo-hello h1 {
   margin: 0;
-  font-size: var(--text-display);
-  line-height: 1.25;
-  letter-spacing: -0.01em;
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.015em;
+  color: var(--text);
 }
-.solo-hello p {
+.solo-hello-sub {
   margin: 0;
+  font-size: var(--text-ui);
+  color: var(--text-3);
 }
 .stw-hero > .stw-composer {
   --composer-r: var(--r-lg);
-  padding: var(--sp-3) var(--sp-3) var(--sp-2);
+  padding: 12px 14px 10px;
+  border-color: var(--border);
   border-radius: var(--composer-r);
-  box-shadow: var(--elev-2);
+  box-shadow: var(--elev-1);
+}
+.stw-hero > .stw-composer:focus-within {
+  border-color: color-mix(in oklch, var(--accent) 55%, var(--border-strong));
+  box-shadow: 0 0 0 3px var(--accent-soft), var(--elev-2);
 }
 .stw-hero > .stw-composer .stw-input {
-  min-height: 52px;
+  min-height: 54px;
   font-size: var(--text-body);
 }
 .solo-home {
@@ -100,100 +169,310 @@
 }
 .solo-chips {
   justify-content: center;
+  margin-top: 0;
+  gap: 6px;
+}
+.solo-chips .suggest-chip {
+  height: 28px;
+  padding: 0 11px;
+  border-color: var(--divider);
+  background: transparent;
+  color: var(--text-2);
+}
+.solo-chips .suggest-chip:hover {
+  border-color: var(--border);
+  background: var(--surface-hover);
+  color: var(--text);
 }
 .solo-chips b {
   margin-left: 4px;
   color: var(--st-waiting);
-}
-.solo-sec {
-  display: grid;
-  gap: var(--sp-3);
-}
-.solo-sec-h {
-  display: flex;
-  align-items: baseline;
-  gap: var(--sp-2);
-  margin: 0;
-  font-size: var(--text-ui);
   font-weight: 600;
 }
-.solo-sec-h .faint {
-  font-size: var(--text-meta);
-  font-weight: 400;
-}
-.solo-picks-stack {
+
+/* ---------------------------------------------------------------- 需要留意（紧凑列表条 + 渐进展开） */
+.solo-sec {
   display: grid;
-  gap: var(--sp-3);
+  gap: var(--sp-2);
 }
-.solo-pick-lead {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+.solo-sec-head {
+  display: flex;
   align-items: center;
-  gap: var(--sp-4);
-  padding: 14px 16px;
-  background: var(--surface);
-  box-shadow: var(--elev-1);
+  justify-content: space-between;
+  gap: var(--sp-2);
+  padding: 0 2px;
 }
-.solo-lead-main {
+.solo-sec-h {
+  margin: 0;
+  font-size: var(--text-meta);
+  font-weight: 500;
+  color: var(--text-3);
+}
+.solo-sec-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--text-3);
+  font: inherit;
+  font-size: var(--text-meta);
+  cursor: pointer;
+  transition: color var(--dur-fast) var(--ease-codex), background var(--dur-fast) var(--ease-codex);
+}
+.solo-sec-toggle:hover {
+  color: var(--text);
+  background: var(--surface-hover);
+}
+.solo-sec-err {
+  margin: 0;
+  font-size: var(--text-meta);
+}
+.solo-chev {
+  width: 13px;
+  height: 13px;
+  flex: none;
+  transition: transform 200ms var(--ease-codex);
+}
+.solo-chev[data-open] {
+  transform: rotate(180deg);
+}
+.solo-picks-list {
   display: grid;
-  gap: 5px;
-  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--divider);
+  overflow: hidden;
 }
-.solo-lead-main .ent-title {
-  font-size: var(--text-body);
-}
-.solo-lead-side {
+.solo-pick-row {
   display: flex;
   align-items: center;
   gap: var(--sp-4);
+  width: 100%;
+  min-width: 0;
+  padding: 10px 14px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease-codex), transform var(--dur-press) var(--ease-out-soft);
+}
+.solo-pick-row + .solo-pick-row,
+.solo-picks-more .solo-pick-row {
+  border-top: 1px solid var(--divider);
+}
+.solo-pick-row:hover {
+  background: var(--surface-hover);
+}
+.solo-pick-main {
+  display: grid;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+.solo-pick-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+.solo-pick-id {
   flex: none;
+  font-size: var(--text-meta);
+  color: var(--text-3);
 }
-.solo-lead-side .lane-track {
-  width: 156px;
+.solo-pick-title {
+  min-width: 0;
+  font-size: var(--text-ui);
+  font-weight: 500;
+  color: var(--text);
 }
-.solo-lead-go {
+.solo-pick-sub {
+  font-size: var(--text-meta);
+  color: var(--text-3);
+}
+.solo-pick-side {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: 10px;
+  flex: none;
+}
+.solo-pick-side .lane-track {
+  width: 96px;
+}
+.solo-pick-side .ent-pill {
+  padding: 1px 7px;
+  font-size: var(--text-label);
+}
+.solo-pick-go {
+  width: 13px;
+  height: 13px;
+  flex: none;
+  color: var(--text-3);
+  opacity: 0.45;
+  transition: color var(--dur-fast) var(--ease-codex), opacity var(--dur-fast) var(--ease-codex), transform var(--dur-fast) var(--ease-codex);
+}
+.solo-pick-row:hover .solo-pick-go {
+  color: var(--text);
+  opacity: 1;
+  transform: translate(1px, -1px);
+}
+.solo-picks-more {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.solo-pick-sk-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-4);
+  padding: 15px 14px;
+}
+.solo-pick-sk-row + .solo-pick-sk-row {
+  border-top: 1px solid var(--divider);
+}
+
+/* ---------------------------------------------------------------- 今日汇报与风险（单行折叠摘要条） */
+.solo-brief {
+  gap: 0;
+}
+.solo-brief-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 14px;
+  border: 0;
+  border-radius: var(--r-md);
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--divider);
+  color: var(--text);
+  text-align: left;
+  font: inherit;
   font-size: var(--text-meta);
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease-codex), box-shadow var(--dur-fast) var(--ease-codex), transform var(--dur-press) var(--ease-out-soft);
+}
+.solo-brief-bar:hover {
+  background: var(--surface-hover);
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+}
+.solo-brief-icon {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  color: var(--text-3);
+}
+.solo-brief-label {
+  flex: none;
   font-weight: 500;
   color: var(--text-2);
   white-space: nowrap;
-  transition: color var(--dur-fast) var(--ease);
 }
-.solo-lead-go svg {
-  width: 13px;
-  height: 13px;
+.solo-brief-sep {
+  width: 1px;
+  height: 11px;
+  flex: none;
+  background: var(--border-strong);
 }
-.solo-pick-lead:hover .solo-lead-go {
-  color: var(--accent-text);
+.solo-brief-preview {
+  flex: 1;
+  min-width: 0;
+  color: var(--text-2);
 }
-@media (max-width: 640px) {
-  .solo-pick-lead {
-    grid-template-columns: minmax(0, 1fr);
-    gap: var(--sp-2);
-  }
-  .solo-lead-side {
-    justify-content: space-between;
-  }
+.solo-brief-counts {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
 }
-.solo-picks {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--sp-3);
+.solo-brief-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: var(--radius-pill);
+  font-size: var(--text-label);
+  font-weight: 500;
+  white-space: nowrap;
 }
-@media (max-width: 620px) {
-  .solo-picks {
-    grid-template-columns: minmax(0, 1fr);
-  }
+.solo-brief-pill b {
+  font-weight: 600;
+}
+.solo-brief-pill[data-tone='waiting'] {
+  background: var(--st-waiting-soft);
+  color: var(--st-waiting);
+}
+.solo-brief-pill[data-tone='failed'] {
+  background: var(--st-failed-soft);
+  color: var(--st-failed);
+}
+.solo-brief-ok {
+  font-size: var(--text-label);
+  white-space: nowrap;
+}
+.solo-brief-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex: none;
+  margin-left: 4px;
+  font-size: var(--text-label);
+  color: var(--text-3);
+  white-space: nowrap;
+  transition: color var(--dur-fast) var(--ease-codex);
+}
+.solo-brief-bar:hover .solo-brief-toggle {
+  color: var(--text);
+}
+.solo-brief-body {
+  margin-top: var(--sp-3);
+  padding: var(--sp-3) 4px var(--sp-2);
+}
+/* 折叠条已展示一句话摘要，展开后避免在 24px 下方重复同一句 */
+.solo-brief-body .stw-digest-summary {
+  display: none;
 }
 /* 整页管家的首页是居中的窄栏（margin: 0 auto 会让网格项缩到内容宽）；这里跟着 Solo 的栏宽铺满 */
-.solo-sec .stwp-home {
+.solo-brief-body .stwp-home {
   max-width: none;
   margin: 0;
 }
 
-/* ---------------------------------------------------------------- 焦点面板 */
+@media (max-width: 640px) {
+  .solo-head-sep,
+  .solo-head-scope {
+    display: none;
+  }
+  .solo-pick-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--sp-2);
+  }
+  .solo-pick-side {
+    justify-content: space-between;
+  }
+  .solo-brief-bar {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+  .solo-brief-preview {
+    flex-basis: 100%;
+    order: 10;
+  }
+  .solo-brief-toggle {
+    margin-left: auto;
+  }
+}
+
+/* ---------------------------------------------------------------- 焦点面板（对标 Codex 右侧检视栏） */
 .solo-panel {
   display: flex;
   flex-direction: column;
@@ -201,12 +480,12 @@
   min-height: 0;
   border-left: 1px solid var(--divider);
   background: var(--bg-sunken);
-  animation: solo-panel-in var(--dur-enter) var(--ease-out-soft) backwards;
+  animation: solo-panel-in 240ms var(--ease-codex) backwards;
 }
 @keyframes solo-panel-in {
   from {
     opacity: 0;
-    transform: translateX(16px);
+    transform: translateX(12px);
   }
 }
 .solo-panel-head {
@@ -214,33 +493,43 @@
   display: flex;
   align-items: center;
   gap: var(--sp-2);
-  min-height: 48px;
-  padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-4);
+  height: 42px;
+  min-height: 42px;
+  padding: 0 var(--sp-2) 0 var(--sp-4);
   border-bottom: 1px solid var(--divider);
 }
 .solo-crumbs {
   flex: 1;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 2px;
   min-width: 0;
   font-size: var(--text-meta);
   color: var(--text-3);
 }
+.solo-crumb-sep {
+  width: 12px;
+  height: 12px;
+  flex: none;
+  color: var(--text-3);
+  opacity: 0.55;
+}
 .solo-crumb {
   min-width: 0;
-  padding: 2px 4px;
+  padding: 2px 5px;
   border: 0;
   border-radius: var(--radius-xs);
   background: none;
-  color: var(--text-2);
+  color: var(--text-3);
   font: inherit;
+  font-weight: 400;
   cursor: pointer;
+  transition: background var(--dur-fast) var(--ease-codex), color var(--dur-fast) var(--ease-codex);
 }
 .solo-crumb:disabled,
 b.solo-crumb {
   color: var(--text);
-  font-weight: 600;
+  font-weight: 500;
   cursor: default;
 }
 @media (hover: hover) and (pointer: fine) {
@@ -251,8 +540,25 @@ b.solo-crumb {
 }
 .solo-panel-tools {
   flex: none;
-  display: flex;
+  display: inline-flex;
+  align-items: center;
   gap: 2px;
+}
+.solo-panel-btn {
+  color: var(--text-3);
+  transition: background var(--dur-fast) var(--ease-codex), color var(--dur-fast) var(--ease-codex);
+}
+.solo-panel-btn svg {
+  width: 14px;
+  height: 14px;
+  stroke-width: 1.75;
+}
+.solo-panel-btn:hover {
+  color: var(--text);
+}
+.solo-panel-btn[aria-pressed='true'] {
+  color: var(--accent-text);
+  background: var(--accent-soft);
 }
 .solo-panel-body {
   flex: 1;
@@ -263,6 +569,7 @@ b.solo-crumb {
 }
 .solo-panel .ent {
   background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--divider);
 }
 
 /* 窄屏：面板改成从底部升起，会话保持全宽 */
@@ -280,15 +587,15 @@ b.solo-crumb {
     border-top: 1px solid var(--border);
     border-radius: var(--r-lg) var(--r-lg) 0 0;
     box-shadow: var(--elev-3);
-    animation-name: solo-sheet-in;
+    animation: solo-sheet-in 240ms var(--ease-codex) backwards;
   }
   @keyframes solo-sheet-in {
     from {
-      transform: translateY(24px);
+      transform: translateY(20px);
       opacity: 0;
     }
   }
-  .solo-head,
+  .solo-head[data-mode='thread'],
   .solo-thread .stw-thread-list,
   .solo-thread .stw-thread-foot {
     padding-left: var(--sp-4);

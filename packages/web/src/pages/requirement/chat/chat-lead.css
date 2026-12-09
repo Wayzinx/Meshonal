@@ -8,13 +8,13 @@
 .chat-callout {
   max-width: 640px;
   padding: 6px 10px 8px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--divider);
   border-radius: var(--radius-sm);
-  background: var(--surface-2);
+  background: color-mix(in oklch, var(--surface-2) 60%, transparent);
 }
 .chat-callout[data-kind='confirm'] {
-  border-color: color-mix(in oklch, var(--st-waiting) 35%, var(--border));
-  background: var(--st-waiting-soft);
+  border-color: color-mix(in oklch, var(--st-waiting) 26%, var(--divider));
+  background: color-mix(in oklch, var(--st-waiting-soft) 72%, transparent);
 }
 .chat-callout-tag {
   display: inline-flex;
@@ -64,9 +64,9 @@ button.chat-quote:focus-visible {
   gap: var(--sp-2);
   margin: 0 var(--sp-3) var(--sp-2);
   padding: var(--sp-2) var(--sp-3);
-  border: 1px solid color-mix(in oklch, var(--st-failed) 30%, var(--border));
+  border: 1px solid color-mix(in oklch, var(--st-failed) 24%, var(--divider));
   border-radius: var(--radius-sm);
-  background: var(--st-failed-soft);
+  background: color-mix(in oklch, var(--st-failed-soft) 80%, var(--surface));
   font-size: var(--text-ui);
 }
 .chat-lead-failure > svg {
@@ -124,8 +124,8 @@ button.chat-quote:focus-visible {
   color: var(--text-3);
   pointer-events: none;
   transition:
-    opacity 140ms var(--ease),
-    transform 140ms var(--ease);
+    opacity 140ms var(--ease-codex),
+    transform 140ms var(--ease-codex);
 }
 .chat-hint-rot[data-phase='out'] {
   opacity: 0;
@@ -137,12 +137,12 @@ button.chat-quote:focus-visible {
   font-weight: 600;
   letter-spacing: var(--tracking-label);
   color: var(--text-3);
-  animation: chat-hint-ch 120ms var(--ease) both;
+  animation: chat-hint-ch 120ms var(--ease-codex) both;
 }
 .chat-hint-ch {
   display: inline-block;
   white-space: pre;
-  animation: chat-hint-ch 120ms var(--ease) both;
+  animation: chat-hint-ch 120ms var(--ease-codex) both;
 }
 @keyframes chat-hint-ch {
   from {

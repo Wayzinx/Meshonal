@@ -1,20 +1,36 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { FileDiff, Laptop, MessagesSquare, X } from 'lucide-react'
-import type { RunDetail } from '@meshonal/core'
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { Laptop, MessagesSquare } from 'lucide-react'
+import type { RunAgentSessionSummary, RunDetail, RunSummary } from '@meshonal/core'
 import { useAsync } from '../../api'
 import { AgentMark, markOf } from '../../components/agent-mark'
+import { AgentIcon } from '../../components/steward/talk-picker'
 import { EmptyState, ErrorState, Segmented, Skeleton, StatusBadge } from '../../components/ui'
+import { harnessDisplayName } from '../../lib/execution-board'
 import { fmtTime } from '../../lib/format'
-import { setQuery } from '../../lib/router'
+import { useLastDefined, usePresence } from '../../lib/motion'
+import { navigate, setQuery } from '../../lib/router'
 import { NODE_STATUS } from '../../lib/status'
-import { ChangesCard } from './changes/changes-card'
 import { NodeSessionTab } from './node-session'
+import { SessionInspector } from './session-inspector'
+import {
+  buildSessionInspectorModel,
+  type InspectorTabId,
+  type SessionInspectorModel,
+  type SubagentCallItem,
+} from './session-inspector-model'
+import { buildSessionViewModel } from './session-turns'
 import './sessions-view.css'
 
 type Filter = 'all' | 'active'
 
-function shortId(id: string) {
-  return id.length > 14 ? `${id.slice(0, 10)}…` : id
+const EMPTY_SESSIONS: RunAgentSessionSummary[] = []
+const EMPTY_RUNS: RunSummary[] = []
+
+function shortClock(iso: string): string {
+  const full = fmtTime(iso)
+  // 侧栏窄行优先留给标题与状态：仅取 HH:mm（完整时间放在 title 悬停提示里）
+  const m = /(\d{2}:\d{2})(?::\d{2})?$/.exec(full)
+  return m ? m[1]! : full
 }
 
 /**
@@ -35,9 +51,22 @@ export function RunSessionsView({
   toolbar: ReactNode
 }) {
   const [filter, setFilter] = useState<Filter>('all')
-  const [diffOpen, setDiffOpen] = useState(false)
+  const [inspectorTab, setInspectorTab] = useState<InspectorTabId | null>(null)
+  const [inspectorHighlight, setInspectorHighlight] = useState<{ id?: string; nonce: number }>({ nonce: 0 })
+  const [reportedModel, setReportedModel] = useState<{ nodeId: string; model: SessionInspectorModel } | null>(null)
   const listQuery = useAsync((ds) => ds.runSessions(runId), [runId, liveTick, detail.run.status])
-  const sessions = listQuery.data ?? []
+  const deliveryQuery = useAsync((ds) => ds.runDelivery(runId).catch(() => null), [runId, liveTick, detail.run.status])
+  const childRunsQuery = useAsync(
+    (ds) =>
+      ds
+        .runs(detail.run.requirementId)
+        .then((rs) => rs.filter((r) => r.parentRunId === runId))
+        .catch(() => []),
+    [runId, detail.run.requirementId, liveTick, detail.run.status],
+  )
+  const sessions = listQuery.data ?? EMPTY_SESSIONS
+  const delivery = deliveryQuery.data ?? null
+  const childRuns = childRunsQuery.data ?? EMPTY_RUNS
 
   const visible = useMemo(() => {
     const base = filter === 'active'
@@ -58,6 +87,10 @@ export function RunSessionsView({
     if (!selected && activeId) setQuery({ node: activeId })
   }, [selected, activeId])
 
+  useEffect(() => {
+    setInspectorHighlight((prev) => (prev.id ? { id: undefined, nonce: prev.nonce } : prev))
+  }, [activeId])
+
   const activeSummary = sessions.find((s) => s.nodeId === activeId)
   const nodeQuery = useAsync(
     (ds) => (activeId ? ds.node(runId, activeId) : Promise.resolve(undefined)),
@@ -65,8 +98,59 @@ export function RunSessionsView({
   )
 
   const nodeData = nodeQuery.data
-  const hasDiff = Boolean(nodeData?.changes?.files.length)
-  const showDiffPane = diffOpen && hasDiff && Boolean(activeId)
+
+  const fallbackInspectorModel = useMemo(() => {
+    if (!nodeData || !activeId) return null
+    const vm = buildSessionViewModel(nodeData.events, nodeData.state.status === 'running')
+    return buildSessionInspectorModel({
+      runId,
+      nodeId: activeId,
+      detail: nodeData,
+      attempts: vm.attempts,
+      delivery,
+      childRuns,
+      siblingNodes: detail.graph.nodes,
+    })
+  }, [runId, activeId, nodeData, delivery, childRuns, detail.graph.nodes])
+
+  const activeInspectorModel =
+    activeId && reportedModel?.nodeId === activeId ? reportedModel.model : fallbackInspectorModel
+  // 切换节点加载期间保持右栏挂载；关闭时用 usePresence 播完退场动画再卸载
+  const showInspector = Boolean(inspectorTab && activeId)
+  const inspectorPresence = usePresence(showInspector, 180)
+  const shownInspectorTab = useLastDefined(inspectorTab)
+  const shownInspectorNodeId = useLastDefined(activeId)
+
+  const handleSelectInspectorTab = useCallback((tab: InspectorTabId | null, highlightId?: string) => {
+    setInspectorTab(tab)
+    if (tab && highlightId) {
+      setInspectorHighlight((prev) => ({ id: highlightId, nonce: prev.nonce + 1 }))
+    } else if (!tab) {
+      setInspectorHighlight((prev) => ({ id: undefined, nonce: prev.nonce }))
+    }
+  }, [])
+
+  const handleInspectorModel = useCallback(
+    (model: SessionInspectorModel) => {
+      if (!activeId) return
+      setReportedModel((prev) => (prev?.nodeId === activeId && prev.model === model ? prev : { nodeId: activeId, model }))
+    },
+    [activeId],
+  )
+
+  const handleNavigateSubagent = useCallback(
+    (sub: SubagentCallItem) => {
+      if (sub.targetRunId && sub.targetRunId !== runId) {
+        const q = sub.targetNodeId ? `?view=sessions&node=${encodeURIComponent(sub.targetNodeId)}` : '?view=sessions'
+        navigate(`/run/${encodeURIComponent(sub.targetRunId)}${q}`)
+        return
+      }
+      if (sub.targetNodeId) {
+        setQuery({ view: 'sessions', node: sub.targetNodeId, dtab: undefined })
+      }
+    },
+    [runId],
+  )
 
   const resumableCount = sessions.filter((s) => Boolean(s.sessionId) || s.liveTurn).length
   const liveCount = sessions.filter((s) => s.liveTurn || s.activeFollowup || s.status === 'running').length
@@ -99,7 +183,7 @@ export function RunSessionsView({
         />
       </div>
 
-      <div className={`sv-split${showDiffPane ? ' has-diff' : ''}`}>
+      <div className={`sv-split${inspectorPresence.mounted ? ' has-inspector' : ''}`}>
         <aside className="sv-rail" aria-label="工作流 Agent 会话列表">
           {listQuery.error && <ErrorState error={listQuery.error} onRetry={listQuery.reload} />}
           {listQuery.data === undefined && !listQuery.error && (
@@ -121,43 +205,61 @@ export function RunSessionsView({
             <ul className="sv-list">
               {visible.map((s) => {
                 const on = s.nodeId === activeId
+                const live = Boolean(s.activeFollowup || s.liveTurn || s.status === 'running')
                 const total = s.messageCount + s.followupCount * 2
+                const tip = [
+                  s.title,
+                  s.harness && s.sessionId
+                    ? `${harnessDisplayName(s.harness)} (${s.harness}) · ${s.sessionId}`
+                    : s.harness
+                      ? harnessDisplayName(s.harness)
+                      : undefined,
+                  s.deviceId && `设备 ${s.deviceId}`,
+                  s.lastActivityAt && fmtTime(s.lastActivityAt),
+                ]
+                  .filter(Boolean)
+                  .join(' · ')
                 return (
                   <li key={s.nodeId}>
                     <button
                       type="button"
-                      className={`sv-item${on ? ' active' : ''}`}
+                      className={`sv-item pressable${on ? ' active' : ''}`}
                       aria-current={on ? 'true' : undefined}
+                      title={tip}
                       onClick={() => setQuery({ node: s.nodeId, dtab: undefined })}
                     >
-                      <AgentMark {...markOf(s.activeFollowup ? 'running' : s.status)} role={s.role} size={24} />
+                      <AgentMark {...markOf(live ? 'running' : s.status)} role={s.role} size={22} />
                       <div className="sv-item-body">
                         <div className="sv-item-head">
                           <span className="sv-item-title truncate">{s.title}</span>
-                          <StatusBadge meta={NODE_STATUS[s.status]} subtle />
-                        </div>
-                        <div className="sv-item-meta mono">
-                          {s.harness && <span>{s.harness}</span>}
-                          {s.sessionId && <span>{shortId(s.sessionId)}</span>}
-                          {s.deviceId && (
-                            <span className="sv-item-dev">
-                              <Laptop size={11} aria-hidden />
-                              {s.deviceId}
-                            </span>
-                          )}
+                          <StatusBadge meta={NODE_STATUS[s.activeFollowup ? 'running' : s.status]} subtle />
                         </div>
                         <div className="sv-item-foot">
-                          {s.activeFollowup ? (
-                            <span className="sv-badge" data-tone="running">续聊中</span>
-                          ) : s.liveTurn ? (
-                            <span className="sv-badge" data-tone="running">{s.waitingUntil ? '等追问' : '实时插话'}</span>
-                          ) : s.sessionId ? (
-                            <span className="sv-badge" data-tone="ready">可续原会话</span>
-                          ) : (
-                            <span className="sv-badge">上下文续聊</span>
-                          )}
-                          {total > 0 && <span className="faint num">{total} 条</span>}
-                          {s.lastActivityAt && <span className="faint mono sv-time">{fmtTime(s.lastActivityAt)}</span>}
+                          <span className="sv-item-sub">
+                            {s.activeFollowup ? (
+                              <span className="sv-badge" data-tone="running">续聊中</span>
+                            ) : s.liveTurn ? (
+                              <span className="sv-badge" data-tone="running">{s.waitingUntil ? '等追问' : '实时插话'}</span>
+                            ) : s.sessionId ? (
+                              <span className="sv-badge" data-tone="ready">原会话</span>
+                            ) : (
+                              <span className="sv-badge">上下文</span>
+                            )}
+                            {s.harness && (
+                              <span className="sv-harness truncate">
+                                <AgentIcon harness={s.harness} size={13} />
+                                <span className="truncate">{harnessDisplayName(s.harness)}</span>
+                              </span>
+                            )}
+                            {s.deviceId && (
+                              <span className="sv-item-dev truncate">
+                                <Laptop size={11} aria-hidden />
+                                {s.deviceId}
+                              </span>
+                            )}
+                            {total > 0 && <span className="sv-count num">{total} 条</span>}
+                          </span>
+                          {s.lastActivityAt && <span className="faint mono num sv-time">{shortClock(s.lastActivityAt)}</span>}
                         </div>
                       </div>
                     </button>
@@ -180,35 +282,60 @@ export function RunSessionsView({
               <Skeleton w="80%" h={72} />
             </div>
           ) : (
-            <NodeSessionTab
-              key={`${runId}/${activeId}`}
-              d={nodeData}
-              runId={runId}
-              fullPage
-              diffOpen={showDiffPane}
-              onToggleDiff={() => setDiffOpen((v) => !v)}
-            />
+            <div key={`${runId}/${activeId}`} className="sv-main-stage view-fade">
+              <NodeSessionTab
+                d={nodeData}
+                runId={runId}
+                requirementId={detail.run.requirementId}
+                fullPage
+                delivery={delivery}
+                childRuns={childRuns}
+                siblingNodes={detail.graph.nodes}
+                inspectorTab={inspectorTab}
+                onSelectInspectorTab={handleSelectInspectorTab}
+                onInspectorModel={handleInspectorModel}
+              />
+            </div>
           )}
         </main>
 
-        {showDiffPane && nodeData?.changes && activeId && (
-          <aside className="sv-diff-pane" aria-label="当前节点改动 Diff">
-            <div className="sv-diff-head">
-              <FileDiff size={14} aria-hidden />
-              <b>节点改动</b>
-              <button
-                type="button"
-                className="btn btn-xs btn-ghost btn-icon sv-diff-close"
-                aria-label="收起改动面板"
-                onClick={() => setDiffOpen(false)}
-              >
-                <X size={14} />
-              </button>
-            </div>
-            <div className="sv-diff-body">
-              <ChangesCard runId={runId} nodeId={activeId} nodeTitle={nodeData.title} changes={nodeData.changes} limit={50} bare />
-            </div>
-          </aside>
+        {inspectorPresence.mounted && shownInspectorTab && shownInspectorNodeId && (
+          <>
+            <div
+              className="sv-inspector-scrim presence-scrim"
+              data-state={inspectorPresence.state}
+              aria-hidden
+              onClick={() => setInspectorTab(null)}
+            />
+            <aside
+              className="sv-inspector-pane"
+              data-state={inspectorPresence.state}
+              aria-label="当前节点工作台检视面板"
+            >
+              {nodeData && activeInspectorModel ? (
+                <SessionInspector
+                  runId={runId}
+                  requirementId={detail.run.requirementId}
+                  nodeId={shownInspectorNodeId}
+                  nodeTitle={nodeData.title || activeSummary?.title || 'Agent'}
+                  detail={nodeData}
+                  model={activeInspectorModel}
+                  activeTab={shownInspectorTab}
+                  highlightId={inspectorHighlight.id}
+                  highlightNonce={inspectorHighlight.nonce}
+                  onTabChange={(tab) => setInspectorTab(tab)}
+                  onClose={() => setInspectorTab(null)}
+                  onNavigateSubagent={handleNavigateSubagent}
+                />
+              ) : (
+                <div className="sv-inspector-skeleton">
+                  <Skeleton w="68%" h={20} />
+                  <Skeleton w="100%" h={76} />
+                  <Skeleton w="100%" h={76} />
+                </div>
+              )}
+            </aside>
+          </>
         )}
       </div>
     </div>

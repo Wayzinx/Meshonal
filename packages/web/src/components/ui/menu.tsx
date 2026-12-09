@@ -78,6 +78,8 @@ export function Menu({ open, onClose, anchor, items, placement = 'bottom-start',
     if (i >= 0) setSel(i)
   }
 
+  const hasLeadingIcon = items.some((it) => Boolean(it.icon))
+
   return (
     <Popover open={open} onClose={onClose} anchor={anchor} placement={placement} className={wrapLabels ? 'ov-menu ov-menu-wrap' : 'ov-menu'} matchWidth={matchWidth}>
       <div
@@ -119,7 +121,7 @@ export function Menu({ open, onClose, anchor, items, placement = 'bottom-start',
                 onMouseMove={() => i !== sel && !it.disabled && setSel(i)}
                 onClick={() => pick(it)}
               >
-                {Icon ? <Icon className="ov-mi-icon" aria-hidden /> : it.checked !== undefined ? <span className="ov-mi-icon" /> : null}
+                {Icon ? <Icon className="ov-mi-icon" aria-hidden /> : hasLeadingIcon ? <span className="ov-mi-icon" /> : null}
                 {it.description ? (
                   <span className="ov-mi-text">
                     <span className="ov-mi-label truncate">{it.label}</span>

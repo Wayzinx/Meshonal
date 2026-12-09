@@ -1,5 +1,6 @@
 /* 运行页底部实时事件滚动条（C 组）。新事件从左侧轻推入场（160ms、4px），悬停暂停。 */
 .event-ticker {
+  position: relative;
   flex: none;
   display: flex;
   align-items: stretch;
@@ -9,6 +10,17 @@
   font-family: var(--font-mono);
   font-size: var(--text-meta);
   min-width: 0;
+  overflow: hidden;
+}
+.event-ticker::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 72px;
+  background: linear-gradient(90deg, transparent, var(--bg) 82%);
+  pointer-events: none;
 }
 
 .ticker-label {
@@ -52,11 +64,10 @@
   align-items: stretch;
   min-width: 0;
   margin: 0;
-  padding: 0;
+  padding: 0 72px 0 0;
   list-style: none;
   overflow-x: auto;
   scrollbar-width: none;
-  mask-image: linear-gradient(90deg, #000 calc(100% - 64px), transparent);
 }
 .ticker-list::-webkit-scrollbar {
   display: none;

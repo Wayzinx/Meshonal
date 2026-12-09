@@ -1,4 +1,4 @@
-import { ArrowUpRight, Pin, PinOff, X } from 'lucide-react'
+import { ArrowUpRight, ChevronRight, Pin, PinOff, X } from 'lucide-react'
 import type { StewardContextRef } from '@meshonal/core'
 import type { FocusTarget } from '../../components/steward/focus'
 import { refPath } from '../../components/viz/ref'
@@ -8,8 +8,8 @@ import { EntityPanel } from './entity'
 const LABEL: Partial<Record<StewardContextRef['type'], string>> = { space: '空间', requirement: '需求', run: '运行', file: '文件' }
 
 /**
- * 焦点面板（docs/design/28 §1）：默认跟随会话里最新出现的实体；📌 固定后不再跟随。
- * 面包屑是 空间 › 对象 › 节点，点前面的可以退回去；↗ 在新页打开完整页面。
+ * 焦点面板（docs/design/28 §1）：默认跟随会话里最新出现的实体；固定后不再跟随。
+ * 面包屑是 空间 › 对象 › 节点，点前面的可以退回去；右上角图钉 / 外链 / 收起保持克制安静。
  */
 export function FocusPanel({ target, follow, onFollow, onTarget, onClose }: { target: FocusTarget; follow: boolean; onFollow: (v: boolean) => void; onTarget: (t: FocusTarget) => void; onClose: () => void }) {
   const space = target.ref.type === 'space' ? target.ref.id : target.ref.spaceId
@@ -25,11 +25,11 @@ export function FocusPanel({ target, follow, onFollow, onTarget, onClose }: { ta
           )}
           {target.ref.type === 'file' && target.ref.parent && (
             <>
-              <span aria-hidden>›</span>
+              <ChevronRight className="solo-crumb-sep" aria-hidden />
               <button type="button" className="solo-crumb mono" onClick={() => onTarget({ ref: { type: 'requirement', spaceId: target.ref.spaceId, id: target.ref.parent!, label: target.ref.parent } })} title="需求">
                 {target.ref.parent}
               </button>
-              <span aria-hidden>›</span>
+              <ChevronRight className="solo-crumb-sep" aria-hidden />
               <b className="solo-crumb mono truncate" title={target.ref.id}>
                 {target.ref.label ?? target.ref.id}
               </b>
@@ -37,7 +37,7 @@ export function FocusPanel({ target, follow, onFollow, onTarget, onClose }: { ta
           )}
           {target.ref.type !== 'space' && target.ref.type !== 'file' && (
             <>
-              <span aria-hidden>›</span>
+              <ChevronRight className="solo-crumb-sep" aria-hidden />
               <button type="button" className="solo-crumb mono" disabled={!target.node} onClick={() => onTarget({ ref: target.ref })} title={LABEL[target.ref.type]}>
                 {target.ref.id}
               </button>
@@ -45,22 +45,29 @@ export function FocusPanel({ target, follow, onFollow, onTarget, onClose }: { ta
           )}
           {target.node && (
             <>
-              <span aria-hidden>›</span>
+              <ChevronRight className="solo-crumb-sep" aria-hidden />
               <b className="solo-crumb mono truncate">{target.node}</b>
             </>
           )}
         </nav>
         <span className="solo-panel-tools">
-          <button type="button" className="btn btn-ghost btn-icon btn-sm" aria-pressed={!follow} onClick={() => onFollow(!follow)} title={follow ? '固定：会话里出现新对象时不再切换' : '已固定，点一下恢复跟随'} aria-label={follow ? '固定' : '取消固定'}>
-            {follow ? <Pin /> : <PinOff />}
+          <button
+            type="button"
+            className="btn btn-ghost btn-icon btn-sm solo-panel-btn"
+            aria-pressed={!follow}
+            onClick={() => onFollow(!follow)}
+            title={follow ? '固定：会话里出现新对象时不再切换' : '已固定，点一下恢复跟随'}
+            aria-label={follow ? '固定' : '取消固定'}
+          >
+            {follow ? <Pin aria-hidden /> : <PinOff aria-hidden />}
           </button>
           {path && (
-            <Link to={path} className="btn btn-ghost btn-icon btn-sm" title="打开完整页面" aria-label="打开完整页面">
-              <ArrowUpRight />
+            <Link to={path} className="btn btn-ghost btn-icon btn-sm solo-panel-btn" title="打开完整页面" aria-label="打开完整页面">
+              <ArrowUpRight aria-hidden />
             </Link>
           )}
-          <button type="button" className="btn btn-ghost btn-icon btn-sm" onClick={onClose} title="收起" aria-label="收起焦点面板">
-            <X />
+          <button type="button" className="btn btn-ghost btn-icon btn-sm solo-panel-btn" onClick={onClose} title="收起" aria-label="收起焦点面板">
+            <X aria-hidden />
           </button>
         </span>
       </header>

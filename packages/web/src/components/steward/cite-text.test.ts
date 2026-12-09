@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { plainSummary, plainWithSources, stripCitations } from './cite-text'
+import { plainSummary, plainWithSources, stripCitations, stripTrailingCitationBlock } from './cite-text'
 
 it('去掉 [n] 引用，连同只包着引用的括号，不留下空括号', () => {
   expect(stripCitations('做出来了，已交付（[1]）。代码在集成分支（[2]、[3]）上')).toBe('做出来了，已交付。代码在集成分支上')
@@ -22,4 +22,16 @@ it('历史摘要去掉表格、围栏和被截断的 Markdown 链接', () => {
   expect(plainSummary('| 编号 | 标题 |\n| --- | --- |\n| REQ-001 | **问候** [1] |')).toBe('编号 标题 REQ-001 问候')
   expect(plainSummary('重新生成[添加成员提案](/steward?thread=abc')).toBe('重新生成添加成员提案')
   expect(plainSummary('```json\n{"a": 1}\n```')).toBe('{"a": 1}')
+})
+
+it('裁掉模型在文末冗余手写的「引用：/ 来源：」原始路由列表，不误伤普通正文', () => {
+  const raw =
+    '要不要我再通过 Lead 请它重发？\n\n引用：[1] 运行轨迹 run-20261207-213436-3c7b(/s/dataleap/run/run-20261207-213436-3c7b?view=trace)；[2] lead · 事件 #75(/s/dataleap/run/run-20261207-213436-3c7b?node=lead&dtab=trace&seq=75)'
+  expect(stripTrailingCitationBlock(raw)).toBe('要不要我再通过 Lead 请它重发？')
+
+  const multi = '结论完成 [1]。\n\n---\n\n**来源：**\n- [1] 运行轨迹(/s/dataleap/run/r1?view=trace)\n- [2] 事件 #75(/s/dataleap/run/r1?seq=75)'
+  expect(stripTrailingCitationBlock(multi)).toBe('结论完成 [1]。')
+
+  const normal = '第一段结论。\n\n来源：这是用户口头确认的信息。'
+  expect(stripTrailingCitationBlock(normal)).toBe(normal)
 })

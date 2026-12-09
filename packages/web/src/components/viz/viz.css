@@ -47,14 +47,16 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 14px 16px 14px;
+  padding: 14px 16px;
   border-radius: var(--r-md);
   background: var(--surface);
-  box-shadow: var(--elev-1);
+  box-shadow:
+    inset 0 1px 0 var(--edge-light),
+    0 0 0 1px var(--border);
   text-align: start;
   color: var(--text);
-  animation: viz-rise var(--dur-item) var(--ease-out-soft) backwards;
-  animation-delay: calc(var(--i, 0) * 40ms);
+  animation: viz-rise 200ms var(--ease-codex) backwards;
+  animation-delay: calc(var(--i, 0) * 32ms);
   container: tile / inline-size;
   position: relative;
 }
@@ -78,12 +80,14 @@
   align-items: center;
   gap: 6px;
   font-size: var(--text-meta);
+  font-weight: 500;
   color: var(--text-3);
   white-space: nowrap;
 }
 .tile-label svg {
   width: 14px;
   height: 14px;
+  stroke-width: 1.8;
 }
 .tile-value {
   display: flex;
@@ -92,12 +96,12 @@
   font-size: 26px;
   font-weight: 600;
   line-height: 1.1;
-  letter-spacing: -0.015em;
+  letter-spacing: -0.02em;
 }
 /* 迷你趋势在右上角、与标签同一行，不占数字的位置；格子窄到放不下就不画 */
 .tile-spark {
   position: absolute;
-  top: 10px;
+  top: 13px;
   right: 14px;
   display: flex;
   pointer-events: none;
@@ -127,23 +131,31 @@
 }
 .tile-hint b {
   color: var(--text-2);
-  font-weight: 600;
+  font-weight: 500;
 }
 .tile-click {
   cursor: pointer;
   transition:
-    background-color var(--dur-fast) var(--ease),
-    box-shadow var(--dur-fast) var(--ease);
+    background-color var(--dur-fast) var(--ease-codex),
+    box-shadow var(--dur-fast) var(--ease-codex),
+    transform var(--dur-press) var(--ease-codex);
 }
 @media (hover: hover) and (pointer: fine) {
   .tile-click:hover {
-    background: var(--surface-hover);
+    background: var(--surface-2);
+    box-shadow:
+      inset 0 1px 0 var(--edge-light),
+      0 0 0 1px var(--border-strong);
+  }
+  .tile-click:active {
+    transform: scale(0.992);
   }
 }
 .tile-click[aria-pressed='true'] {
+  background: color-mix(in oklch, var(--tile-tone, var(--accent)) 6%, var(--surface));
   box-shadow:
-    var(--elev-1),
-    inset 0 0 0 1.5px var(--accent-ring);
+    inset 0 1px 0 var(--edge-light),
+    0 0 0 1.5px color-mix(in oklch, var(--tile-tone, var(--accent)) 56%, var(--border-strong));
 }
 
 /* ---------------------------------------------------------------- 泳道 */
@@ -165,21 +177,21 @@
   min-width: 6px;
   max-width: 28px;
   height: var(--h);
-  border-radius: 2.5px;
+  border-radius: 2px;
   background: var(--st-pending);
   overflow: hidden;
   transform-origin: left center;
   transition:
-    background-color var(--dur) var(--ease),
-    opacity var(--dur) var(--ease);
+    background-color var(--dur) var(--ease-codex),
+    opacity var(--dur) var(--ease-codex);
 }
 .lane-track[data-animate] .lane-cell {
-  animation: viz-reveal 260ms var(--ease-out-soft) backwards;
-  animation-delay: calc(min(var(--i), 12) * 18ms);
+  animation: viz-reveal 240ms var(--ease-codex) backwards;
+  animation-delay: calc(min(var(--i), 12) * 16ms);
 }
 .lane-cell[data-st='done'] {
   background: var(--st-success);
-  opacity: 0.82;
+  opacity: 0.85;
 }
 .lane-cell[data-st='running'] {
   background: var(--st-running);
@@ -192,7 +204,7 @@
 }
 .lane-cell[data-st='todo'] {
   background: transparent;
-  box-shadow: inset 0 0 0 1px var(--border-strong);
+  box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--border-strong) 82%, transparent);
 }
 .lane-cell[data-st='skipped'] {
   background: var(--st-skipped-soft);
@@ -242,6 +254,7 @@
   font-size: var(--text-ui);
   text-align: start;
   color: var(--text);
+  transition: background-color var(--dur-fast) var(--ease-codex);
 }
 .bar-click {
   cursor: pointer;
@@ -255,7 +268,7 @@
   color: var(--text-2);
 }
 .bar-track {
-  height: 6px;
+  height: 5px;
   border-radius: 3px;
   background: var(--bg-sunken);
   overflow: hidden;
@@ -267,8 +280,8 @@
   border-radius: inherit;
   background: var(--bar-tone);
   clip-path: inset(0 calc((1 - var(--p)) * 100%) 0 0 round 3px);
-  animation: bar-reveal 520ms var(--ease-out-soft) backwards;
-  animation-delay: calc(min(var(--i), 12) * 40ms);
+  animation: bar-reveal 440ms var(--ease-codex) backwards;
+  animation-delay: calc(min(var(--i), 12) * 32ms);
 }
 @keyframes bar-reveal {
   from {
@@ -281,8 +294,8 @@
   color: var(--text-2);
   text-align: end;
   white-space: nowrap;
-  animation: fade-only-in var(--dur-item) var(--ease-out-soft) backwards;
-  animation-delay: calc(min(var(--i), 10) * 18ms);
+  animation: fade-only-in var(--dur-item) var(--ease-codex) backwards;
+  animation-delay: calc(min(var(--i), 10) * 16ms);
 }
 @container bars (max-width: 300px) {
   .bar-row {
@@ -312,7 +325,7 @@
   background: var(--st-success);
   transform: scaleX(var(--p));
   transform-origin: left center;
-  animation: viz-grow 520ms var(--ease-out-soft) backwards;
+  animation: viz-grow 440ms var(--ease-codex) backwards;
 }
 .checklist ul {
   display: grid;
@@ -464,7 +477,7 @@
   stroke-linecap: round;
   stroke-linejoin: round;
   stroke-dasharray: 1;
-  animation: spark-draw 400ms var(--ease-out-soft) backwards;
+  animation: spark-draw 380ms var(--ease-codex) backwards;
 }
 @keyframes spark-draw {
   from {
@@ -475,7 +488,7 @@
   fill: currentColor;
   stroke: var(--surface);
   stroke-width: 1.5;
-  animation: fade-only-in 160ms var(--ease-out-soft) 360ms backwards;
+  animation: fade-only-in 160ms var(--ease-codex) 320ms backwards;
 }
 /* 逐点悬停：透明的按点悬停区，悬停时显出该点（读数格里的迷你图默认不接事件，带逐点说明的例外） */
 .tile-spark .spark-points {
@@ -489,7 +502,7 @@
   stroke: var(--surface);
   stroke-width: 1.5;
   opacity: 0;
-  transition: opacity var(--dur-fast) var(--ease);
+  transition: opacity var(--dur-fast) var(--ease-codex);
 }
 .spark-hit:hover circle {
   opacity: 1;
@@ -502,8 +515,8 @@
   stroke-width: 1;
 }
 .run-bar {
-  animation: run-bar-reveal 320ms var(--ease-out-soft) backwards;
-  animation-delay: calc(var(--i) * 24ms);
+  animation: run-bar-reveal 280ms var(--ease-codex) backwards;
+  animation-delay: calc(var(--i) * 20ms);
 }
 .run-bar[data-task] {
   opacity: 0.45;
@@ -516,7 +529,7 @@
 @media (prefers-reduced-motion: no-preference) {
   .run-bar[data-live] {
     animation:
-      run-bar-reveal 320ms var(--ease-out-soft) backwards,
+      run-bar-reveal 280ms var(--ease-codex) backwards,
       run-bar-beat var(--beat) var(--ease-in-out) infinite;
   }
 }
@@ -536,6 +549,9 @@
   .bar-fill,
   .checklist-meter > span {
     animation: none;
+  }
+  .tile-click:active {
+    transform: none;
   }
   /* 运行中的格子静止但仍可辨认（实色 + 内高光） */
   .lane-cell[data-st='running']::after {

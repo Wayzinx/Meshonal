@@ -3,7 +3,7 @@
  * - 运行中的节点：每两拍从卡片边缘放出一圈淡光环（一拍一圈太密，和蜂、动作行叠在一起像在闪）；
  * - 数据流过的边：光点两拍走完一条边（一拍出发、一拍到站），见 dag-edges.tsx；
  * - 阶段条：运行中阶段的进度轨像传送带，每拍向前步进一格；
- * - 抽屉：弹簧进场、快速收起。
+ * - 抽屉：Codex 指数缓出进场、利落收起。
  * 减少动效：去掉位移和循环，用静态的光环 / 运行色边 / 淡入淡出表达同样的状态。
  */
 
@@ -20,7 +20,7 @@
   box-shadow: 0 0 0 1.5px var(--st-running);
   pointer-events: none;
   opacity: 0;
-  animation: node-beat calc(var(--beat) * 2) var(--ease) infinite;
+  animation: node-beat calc(var(--beat) * 2) var(--ease-codex) infinite;
 }
 @keyframes node-beat {
   0% {
@@ -40,7 +40,7 @@
   border-radius: 50%;
   border: 1.5px solid color-mix(in oklch, var(--tone) 55%, transparent);
   pointer-events: none;
-  animation: icon-beat calc(var(--beat) * 2) var(--ease) infinite;
+  animation: icon-beat calc(var(--beat) * 2) var(--ease-codex) infinite;
 }
 @keyframes icon-beat {
   0% {
@@ -81,11 +81,11 @@
   stroke-width: 1.2;
 }
 
-/* ---------- 抽屉：可打断的弹簧进场 / 快速加速收起（配合 usePresence → data-state） ---------- */
+/* ---------- 抽屉：可打断的 Codex 指数缓出进场 / 利落收起（配合 usePresence → data-state） ---------- */
 .drawer {
   transition:
-    opacity 200ms var(--ease-out-soft),
-    transform var(--dur-slow) var(--ease-spring);
+    opacity 180ms var(--ease-codex),
+    transform 260ms var(--ease-codex);
 }
 .drawer[data-state='enter'] {
   opacity: 0;
@@ -95,8 +95,8 @@
   opacity: 0;
   transform: translateX(8px);
   transition:
-    opacity 150ms cubic-bezier(0.4, 0, 1, 1),
-    transform 150ms cubic-bezier(0.4, 0, 1, 1);
+    opacity 140ms cubic-bezier(0.4, 0, 1, 1),
+    transform 140ms cubic-bezier(0.4, 0, 1, 1);
   pointer-events: none;
 }
 
@@ -171,7 +171,7 @@
     animation: edge-march var(--beat) linear infinite;
   }
   .edge-comet {
-    animation: edge-comet 620ms var(--ease-in-out) both;
+    animation: edge-comet 600ms var(--ease-codex) both;
   }
 }
 @keyframes edge-comet {
@@ -191,7 +191,7 @@
 /* 悬停：只留这个节点和它的直接上下游；选中（抽屉开着）时淡得轻一些，不妨碍看图 */
 .run-canvas .react-flow__edge,
 .run-canvas .react-flow__node-dag {
-  transition: opacity 200ms var(--ease);
+  transition: opacity 180ms var(--ease-codex);
 }
 .run-canvas.has-focus .react-flow__edge:not(.is-hl) {
   opacity: 0.22;
@@ -216,8 +216,8 @@
 }
 .run-canvas.is-replay .react-flow__node-dag .dag-node {
   transition:
-    opacity 240ms var(--ease),
-    filter 240ms var(--ease);
+    opacity 220ms var(--ease-codex),
+    filter 220ms var(--ease-codex);
 }
 .run-canvas.is-replay .react-flow__node-dag.rp-run .dag-node {
   box-shadow: 0 0 0 1.5px var(--st-running), var(--shadow-sm);
@@ -231,10 +231,10 @@
     box-shadow: 0 0 0 1.5px var(--st-running);
     pointer-events: none;
     opacity: 0;
-    animation: node-beat calc(var(--beat) / 2) var(--ease) infinite;
+    animation: node-beat calc(var(--beat) / 2) var(--ease-codex) infinite;
   }
   .run-canvas.is-replay .react-flow__node-dag.rp-done .dag-node {
-    animation: rp-settle 320ms var(--ease) both;
+    animation: rp-settle 280ms var(--ease-codex) both;
   }
 }
 @keyframes rp-settle {

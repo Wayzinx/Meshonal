@@ -1,9 +1,10 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { CheckCheck, LoaderCircle, MessagesSquare, MessageSquareText, ScrollText, TriangleAlert } from 'lucide-react'
 import type { GraphNode, NodeDetail } from '@meshonal/core'
 import { invalidate, useAsync, useSource } from '../../api'
 import { toast } from '../../components/ui'
 import { summaryLine } from '../../lib/format'
+import { prefersReducedMotion } from '../../lib/motion'
 import { navigate, setQuery } from '../../lib/router'
 
 /**
@@ -21,6 +22,22 @@ export function NodeBrief({ d, graphNode, runId, requirementId, title, liveTick 
   const kind = d?.kind ?? graphNode?.kind
   const hasSession = kind === 'agent' || ((kind === 'review' || kind === 'judge') && (Boolean(d?.state.sessionRef) || Boolean(d?.events.some((e) => e.type === 'harness.message'))))
   const [busy, setBusy] = useState(false)
+  const [approved, setApproved] = useState(false)
+  const timerRef = useRef<number | undefined>(undefined)
+
+  useEffect(() => {
+    setApproved(false)
+    if (timerRef.current) {
+      window.clearTimeout(timerRef.current)
+      timerRef.current = undefined
+    }
+  }, [runId, nodeId])
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current) window.clearTimeout(timerRef.current)
+    }
+  }, [])
 
   if (!nodeId) return null
 
@@ -30,12 +47,15 @@ export function NodeBrief({ d, graphNode, runId, requirementId, title, liveTick 
   }
 
   const approve = async () => {
-    if (!pending) return
+    if (!pending || busy || approved) return
     setBusy(true)
     try {
       await ds.answer(pending.requestId, { decision: 'approve' })
+      setApproved(true)
       toast('已确认通过', { body: <span className="mono">{nodeId}</span>, tone: 'success' })
-      invalidate()
+      timerRef.current = window.setTimeout(() => {
+        invalidate()
+      }, prefersReducedMotion() ? 100 : 480)
     } catch (e) {
       toast('确认失败', { body: (e as Error).message, tone: 'failed' })
     } finally {
@@ -76,19 +96,28 @@ export function NodeBrief({ d, graphNode, runId, requirementId, title, liveTick 
           <MessageSquareText />
           告诉 Lead 怎么改
         </button>
-        {pending && (
-          <>
-            {pending.stale && (
-              <span className="node-brief-stale" title={pending.boundTo?.map((r) => `${r.path}@v${r.version}`).join(', ')}>
-                <TriangleAlert aria-hidden />
-                审批对象已更新
-              </span>
-            )}
-            <button type="button" className="btn btn-sm btn-primary" onClick={approve} disabled={busy} aria-busy={busy} title={summaryLine(pending.ask, 200)}>
-              {busy ? <LoaderCircle className="spin" aria-hidden /> : <CheckCheck />}
-              确认通过
-            </button>
-          </>
+        {approved ? (
+          <span className="node-brief-approved settle-stamp" role="status">
+            <svg className="node-brief-check settle-icon-draw" viewBox="0 0 16 16" fill="none" aria-hidden>
+              <path d="M3.2 8.4L6.5 11.6L12.8 4.8" pathLength={1} stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+            已确认通过
+          </span>
+        ) : (
+          pending && (
+            <>
+              {pending.stale && (
+                <span className="node-brief-stale" title={pending.boundTo?.map((r) => `${r.path}@v${r.version}`).join(', ')}>
+                  <TriangleAlert aria-hidden />
+                  审批对象已更新
+                </span>
+              )}
+              <button type="button" className="btn btn-sm btn-primary" onClick={approve} disabled={busy} aria-busy={busy} title={summaryLine(pending.ask, 200)}>
+                {busy ? <LoaderCircle className="spin" aria-hidden /> : <CheckCheck />}
+                确认通过
+              </button>
+            </>
+          )
         )}
       </div>
     </div>

@@ -116,6 +116,18 @@
   display: flex;
   flex-direction: column;
 }
+/* 顶部柔和渐隐遮罩：避免滚动时首行消息紧贴标题栏被拦腰硬切 */
+.chat-feed-wrap::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 18px;
+  z-index: 1;
+  background: linear-gradient(to bottom, var(--surface), transparent);
+  pointer-events: none;
+}
 .chat-feed {
   flex: 1;
   overflow-y: auto;

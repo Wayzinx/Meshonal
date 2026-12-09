@@ -6,7 +6,26 @@
 }
 .ui-select-menu.btn.ui-select-full { width: 100%; max-width: 100%; }
 .ui-select-menu > .truncate { min-width: 0; }
-.ui-select-menu > svg { flex: none; color: var(--text-2); }
-.ui-select-menu[aria-expanded='true'] { background: var(--surface-hover); }
-.ov-menu-wrap .ov-mi { height: auto; min-height: 30px; padding-block: 6px; }
-.ov-menu-wrap :is(.ov-mi-label, .ov-mi-desc) { white-space: normal; overflow-wrap: anywhere; }
+.ui-select-menu > svg {
+  flex: none;
+  color: var(--text-2);
+  transition:
+    transform 160ms var(--ease-codex),
+    color var(--dur-fast) var(--ease-codex);
+}
+.ui-select-menu[aria-expanded='true'] {
+  background: var(--surface-hover);
+}
+.ui-select-menu[aria-expanded='true'] > svg {
+  color: var(--text);
+  transform: rotate(180deg);
+}
+.ov-menu-wrap .ov-mi {
+  height: auto;
+  min-height: 30px;
+  padding: 6px 10px;
+}
+.ov-menu-wrap :is(.ov-mi-label, .ov-mi-desc) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

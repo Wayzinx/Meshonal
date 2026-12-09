@@ -67,14 +67,27 @@ export function RequirementLanes({ rows, risks }: { rows: RequirementSummary[]; 
             >
               <span className="rl-main">
                 <span className="rl-title-row">
-                  <StatusDot tone={REQ_STATUS[r.status].tone} pulse={r.stages.some((s) => s.status === 'running')} />
+                  <StatusDot
+                    tone={
+                      r.stages.some((s) => s.status === 'running') ||
+                      r.current?.status === 'running' ||
+                      Boolean(r.recentRuns?.some((run) => run.status === 'running'))
+                        ? 'running'
+                        : REQ_STATUS[r.status].tone
+                    }
+                    pulse={
+                      r.stages.some((s) => s.status === 'running') ||
+                      r.current?.status === 'running' ||
+                      Boolean(r.recentRuns?.some((run) => run.status === 'running'))
+                    }
+                  />
                   <span className="rl-title" style={{ viewTransitionName: vtName('req', r.id) }}>
                     {r.title}
                   </span>
                   <RiskMark risks={risks?.get(r.id)} reqId={r.id} />
                 </span>
                 <span className="rl-meta">
-                  <span className="mono">{r.id}</span>
+                  <span className="mono rl-id">{r.id}</span>
                   {r.tier && (
                     <span className="rl-tier" title={`${TIER_LABEL[r.tier].title}：${TIER_LABEL[r.tier].hint}`}>
                       <TierGlyph tier={r.tier} size={11} label={false} />
@@ -87,7 +100,9 @@ export function RequirementLanes({ rows, risks }: { rows: RequirementSummary[]; 
                       <span className="truncate">{nameOf(r.owner)}</span>
                     </span>
                   )}
-                  <span title={fmtDateTime(r.updatedAt)}>{fmtRelative(r.updatedAt)}</span>
+                  <span className="rl-time" title={fmtDateTime(r.updatedAt)}>
+                    {fmtRelative(r.updatedAt)}
+                  </span>
                 </span>
               </span>
               <span className="rl-progress">
@@ -98,9 +113,11 @@ export function RequirementLanes({ rows, risks }: { rows: RequirementSummary[]; 
               </span>
               <span className="rl-side">
                 {r.pendingAttention > 0 && <span className="rl-wait num">等你 {r.pendingAttention}</span>}
-                {(r.recentRuns?.length ?? 0) > 1 && <RunBars runs={r.recentRuns!} />}
-                <span className="rl-tokens mono num" title="累计 Token">
-                  {tokens ? fmtTokens(tokens) : '—'}
+                <span className="rl-usage">
+                  {(r.recentRuns?.length ?? 0) > 1 && <RunBars runs={r.recentRuns!} />}
+                  <span className="rl-tokens mono num" title="累计 Token">
+                    {tokens ? fmtTokens(tokens) : '—'}
+                  </span>
                 </span>
               </span>
             </li>

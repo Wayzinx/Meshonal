@@ -5,13 +5,13 @@
   grid-template-columns: 28px minmax(0, 1fr);
   gap: var(--sp-3);
   padding: var(--sp-2) var(--sp-4);
-  transition: background var(--dur-fast) var(--ease);
+  transition: background-color var(--dur-fast) var(--ease-codex);
 }
 .chat-msg.grouped {
   padding-top: 2px;
 }
 .chat-msg:hover {
-  background: var(--bg-sunken);
+  background: color-mix(in oklch, var(--bg-sunken) 62%, transparent);
 }
 .chat-msg.mentions-me {
   background: color-mix(in oklch, var(--accent-soft) 45%, transparent);
@@ -47,11 +47,12 @@
 }
 .chat-msg-tag {
   font-size: var(--text-label);
-  font-weight: 600;
+  font-weight: 500;
   letter-spacing: 0.02em;
   padding: 0 5px;
   border-radius: var(--radius-xs);
-  border: 1px solid var(--border);
+  border: 1px solid var(--divider);
+  background: color-mix(in oklch, var(--surface-2) 60%, transparent);
   color: var(--text-3);
 }
 .chat-msg-time {
@@ -77,11 +78,11 @@
   overflow-wrap: anywhere;
 }
 .chat-text.progress {
-  margin-top: 2px;
+  margin-top: 3px;
   padding: var(--sp-2) var(--sp-3);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface-2);
+  border: 1px solid var(--divider);
+  border-radius: var(--r-sm);
+  background: color-mix(in oklch, var(--surface-2) 62%, transparent);
 }
 .chat-progress-tag {
   display: inline-flex;
@@ -108,18 +109,31 @@
   background: var(--accent-soft);
   color: var(--accent-text);
 }
+.chat-stream-chunk {
+  animation: chat-stream-in 160ms var(--ease-codex) both;
+}
+@keyframes chat-stream-in {
+  from {
+    opacity: 0.08;
+  }
+}
 .chat-caret {
   display: inline-block;
-  width: 2px;
+  width: 1.5px;
   height: 1.05em;
-  margin-left: 1px;
-  vertical-align: -0.15em;
-  background: var(--accent);
-  animation: chat-caret var(--beat) steps(2, jump-none) infinite;
+  margin-left: 2px;
+  vertical-align: -0.16em;
+  border-radius: 1px;
+  background: color-mix(in oklch, var(--text-2) 78%, var(--accent));
+  animation: chat-caret var(--beat) var(--ease-in-out) infinite;
 }
 @keyframes chat-caret {
+  0%,
+  100% {
+    opacity: 0.88;
+  }
   50% {
-    opacity: 0;
+    opacity: 0.16;
   }
 }
 .chat-quote {
@@ -197,7 +211,7 @@
   margin: 0 0 2px;
 }
 
-/* ---- Lead 动作回执：挂在触发它的 Lead 气泡下，成功 / 失败带不同徽标 */
+/* ---- Lead 动作回执：挂在触发它的 Lead 气泡下，多条成功项默认单行折叠，失败回执始终醒目外露 */
 .chat-receipts {
   display: grid;
   gap: 4px;
@@ -209,8 +223,9 @@
   gap: 6px;
   max-width: 560px;
   padding: 3px 8px;
+  border: 1px solid var(--divider);
   border-radius: var(--radius-sm);
-  background: var(--st-success-soft);
+  background: color-mix(in oklch, var(--surface-2) 65%, transparent);
   color: var(--text-2);
   font-size: var(--text-meta);
 }
@@ -221,6 +236,7 @@
   color: var(--st-success);
 }
 .chat-receipt.is-failed {
+  border-color: color-mix(in oklch, var(--st-failed) 26%, var(--divider));
   background: var(--st-failed-soft);
 }
 .chat-receipt.is-failed > svg {
@@ -235,18 +251,81 @@
 .chat-receipt .chat-refs {
   margin: 0;
 }
+.chat-receipt-group {
+  display: grid;
+  min-width: 0;
+  max-width: 560px;
+}
+.chat-receipt-summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: fit-content;
+  max-width: 100%;
+  padding: 3px 8px;
+  border: 1px solid var(--divider);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-3);
+  font: inherit;
+  font-size: var(--text-meta);
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) var(--ease-codex),
+    border-color var(--dur-fast) var(--ease-codex),
+    color var(--dur-fast) var(--ease-codex);
+}
+.chat-receipt-summary > svg:first-child {
+  width: 13px;
+  height: 13px;
+  flex: none;
+  color: var(--st-success);
+}
+.chat-receipt-summary-text {
+  font-weight: 500;
+  color: var(--text-2);
+}
+@media (hover: hover) and (pointer: fine) {
+  .chat-receipt-summary:hover {
+    background: var(--surface-hover);
+    border-color: var(--border);
+    color: var(--text-2);
+  }
+  .chat-receipt-summary:hover .chat-receipt-summary-text {
+    color: var(--text);
+  }
+}
+.chat-receipt-chev {
+  width: 12px;
+  height: 12px;
+  flex: none;
+  color: var(--text-3);
+  transition: transform 180ms var(--ease-codex);
+}
+.chat-receipt-summary[aria-expanded='true'] .chat-receipt-chev {
+  transform: rotate(90deg);
+}
+.chat-receipt-list {
+  display: grid;
+  gap: 4px;
+  padding-top: 5px;
+  padding-left: 10px;
+  margin-left: 8px;
+  border-left: 1px solid var(--divider);
+}
 
 /* ---- 待办卡片 */
 .chat-attn {
   margin-top: 4px;
-  border: 1px solid var(--st-waiting);
+  border: 1px solid color-mix(in oklch, var(--st-waiting) 42%, var(--border));
   border-radius: var(--radius);
   background: var(--surface);
-  box-shadow: var(--shadow-sm);
+  box-shadow: var(--elev-1);
   overflow: hidden;
 }
 .chat-attn.answered {
-  border-color: var(--border);
+  border-color: var(--divider);
+  background: color-mix(in oklch, var(--surface) 74%, var(--bg));
   box-shadow: none;
 }
 .chat-attn .att-card {
@@ -269,7 +348,7 @@
   margin: 0;
 }
 
-/* ---- Lead 正在处理 */
+/* ---- Lead 正在处理：Codex 光学左向右显影 + 克制镜面扫光 */
 .chat-thinking {
   display: flex;
   align-items: center;
@@ -278,9 +357,58 @@
   font-size: var(--text-meta);
   color: var(--text-2);
 }
+.chat-thinking > span:not([class]) {
+  display: inline-block;
+  font-weight: 500;
+  background-image: linear-gradient(
+    104deg,
+    var(--shimmer-muted) 0%,
+    var(--shimmer-muted) 36%,
+    var(--shimmer-peak) 48%,
+    var(--shimmer-peak) 52%,
+    var(--shimmer-muted) 64%,
+    var(--shimmer-muted) 100%
+  );
+  background-size: 260% 100%;
+  background-position: 100% 0;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 44%, rgb(0 0 0 / 0) 56%);
+  mask-image: linear-gradient(90deg, #000 0%, #000 44%, rgb(0 0 0 / 0) 56%);
+  -webkit-mask-size: 260% 100%;
+  mask-size: 260% 100%;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-position: 0 0;
+  mask-position: 0 0;
+  animation:
+    codex-text-wipe var(--dur-reveal) var(--ease-codex) both,
+    shimmer-text calc(var(--beat) * 1.65) linear infinite;
+}
+.chat-thinking .shimmer-reveal {
+  font-weight: 500;
+}
 @media (prefers-reduced-motion: reduce) {
   .chat-caret {
     animation: none;
-    opacity: 1;
+    opacity: 0.72;
+  }
+  .chat-stream-chunk {
+    animation: none;
+  }
+  .chat-receipt-chev {
+    transition: none;
+  }
+  .chat-thinking > span:not([class]) {
+    animation: none;
+    background-image: none;
+    -webkit-background-clip: border-box;
+    background-clip: border-box;
+    -webkit-mask: none;
+    mask: none;
+    color: var(--text-2);
+    -webkit-text-fill-color: currentColor;
   }
 }

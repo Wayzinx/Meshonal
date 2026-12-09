@@ -252,13 +252,19 @@ function SpaceRail({ collapsed }: { collapsed: boolean }) {
       {recent.length > 0 && (
         <div className="sb-section">
           <div className="sb-section-title">最近的需求</div>
-          {recent.map((r) => (
-            <Link key={r.id} to={`/req/${r.id}`} className={`sb-req${path === `/req/${r.id}` ? ' active' : ''}`} title={`${r.id} ${r.title} · ${REQ_STATUS[r.status].label}`}>
-              <StatusDot tone={REQ_STATUS[r.status].tone} pulse={r.stages.some((s) => s.status === 'running')} />
-              <span className="mono sb-req-id">{r.id}</span>
-              <span className="truncate">{r.title}</span>
-            </Link>
-          ))}
+          {recent.map((r) => {
+            const busy =
+              r.stages.some((s) => s.status === 'running') ||
+              r.current?.status === 'running' ||
+              Boolean(r.recentRuns?.some((run) => run.status === 'running'))
+            return (
+              <Link key={r.id} to={`/req/${r.id}`} className={`sb-req${path === `/req/${r.id}` ? ' active' : ''}`} title={`${r.id} ${r.title} · ${REQ_STATUS[r.status].label}`}>
+                <StatusDot tone={busy ? 'running' : REQ_STATUS[r.status].tone} pulse={busy} />
+                <span className="mono sb-req-id">{r.id}</span>
+                <span className="truncate">{r.title}</span>
+              </Link>
+            )
+          })}
         </div>
       )}
     </>
@@ -274,7 +280,13 @@ function Topbar({ onMenu }: { onMenu: () => void }) {
   const { spaceId } = useLocation()
   const online = useOnline()
   const project = useAsync((d) => d.project(), [spaceId])
-  const running = project.data?.requirements.filter((r) => r.stages.some((s) => s.status === 'running')) ?? []
+  const running =
+    project.data?.requirements.filter(
+      (r) =>
+        r.stages.some((s) => s.status === 'running') ||
+        r.current?.status === 'running' ||
+        Boolean(r.recentRuns?.some((run) => run.status === 'running')),
+    ) ?? []
   const global = personalSteward(location.pathname)
   const workflows = useAsync((d) => global ? Promise.resolve([]) : d.workflows(), [spaceId, global])
   const space = global ? undefined : project.data?.name

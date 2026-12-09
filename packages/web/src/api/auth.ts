@@ -49,6 +49,7 @@ export interface HubLoginSetup {
   providers: LoginProviderInfo[]
   owner?: { spaceId: string; memberId: string }
   origin?: string
+  localDirect?: boolean
   reuseFeishu?: boolean
   reason?: string
 }
@@ -61,6 +62,7 @@ export interface HubLoginDraft {
   reuseFeishu?: boolean
 }
 export const setupLogin = () => call<HubLoginSetup>('GET', '/setup')
+export const generateSetupCode = () => call<{ code: string; origin: string }>('POST', '/setup/code', {})
 export const startLoginSetup = (draft: HubLoginDraft) => call<{ url: string }>('POST', '/setup', draft)
 
 export const authConfig = () => call<AuthConfig>('GET', '/config')

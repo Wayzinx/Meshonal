@@ -20,6 +20,7 @@ import { RequirementsPage } from './pages/requirements'
 // 总览与需求列表是最常见的首屏，随主包；其余页面按路由分包（画布、运行详情、评测、设置各自较重），首屏渲染后空闲时预取
 const PAGES = {
   attention: () => import('./pages/attention'),
+  board: () => import('./pages/board'),
   devices: () => import('./pages/devices'),
   eval: () => import('./pages/eval'),
   requirement: () => import('./pages/requirement'),
@@ -36,6 +37,7 @@ const PAGES = {
   automations: () => import('./pages/automations'),
 }
 const AttentionPage = lazy(() => PAGES.attention().then((m) => ({ default: m.AttentionPage })))
+const BoardPage = lazy(() => PAGES.board().then((m) => ({ default: m.BoardPage })))
 const DevicesPage = lazy(() => PAGES.devices().then((m) => ({ default: m.DevicesPage })))
 const EvalPage = lazy(() => PAGES.eval().then((m) => ({ default: m.EvalPage })))
 const RequirementPage = lazy(() => PAGES.requirement().then((m) => ({ default: m.RequirementPage })))
@@ -84,6 +86,7 @@ function Routes() {
 
 function SpaceRoutes({ path }: { path: string }) {
   if (path === '/' || path === '') return <OverviewPage />
+  if (path === '/board') return <BoardPage />
   // 全局路由：带不带 /s/:space 前缀都能访问
   if (path === '/solo' || path === '/steward' || path === '/personal') {
     if (!personalSteward(location.pathname) && new URLSearchParams(location.search).get('room') === 'team') return <TeamPage />
