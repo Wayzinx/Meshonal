@@ -1,27 +1,27 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { ArrowDown, ArrowUpRight, Copy, MoreHorizontal, OctagonAlert, Plus, RotateCw, Save, Trash2, X } from 'lucide-react'
+import { ArrowUpRight, Copy, MoreHorizontal, OctagonAlert, RotateCw, Save, Trash2 } from 'lucide-react'
 import type { AgentRoleView, AgentRoleWrite, HarnessSelector, SpaceDetail } from '@meshonal/core'
 import { RoleConflictError, useAsync, useSource } from '../../api'
 import { AgentMark } from '../../components/agent-mark'
 import { ErrorState, Menu, ReasonDialog, Segmented, SkeletonRows, TagInput, ToggleChips, toast } from '../../components/ui'
 import { Link } from '../../lib/router'
-import { SelectorFields } from './runtime/routing'
+import { cleanSelector, followedHarness, pinnedHarness } from '../../lib/role-executor'
+import { ExecutorFields } from './runtime/executor-fields'
 import { selectorText } from './runtime/shared'
 import './role-form.css'
 
 /**
  * 角色表单（docs/design/30 §3）：把角色档案的 frontmatter 摊成表单，保存只写改过的字段（正文没改就不动）。
- * 优先级：节点里写的 > 角色档案 > 设置里的默认路由 > 内置默认；表单上直接标出现在生效的是哪一层。
+ * 用谁跑：节点里写的 > 角色档案 > 默认；表单上直接标出现在生效的是哪一层（docs/design/49 §1）。
  */
 
-const SOURCE: Record<AgentRoleView['effective']['source'], string> = { role: '角色档案', 'space-default': '默认路由', builtin: '内置默认' }
 // 角色列表、共享资源 Tab 和这里同一套说法
 export const ROLE_ORIGIN: Record<AgentRoleView['origin'], string> = { space: '空间档案', plugin: '插件角色', builtin: '内置角色' }
 
 interface Draft {
   title: string
   description: string
-  /** 档案里自己写 harness；否则跟随默认路由。 */
+  /** 档案里自己写 harness；否则跟随默认。 */
   own: boolean
   harness: HarnessSelector
   skills: string[]
@@ -37,8 +37,8 @@ interface Draft {
 const draftOf = (v: AgentRoleView): Draft => ({
   title: v.title,
   description: v.description,
-  own: !!v.harness,
-  harness: structuredClone(v.harness ?? v.effective.harness),
+  own: !!pinnedHarness(v),
+  harness: structuredClone(pinnedHarness(v) ?? v.effective?.harness ?? { harness: '' }),
   skills: [...v.skills],
   kbAll: !v.knowledge,
   knowledge: [...(v.knowledge ?? [])],
@@ -49,7 +49,6 @@ const draftOf = (v: AgentRoleView): Draft => ({
 })
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null)
-const cleanSel = (s: HarnessSelector): HarnessSelector => JSON.parse(JSON.stringify({ ...s, fallback: s.fallback?.length ? s.fallback : undefined }))
 
 const FIELD_LABEL: Record<string, string> = { title: '名字', description: '描述', harness: '用什么跑', skills: '技能', knowledge: '知识库', writeScope: '写范围', readScope: '读范围', allowBash: 'bash', instructions: '说明' }
 
@@ -58,8 +57,8 @@ function diff(v: AgentRoleView, d: Draft): Omit<AgentRoleWrite, 'reason' | 'base
   const w: Omit<AgentRoleWrite, 'reason' | 'baseRevision'> = {}
   if (d.title.trim() !== v.title) w.title = d.title.trim()
   if (d.description.trim() !== v.description) w.description = d.description.trim()
-  const own = d.own ? cleanSel(d.harness) : undefined
-  if (!same(own, v.harness)) w.harness = own ?? null
+  const own = d.own ? cleanSelector(d.harness) : undefined
+  if (!same(own, pinnedHarness(v))) w.harness = own ?? null
   if (!same(d.skills, v.skills)) w.skills = d.skills
   const kb = d.kbAll ? undefined : d.knowledge
   if (!same(kb, v.knowledge)) w.knowledge = kb ?? null
@@ -86,73 +85,19 @@ function Sec({ title, hint, children, aside }: { title: string; hint?: ReactNode
   )
 }
 
-/** harness 表单：跟随默认路由 / 这个角色单独指定（含备选链）。 */
+/** 跟随默认，或这个角色单独指定（docs/design/49 §1）。 */
 function RunWith({ v, d, set }: { v: AgentRoleView; d: Draft; set: (patch: Partial<Draft>) => void }) {
-  const hq = useAsync((ds) => ds.harnesses(), [])
-  const cq = useAsync((ds) => ds.runtimeConfig().catch(() => undefined), [])
-  const harnesses = hq.data ?? []
-  const models = Object.entries(cq.data?.models ?? {})
-    .filter(([, m]) => m.kind !== 'embedding')
-    .map(([k]) => k)
-    .sort()
-  const fallback = d.harness.fallback ?? []
-  const setSel = (harness: HarnessSelector) => set({ harness })
-  const setFallback = (f: HarnessSelector[]) => setSel({ ...d.harness, fallback: f.length ? f : undefined })
-  // 跟随默认时显示的是"下一层"：有默认路由就是它，否则内置
-  const below = v.effective.source === 'role' ? undefined : v.effective
+  const harnesses = useAsync((ds) => ds.harnesses(), []).data ?? []
+  const cfg = useAsync((ds) => ds.runtimeConfig().catch(() => undefined), []).data
   const overridden = v.usedBy.filter((u) => u.harness)
-  const roomRoute = v.role === 'lead' ? cq.data?.system.lead : undefined
+  const follows = cfg ? followedHarness(cfg, v) : v.effective?.source === 'role' ? undefined : v.effective
   return (
     <>
-      {roomRoute && <p className="rf-note">需求群 Lead 当前走系统路由 <span className="mono">{selectorText(roomRoute)}</span>。这里的角色档案不会覆盖群聊路由；要切换群聊模型，请<Link to="/settings?tab=runtime&routing=system">编辑系统角色里的需求 Lead</Link>。</p>}
-      <div className="rf-choice" role="radiogroup" aria-label="用什么跑">
-        <label className={`rf-radio${!d.own ? ' on' : ''}`}>
-          <input type="radio" name="rf-own" checked={!d.own} onChange={() => set({ own: false })} />
-          <span>
-            <b>跟随默认路由</b>
-            <span className="faint">
-              {below ? (
-                <>
-                  现在是 <span className="mono">{selectorText(below.harness)}</span>（{SOURCE[below.source]}）
-                </>
-              ) : (
-                '保存后按设置里"模型与 Harness → 默认路由"选，没配就用内置默认'
-              )}
-            </span>
-          </span>
-        </label>
-        <label className={`rf-radio${d.own ? ' on' : ''}`}>
-          <input type="radio" name="rf-own" checked={d.own} onChange={() => set({ own: true })} />
-          <span>
-            <b>这个角色单独指定</b>
-            <span className="faint">写进角色档案，比默认路由优先</span>
-          </span>
-        </label>
-      </div>
-      {d.own && (
-        <div className="rf-own">
-          <SelectorFields value={d.harness} onChange={(s) => setSel({ ...s, fallback: d.harness.fallback })} harnesses={harnesses} models={models} />
-          {fallback.length > 0 && (
-            <ol className="rt-fallbacks">
-              {fallback.map((f, i) => (
-                <li key={i} className="rt-fallback">
-                  <ArrowDown aria-hidden className="rt-fallback-arrow" />
-                  <SelectorFields compact value={f} onChange={(x) => setFallback(fallback.map((y, j) => (j === i ? x : y)))} harnesses={harnesses} models={models} />
-                  <button type="button" className="btn btn-sm btn-ghost btn-icon" aria-label={`去掉第 ${i + 1} 个备选`} onClick={() => setFallback(fallback.filter((_, j) => j !== i))}>
-                    <X />
-                  </button>
-                </li>
-              ))}
-            </ol>
-          )}
-          <button type="button" className="btn btn-sm btn-ghost rf-add" onClick={() => setFallback([...fallback, { harness: harnesses.find((h) => h.available && h.id !== d.harness.harness)?.id ?? d.harness.harness }])}>
-            <Plus aria-hidden /> 加一个备选（主选失败时按顺序换）
-          </button>
-        </div>
-      )}
+      <ExecutorFields name="rf-own" own={d.own} harness={d.harness} follows={follows} cfg={cfg} harnesses={harnesses} onOwn={(own) => set({ own })} onHarness={(harness) => set({ harness })} />
+      <p className="rf-note">空间默认执行器、并发上限和每个角色的成绩在<Link to="/settings?tab=scheduling">调度</Link>里。</p>
       {overridden.length > 0 && (
         <p className="rf-note">
-          {overridden.length} 个节点自己写了 Harness，会覆盖这里：
+          {overridden.length} 个节点自己写了执行器，会覆盖这里：
           {overridden.map((u) => (
             <span key={`${u.workflowId}/${u.nodeId}`} className="mono">
               {' '}
@@ -251,7 +196,7 @@ export function RoleForm({ role, space, onDirty, onSaved }: { role: string; spac
         </div>
       </Sec>
 
-      <Sec title="用什么跑" hint="Harness、模型、推理档位和备选。节点里写了的以节点为准。">
+      <Sec title="用什么跑" hint="执行器、模型、推理强度，和用不了时换谁。节点里写了的以节点为准。">
         <RunWith v={v} d={d} set={set} />
       </Sec>
 
@@ -313,7 +258,7 @@ export function RoleForm({ role, space, onDirty, onSaved }: { role: string; spac
                 <Link to={`/workflows/${encodeURIComponent(u.workflowId)}?node=${encodeURIComponent(u.nodeId)}`} className="rf-used-link pressable">
                   <span className="truncate">{u.workflowTitle ?? u.workflowId}</span>
                   <span className="mono faint">{u.nodeId}</span>
-                  {u.harness && <span className="chip mono" title="节点自己写了 Harness，会覆盖角色">{selectorText(u.harness)}</span>}
+                  {u.harness && <span className="chip mono" title="节点自己写了执行器，会覆盖角色">{selectorText(u.harness)}</span>}
                   <ArrowUpRight aria-hidden />
                 </Link>
               </li>

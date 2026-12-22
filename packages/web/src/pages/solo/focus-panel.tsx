@@ -30,7 +30,7 @@ export function FocusPanel({ target, follow, onFollow, onTarget, onClose }: { ta
                 {target.ref.parent}
               </button>
               <ChevronRight className="solo-crumb-sep" aria-hidden />
-              <b className="solo-crumb mono truncate" title={target.ref.id}>
+              <b className="solo-crumb mono" title={target.ref.id}>
                 {target.ref.label ?? target.ref.id}
               </b>
             </>
@@ -38,7 +38,7 @@ export function FocusPanel({ target, follow, onFollow, onTarget, onClose }: { ta
           {target.ref.type !== 'space' && target.ref.type !== 'file' && (
             <>
               <ChevronRight className="solo-crumb-sep" aria-hidden />
-              <button type="button" className="solo-crumb mono" disabled={!target.node} onClick={() => onTarget({ ref: target.ref })} title={LABEL[target.ref.type]}>
+              <button type="button" className="solo-crumb mono" disabled={!target.node} onClick={() => onTarget({ ref: target.ref })} title={[LABEL[target.ref.type], target.ref.id].filter(Boolean).join(' ')}>
                 {target.ref.id}
               </button>
             </>
@@ -46,7 +46,7 @@ export function FocusPanel({ target, follow, onFollow, onTarget, onClose }: { ta
           {target.node && (
             <>
               <ChevronRight className="solo-crumb-sep" aria-hidden />
-              <b className="solo-crumb mono truncate">{target.node}</b>
+              <b className="solo-crumb mono" title={target.node}>{target.node}</b>
             </>
           )}
         </nav>

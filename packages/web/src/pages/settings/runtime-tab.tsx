@@ -12,7 +12,6 @@ import { CustomHarnessDrawer, OverrideDrawer } from './runtime/harness-edit'
 import { ModelsCard } from './runtime/models'
 import { PairingMatrix } from './runtime/pairing-matrix'
 import { ProvidersCard } from './runtime/providers'
-import { RoutingCard } from './runtime/routing'
 import { TestButton, TestOutcome, useRuntime, type RuntimeApi } from './runtime/shared'
 import { ReadOnlyNote, useAccess } from './access'
 import './models.css'
@@ -105,7 +104,7 @@ export function RuntimeTab() {
 }
 
 function HubSettings() {
-  const access = useAccess('owner', '改模型、Harness 和路由，以及测试连通性')
+  const access = useAccess('owner', '改模型和 Harness，以及测试连通性')
   const hq = useAsync((ds) => ds.harnesses(), [])
   const mq = useAsync((ds) => ds.models(), [])
   const rt = useRuntime()
@@ -227,7 +226,7 @@ function HubSettings() {
                   </DownGroup>
                 )}
             {hidden.length > 0 && (
-              <DownGroup label={`已隐藏 ${hidden.length} 个`} hint="不进路由和选择器，可以取消隐藏" count={hidden.length} names={hidden.map((h) => harnessMeta(h).name)} open={hiddenOpen} onToggle={() => setHiddenOpen((x) => !x)}>
+              <DownGroup label={`已隐藏 ${hidden.length} 个`} hint="派活和选择器里都不出现，可以取消隐藏" count={hidden.length} names={hidden.map((h) => harnessMeta(h).name)} open={hiddenOpen} onToggle={() => setHiddenOpen((x) => !x)}>
                 {hidden.map((h, i) => row(h, up.length + down.length + i))}
               </DownGroup>
             )}
@@ -250,9 +249,6 @@ function HubSettings() {
       ) : rt.cfg ? (
         <>
           <section className="settings-section">
-            <RoutingCard rt={rt} harnesses={hs ?? []} />
-          </section>
-          <section className="settings-section">
             <ProvidersCard rt={rt} />
           </section>
         </>
@@ -274,7 +270,7 @@ function HubSettings() {
         onClose={() => setRemoving(undefined)}
         risk="dangerous"
         title={`删除 Harness ${removing?.id ?? ''}`}
-        description={removing?.roles.length ? `还有角色在用它：${removing.roles.join('、')}。先把这些角色改到别的 Harness，否则保存会被拒绝。` : '删除后路由里不能再选它；agent 本身不会被卸载。'}
+        description={removing?.roles.length ? `还有角色在用它：${removing.roles.join('、')}。先在「调度」里把这些角色改到别的执行器，否则保存会被拒绝。` : '删除后派活时不能再选它；agent 本身不会被卸载。'}
         confirmLabel="删除"
         onSubmit={async (reason) => {
           await rt.patch({ harnesses: { [removing!.id]: null } }, reason)

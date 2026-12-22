@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { BadgeCheck, BookOpen, Check, ChevronDown, ChevronRight, Copy, FileCode2, FileDiff, FileJson, FileText, FolderOpen, GitCommitHorizontal, Image as ImageIcon, MessageSquare, Pencil, Send, Star, TriangleAlert, X } from 'lucide-react'
-import type { ArtifactComment, ArtifactEditResponse, ArtifactFinalResponse, ArtifactKind, ArtifactRecord, ArtifactVersion, RequirementDetail, RunDetail } from '@meshonal/core'
+import type { ArtifactComment, ArtifactEditResponse, ArtifactFinalResponse, ArtifactKind, ArtifactListItem, RequirementDetail, RunDetail } from '@meshonal/core'
 import { invalidate, useAsync, useSource } from '../../api'
 import { Avatar, EmptyState, ErrorState, GlideMark, Segmented, Skeleton, SkeletonRows, toast, useGlide } from '../../components/ui'
 import { AgentMark } from '../../components/agent-mark'
@@ -11,16 +11,16 @@ import { actorName, fmtDate, fmtRelative } from '../../lib/format'
 import { Link, setQuery, useLocation } from '../../lib/router'
 import { ARTIFACT_KIND, ARTIFACT_KIND_ORDER } from '../../lib/status'
 
-function fileIcon(r: ArtifactRecord) {
+function fileIcon(r: ArtifactListItem) {
   if (r.mediaType.startsWith('image/')) return ImageIcon
   if (r.mediaType.includes('json')) return FileJson
   if (r.mediaType.includes('markdown')) return FileText
   return FileCode2
 }
 
-const latest = (r: ArtifactRecord) => r.versions[r.versions.length - 1]!
+const latest = (r: ArtifactListItem) => r.versions[r.versions.length - 1]!
 
-function authorLabel(v: ArtifactVersion) {
+function authorLabel(v: ArtifactListItem['versions'][number]) {
   return v.author.type === 'agent' ? v.author.role : actorName(v.author)
 }
 
@@ -48,7 +48,7 @@ const kindRank = (k: ArtifactKind) => {
 const CORE_KINDS: ArtifactKind[] = ['spec', 'design', 'test-plan', 'report']
 const CORE_NAME: Partial<Record<ArtifactKind, string>> = { spec: '需求文档', design: '技术方案', 'test-plan': '测试方案' }
 const REPORT_NAME: Record<string, string> = { 'quality.md': '质量报告', 'impact.md': '影响面报告' }
-function coreName(r: ArtifactRecord) {
+function coreName(r: ArtifactListItem) {
   const file = r.path.split('/').pop() ?? r.path
   return r.title ?? (r.kind === 'report' ? REPORT_NAME[file] : CORE_NAME[r.kind]) ?? file
 }
@@ -292,7 +292,7 @@ export function ArtifactsTab({ id, detail, run, onChanged }: { id: string; detai
   )
 }
 
-function VersionMenu({ record, version, onPick }: { record: ArtifactRecord; version: number; onPick: (v: number) => void }) {
+function VersionMenu({ record, version, onPick }: { record: ArtifactListItem; version: number; onPick: (v: number) => void }) {
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -341,7 +341,7 @@ function VersionMenu({ record, version, onPick }: { record: ArtifactRecord; vers
  */
 export function ArtifactPreview({ reqId, record, version: chosen, onVersion, onOpen, onChanged }: {
   reqId: string
-  record: ArtifactRecord
+  record: ArtifactListItem
   version?: number
   onVersion?: (v: number | undefined) => void
   onOpen?: (path: string, version?: number) => void
@@ -368,6 +368,7 @@ export function ArtifactPreview({ reqId, record, version: chosen, onVersion, onO
     (s) => (viewMode === 'diff' && record.versions.length > 1 ? s.artifactDiff(reqId, record.path, undefined, ver.version) : Promise.resolve(null)),
     [viewMode, reqId, record.path, ver.version, record.versions.length],
   )
+  const derived = content.data?.derivedFrom ?? []
   const image = record.mediaType.startsWith('image/')
   const isViewingFinal = record.final?.version === ver.version
   const finalSlotText = slotLabel(record.final?.slot, record.kind)
@@ -529,10 +530,10 @@ export function ArtifactPreview({ reqId, record, version: chosen, onVersion, onO
           </span>
         </div>
       )}
-      {ver.derivedFrom.length > 0 && (
+      {derived.length > 0 && (
         <div className="art-derived">
           <span className="faint">溯源</span>
-          {ver.derivedFrom.map((d) => (
+          {derived.map((d) => (
             <button key={`${d.path}@${d.version}`} className="chip mono" onClick={() => open(d.path, d.version)}>
               {d.path}
               {d.version ? `@v${d.version}` : ''}

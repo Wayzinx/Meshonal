@@ -5,11 +5,11 @@ import { useAsync } from '../../api'
 import { AgentMark, markOf } from '../../components/agent-mark'
 import { AgentIcon } from '../../components/steward/talk-picker'
 import { EmptyState, ErrorState, Segmented, Skeleton, StatusBadge } from '../../components/ui'
-import { harnessDisplayName } from '../../lib/execution-board'
+import { harnessDisplayName } from '../../lib/harness-name'
 import { fmtTime } from '../../lib/format'
 import { useLastDefined, usePresence } from '../../lib/motion'
 import { navigate, setQuery } from '../../lib/router'
-import { NODE_STATUS } from '../../lib/status'
+import { NODE_STATUS, nodeStatusMeta } from '../../lib/status'
 import { NodeSessionTab } from './node-session'
 import { SessionInspector } from './session-inspector'
 import {
@@ -232,7 +232,7 @@ export function RunSessionsView({
                       <div className="sv-item-body">
                         <div className="sv-item-head">
                           <span className="sv-item-title truncate">{s.title}</span>
-                          <StatusBadge meta={NODE_STATUS[s.activeFollowup ? 'running' : s.status]} subtle />
+                          <StatusBadge meta={s.activeFollowup ? NODE_STATUS.running : nodeStatusMeta(s.status, s.waiting)} subtle />
                         </div>
                         <div className="sv-item-foot">
                           <span className="sv-item-sub">

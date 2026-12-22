@@ -13,8 +13,8 @@ it('网关模式的项目与个人管家请求不发送浏览器保存的旧身�
   setPlatformIdentity({ mode: 'gateway', id: 'account' })
   const fetch = vi.fn(async () => Response.json({}))
   vi.stubGlobal('fetch', fetch)
-  await createHttpSource().forSpace('alpha').requestPersonalDevice!({ displayName: 'Mac', platform: 'mac', agents: ['codex'] })
-  expect(fetch).toHaveBeenCalledWith('/api/s/alpha/space/devices/personal', expect.objectContaining({ headers: { 'content-type': 'application/json' } }))
+  await createHttpSource().forSpace('alpha').approvePersonalDevice!('mac-1')
+  expect(fetch).toHaveBeenCalledWith('/api/s/alpha/space/devices/personal/mac-1/approve', expect.objectContaining({ headers: { 'content-type': 'application/json' } }))
   await createHttpSource().forSpace('alpha').stewardThreads()
   expect(fetch).toHaveBeenLastCalledWith('/api/s/alpha/space/steward/threads', expect.objectContaining({ headers: {} }))
 })
@@ -88,6 +88,16 @@ describe('空间设备接口', () => {
     expect(fetch).toHaveBeenNthCalledWith(3, '/api/s/alpha/space/devices/box-1/agents/codex/login', expect.objectContaining({ method: 'POST' }))
     expect(fetch).toHaveBeenNthCalledWith(4, '/api/s/alpha/space/devices/box-1/agents/antigravity/probe', expect.objectContaining({ method: 'POST', body: JSON.stringify({ listModels: true }) }))
     expect(fetch).toHaveBeenNthCalledWith(5, '/api/s/alpha/space/devices/box-1/setup-tasks/task-1', expect.objectContaining({ method: 'GET' }))
+
+    // 我的设备是账号级的，不带空间前缀；借出写在自己的设备上
+    await source.myDeviceSetup!.loginDeviceAgent!('mac-1', 'codex', '')
+    await source.lendMyDevice!('mac-1', 'beta lab', { scope: 'tasks', dir: 'd1', agents: ['codex'] })
+    await source.takeBackMyDevice!('mac-1', 'beta lab')
+    await source.removeLentDevice!('mac-1')
+    expect(fetch).toHaveBeenNthCalledWith(6, '/api/me/devices/mac-1/agents/codex/login', expect.objectContaining({ method: 'POST' }))
+    expect(fetch).toHaveBeenNthCalledWith(7, '/api/me/devices/mac-1/grants/beta%20lab', expect.objectContaining({ method: 'PUT', body: JSON.stringify({ scope: 'tasks', dir: 'd1', agents: ['codex'] }) }))
+    expect(fetch).toHaveBeenNthCalledWith(8, '/api/me/devices/mac-1/grants/beta%20lab', expect.objectContaining({ method: 'DELETE' }))
+    expect(fetch).toHaveBeenNthCalledWith(9, '/api/s/alpha/space/devices/lent/mac-1', expect.objectContaining({ method: 'DELETE' }))
 
     const demo = readOnlyDemo({ ...createMockSource(), installDeviceAgent: source.installDeviceAgent, setDeviceAgentKey: source.setDeviceAgentKey, loginDeviceAgent: source.loginDeviceAgent, probeDeviceAgent: source.probeDeviceAgent })
     await expect(demo.installDeviceAgent!('box-1', 'gemini-cli', 'r')).rejects.toMatchObject({ status: 405 })

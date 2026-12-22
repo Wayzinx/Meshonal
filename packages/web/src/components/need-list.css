@@ -1,0 +1,115 @@
+/* 待办清单（首页与待办页共用）：一行一件事，图标按类别、动作靠右 */
+.need-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+  container: needs / inline-size;
+}
+.need-item {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.need {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 2px 12px;
+  padding: 9px 12px 9px 10px;
+  border-radius: var(--r-sm);
+  color: var(--text);
+  transition: background-color var(--dur-fast) var(--ease-codex);
+}
+.need-icon {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--r-sm);
+  background: var(--tone-soft);
+  color: var(--tone);
+}
+.need-icon svg {
+  width: 15px;
+  height: 15px;
+}
+.need-main {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+.need-title {
+  font-size: var(--text-ui);
+  font-weight: 500;
+}
+.need-detail {
+  font-size: var(--text-meta);
+  color: var(--text-3);
+}
+.need-kind {
+  color: var(--tone);
+}
+.need-time {
+  font-size: var(--text-meta);
+  color: var(--text-3);
+  white-space: nowrap;
+}
+.need-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 76px;
+  justify-content: flex-end;
+  font-size: var(--text-meta);
+  font-weight: 500;
+  color: var(--text-2);
+  white-space: nowrap;
+  transition: color var(--dur-fast) var(--ease-codex);
+}
+.need-action svg {
+  width: 13px;
+  height: 13px;
+  transition: transform var(--dur-fast) var(--ease-codex);
+}
+@media (hover: hover) and (pointer: fine) {
+  .need:hover {
+    background: var(--surface-hover);
+  }
+  .need:hover .need-action {
+    color: var(--text);
+  }
+  .need:hover .need-action svg {
+    transform: translateX(2px);
+  }
+}
+/* 待办页里总管提案直接用提案卡，外面已经有分组卡片，不再套一层边框 */
+.att-proposal > .stw-proposal {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+.need-list + .att-proposal,
+.att-proposal + .need-list,
+.att-proposal + .att-proposal {
+  border-top: 1px solid var(--border);
+}
+@container needs (max-width: 520px) {
+  .need {
+    grid-template-columns: 28px minmax(0, 1fr) auto;
+  }
+  .need-time {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .need:hover .need-action svg {
+    transform: none;
+  }
+}

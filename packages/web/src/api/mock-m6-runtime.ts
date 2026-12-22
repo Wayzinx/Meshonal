@@ -14,6 +14,7 @@ import type {
   ProviderConfig,
   ProviderProtocol,
   RuntimeCatalog,
+  SchedulingView,
   RuntimeConfig,
   RuntimeConfigPatch,
   RuntimeSystemRole,
@@ -117,7 +118,7 @@ const PROVIDER_PRESETS: RuntimeConfig['presets']['providers'] = [
 const ENV = new Set(['ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'MOONSHOT_API_KEY'])
 
 function seed(seeded: boolean): Omit<RuntimeConfig, 'revision' | 'keys' | 'presets'> & { local: Set<string> } {
-  if (!seeded) return { providers: {}, models: {}, roles: {}, system: {}, harnesses: [], harnessOverrides: {}, local: new Set() }
+  if (!seeded) return { providers: {}, models: {}, roles: {}, system: {}, scheduling: {}, harnesses: [], harnessOverrides: {}, local: new Set() }
   const sonnet: HarnessSelector = { harness: 'claude-code', model: 'sonnet' }
   return {
     providers: {
@@ -158,6 +159,7 @@ function seed(seeded: boolean): Omit<RuntimeConfig, 'revision' | 'keys' | 'prese
       steward: sonnet,
       learner: { harness: 'native', model: 'kimi-k2' },
     },
+    scheduling: { harness: { ...sonnet, fallback: [{ harness: 'codex', model: 'gpt-5-codex' }, { harness: 'opencode-acp', model: 'kimi-k2' }] }, limits: { space: 6, harness: { codex: 2 } }, transientBackoffMs: [60_000, 180_000, 600_000] },
     harnesses: [
       { id: 'opencode-acp', kind: 'acp', preset: 'opencode', displayName: 'OpenCode（ACP）', permissions: 'allow' },
       { id: 'aider', kind: 'cli', displayName: 'Aider', command: ['aider', '--message', '{{prompt}}', '--yes-always', '--no-pretty'], promptVia: 'arg', output: { format: 'text' } },
@@ -182,6 +184,18 @@ const SYSTEM_ROLES: RuntimeSystemRole[] = ['lead', 'route', 'steward', 'learner'
 /** 真实注册表里的全部内置 id（演示只列出其中 5 个），自定义的不能重名。 */
 const BUILTIN_IDS = new Set(['native', 'mock', 'claude-code', 'codex', 'dsh', 'gemini-cli', 'cursor-agent', 'qwen-code', 'kimi-cli', 'opencode', 'pi'])
 
+/** 演示：两个在跑、一个在排队、一个在冷却，外加几条同角色成绩。 */
+function live(limits: RuntimeConfig['scheduling']['limits']): SchedulingView {
+  const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
+  return {
+    space: { active: 2, limit: limits?.space ?? 8 },
+    active: [{ title: '实现导出接口', role: 'dev', harness: 'codex', since: ago(14) }, { title: '补导出用例', role: 'test-designer', harness: 'codex', since: ago(5) }],
+    waiting: [{ title: '接口文档', role: 'pm', since: ago(2), reason: '能用的执行器都排满了' }],
+    harnesses: [{ harness: 'codex', active: 2, ...(limits?.harness?.codex ? { limit: limits.harness.codex } : {}) }, { harness: 'opencode-acp', active: 0, cooling: { model: 'kimi-k2', kind: '额度用完或被限流', until: new Date(Date.now() + 95 * 60_000).toISOString(), vendorReset: true } }],
+    records: [{ role: 'dev', harness: 'codex', model: 'gpt-5-codex', ok: 11, total: 12 }, { role: 'reviewer', harness: 'claude-code', model: 'sonnet', ok: 8, total: 8 }, { role: 'pm', harness: 'claude-code', model: 'sonnet', ok: 5, total: 6 }],
+  }
+}
+
 export interface MockRuntime extends Omit<M6Source, 'pairings'> {
   harnesses(): HarnessInfo[]
   models(): ModelInfo[]
@@ -195,7 +209,7 @@ export function createMockRuntime(seeded: boolean): MockRuntime {
   const fail = (msg: string, ms = 160): Promise<never> => new Promise((_, rej) => setTimeout(() => rej(new Error(msg)), ms))
 
   const sourceOf = (name: string): SecretSource => (ENV.has(name) ? 'env' : s.local.has(name) ? 'local' : 'missing')
-  const body = () => ({ providers: s.providers, models: s.models, roles: s.roles, system: s.system, harnesses: s.harnesses, harnessOverrides: s.harnessOverrides })
+  const body = () => ({ providers: s.providers, models: s.models, roles: s.roles, system: s.system, scheduling: s.scheduling, harnesses: s.harnesses, harnessOverrides: s.harnessOverrides })
   const view = (): RuntimeConfig => {
     const keys: Record<string, SecretSource> = {}
     for (const p of Object.values(s.providers)) if (p.apiKeyEnv) keys[p.apiKeyEnv] = sourceOf(p.apiKeyEnv)
@@ -340,6 +354,7 @@ export function createMockRuntime(seeded: boolean): MockRuntime {
       return list ? delay({ ...list, source: 'live' as const, fetchedAt: new Date().toISOString() }, 600) : fail(`${target.id} 不存在`)
     },
     runtimeConfig: () => delay(view(), 180),
+    scheduling: () => delay(seeded ? live(s.scheduling.limits) : { space: { active: 0, limit: s.scheduling.limits?.space ?? 8 }, active: [], waiting: [], harnesses: [], records: [] }, 160),
     patchRuntime(patch: RuntimeConfigPatch) {
       if (!patch.reason?.trim()) return fail('需要写原因')
       if (patch.baseRevision !== view().revision) return Promise.reject(new RuntimeConflictError('运行配置刚被别人改过：重新载入后再改'))
@@ -350,6 +365,7 @@ export function createMockRuntime(seeded: boolean): MockRuntime {
         models: apply(cur.models, patch.models),
         roles: apply(cur.roles, patch.roles),
         system: apply(cur.system as Record<string, HarnessSelector>, patch.system as Record<string, HarnessSelector | null> | undefined),
+        scheduling: Object.fromEntries(Object.entries({ ...cur.scheduling, ...patch.scheduling }).filter(([, v]) => v !== null && v !== undefined)) as RuntimeConfig['scheduling'],
         harnesses: Object.values(apply(list, patch.harnesses)),
         harnessOverrides: apply(cur.harnessOverrides, patch.harnessOverrides),
       }

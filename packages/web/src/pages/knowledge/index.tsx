@@ -21,7 +21,7 @@ export function KnowledgeListPage() {
   const kinds = useAsync((ds) => ds.knowledgeKinds(), [])
   const suggestions = useStewardSuggestions('knowledge')
   const [filter, setFilter] = useState<Filter>('all')
-  useCrumbs([{ label: '知识库' }], [])
+  useCrumbs([{ label: '空间设置', to: '/settings?tab=knowledge' }, { label: '知识库' }], [])
 
   const all = q.data ?? []
   const list = useMemo(() => all.filter((b) => matches(b, filter)), [all, filter])

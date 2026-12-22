@@ -1,0 +1,177 @@
+/* 设置页「调度」（docs/design/49 §6） */
+.sch-default {
+  display: grid;
+  gap: var(--sp-3);
+}
+.sch-note {
+  max-width: 72ch;
+  margin: 0;
+  color: var(--text-3);
+  font-size: var(--text-meta);
+  line-height: 1.6;
+}
+.sch-note b {
+  color: var(--text-2);
+  font-weight: 500;
+}
+
+.sch-unset {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+}
+.sch-unset p {
+  flex: 1 1 320px;
+  max-width: 60ch;
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--text-ui);
+  line-height: 1.6;
+}
+
+/* 此刻 */
+.sch-live {
+  margin: 0;
+  padding: var(--sp-1) 0;
+  list-style: none;
+}
+.sch-live li {
+  display: grid;
+  grid-template-columns: 12px minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 150px);
+  align-items: center;
+  gap: var(--sp-3);
+  min-height: 34px;
+  padding: 0 var(--sp-5);
+  font-size: var(--text-meta);
+}
+.sch-live-what {
+  color: var(--text);
+  font-size: var(--text-ui);
+}
+.sch-live-who {
+  overflow: hidden;
+  color: var(--text-2);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sch-live .num {
+  text-align: right;
+}
+
+/* 各角色用谁 */
+.sch-roles {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.sch-roles li {
+  display: grid;
+  grid-template-columns: minmax(150px, 0.8fr) minmax(0, 2fr) minmax(130px, auto) auto;
+  align-items: center;
+  gap: var(--sp-3);
+  min-height: 52px;
+  padding: var(--sp-2) var(--sp-5);
+  border-top: 1px solid var(--divider);
+}
+.sch-roles li:first-child {
+  border-top: 0;
+}
+.sch-role {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+  font-size: var(--text-ui);
+}
+.sch-role .mono {
+  font-size: var(--text-meta);
+}
+.sch-record {
+  display: grid;
+  gap: 1px;
+  color: var(--text-2);
+  font-size: var(--text-meta);
+  text-align: right;
+}
+/* 批量改：放在一排角色下面 */
+.sch-all {
+  justify-self: start;
+  margin: var(--sp-2) 0 var(--sp-3);
+}
+.sch-missing {
+  color: var(--st-failed);
+  font-size: var(--text-meta);
+}
+
+/* 并发与恢复 */
+.sch-facts {
+  margin: 0;
+}
+.sch-facts > div {
+  display: grid;
+  grid-template-columns: 120px minmax(0, 1fr);
+  gap: var(--sp-3);
+  padding: var(--sp-3) var(--sp-5);
+  border-top: 1px solid var(--divider);
+}
+.sch-facts > div:first-child {
+  border-top: 0;
+}
+.sch-facts dt {
+  color: var(--text-2);
+  font-size: var(--text-ui);
+}
+.sch-facts dd {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  color: var(--text);
+  font-size: var(--text-ui);
+}
+.sch-facts dd span {
+  font-size: var(--text-meta);
+  line-height: 1.5;
+}
+.sch-limits {
+  display: grid;
+  gap: 6px;
+}
+.sch-limits label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 96px;
+  align-items: center;
+  gap: var(--sp-3);
+  font-size: var(--text-ui);
+}
+
+@media (max-width: 760px) {
+  .sch-roles li {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .sch-roles .hchain,
+  .sch-missing,
+  .sch-record {
+    grid-column: 1 / -1;
+  }
+  .sch-record {
+    display: flex;
+    gap: var(--sp-2);
+    text-align: left;
+  }
+  .sch-roles li > .btn {
+    grid-row: 1;
+    grid-column: 2;
+  }
+  .sch-live li {
+    grid-template-columns: 8px minmax(0, 1fr) auto;
+  }
+  .sch-live-who {
+    display: none;
+  }
+  .sch-facts > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+}

@@ -7,8 +7,9 @@ const req = (id: string, patch: Partial<RequirementSummary> = {}): RequirementSu
 } as RequirementSummary)
 
 it('筛选与排序从 URL 读出，未知值回到默认', () => {
-  expect(readView(new URLSearchParams('status=draft&mine=1&q=导出&sort=tokens'))).toEqual({ filter: 'draft', mine: true, text: '导出', sort: 'tokens', order: 'desc' })
-  expect(readView(new URLSearchParams('status=bogus&sort=bogus'))).toEqual({ filter: 'all', mine: false, text: '', sort: undefined, order: 'asc' })
+  expect(readView(new URLSearchParams('view=board')).layout).toBe('board')
+  expect(readView(new URLSearchParams('status=draft&mine=1&q=导出&sort=tokens'))).toEqual({ layout: 'list', filter: 'draft', mine: true, text: '导出', sort: 'tokens', order: 'desc' })
+  expect(readView(new URLSearchParams('status=bogus&sort=bogus'))).toEqual({ layout: 'list', filter: 'all', mine: false, text: '', sort: undefined, order: 'asc' })
 })
 
 it('点表头：换列用默认方向，同列再点反过来；默认方向不写进 URL', () => {

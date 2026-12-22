@@ -26,13 +26,12 @@ export function SpaceCard({
 }) {
   const [menu, setMenu] = useState(false)
   const btn = useRef<HTMLButtonElement>(null)
-  // 与总览同口径：阻塞 = 总览"阻塞"格，风险 = 空间全部未处理风险（含不挂需求的）；"未交付" = 已开始但还没交付的需求
+  // 与首页同口径：待办 = 首页待办清单的件数（含提案、失败、待验收、风险）；"未交付" = 已开始但还没交付的需求
   const stats: Array<{ label: string; v: number; tone?: 'running' | 'waiting' | 'failed'; title?: string }> = [
     { label: '需求', v: s.requirements },
     { label: '未交付', v: s.active, tone: s.active ? 'running' : undefined, title: '已开始但未交付的需求，不一定有节点在跑' },
     { label: '阻塞', v: s.blocked ?? 0, tone: s.blocked ? 'failed' : undefined },
-    { label: '待办', v: s.pendingAttention ?? 0, tone: s.pendingAttention ? 'waiting' : undefined },
-    { label: '风险', v: s.risks ?? 0, tone: s.risks ? 'failed' : undefined },
+    { label: '待办', v: s.needs ?? 0, tone: s.needs ? 'waiting' : undefined, title: '等人处理的事：审批、提案、跑不下去的流程、待验收和风险' },
   ]
   return (
     <article className={`sp-card${current ? ' current' : ''}${className ? ` ${className}` : ''}`} style={{ ...style, ...(s.color ? ({ '--sp-color': s.color } as CSSProperties) : {}) }}>

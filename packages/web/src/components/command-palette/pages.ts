@@ -1,4 +1,4 @@
-import { BookOpen, Boxes, Columns3, ConciergeBell, FlaskConical, Inbox, Laptop, LayoutDashboard, LayoutGrid, ListTodo, MessagesSquare, Settings, Shapes, UserRound, UserRoundCog, Workflow, Zap, type LucideIcon } from 'lucide-react'
+import { BookOpen, Boxes, Columns3, Crosshair, FlaskConical, House, Inbox, Laptop, LayoutGrid, ListTodo, Settings, Shapes, UserRound, UserRoundCog, Waypoints, Workflow, Zap, type LucideIcon } from 'lucide-react'
 
 export interface PageEntry {
   to: string
@@ -12,24 +12,24 @@ export interface PageEntry {
 
 /** ⌘K 的“页面”分组；侧栏的每个导航项都要在这里（pages.test.ts 检查）。 */
 export const PAGES: PageEntry[] = [
-  { to: '/', label: '总览', icon: LayoutDashboard, keywords: 'overview home zonglan' },
+  // 空间首页就是和总管的对话加进度，旧叫法（总览、总控、空间总管）都要搜得到
+  { to: '/', label: '首页', icon: House, keywords: 'overview home shouye zonglan 总览 进度 solo steward agent 空间管家 空间总管 kongjianguanjia zongkong zongguan team space 总控 总管 空间 共享 对话 派工' },
   { to: '/personal?drawer=guide', label: '快速上手', icon: BookOpen, keywords: 'start demo help sample 帮助 示例 演示 配对 入门' },
-  { to: '/board', label: '执行看板', icon: Columns3, keywords: 'board kanban execution zhixing agent 看板 执行 泳道 会话' },
   { to: '/requirements', label: '需求列表', icon: ListTodo, keywords: 'requirements xuqiu' },
-  { to: '/devices', label: '设备与 Agent', icon: Laptop, keywords: 'device node mac server worker hub codex shebei 连接 配对 执行节点' },
-  { to: '/attention', label: '待办', icon: Inbox, keywords: 'attention todo daiban' },
-  { to: '/knowledge', label: '知识库', icon: BookOpen, keywords: 'knowledge zhishi kb rag wiki' },
-  // 空间总管用 /steward：在个人页里 /solo 会留在个人页（lib/router withSticky），/steward 总会落到空间里
-  { to: '/steward', label: '空间总管', icon: ConciergeBell, keywords: 'solo steward agent agent空间管家 kongjianguanjia zongkong zongguan team space 空间管家 总控 总管 空间 共享 对话' },
-  { to: '/steward?room=team', label: '团队讨论与派工', icon: MessagesSquare, keywords: 'team chat lead discussion dispatch 群聊 协作 团队 派工 智能体' },
+  { to: '/requirements?view=board', label: '需求看板', icon: Columns3, keywords: 'board kanban execution zhixing agent 看板 执行看板 泳道 进行中 排队' },
+  { to: '/attention', label: '待办', icon: Inbox, keywords: 'attention todo daiban 审批 提案 风险 验收 失败' },
   { to: '/personal', label: '个人 · 我的管家', icon: UserRound, keywords: 'personal steward guanjia geren private me assistant 个人 管家 我的 私人 对话' },
   { to: '/spaces', label: '全部空间', icon: Boxes, keywords: 'spaces kongjian' },
   { to: '/workflows', label: '流水线', icon: Workflow, keywords: 'workflows workflow pipeline liushuixian bianji' },
+  { to: '/workflows?tab=automations', label: '自动化', icon: Zap, keywords: 'automations schedule cron im feishu slack webhook zidonghua 定时 通知 飞书 汇报' },
+  { to: '/workflows?tab=cases', label: '回归用例', icon: Crosshair, keywords: 'regression cases huigui yangben 样本 漏检 用例' },
   { to: '/eval', label: '评测', icon: FlaskConical, keywords: 'eval evaluation pingce scorecard 成绩单 回放 基线' },
-  { to: '/automations', label: '自动化', icon: Zap, keywords: 'automations schedule cron im feishu slack webhook zidonghua 定时 通知 飞书 汇报' },
+  { to: '/devices', label: '设备', icon: Laptop, keywords: 'device node mac server worker hub codex shebei agent 连接 配对 执行节点' },
   { to: '/settings', label: '空间设置', icon: Settings, keywords: 'settings space members repos models harness shezhi' },
   { to: '/settings?tab=lessons', label: '经验库', icon: BookOpen, keywords: 'lessons jingyan 经验' },
   { to: '/settings?tab=agents', label: '角色', icon: UserRoundCog, keywords: 'roles agents harness model skills juese 角色 技能' },
+  { to: '/settings?tab=scheduling', label: '调度', icon: Waypoints, keywords: 'scheduling dispatch queue concurrency fallback diaodu paidui bingfa 执行器 并发 排队 备用 名额' },
+  { to: '/knowledge', label: '知识库', icon: BookOpen, keywords: 'knowledge zhishi kb rag wiki' },
   { to: '/settings?tab=shared', label: '共享资源', icon: LayoutGrid, keywords: 'shared resources skills knowledge repos gongxiang 共享 资源' },
   { to: '/ui', label: '组件陈列', icon: Shapes, keywords: 'ui components gallery design system zujian 组件 规范 头像 图标', dev: true },
 ]

@@ -1,4 +1,4 @@
-import type { CatalogList, PairingInfo, RuntimeCatalog, RuntimeConfig, RuntimeConfigPatch, RuntimeTestRequest, RuntimeTestResult, SecretStatus } from '@meshonal/core'
+import type { CatalogList, PairingInfo, RuntimeCatalog, RuntimeConfig, RuntimeConfigPatch, RuntimeTestRequest, RuntimeTestResult, SchedulingView, SecretStatus } from '@meshonal/core'
 
 /** 运行配置 PATCH 时 baseRevision 不一致（409）：别人刚改过，需要重新载入。 */
 export class RuntimeConflictError extends Error {
@@ -12,6 +12,8 @@ export interface M6Source {
   runtimeConfig(): Promise<RuntimeConfig>
   /** 409 时抛 RuntimeConflictError；校验失败（400）的消息里指出字段与下一步。 */
   patchRuntime(patch: RuntimeConfigPatch): Promise<RuntimeConfig>
+  /** 调度此刻的样子：名额、在跑和排队的、冷却中的执行器、同角色成绩（docs/design/49 §6）。 */
+  scheduling(): Promise<SchedulingView>
   /** 搭配矩阵：每个 harness × [自带, 各 provider] 能不能用、走直连还是协议桥（docs/design/31 §2）。 */
   pairings(): Promise<PairingInfo[]>
   /** 模型目录：各 provider 实时列出的模型、各 harness 自带的模型与搭配（docs/design/32 §7）。没拉完的项带 error「正在获取…」。 */

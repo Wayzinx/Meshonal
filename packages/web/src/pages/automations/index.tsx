@@ -2,8 +2,7 @@ import { useRef, useState, type CSSProperties } from 'react'
 import { BellRing, CalendarClock, FileText, History, Moon, MoreHorizontal, OctagonAlert, Pencil, Play, Plus, Trash2, Zap, type LucideIcon } from 'lucide-react'
 import type { AutomationAction, AutomationConfig, AutomationView, ChannelView } from '@meshonal/core'
 import { useAsync, useSource } from '../../api'
-import { useCrumbs } from '../../components/layout'
-import { EmptyState, ErrorState, Menu, PageHeader, ReasonDialog, SkeletonRows, StatusDot, Switch, toast, useStagger, type MenuItem } from '../../components/ui'
+import { EmptyState, ErrorState, Menu, ReasonDialog, SkeletonRows, StatusDot, Switch, toast, useStagger, type MenuItem } from '../../components/ui'
 import { fmtRelative, fmtUpcoming } from '../../lib/format'
 import { ChannelEditor, ChannelsCard } from './channels'
 import { AutomationEditor } from './editor'
@@ -145,9 +144,8 @@ function Templates({ onPick }: { onPick: (t: Template) => void }) {
   )
 }
 
-/** 自动化（docs/design/30 §4）：定时或事件触发，发汇报 / 发消息 / 启动 workflow，结果推到 IM。 */
-export function AutomationsPage() {
-  useCrumbs([{ label: '自动化' }], [])
+/** 流水线页的「自动化」页签（docs/design/30 §4）：定时或事件触发，发汇报 / 发消息 / 启动 workflow，结果推到 IM。 */
+export function AutomationsTab() {
   const q = useAsync((d) => d.automations(), [])
   const [editing, setEditing] = useState<{ open: boolean; value: AutomationConfig; isNew: boolean }>({ open: false, value: blankAutomation(), isNew: true })
   const [channel, setChannel] = useState<{ open: boolean; value?: ChannelView }>({ open: false })
@@ -164,31 +162,26 @@ export function AutomationsPage() {
   }
 
   return (
-    <div className="page au">
-      <PageHeader
-        title="自动化"
-        description="定时或在事件发生时自动做一件事：发进展汇报、发告警、启动流水线，结果推到飞书 / Slack / Webhook。"
-        actions={
-          v && v.automations.length > 0 ? (
-            <>
-              <button ref={newBtn} type="button" className="btn btn-primary" aria-haspopup="menu" aria-expanded={newMenu} onClick={() => setNewMenu(true)}>
-                <Plus aria-hidden /> 新建自动化
-              </button>
-              <Menu
-                open={newMenu}
-                onClose={() => setNewMenu(false)}
-                anchor={newBtn}
-                placement="bottom-end"
-                minWidth={260}
-                items={[
-                  ...TEMPLATES.map((t, i): MenuItem => ({ id: t.id, label: t.title, description: t.body, icon: ACTION_ICON[t.make().action.kind], section: i === 0 ? '从模板开始' : undefined, onSelect: () => start(t.make()) })),
-                  { id: 'blank', label: '空白', icon: Plus, separator: true, onSelect: () => start(blankAutomation()) },
-                ]}
-              />
-            </>
-          ) : undefined
-        }
-      />
+    <div className="au">
+      {v && v.automations.length > 0 && (
+        <div className="wf-tab-bar">
+          <span className="faint">定时或在事件发生时自动做一件事：发进展汇报、发告警、启动流水线，结果推到飞书 / Slack / Webhook。</span>
+          <button ref={newBtn} type="button" className="btn btn-sm btn-primary" aria-haspopup="menu" aria-expanded={newMenu} onClick={() => setNewMenu(true)}>
+            <Plus aria-hidden /> 新建自动化
+          </button>
+          <Menu
+            open={newMenu}
+            onClose={() => setNewMenu(false)}
+            anchor={newBtn}
+            placement="bottom-end"
+            minWidth={260}
+            items={[
+              ...TEMPLATES.map((t, i): MenuItem => ({ id: t.id, label: t.title, description: t.body, icon: ACTION_ICON[t.make().action.kind], section: i === 0 ? '从模板开始' : undefined, onSelect: () => start(t.make()) })),
+              { id: 'blank', label: '空白', icon: Plus, separator: true, onSelect: () => start(blankAutomation()) },
+            ]}
+          />
+        </div>
+      )}
       {q.error && !v ? (
         <div className="card">
           <ErrorState error={q.error} onRetry={q.reload} />

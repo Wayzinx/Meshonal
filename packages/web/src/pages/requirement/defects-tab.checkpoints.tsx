@@ -158,7 +158,7 @@ export function MissCard({ d, idx }: { d: DefectDetail; idx: NodeIndex }) {
           if (!sample) return
           const c = await ds.createEvalSample({ kind: 'must_catch', checkpointId: sample.checkpointId, defectId: d.id, expectIssue: d.title, baseRevision: d.revision, reason })
           invalidate()
-          toast(`已生成样本 ${c.id}`, { body: '在评测页的样本列表里，可以拿它回放比较技能或 prompt 的改动。', action: { label: '去评测页', onClick: () => navigate('/eval?tab=cases') } })
+          toast(`已生成样本 ${c.id}`, { body: '在流水线页的「回归用例」里，可以拿它回放比较技能或 prompt 的改动。', action: { label: '看回归用例', onClick: () => navigate('/workflows?tab=cases') } })
         }}
       />
     </section>

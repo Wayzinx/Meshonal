@@ -1,4 +1,4 @@
-import type { AttentionItem, RequirementDetail, RunDetail, StewardEntitySnapshot } from '@meshonal/core'
+import type { AttentionItem, RequirementSummary, RunDetail, StewardEntitySnapshot } from '@meshonal/core'
 import { useAsync } from '../../../api'
 import { ActivityLine, useSteadyActivity } from '../../../components/activity-line'
 import { actOf, AgentMark, markOf } from '../../../components/agent-mark'
@@ -10,7 +10,7 @@ import { Skeleton } from '../../../components/ui'
 import { requirementLook } from '../../../lib/entity-look'
 import { fmtRelative, summaryLine } from '../../../lib/format'
 import { Link } from '../../../lib/router'
-import { NODE_STATUS } from '../../../lib/status'
+import { nodeStatusMeta } from '../../../lib/status'
 import { EntityFoot, SnapshotCard, TonePill, useKept, useRunEvents, useTick } from './shared'
 
 const isLive = (s?: string) => s === 'running' || s === 'waiting_human'
@@ -18,7 +18,7 @@ const isLive = (s?: string) => s === 'running' || s === 'waiting_human'
 /** 需求 + 当前运行（有在跑或等人的节点时才取运行图，拿 harness 与动作）+ 待办，跟着运行事件刷新。 */
 export function useRequirementLive(id: string) {
   const [tick, bump] = useTick()
-  const req = useAsync((ds) => ds.requirement(id), [id, tick])
+  const req = useAsync((ds) => ds.requirementRuns(id), [id, tick])
   const r = useKept(req.data)
   const live = isLive(r?.current?.status)
   useRunEvents(r?.current?.runId, live, bump)
@@ -28,10 +28,10 @@ export function useRequirementLive(id: string) {
   return { r, run, pending, live, error: req.error, loading: !r && req.loading }
 }
 
-function NowRow({ r, run }: { r: RequirementDetail; run?: RunDetail }) {
+function NowRow({ r, run }: { r: RequirementSummary; run?: RunDetail }) {
   const cur = r.current
   const g = cur ? run?.graph.nodes.find((n) => n.id === cur.nodeId) : undefined
-  const activity = useSteadyActivity(cur?.status === 'running' ? g?.activity : undefined)
+  const activity = useSteadyActivity(cur?.status === 'running' && !cur.waiting ? g?.activity : undefined)
   if (!cur) return <p className="ent-note">{requirementLook(r).status}</p>
   const mark = markOf(cur.status)
   return (
@@ -41,7 +41,7 @@ function NowRow({ r, run }: { r: RequirementDetail; run?: RunDetail }) {
         <span className="ent-now-head">
           <b>{cur.title}</b>
           {g?.harness && <span className="mono faint">{g.harness}</span>}
-          <span className="faint">{NODE_STATUS[cur.status].label}</span>
+          <span className="faint">{nodeStatusMeta(cur.status, cur.waiting).label}</span>
         </span>
         {activity && <ActivityLine activity={activity} />}
       </div>
@@ -94,7 +94,7 @@ export function RequirementCard({ id, target, snapshot, inPanel }: { id: string;
 
 /** stages：阶段轨道 + 每阶段节点计数；需求取最近一次流水线，运行取它自己的。 */
 export function StagesView({ kind, id, target, snapshot, inPanel }: { kind: 'requirement' | 'run'; id: string; target: FocusTarget; snapshot?: StewardEntitySnapshot; inPanel?: boolean }) {
-  const q = useAsync((ds) => (kind === 'run' ? ds.run(id).then((d) => ({ title: d.workflow.title, stages: d.stages ?? [], current: undefined, at: d.run.endedAt ?? d.run.startedAt })) : ds.requirement(id).then((r) => ({ title: r.title, stages: r.stages, current: r.current, at: r.updatedAt }))), [kind, id])
+  const q = useAsync((ds) => (kind === 'run' ? ds.run(id).then((d) => ({ title: d.workflow.title, stages: d.stages ?? [], current: undefined, at: d.run.endedAt ?? d.run.startedAt })) : ds.requirementRuns(id).then((r) => ({ title: r.title, stages: r.stages, current: r.current, at: r.updatedAt }))), [kind, id])
   if (q.error && !q.data) return snapshot ? <SnapshotCard snapshot={snapshot} reason="拿不到实时数据" /> : null
   const d = q.data
   if (!d) return <CardSkeleton rows={1} />

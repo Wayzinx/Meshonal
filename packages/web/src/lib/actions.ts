@@ -158,6 +158,7 @@ const STEWARD: Record<string, (input: Record<string, unknown>) => [string, strin
   knowledge_search: (i) => ['检索', `「${shortTarget(str(i.text))}」`],
   propose: (i) => ['起草', `提案「${shortTarget(str(i.title))}」`],
   ask_lead: (i) => ['转达', `${str(i.requirementId)} 的 Lead`],
+  ask_node: (i) => ['转达', `节点 ${str(i.nodeId)}`],
   show: () => ['绘制', '可视化'],
   find: (i) => ['查找', `「${shortTarget(str(i.q))}」`],
 }

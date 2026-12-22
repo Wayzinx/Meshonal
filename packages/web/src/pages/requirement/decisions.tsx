@@ -1,4 +1,4 @@
-import type { CSSProperties } from 'react'
+import { useState, type CSSProperties } from 'react'
 import { ArrowRight, CircleHelp, Gauge, GitFork, History, Lightbulb, ListChecks, Repeat2, ShieldCheck, type LucideIcon } from 'lucide-react'
 import type { AttentionItem, BudgetStatus, RequirementDetail, RunDetail } from '@meshonal/core'
 import { useAsync } from '../../api'
@@ -22,6 +22,9 @@ interface Decision {
   to: string
   action: string
 }
+
+/** 先露出最急的几条，其余点开再看：待办多的需求不能把产物挤出首屏。 */
+const SHOWN = 3
 
 const FORM_LABEL: Record<AttentionItem['form'], { kind: string; icon: LucideIcon; action: string }> = {
   approve: { kind: '审批', icon: ShieldCheck, action: '去审批' },
@@ -62,11 +65,12 @@ function fromBudget(b: BudgetStatus, runId: string | undefined, at: string): Dec
 }
 
 /**
- * 需要你决策（D 组）：需求页阶段条下方，按紧急程度列出待办、预算告警 / 用尽、重复失败（retry.suppressed）、过期审批。
+ * 需要你决策（D 组）：需求页三个结论下方，按紧急程度列出待办、预算告警 / 用尽、重复失败（retry.suppressed）、过期审批。
  * 待办由组件自己用 ds.attention() 拉取并按 requirementId 过滤；run 是最近一次流水线运行（可能还在加载）。
  */
 export function Decisions({ requirementId, detail, run, budget }: { requirementId: string; detail?: RequirementDetail; run?: RunDetail; budget?: BudgetStatus }) {
   const q = useAsync((ds) => ds.attention(true), [requirementId, detail?.pendingAttention, detail?.updatedAt])
+  const [all, setAll] = useState(false)
   const titleOf = (id: string) => run?.graph.nodes.find((n) => n.id === id)?.title
   const pending = (q.data ?? []).filter((a) => a.requirementId === requirementId && !a.answeredAt)
   const items = pending.map((a) => fromAttention(a, detail, titleOf))
@@ -88,7 +92,7 @@ export function Decisions({ requirementId, detail, run, budget }: { requirementI
         </Link>
       </header>
       <ol className="req-decisions-list">
-        {items.map((d, i) => (
+        {(all ? items : items.slice(0, SHOWN)).map((d, i) => (
           <li key={d.key} className="decision-row" style={{ '--tone': toneVar(d.tone), '--tone-soft': toneSoftVar(d.tone), '--i': i } as CSSProperties}>
             <span className="decision-icon" aria-hidden>
               <d.icon />
@@ -112,6 +116,11 @@ export function Decisions({ requirementId, detail, run, budget }: { requirementI
           </li>
         ))}
       </ol>
+      {items.length > SHOWN && (
+        <button type="button" className="req-decisions-more" aria-expanded={all} onClick={() => setAll(!all)}>
+          {all ? '收起' : `还有 ${items.length - SHOWN} 项`}
+        </button>
+      )}
     </section>
   )
 }

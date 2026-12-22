@@ -3,8 +3,10 @@ import {
   Check,
   Circle,
   CircleDashed,
+  ClipboardCheck,
   Clock,
   History,
+  Hourglass,
   Layers,
   LoaderCircle,
   Network,
@@ -21,12 +23,15 @@ import {
 } from 'lucide-react'
 import { BeeGlyph } from '../components/bee-glyph'
 import { GLOSSARY } from './glossary'
+import { waitWord } from '@meshonal/core/dispatch'
+import { PHASE_LABEL, requirementPhase, type RequirementPhase } from '@meshonal/core/outcome'
 import type {
   ArtifactKind,
   ContextSource,
+  DispatchWait,
   NodeKind,
   NodeStatus,
-  RequirementStatus,
+  RequirementSummary,
   RunStatus,
   StageStatus,
   VerdictCategory,
@@ -60,6 +65,13 @@ export const NODE_STATUS: Record<NodeStatus, StatusMeta> = {
   cancelled: { label: '已取消', tone: 'skipped', icon: Ban },
 }
 
+/** 状态是 running 但还没开始干活（docs/design/49 §3）。都不用人处理：排队是中性色，等恢复提醒一下。 */
+const QUEUED: Record<DispatchWait['kind'], StatusMeta> = {
+  slot: { label: waitWord({ kind: 'slot' }), tone: 'pending', icon: Hourglass, hint: '已经就绪，等名额空出来就开始' },
+  recovery: { label: waitWord({ kind: 'recovery' }), tone: 'waiting', icon: Hourglass, hint: '能用的执行器都用不了，恢复后自动继续' },
+}
+export const nodeStatusMeta = (status: NodeStatus, waiting?: DispatchWait): StatusMeta => (status === 'running' && waiting ? QUEUED[waiting.kind] : NODE_STATUS[status])
+
 export const RUN_STATUS: Record<RunStatus, StatusMeta> = {
   running: { label: '运行中', tone: 'running', icon: LoaderCircle, spin: true },
   succeeded: { label: '已完成', tone: 'success', icon: Check },
@@ -72,13 +84,21 @@ export const RUN_STATUS: Record<RunStatus, StatusMeta> = {
 export const RUN_INTERRUPTED: StatusMeta = { label: '已中断', tone: 'waiting', icon: Unplug, hint: '没有进程在执行（服务重启或崩溃时中断），可以继续运行' }
 export const runStatusMeta = (status: RunStatus, interrupted?: boolean): StatusMeta => (interrupted ? RUN_INTERRUPTED : RUN_STATUS[status])
 
-export const REQ_STATUS: Record<RequirementStatus, StatusMeta> = {
-  draft: { label: '草稿', tone: 'pending', icon: CircleDashed, hint: GLOSSARY.草稿.hint },
-  active: { label: '进行中', tone: 'running', icon: Clock, hint: GLOSSARY.进行中.hint },
-  blocked: { label: '阻塞', tone: 'failed', icon: Ban },
-  delivered: { label: '已交付', tone: 'success', icon: Check },
-  archived: { label: '已归档', tone: 'skipped', icon: Ban },
+export const REQ_PHASE: Record<RequirementPhase, StatusMeta> = {
+  draft: { label: PHASE_LABEL.draft, tone: 'pending', icon: CircleDashed, hint: GLOSSARY.未开始.hint },
+  running: { label: PHASE_LABEL.running, tone: 'running', icon: Clock, hint: GLOSSARY.进行中.hint },
+  waiting: { label: PHASE_LABEL.waiting, tone: 'waiting', icon: Pause, hint: WAITING_HINT },
+  interrupted: { label: PHASE_LABEL.interrupted, tone: 'waiting', icon: Unplug, hint: RUN_INTERRUPTED.hint },
+  blocked: { label: PHASE_LABEL.blocked, tone: 'failed', icon: Ban, hint: '主流程失败、被取消或卡在某个节点' },
+  review: { label: PHASE_LABEL.review, tone: 'waiting', icon: ClipboardCheck, hint: GLOSSARY.待验收.hint },
+  delivered: { label: PHASE_LABEL.delivered, tone: 'success', icon: Check, hint: GLOSSARY.已交付.hint },
+  archived: { label: PHASE_LABEL.archived, tone: 'skipped', icon: Ban },
 }
+/** 需求状态标签：全站都从这里取，不直接读 requirement.status（它不区分"跑完了"和"交付了"）。 */
+export const reqStatusMeta = (r: Pick<RequirementSummary, 'status' | 'outcome' | 'pendingAttention'>): StatusMeta => REQ_PHASE[requirementPhase(r)]
+/** 此刻真的有节点在执行：中断的运行状态还是 running，但没有进程，不算。 */
+export const reqBusy = (r: Pick<RequirementSummary, 'outcome' | 'recentRuns'>): boolean =>
+  r.outcome?.flow === 'running' || Boolean(r.recentRuns?.some((run) => run.status === 'running' && !run.interrupted))
 
 export const STAGE_STATUS: Record<StageStatus, StatusMeta> = {
   todo: { label: '未开始', tone: 'pending', icon: Circle },

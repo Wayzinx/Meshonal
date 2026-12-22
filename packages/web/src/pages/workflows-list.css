@@ -1,4 +1,24 @@
 /* workflow 列表（/workflows 与空间设置 · Workflow Tab 共用，A 负责）。 */
+.wf-tab-body {
+  margin-top: var(--sp-4);
+}
+/* 页签内的一行说明 + 主操作（自动化） */
+.wf-tab-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  flex-wrap: wrap;
+}
+.wf-tab-bar > .faint {
+  flex: 1 1 320px;
+  font-size: var(--text-meta);
+}
+.wf-cases {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--sp-4);
+}
 .wf-table-wrap {
   overflow-x: auto;
 }

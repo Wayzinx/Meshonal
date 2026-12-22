@@ -179,36 +179,42 @@ export interface MessageViewProps {
 }
 
 /**
- * 管家转达 Lead 的回执（docs/design/26 §4）：已发出 → 已接手 → 已回复；
- * 不确定时写明"可能已送达，重发前先看群聊"，由人决定重发。
+ * 转给 Lead 或节点的回执（docs/design/26 §4、46 §10）：已发出 → 已接手 → 已回复；
+ * 不确定时写明"可能已送达，重发前先看一眼"，由人决定重发。
  */
 function Delegation({ d: initial }: { d: StewardDelegation }) {
   const ds = useSource()
   const [d, setD] = useState(initial)
   useEffect(() => setD(initial), [initial])
   const status = normReceipt(d.status)
-  const room = spacePath(d.spaceId, `/req/${encodeURIComponent(d.requirementId)}?tab=chat`)
+  const { node } = d
+  const room = spacePath(d.spaceId, node
+    ? `/run/${encodeURIComponent(node.runId)}?node=${encodeURIComponent(node.nodeId)}&dtab=session`
+    : `/req/${encodeURIComponent(d.requirementId)}?tab=chat`)
+  const roomName = node ? '节点会话' : '群聊'
   return (
     <div className={`stw-delegation st-${status}`}>
       <Forward aria-hidden />
       <div className="stw-delegation-main">
         <div className="stw-delegation-head">
           <span>
-            已转达 <Link to={room} className="mono">{d.requirementId}</Link> 的 Lead
+            {node ? <>已转给节点 <Link to={room}>{node.title}</Link></> : <>已转达 <Link to={room} className="mono">{d.requirementId}</Link> 的 Lead</>}
           </span>
           <ReceiptRail status={d.status} kind="relay" compact />
         </div>
         {status === 'replied' && d.reply && <p className="stw-delegation-reply">{d.reply}</p>}
+        {status === 'refused' && d.reply && <span className="faint">{d.reply}</span>}
         {(status === 'uncertain' || status === 'expired') && (
           <div className="stw-delegation-act">
-            <span className="faint">{status === 'uncertain' ? '可能已送达，重发前请先看群聊。' : '30 分钟没有人接手。'}</span>
+            <span className="faint">{status === 'uncertain' ? `可能已送达，重发前请先看${roomName}。` : '30 分钟没有人接手。'}</span>
             <ResendButton
               status={d.status}
               what="这条转达"
               roomHref={room}
+              roomName={roomName}
               onResend={async (reason) => {
                 setD(await ds.resendDelegation(d.messageId, reason))
-                toast('已重发转达', { body: `${d.requirementId} 的 Lead 回复后会出现在这里。` })
+                toast('已重发转达', { body: `${node ? `节点「${node.title}」` : `${d.requirementId} 的 Lead `}回复后会出现在这里。` })
               }}
             />
           </div>

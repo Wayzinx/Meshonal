@@ -42,7 +42,7 @@ export function KnowledgeDetailPage({ id }: { id: string }) {
   const [startedId, setStartedId] = useState<string>()
   const b = q.data
   const live = useLiveBuild(id, b?.building?.buildId ?? startedId, () => q.reload())
-  useCrumbs([{ label: '知识库', to: '/knowledge' }, { label: b?.name ?? <span className="mono">{id}</span> }], [id, b?.name])
+  useCrumbs([{ label: '空间设置', to: '/settings?tab=knowledge' }, { label: '知识库', to: '/knowledge' }, { label: b?.name ?? <span className="mono">{id}</span> }], [id, b?.name])
 
   if (q.error && !b) return <ErrorState error={q.error} onRetry={q.reload} />
 

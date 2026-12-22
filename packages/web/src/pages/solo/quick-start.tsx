@@ -1,4 +1,4 @@
-import { ArrowUpRight, FlaskConical, GitBranch, Laptop, MessagesSquare } from 'lucide-react'
+import { ArrowUpRight, FlaskConical, GitBranch, House, Laptop } from 'lucide-react'
 import { Link } from '../../lib/router'
 import { useSource } from '../../api'
 import { Dialog } from '../../components/ui'
@@ -29,14 +29,14 @@ export function QuickStart({ onClose }: { onClose: () => void }) {
               <ArrowUpRight aria-hidden />
             </Link>
           )}
-          <Link to="/steward?room=team">
-            <MessagesSquare aria-hidden />
-            <span><strong>团队讨论与派工</strong>空间成员可见。在个人回复下点「提交到空间」，核对需求和验收标准后，可以先留草稿，也可以启动流水线。</span>
+          <Link to="/">
+            <House aria-hidden />
+            <span><strong>交给空间</strong>空间首页的对话成员都能看到。在个人回复下点「提交到空间」，核对需求和验收标准后，可以先留草稿，也可以启动流水线。</span>
             <ArrowUpRight aria-hidden />
           </Link>
-          <Link to="/eval?tab=suites">
+          <Link to="/workflows?tab=cases">
             <FlaskConical aria-hidden />
-            <span><strong>验证这次改动</strong>将问题保存成用例，补充期望输出。用同一套题和检查项跑两次，再对比结果。</span>
+            <span><strong>验证这次改动</strong>把漏掉的问题存成回归用例。改了技能或 prompt，用同一批用例跑两次，再对比结果。</span>
             <ArrowUpRight aria-hidden />
           </Link>
         </nav>

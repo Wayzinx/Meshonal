@@ -1,15 +1,14 @@
-import { lazy, Suspense } from 'react'
-import { BarChart3, Crosshair, FlaskConical, Gauge, GitBranch, Plus, TrendingUp, TrendingDown } from 'lucide-react'
+import { lazy, Suspense, useRef, useState } from 'react'
+import { BarChart3, FlaskConical, Gauge, GitBranch, MoreHorizontal, Plus, TrendingUp, TrendingDown } from 'lucide-react'
 import type { NodeScorecard } from '@meshonal/core'
 import { useAsync, type ScorecardBy } from '../../api'
 import { useCrumbs } from '../../components/layout'
-import { ErrorState, PageHeader, Segmented, SkeletonRows, TabPanel, Tabs, useStewardSuggestions } from '../../components/ui'
+import { ErrorState, Menu, PageHeader, Segmented, SkeletonRows, TabPanel, Tabs, useStewardSuggestions } from '../../components/ui'
 import { setQuery, useLocation } from '../../lib/router'
 import { NewRunDialog } from './new-run-dialog'
 import { QualityAlert } from './quality-alert'
 import { RunDetail } from './run-detail'
 import { RunsList } from './runs-list'
-import { Samples } from './samples'
 import { ScorecardDetail } from './scorecard-detail'
 import { findCard, shortId } from './labels'
 import { ScorecardTable } from './scorecard-table'
@@ -84,15 +83,27 @@ function Runs() {
   )
 }
 
-/** /eval：空间级评测页（docs/design/20 §6）——成绩单与评测运行（含 A/B 对比）。 */
+type EvalTab = 'lab' | 'scorecards' | 'runs' | 'suites' | 'rsi'
+/** 暂停开发的两块：不占页签，从「更多」进；地址照旧能打开。 */
+const PAUSED: Array<{ id: EvalTab; label: string; icon: typeof Gauge }> = [
+  { id: 'suites', label: '基准套件', icon: Gauge },
+  { id: 'rsi', label: '自我进化 (RSI)', icon: TrendingUp },
+]
+
+/** /eval：评测页（docs/design/20 §6）——任务评测、成绩单与评测运行。从运行页、流水线页的回归用例和 ⌘K 进来，不占侧栏。 */
 export function EvalPage() {
   const { query } = useLocation()
+  const more = useRef<HTMLButtonElement>(null)
+  const [menu, setMenu] = useState(false)
   const rawTab = query.get('tab')
-  const tab = rawTab === 'lab' || rawTab === 'runs' || rawTab === 'cases' || rawTab === 'rsi' || rawTab === 'suites' ? rawTab
+  const tab: EvalTab = rawTab === 'lab' || rawTab === 'runs' || rawTab === 'rsi' || rawTab === 'suites' ? rawTab
     : rawTab === 'scorecards' || ['card', 'by', 'regressed', 'node'].some(k => query.has(k)) ? 'scorecards' : 'lab'
   const suggestions = useStewardSuggestions('eval')
   const regressed = useAsync((ds) => tab === 'lab' ? Promise.resolve(0) : ds.scorecards('node').then((cs) => cs.filter((c) => c.regression?.suspected).length).catch(() => 0), [tab === 'lab'])
-  useCrumbs([{ label: '评测', to: tab === 'runs' && query.get('run') ? '/eval?tab=runs' : undefined }, ...(query.get('run') ? [{ label: <span className="mono">{shortId(query.get('run')!)}</span> }] : [])], [tab, query.get('run')])
+  const open = (t: string) => setQuery({ tab: t, baseline: undefined, metric: undefined, run: undefined, card: undefined, node: undefined, by: undefined, new: undefined, regressed: undefined, suite: undefined, case: undefined,
+    runId: undefined, nodeId: undefined, threadId: undefined, messageId: undefined, scope: undefined, invocation: undefined, toolSeq: undefined, answer: undefined, step: undefined, report: undefined,
+    fromReport: undefined, variant: undefined, repeat: undefined })
+  useCrumbs([{ label: '流水线', to: '/workflows' }, { label: '评测', to: tab === 'runs' && query.get('run') ? '/eval?tab=runs' : undefined }, ...(query.get('run') ? [{ label: <span className="mono">{shortId(query.get('run')!)}</span> }] : [])], [tab, query.get('run')])
   return (
     <div className="page ev-page">
       <PageHeader
@@ -104,29 +115,30 @@ export function EvalPage() {
         }
         suggestions={tab === 'lab' ? undefined : suggestions}
         actions={
-          tab !== 'lab' && <button className="btn btn-primary" onClick={() => setQuery({ tab: 'runs', run: undefined, new: '1', suite: undefined, case: undefined })}>
-            <Plus />
-            新建评测
-          </button>
+          <>
+            {tab !== 'lab' && <button className="btn btn-primary" onClick={() => setQuery({ tab: 'runs', run: undefined, new: '1', suite: undefined, case: undefined })}>
+              <Plus />
+              新建评测
+            </button>}
+            <button ref={more} type="button" className="btn btn-icon" aria-label="更多评测功能" title="更多评测功能" aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu(true)}><MoreHorizontal aria-hidden /></button>
+            <Menu open={menu} onClose={() => setMenu(false)} anchor={more} placement="bottom-end" ariaLabel="更多评测功能"
+              items={PAUSED.map(({ id, label, icon }, i) => ({ id, label, icon, section: i === 0 ? '暂停开发，仍可查看' : undefined, checked: tab === id, onSelect: () => open(id) }))} />
+          </>
         }
       />
       <Tabs
         value={tab}
-        onChange={(t) => setQuery({ tab: t, baseline: undefined, metric: undefined, run: undefined, card: undefined, node: undefined, by: undefined, new: undefined, regressed: undefined, suite: undefined, case: undefined,
-          runId: undefined, nodeId: undefined, threadId: undefined, messageId: undefined, scope: undefined, invocation: undefined, toolSeq: undefined, answer: undefined, step: undefined, report: undefined,
-          fromReport: undefined, variant: undefined, repeat: undefined })}
+        onChange={open}
         tabs={[
           { id: 'lab', label: '任务评测', icon: GitBranch },
           { id: 'scorecards', label: '历史成绩单', icon: BarChart3 },
-          { id: 'suites', label: '基准套件', icon: Gauge },
-          { id: 'rsi', label: '自我进化 (RSI)', icon: TrendingUp },
           { id: 'runs', label: '评测运行', icon: FlaskConical },
-          { id: 'cases', label: '样本', icon: Crosshair },
+          ...PAUSED.map((t) => ({ ...t, hidden: tab !== t.id })),
         ]}
       />
       <TabPanel key={tab} className="eval-body">
         <QualityAlert what="成绩单的逃逸与检出率、样本和评测结论" />
-        {tab === 'lab' ? <Suspense fallback={<SkeletonRows />}><LabTab /></Suspense> : tab === 'runs' ? <Runs /> : tab === 'cases' ? <Samples /> : tab === 'rsi' ? <RsiTab /> : tab === 'suites' ? <SuitesTab /> : <Scorecards />}
+        {tab === 'lab' ? <Suspense fallback={<SkeletonRows />}><LabTab /></Suspense> : tab === 'runs' ? <Runs /> : tab === 'rsi' ? <RsiTab /> : tab === 'suites' ? <SuitesTab /> : <Scorecards />}
       </TabPanel>
     </div>
   )

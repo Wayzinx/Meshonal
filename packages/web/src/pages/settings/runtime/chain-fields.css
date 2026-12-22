@@ -1,0 +1,50 @@
+.chain-fields {
+  display: grid;
+  gap: var(--sp-3);
+}
+.chain-mode {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2) var(--sp-3);
+}
+.chain-note {
+  margin: 0;
+  color: var(--text-3);
+  font-size: var(--text-meta);
+  line-height: 1.55;
+}
+.chain-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.chain-list {
+  display: grid;
+  gap: var(--sp-2);
+}
+.chain-list ol {
+  display: grid;
+  gap: var(--sp-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.chain-list li {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 6px;
+}
+.chain-no {
+  color: var(--text-3);
+  font-size: var(--text-meta);
+  line-height: 30px;
+  text-align: right;
+}
+.chain-acts {
+  display: inline-flex;
+}
+.chain-add {
+  justify-self: start;
+}

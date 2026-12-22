@@ -1,9 +1,13 @@
 import { useEffect, useState } from 'react'
 import { Boxes, Copy, Download, ExternalLink, KeyRound, LoaderCircle, RefreshCw, Terminal } from 'lucide-react'
 import type { DeviceAgentCapability } from '@meshonal/core'
-import type { DataSource, DeviceSetupTaskView, SpaceDevice } from '../../api/index.js'
+import type { DeviceSetupApi, DeviceSetupTaskView, SpaceDevice } from '../../api/devices.js'
 import { ReasonDialog, toast } from '../../components/ui.js'
 import { LINK_HARNESS_LABELS } from './model.js'
+import './devices.css'
+
+/** 空间的共享设备和「我的设备」都用这个面板；自己的设备没有审计，操作时不问原因。 */
+type PanelDevice = Pick<SpaceDevice, 'nodeId' | 'displayName' | 'status' | 'agents' | 'setupTasks'>
 
 const STATE_LABEL: Record<NonNullable<DeviceAgentCapability['state']>, string> = {
   ready: '已就绪',
@@ -111,13 +115,15 @@ function RemoteLoginDialog({
   agent,
   source,
   activeLoginTask,
+  own,
   open,
   onClose,
   onTaskStarted,
 }: {
-  device: SpaceDevice
+  device: PanelDevice
   agent: DeviceAgentCapability
-  source: DataSource
+  source: DeviceSetupApi
+  own?: boolean
   activeLoginTask?: DeviceSetupTaskView
   open: boolean
   onClose: () => void
@@ -154,6 +160,7 @@ function RemoteLoginDialog({
     <ReasonDialog
       open={open}
       onClose={onClose}
+      needsReason={!own}
       title={`${machine} · ${name} 账号与密钥`}
       description={
         agent.reason
@@ -225,11 +232,13 @@ export function DeviceAgentsPanel({
   device,
   source,
   canManage,
+  own,
   onChanged,
 }: {
-  device: SpaceDevice
-  source: DataSource
+  device: PanelDevice
+  source: DeviceSetupApi
   canManage: boolean
+  own?: boolean
   onChanged: () => void
 }) {
   const [tracked, setTracked] = useState<Record<string, DeviceSetupTaskView>>({})
@@ -417,6 +426,7 @@ export function DeviceAgentsPanel({
         <ReasonDialog
           open={Boolean(installTarget)}
           onClose={() => setInstallTarget(undefined)}
+          needsReason={!own}
           title={`在 ${machine} 上安装 ${installTarget.displayName ?? installTarget.harness}`}
           description={
             installTarget.installable === 'npm'
@@ -440,6 +450,7 @@ export function DeviceAgentsPanel({
           device={device}
           agent={loginTarget}
           source={source}
+          own={own}
           activeLoginTask={activeTaskFor(loginTarget.harness, 'login') ?? allTasks.find((t) => t.agent === loginTarget.harness && t.kind === 'login')}
           open={Boolean(loginTarget)}
           onClose={() => setLoginTarget(undefined)}
@@ -456,8 +467,8 @@ export function ProbeDeviceButton({
   disabled,
   onStarted,
 }: {
-  device: SpaceDevice
-  source: DataSource
+  device: PanelDevice
+  source: DeviceSetupApi
   disabled: boolean
   onStarted: () => void
 }) {

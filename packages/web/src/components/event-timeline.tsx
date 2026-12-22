@@ -11,6 +11,7 @@ import {
   FileWarning,
   Flag,
   History,
+  Hourglass,
   Layers,
   MessageSquare,
   Network,
@@ -27,6 +28,7 @@ import {
   TimerOff,
   Undo2,
   UserRound,
+  Waypoints,
   X,
   type LucideIcon,
 } from 'lucide-react'
@@ -37,6 +39,8 @@ import { NODE_STATUS, RUN_STATUS, VERDICT, toneVar, type Tone } from '../lib/sta
 import { toolAction } from '../lib/actions'
 import { prefersReducedMotion } from '../lib/motion'
 import { ActionText, actionIcon } from './action-row'
+import { harnessDisplayName } from '../lib/harness-name'
+import { DispatchReason, waitText } from './dispatch-reason'
 import { describeM3 } from './event-timeline-m3'
 import './event-timeline.css'
 
@@ -139,6 +143,15 @@ export function describe(e: EventEnvelope): Described {
       const x = d(e, 'human.answered')
       return { icon: CheckCheck, tone: 'success', title: <>人工处理：{x.decision === 'approve' ? '通过' : x.decision === 'reject' ? '打回' : x.decision ?? '已回答'}</>, detail: x.answer }
     }
+    case 'dispatch.waiting': {
+      const x = d(e, 'dispatch.waiting')
+      return { icon: Hourglass, tone: 'waiting', title: waitText(x) }
+    }
+    case 'dispatch.decided': {
+      const x = d(e, 'dispatch.decided')
+      const chosen = x.candidates.find((c) => c.position === x.position)
+      return { icon: Waypoints, tone: 'neutral', title: <>派给 {chosen && harnessDisplayName(chosen.harness)}{chosen?.model && <span className="faint mono"> · {chosen.model}</span>}</>, detail: <DispatchReason decision={x} /> }
+    }
     case 'harness.started': {
       const x = d(e, 'harness.started')
       return { icon: Cpu, tone: 'neutral', title: <>启动 harness <span className="mono">{x.harness}</span>{x.model && <span className="faint mono"> · {x.model}</span>}</>, detail: x.sessionId && <span className="mono faint">session {x.sessionId}</span> }
@@ -215,10 +228,11 @@ export function describe(e: EventEnvelope): Described {
       const model = x.model.reported ?? x.model.resolved ?? x.model.requested
       return {
         icon: Cpu,
-        tone: x.fallbackIndex > 0 || x.repair ? 'waiting' : 'neutral',
+        tone: x.repair ? 'waiting' : 'neutral',
         title: (
           <>
-            {x.fallbackIndex > 0 ? `备用切换 #${x.fallbackIndex} · ` : ''}
+            {/* 排在第几备选不等于出过错：为什么选它写在前面那条“派给”里 */}
+            {x.fallbackIndex > 0 ? `备选 ${x.fallbackIndex} · ` : ''}
             {x.repair ? `修正追问第 ${x.repair} 次 · ` : ''}调起 <span className="mono">{x.harness}</span>
             {model && <span className="mono"> · {model}</span>}
             {x.provider && <> · {x.pairing?.mode === 'bridge' ? '桥接' : '直连'} <span className="mono">{x.provider}</span></>}

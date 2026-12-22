@@ -27,13 +27,14 @@ import {
 import type { RunExecutionTrace, TraceAttempt, TraceBottleneck, TraceInvocation, TraceNode, TraceSignal, TraceToolSpan } from '@meshonal/core'
 import { useAsync, useSource } from '../../api'
 import { harnessHue } from '../../components/agent-mark'
+import { DispatchReason, dispatchReason } from '../../components/dispatch-reason'
 import { EmptyState, ErrorState, Segmented, Skeleton, StatusBadge, toast } from '../../components/ui'
 import { toolAction } from '../../lib/actions'
 import { fmtDuration, fmtTime, fmtTokens } from '../../lib/format'
 import { Markdown } from '../../lib/markdown'
 import { Link, setQuery } from '../../lib/router'
 import { labLink } from '../eval/lab-model'
-import { NODE_STATUS, toneVar } from '../../lib/status'
+import { NODE_STATUS, nodeStatusMeta, toneVar } from '../../lib/status'
 import { AiTracePanel, OtelTracePanel } from './trace-projections'
 import './trace-view.css'
 
@@ -49,6 +50,7 @@ const TOOL_PAGE_SIZE = 60
 
 const BOTTLENECK_LABEL: Record<TraceBottleneck['kind'], string> = {
   human_wait: '人工等待',
+  dispatch_wait: '等派活',
   repeated_failure: '重复失败',
   harness_fallback: 'Harness 切换',
   guard_violation: '守卫拦截',
@@ -129,7 +131,8 @@ function SignalList({ signals }: { signals: TraceSignal[] }) {
 }
 
 function InvocationCard({ inv, filter, onOpenPrompt }: { inv: TraceInvocation; filter: TraceMode; onOpenPrompt?: (seq: number) => void }) {
-  const hasIssue = inv.outcome === 'error' || inv.fallbackIndex > 0 || inv.toolSpans.some((s) => s.ok !== true || s.long) || inv.signals.some((s) => s.tone === 'error' || s.tone === 'warn')
+  const switched = inv.signals.some((s) => s.kind === 'fallback')
+  const hasIssue = inv.outcome === 'error' || switched || inv.toolSpans.some((s) => s.ok !== true || s.long) || inv.signals.some((s) => s.tone === 'error' || s.tone === 'warn')
   const [open, setOpen] = useState(hasIssue || inv.toolSpans.length <= 12)
   const [showMsgs, setShowMsgs] = useState(false)
   const [showAllTools, setShowAllTools] = useState(false)
@@ -150,7 +153,7 @@ function InvocationCard({ inv, filter, onOpenPrompt }: { inv: TraceInvocation; f
   const roleLabel = inv.round ? `${inv.role} · R${inv.round}` : inv.agentRole && inv.agentRole !== inv.role ? `${inv.role} (${inv.agentRole})` : inv.role
 
   return (
-    <div className={`tr-inv${inv.outcome === 'error' ? ' is-fail' : ''}${inv.fallbackIndex > 0 ? ' is-fallback' : ''}`}>
+    <div className={`tr-inv${inv.outcome === 'error' ? ' is-fail' : ''}${switched ? ' is-fallback' : ''}`}>
       <button type="button" className="tr-inv-head" onClick={() => setOpen((v) => !v)} aria-expanded={open}>
         <span className="tr-caret">{open ? <ChevronDown /> : <ChevronRight />}</span>
         <i className="tr-inv-swatch" style={{ background: harnessHue(inv.harness) }} />
@@ -160,8 +163,8 @@ function InvocationCard({ inv, filter, onOpenPrompt }: { inv: TraceInvocation; f
           {inv.model ? ` · ${inv.model}` : ''}
         </span>
         {inv.fallbackIndex > 0 && (
-          <span className="tr-pill warn" title="主 Harness 失败后切入备用候选">
-            <RefreshCcw /> 备用 #{inv.fallbackIndex}
+          <span className={`tr-pill${switched ? ' warn' : ''}`} title={inv.dispatch ? dispatchReason(inv.dispatch) : '主选用不了，换成了备用'}>
+            {switched && <RefreshCcw />} 备用 #{inv.fallbackIndex}
           </span>
         )}
         {inv.repair ? <span className="tr-pill warn">修正 #{inv.repair}</span> : null}
@@ -185,6 +188,7 @@ function InvocationCard({ inv, filter, onOpenPrompt }: { inv: TraceInvocation; f
       {open && (
         <div className="tr-inv-body">
           {inv.error && <div className="tr-err-box mono">{inv.error}</div>}
+          {inv.dispatch && filter === 'all' && <DispatchReason decision={inv.dispatch} />}
           {(inv.promptTokens || inv.promptPreview) && filter !== 'tools' && (
             <div className="tr-prompt-chip">
               <FileCode2 />
@@ -424,7 +428,7 @@ function SpanInspector({
             {inv.outcome === 'ok' && <span className="tr-pill ok">成功</span>}
             {inv.outcome === 'error' && <span className="tr-pill fail">失败</span>}
             {inv.outcome === 'cancelled' && <span className="tr-pill warn">已取消</span>}
-            {inv.fallbackIndex > 0 && <span className="tr-pill warn">备用 #{inv.fallbackIndex}</span>}
+            {inv.fallbackIndex > 0 && <span className={`tr-pill${inv.signals.some((s) => s.kind === 'fallback') ? ' warn' : ''}`}>备用 #{inv.fallbackIndex}</span>}
           </div>
           <div className="tr-insp-meta mono faint">
             <span>第 {inv.attempt} 次尝试</span>
@@ -521,7 +525,7 @@ function SpanInspector({
   }
 
   // Node Inspector
-  const st = NODE_STATUS[node.status]
+  const st = nodeStatusMeta(node.status, node.waiting)
   return (
     <div className="tr-insp">
       <header className="tr-insp-head">
@@ -799,7 +803,7 @@ export function RunTraceView({ runId, liveTick, selected, toolbar }: { runId: st
                 visibleNodes.map((n) => {
                   const nodeOpen = expandedNodes.has(n.nodeId)
                   const nodeSelected = selection?.kind === 'node' && selection.nodeId === n.nodeId
-                  const st = NODE_STATUS[n.status]
+                  const st = nodeStatusMeta(n.status, n.waiting)
                   const nStart = n.startedAt ? Math.max(0, Date.parse(n.startedAt) - runStartMs) : 0
                   const nLeft = Math.min(94, (nStart / runTotalMs) * 100)
                   const nWidth = Math.max(2, Math.min(100 - nLeft, (Math.max(n.activeMs || n.totalMs, 100) / runTotalMs) * 100))

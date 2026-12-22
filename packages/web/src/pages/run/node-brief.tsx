@@ -1,18 +1,20 @@
 import { useEffect, useRef, useState } from 'react'
-import { CheckCheck, LoaderCircle, MessagesSquare, MessageSquareText, ScrollText, TriangleAlert } from 'lucide-react'
+import { CheckCheck, LoaderCircle, MessagesSquare, ScrollText, TriangleAlert } from 'lucide-react'
 import type { GraphNode, NodeDetail } from '@meshonal/core'
 import { invalidate, useAsync, useSource } from '../../api'
+import { BeeGlyph } from '../../components/identity'
 import { toast } from '../../components/ui'
 import { summaryLine } from '../../lib/format'
 import { prefersReducedMotion } from '../../lib/motion'
-import { Link, navigate, setQuery } from '../../lib/router'
+import { Link, setQuery } from '../../lib/router'
+import { askSteward } from '../../lib/ui-store'
 import { attentionHref, nodeAttention } from '../attention-target.js'
 
 /**
- * 节点抽屉头部的"目标 / 小结"两行与操作：执行详情（跳 Trace）、告诉 Lead 怎么改（跳需求群并预填）、
- * 确认通过（只在这个节点有待审批时出现；审批对象已有新版本时提示过期）。
+ * 节点抽屉头部的"目标 / 小结"两行与操作：问总管（由它转给这个节点或 Lead，docs/design/46 §10）、打开会话（自己接手）、
+ * 执行详情（跳 Trace）、确认通过（只在这个节点有待审批时出现；审批对象已有新版本时提示过期）。
  */
-export function NodeBrief({ d, graphNode, runId, requirementId, title, liveTick }: { d?: NodeDetail; graphNode?: GraphNode; runId: string; requirementId: string; title: string; liveTick: number }) {
+export function NodeBrief({ d, graphNode, runId, title, liveTick }: { d?: NodeDetail; graphNode?: GraphNode; runId: string; title: string; liveTick: number }) {
   const ds = useSource()
   const nodeId = d?.state.id ?? graphNode?.id
   const goal = d?.goal ?? graphNode?.goal
@@ -44,10 +46,12 @@ export function NodeBrief({ d, graphNode, runId, requirementId, title, liveTick 
 
   if (!nodeId) return null
 
-  const tellLead = () => {
-    const text = `@lead 关于「${title}」（${nodeId}）：`
-    navigate(`/req/${encodeURIComponent(requirementId)}?tab=chat&compose=${encodeURIComponent(text)}`)
-  }
+  const ask = () => askSteward(
+    state === 'failed' || state === 'blocked' ? `${title} 为什么${state === 'failed' ? '失败' : '卡住'}了？该怎么处理？`
+      : state === 'succeeded' && hasSession ? `帮我问问「${title}」：`
+      : `${title} 现在怎么样了？`,
+    [{ type: 'node', id: nodeId, parent: runId, label: title }, { type: 'run', id: runId, label: runId }],
+  )
 
   const approve = async () => {
     if (!pending || pending.form !== 'approve' || pending.stale || busy || approved) return
@@ -91,8 +95,12 @@ export function NodeBrief({ d, graphNode, runId, requirementId, title, liveTick 
             {requests.length > 1 && ` · ${summaryLine(request.ask, 24)}`}
           </Link>
         ))}
+        <button type="button" className={`btn btn-sm${requests.length ? '' : ' btn-primary'}`} onClick={ask} title="问它为什么这么做，或者说要怎么改。总管会转给这个节点或 Lead，回复带回来">
+          <BeeGlyph />
+          问总管
+        </button>
         {hasSession && (
-          <button type="button" className="btn btn-sm btn-primary" onClick={() => setQuery({ dtab: 'session' })} title="打开该节点执行者的会话，查看或继续对话">
+          <button type="button" className="btn btn-sm" onClick={() => setQuery({ dtab: 'session' })} title="想自己接手时用：和这个节点的执行者直接对话">
             <MessagesSquare />
             打开会话
           </button>
@@ -100,10 +108,6 @@ export function NodeBrief({ d, graphNode, runId, requirementId, title, liveTick 
         <button type="button" className="btn btn-sm" onClick={() => setQuery({ dtab: 'trace' })}>
           <ScrollText />
           执行详情
-        </button>
-        <button type="button" className="btn btn-sm" onClick={tellLead} title="跳到需求群，输入框里预填这个节点">
-          <MessageSquareText />
-          告诉 Lead 怎么改
         </button>
         {approved ? (
           <span className="node-brief-approved settle-stamp" role="status">

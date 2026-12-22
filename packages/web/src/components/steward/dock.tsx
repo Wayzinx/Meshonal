@@ -111,10 +111,12 @@ export function StewardDock() {
   useEffect(() => {
     if (!dock.open) return
     const extra = (dock.context ?? []).filter((c) => !pageCtx.some((p) => keyOf(p) === keyOf(c)))
-    setCtx([...shown, ...extra])
+    // 地址里只有 id；打开的地方知道名字时，标签显示名字
+    const named = shown.map((p) => ({ ...p, label: dock.context?.find((c) => keyOf(c) === keyOf(p))?.label ?? p.label }))
+    setCtx([...named, ...extra])
     if (dock.threadId) setThreadId(dock.threadId)
     else if (dock.prefill) setThreadId(undefined)
-    if (dock.prefill && dock.send) setAsk({ text: dock.prefill, context: [...shown, ...extra], key: dock.nonce })
+    if (dock.prefill && dock.send) setAsk({ text: dock.prefill, context: [...named, ...extra], key: dock.nonce })
     else if (dock.prefill) setDraft(dock.prefill)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dock.open, dock.nonce])

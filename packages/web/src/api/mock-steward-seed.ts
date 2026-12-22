@@ -16,7 +16,7 @@ export function seedThreads(): StewardThread[] {
   return [
     { id: 'th-weekly', title: '这周交付进度和风险', createdAt: ago(46), updatedAt: ago(6), context: [{ type: 'space', id: 'hello-delivery', label: 'hello-delivery' }], lastMessage: '已经帮你建了 REQ-008；workflow 的改动等你确认。', pendingProposals: 1 },
     { id: 'th-kb', title: '给 hello-delivery 建一个文档知识库', createdAt: ago(26 * 60), updatedAt: ago(25 * 60), context: [{ type: 'knowledge', spaceId: 'hello-delivery', id: 'shop-docs', label: '商城文档' }], lastMessage: '构建完成，Recall@10 为 0.86，可以发布了。' },
-    { id: 'th-req4', title: 'REQ-004 为什么卡住了', createdAt: ago(3 * 24 * 60), updatedAt: ago(3 * 24 * 60 - 8), context: [{ type: 'requirement', spaceId: 'hello-delivery', id: 'REQ-004', label: 'REQ-004 优惠券过期提醒' }], lastMessage: '系分门禁同一个失败指纹出现了 2 次，已暂停自动重试。' },
+    { id: 'th-req4', title: 'REQ-004 为什么卡住了', createdAt: ago(3 * 24 * 60), updatedAt: ago(3 * 24 * 60 - 41), context: [{ type: 'requirement', spaceId: 'hello-delivery', id: 'REQ-004', label: 'REQ-004 优惠券过期提醒' }], lastMessage: '两次打回是同一条：契约没写过期时间按哪个时区算。' },
   ]
 }
 
@@ -68,6 +68,8 @@ export function seedMessages(): StewardMessage[] {
     { id: 'm-k2', threadId: 'th-kb', role: 'steward', at: ago(25 * 60), author: STEWARD, status: 'done', tools: [{ id: 't5', tool: 'knowledge_search', input: { spaceId: 'hello-delivery', text: '商城文档 构建与评测' }, ok: true, summary: '检索知识库：返回 1 条', ms: 192000 }], text: '构建完成，Recall@10 为 0.86 [1]，可以发布了。', citations: [{ label: '商城文档 · 评测', href: `${S}/knowledge/shop-docs?tab=eval`, kind: 'knowledge' }], suggestions: ['发布并绑定到 hello-delivery'] },
     { id: 'm-r1', threadId: 'th-req4', role: 'user', at: ago(3 * 24 * 60), author: ME, text: 'REQ-004 为什么卡住了？' },
     { id: 'm-r2', threadId: 'th-req4', role: 'steward', at: ago(3 * 24 * 60 - 8), author: STEWARD, status: 'done', tools: [{ id: 't6', tool: 'run_status', input: { spaceId: 'hello-delivery', runId: 'run-20261104-0004' }, ok: true, summary: '运行状态：返回 1 条', ms: 31 }], text: '系分门禁同一个失败指纹出现了 2 次 [1]，已暂停自动重试。我已经在需求群里请 Lead 看一下设计里的接口契约。', citations: [{ label: '失败指纹', href: `${S}/run/run-20261104-0004?node=design-gate`, kind: 'run' }], delegations: [{ spaceId: 'hello-delivery', requirementId: 'REQ-004', messageId: 'chat-steward-1', status: 'answered', reply: '契约里缺少过期时间的时区说明，已补上并重跑门禁。', at: ago(3 * 24 * 60 - 30) }] },
+    { id: 'm-r3', threadId: 'th-req4', role: 'user', at: ago(3 * 24 * 60 - 40), author: ME, text: '问问写系分的 Agent，当时为什么没写时区？' },
+    { id: 'm-r4', threadId: 'th-req4', role: 'steward', at: ago(3 * 24 * 60 - 41), author: STEWARD, status: 'done', tools: [{ id: 't7', tool: 'ask_node', input: { spaceId: 'hello-delivery', runId: 'run-20261104-0004', nodeId: 'design', message: '契约里为什么没写过期时间按哪个时区算？' }, ok: true, summary: '转给节点：节点「系分设计」已回复', ms: 9200 }], text: '它说 spec 里只写了"过期前 24 小时"，没提时区，它按服务器时间理解，也没有列成待确认问题 [1]。所以根子在 spec：建议在 AC-2 里写明按用户所在时区算，免得后面的用例又各写各的。', citations: [{ label: '「系分设计」的会话', href: `${S}/run/run-20261104-0004?node=design&dtab=session`, kind: 'node' }], delegations: [{ spaceId: 'hello-delivery', requirementId: 'REQ-004', node: { runId: 'run-20261104-0004', nodeId: 'design', title: '系分设计' }, messageId: 'ft-demo-design', status: 'replied', reply: 'spec 只写了"过期前 24 小时"，没说按哪个时区。我按服务器时间理解，没有列成待确认问题。', at: ago(3 * 24 * 60 - 41) }], suggestions: ['把时区写进 AC-2', '还有哪些 AC 没写清口径？'] },
   ]
 }
 

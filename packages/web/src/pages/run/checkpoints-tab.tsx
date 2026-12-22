@@ -158,7 +158,7 @@ function CleanSample({ c }: { c: CheckpointDetail }) {
         onSubmit={async (reason) => {
           const s = await ds.createEvalSample({ kind: 'clean', checkpointId: c.id, reason })
           invalidate()
-          toast(`已生成样本 ${s.id}`, { body: '在评测页的样本列表里，可以拿它检查改动会不会带来误报。', tone: 'success', action: { label: '去评测页', onClick: () => navigate('/eval?tab=cases') } })
+          toast(`已生成样本 ${s.id}`, { body: '在流水线页的「回归用例」里，可以拿它检查改动会不会带来误报。', tone: 'success', action: { label: '看回归用例', onClick: () => navigate('/workflows?tab=cases') } })
         }}
       />
     </>

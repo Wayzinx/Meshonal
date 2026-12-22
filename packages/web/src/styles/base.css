@@ -254,6 +254,18 @@ p {
   flex: 1;
 }
 
+.text-link {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--border-strong);
+  text-underline-offset: 3px;
+  overflow-wrap: anywhere;
+  transition: text-decoration-color var(--dur-fast) var(--ease);
+}
+.text-link:hover {
+  text-decoration-color: currentColor;
+}
+
 .section-label {
   font-size: var(--text-label);
   font-weight: 600;

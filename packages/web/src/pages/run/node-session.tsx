@@ -50,13 +50,14 @@ import type {
   RunDelivery,
   RunSummary,
 } from '@meshonal/core'
+import { sessionReceipts } from '@meshonal/core/session-receipts'
 import { useAsync, useSource } from '../../api'
 import { ActionRow } from '../../components/action-row'
 import { AgentMark, markOf } from '../../components/agent-mark'
 import { AgentIcon } from '../../components/steward/talk-picker'
 import { Dialog, EmptyState, ErrorState, Segmented, Skeleton, StatusDot, Switch, TypewriterGlint, toast } from '../../components/ui'
 import { toolAction, type ActionKind } from '../../lib/actions'
-import { harnessDisplayName } from '../../lib/execution-board'
+import { harnessDisplayName } from '../../lib/harness-name'
 import { fmtDuration, fmtTime, fmtTokens } from '../../lib/format'
 import { Markdown } from '../../lib/markdown'
 import { prefersReducedMotion, useLastDefined, usePresence } from '../../lib/motion'
@@ -70,7 +71,6 @@ import {
   type SessionInspectorModel,
   type SubagentCallItem,
 } from './session-inspector-model'
-import { sessionReceipts } from './session-receipts'
 import { SessionRichStep, SubagentInlineList } from './session-rich-step'
 import { buildSessionViewModel, summarizeWork, type SessionItem, type SessionToolItem, type WorkStep } from './session-turns'
 import './node-session.css'
@@ -1307,7 +1307,7 @@ export function NodeSessionTab({
 
                   if (item.kind === 'human') {
                     const pendingDelivery = liveTurn?.queuedSeq === item.seq
-                    const receipt = receipts.get(item.seq) ?? (pendingDelivery ? (liveTurn.queuedMode === 'steer' ? '正在打断当前回合' : '等待投递') : '尚无执行器回执')
+                    const receipt = receipts.get(item.seq)?.label ?? (pendingDelivery ? (liveTurn.queuedMode === 'steer' ? '正在打断当前回合' : '等待投递') : '尚无执行器回执')
                     return (
                       <div key={`h-${item.seq}`} className="ns-user-turn">
                         <div className="ns-user-bubble">{item.text}</div>

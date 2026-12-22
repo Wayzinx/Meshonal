@@ -79,7 +79,7 @@ function bucketPhrase(b: ActivityBucket, first: boolean, singleTotal: boolean): 
     case 'web':
       return n === 1 ? `访问${le}网页` : `访问 ${n} 个网页`
     case 'delegate':
-      return n === 1 ? `转达${le} Lead` : `转达 ${n} 次`
+      return n > 1 ? `转达 ${n} 次` : sample.target.startsWith('节点') ? `转给${le}节点` : `转达${le} Lead`
     case 'viz':
       return `绘制${le}视图`
     default:

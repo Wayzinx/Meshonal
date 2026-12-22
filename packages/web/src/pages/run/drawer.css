@@ -121,6 +121,7 @@
   font-size: var(--text-meta);
   color: var(--text-3);
   min-width: 0;
+  white-space: nowrap;
 }
 .drawer-body {
   flex: 1;

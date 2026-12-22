@@ -17,7 +17,7 @@ const DELEGATION_TITLE: Record<DelegationStatus, string> = {
   started: '按转达开始干活',
   done: '处理完了转达',
   replied: '回复了',
-  refused: '拒绝了转达',
+  refused: '没能处理转达',
   expired: '没接手转达（已过期）',
   uncertain: '可能没收到转达',
 }
@@ -34,7 +34,7 @@ function feedLine(it: StewardFeedItem): { icon: LucideIcon; tone?: string; title
       return { icon: p.status === 'applied' ? CircleCheck : p.status === 'reverted' ? Undo2 : BeeGlyph, tone: p.status === 'applied' ? 'success' : p.status === 'pending' ? 'waiting' : undefined, title: `提案${verb}：${p.title}` }
     }
     case 'delegation':
-      return { icon: Forward, title: `${it.delegation.requirementId} 的 Lead ${DELEGATION_TITLE[normReceipt(it.delegation.status)]}`, sub: it.delegation.reply }
+      return { icon: Forward, title: `${it.delegation.node ? `节点「${it.delegation.node.title}」` : `${it.delegation.requirementId} 的 Lead `}${DELEGATION_TITLE[normReceipt(it.delegation.status)]}`, sub: it.delegation.reply }
     default:
       return null
   }
@@ -81,7 +81,7 @@ function FeedList({ onOpen }: { onOpen: (it: StewardFeedItem) => void }) {
   )
 }
 
-/** 管家页左栏：会话（可搜索）/ 动态（汇报、风险变化、提案结果、Lead 回复；实时追加并闪一下）。 */
+/** 管家页左栏：会话（可搜索）/ 动态（汇报、风险变化、提案结果、转达的回复；实时追加并闪一下）。 */
 export function StewardSidebar({ view, onView, threads, current, onPick, onFeed, onChanged }: { view: SideView; onView: (v: SideView) => void; threads: AsyncState<StewardThread[]>; current?: string; onPick: (id: string) => void; onFeed: (it: StewardFeedItem) => void; onChanged: (deletedId?: string) => void }) {
   const unread = useStewardUnread()
   return (

@@ -1,16 +1,12 @@
-import { useState, type FormEvent } from 'react'
+import { useState } from 'react'
 import { useAsync, type DataSource, type SpaceDevices } from '../../api/index.js'
 import { Link } from '../../lib/router.js'
 import { runtimePath } from './runtime-inventory.js'
 import { InstallLink, type Pairing } from './connect-dialog.js'
-import { SelectMenu } from '../../components/ui.js'
-
-const agents = [['antigravity', 'AGY'], ['claude-code', 'Claude Code'], ['codex', 'Codex'], ['gemini-cli', 'Gemini CLI'], ['opencode', 'OpenCode'], ['pi', 'Pi']] as const
 
 export function PersonalDevices({ source, data, hub, admin, refresh }: { source: DataSource; data: SpaceDevices; hub: string; admin: boolean; refresh: () => void }) {
   const [pairing, setPairing] = useState<Pairing>()
   const [target, setTarget] = useState<{ nodeId: string; harness: string }>()
-  const [platform, setPlatform] = useState<'mac' | 'linux'>('mac')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const jobs = useAsync(() => source.personalDeviceJobs!(), [data.spaceId, source])
@@ -21,22 +17,9 @@ export function PersonalDevices({ source, data, hub, admin, refresh }: { source:
     catch (err) { setError(err instanceof Error ? err.message : '操作失败') }
     finally { setBusy(false) }
   }
-  const request = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
-    const form = new FormData(event.currentTarget)
-    const selected = form.getAll('agent').map(String)
-    if (!selected.length) { setError('至少选择一个 Agent'); return }
-    void execute(() => source.requestPersonalDevice!({ displayName: String(form.get('name')), platform, agents: selected }))
-  }
   return <section className="card device-protocol">
-    <h2>我的设备</h2>
-    <p>设备仅供本人在这个项目中使用。请在设备的专用 Git 项目目录配对；不需要向 Hub 提供厂商账号或 API Key。任务在独立 worktree 执行，页面只查看结果，不自动合并改动。</p>
-    <form className="device-form" onSubmit={request}>
-      <label>设备名称 <input className="input" name="name" required maxLength={64} /></label>
-      <label>平台 <SelectMenu ariaLabel="平台" value={platform} fullWidth onChange={setPlatform} options={[{ value: 'mac', label: 'Mac' }, { value: 'linux', label: 'Linux / Devbox' }]} /></label>
-      <fieldset><legend>允许使用的 Agent</legend>{agents.map(([id, label]) => <label key={id}><input name="agent" type="checkbox" value={id} /> {label} </label>)}</fieldset>
-      <button className="btn" disabled={busy}>申请绑定</button>
-    </form>
+    <h2>单独绑到本空间的个人设备</h2>
+    <p>以前按空间单独绑定的，照旧能用。新的电脑在「我的设备」登记一次，再用「借出我的设备」借给空间，不用每个空间都绑。</p>
     {error && <p role="alert">{error}</p>}
     <ul className="device-list">{data.devices.filter(d => d.personal).map(d => {
       const access = d.personal!

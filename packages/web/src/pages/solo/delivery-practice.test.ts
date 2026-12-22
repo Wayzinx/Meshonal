@@ -25,8 +25,8 @@ describe('本地交付练习', () => {
     expect(html).toContain('本地练习，无需模型')
     expect(html).toContain('/req/REQ-004?mock=1')
     expect(html).toContain(mock ? '/personal?drawer=guide&amp;mock=0' : '/personal?drawer=devices')
-    expect(html).toContain('/steward?room=team')
-    expect(html).toContain('/eval?tab=suites')
+    expect(html).toContain('href="/"')
+    expect(html).toContain('/workflows?tab=cases')
   })
 
   it('无需配置或数据源，直接显示个人选材和可展开的实际入口', () => {

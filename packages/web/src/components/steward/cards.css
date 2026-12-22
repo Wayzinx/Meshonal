@@ -160,6 +160,22 @@
 .stw-proposal-note[data-tone='failed'] {
   color: var(--st-failed);
 }
+.stw-proposal-warn {
+  display: flex;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-3);
+  border-radius: var(--r-sm);
+  background: color-mix(in oklch, var(--st-waiting) 10%, transparent);
+  color: var(--text-1);
+  font-size: var(--text-meta);
+}
+.stw-proposal-warn svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin-top: 2px;
+  color: var(--st-waiting);
+}
 .stw-proposal-foot {
   display: flex;
   flex-wrap: wrap;

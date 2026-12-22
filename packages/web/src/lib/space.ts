@@ -11,6 +11,9 @@ export function personalSteward(pathname: string): boolean {
   return rest === '/personal' || rest === '/spaces' || (!spaceId && rest === '/solo')
 }
 
+/** 这一页本身就是和总管 / 管家的对话（空间首页、个人页）："问总管"落到本页输入框，不再叠一个停靠面板。 */
+export const isThreadPage = (path: string, query: URLSearchParams): boolean => ['/', '/personal', '/solo'].includes(path) && query.get('room') !== 'team'
+
 export function currentSpaceId(): string | undefined {
   return splitSpace(location.pathname).spaceId
 }

@@ -16,7 +16,7 @@ import {
 } from 'lucide-react'
 import { AgentIcon } from '../../components/steward/talk-picker'
 import { Dialog, StatusDot, toast } from '../../components/ui'
-import { harnessDisplayName } from '../../lib/execution-board'
+import { harnessDisplayName } from '../../lib/harness-name'
 import { fmtDuration } from '../../lib/format'
 import {
   parseInlineEditDiff,

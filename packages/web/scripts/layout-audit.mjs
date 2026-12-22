@@ -4,14 +4,14 @@
  * ux-audit 只看源码；这个看渲染结果：
  *   covered    可点的元素或标题被别的东西盖住（中心点 elementFromPoint 打到的不是它自己）。开着模态时只查模态里面
  *   clipped    可点的元素被不能滚动的祖先裁掉一截（露出不到 90%）
- *   page-x     页面出现横向滚动条
+ *   page-x     页面，或开着的抽屉 / 对话框的正文，出现横向滚动条
  *   spill      文字溢出自己的盒子又没有省略号（overflow 可见、scrollWidth 比宽度大）
  *   overlap    两段不相干的文字压在一起
  *   card-kiss  同一容器内相邻的两张 .card 间距为 0（边框与阴影粘连）
  *   field-cut  窄输入框 / 下拉框（200px 以内）里的值显示不全
  * 每个页面在亮色、暗色两种主题，宽屏 1440 和窄屏 1100 两种宽度下各查一遍，截图存到 --out，问题位置画红框。
  *
- * 用法：npm run ux:layout -w @meshonal/web -- [--base http://localhost:5199] [--space standard-delivery] [--out dir] [--only 关键字]
+ * 用法：npm run ux:layout -w @meshonal/web -- [--base http://localhost:5199] [--space standard-delivery] [--user 成员 id] [--out dir] [--only 关键字] [--jobs 6]
  * 需要一个跑着的 meshonal serve（或代理到它的 vite）；浏览器用本机 Chrome（--chrome-path 指定别的）。有问题时退出码 1。
  */
 import { mkdir, writeFile } from 'node:fs/promises'
@@ -27,9 +27,11 @@ const base = opt('base', 'http://127.0.0.1:4870').replace(/\/$/, '')
 const space = opt('space', 'standard-delivery')
 const out = resolve(opt('out', '.ux-layout'))
 const only = opt('only')
+const user = opt('user')
+const jobs = Number(opt('jobs', '6'))
 const chromePath = opt('chrome-path')
 
-const api = async (path) => (await fetch(`${base}/api/s/${space}${path}`)).json()
+const api = async (path) => (await fetch(`${base}/api/s/${space}${path}`, { headers: user ? { 'x-meshonal-user': user } : {} })).json()
 const reqs = await api('/requirements').catch(() => [])
 const req = (Array.isArray(reqs) ? reqs : reqs.items ?? []).find((r) => r.latestRunId) ?? (Array.isArray(reqs) ? reqs : [])[0]
 const wfs = await api('/workflows').catch(() => [])
@@ -38,26 +40,32 @@ const wf = (Array.isArray(wfs) ? wfs : []).sort((a, b) => (b.nodes ?? 0) - (a.no
 /** 页面和要额外打开的浮层：open 是在页面里依次点的按钮（按可见文字或 aria-label 找），click 是依次点的元素（CSS 选择器）。 */
 const S = `/s/${space}`
 const PAGES = [
-  { name: '总览', path: `${S}/` },
-  { name: '需求列表', path: `${S}/requirements` },
-  { name: '设备与 Agent', path: `${S}/devices`, mobile: true },
-  { name: '设备与 Agent（展开协议）', path: `${S}/devices`, click: ['.device-protocol > summary'] },
-  req && { name: '需求详情', path: `${S}/req/${req.id}` },
-  req?.latestRunId && { name: '运行页', path: `${S}/run/${req.latestRunId}` },
-  { name: '待办', path: `${S}/attention` },
-  { name: '知识库', path: `${S}/knowledge` },
+  { name: '首页', path: `${S}/`, mobile: true },
+  { name: '首页（团队讨论）', path: `${S}/?room=team` },
+  { name: '首页（管家设置）', path: `${S}/?drawer=settings` },
+  { name: '需求列表', path: `${S}/requirements`, mobile: true },
+  { name: '需求看板', path: `${S}/requirements?view=board` },
+  ...(req ? ['artifacts', 'chat', 'runs', 'metrics', 'activity', 'acceptance', 'reviews', 'defects', 'trace'].map((tab) => ({ name: `需求详情 ${tab}`, path: `${S}/req/${req.id}?tab=${tab}`, mobile: tab === 'artifacts' })) : []),
+  ...(req?.latestRunId ? ['', 'trace', 'time'].map((view) => ({ name: `运行页 ${view || 'graph'}`, path: `${S}/run/${req.latestRunId}${view && `?view=${view}`}` })) : []),
+  { name: '待办', path: `${S}/attention`, mobile: true },
   { name: '流水线列表', path: `${S}/workflows` },
+  { name: '自动化', path: `${S}/workflows?tab=automations` },
   wf && { name: '流水线编辑', path: `${S}/workflows/${wf.id}` },
   wf && { name: '流水线节点属性', path: `${S}/workflows/${wf.id}`, click: ['.react-flow__node .k-agent'] },
   wf && { name: '流水线修订历史', path: `${S}/workflows/${wf.id}`, open: ['修订历史'] },
   // 窄屏时管家停靠面板浮在页面上、本来就会盖住工具栏，只在宽屏查
-  wf && { name: '流水线修订历史 + 管家', path: `${S}/workflows/${wf.id}`, open: ['问管家', '修订历史'], minWidth: 1280 },
+  wf && { name: '流水线修订历史 + 管家', path: `${S}/workflows/${wf.id}`, open: ['问总管', '修订历史'], minWidth: 1280 },
   { name: '评测', path: `${S}/eval` },
-  { name: '自动化', path: `${S}/automations` },
-  ...['members', 'repos', 'skills', 'agents', 'shared', 'workflows', 'knowledge', 'lessons', 'runtime', 'quality'].map((tab) => ({ name: `空间设置 ${tab}`, path: `${S}/settings/${tab}` })),
+  { name: '设备与 Agent', path: `${S}/devices`, mobile: true },
+  // 知道是谁才有自己的设备可借
+  user && { name: '借出我的设备', path: `${S}/devices`, open: ['借出我的设备'] },
+  { name: '设备与 Agent（展开协议）', path: `${S}/devices`, click: ['.device-protocol > summary'] },
+  ...['members', 'repos', 'skills', 'agents', 'scheduling', 'shared', 'workflows', 'knowledge', 'lessons', 'runtime', 'quality'].map((tab) => ({ name: `空间设置 ${tab}`, path: `${S}/settings?tab=${tab}` })),
   { name: '技能导入', path: `${S}/settings?tab=skills`, open: ['导入技能'] },
   { name: '技能添加文件', path: `${S}/settings?tab=skills`, open: ['添加文件'] },
-  { name: '管家 Solo', path: `${S}/solo` },
+  { name: '个人管家', path: '/personal', mobile: true },
+  { name: '我的设备', path: '/personal?drawer=devices', mobile: true },
+  { name: '添加我的电脑', path: '/personal?drawer=devices&pair=new' },
   { name: '命令面板', path: `${S}/`, keys: ['Meta+K'] },
 ].filter(Boolean).filter((p) => !only || p.name.includes(only))
 
@@ -150,6 +158,12 @@ function probe() {
   const se = document.scrollingElement
   if (se && se.scrollWidth > vw + 1) issues.push({ rule: 'page-x', what: 'document', detail: `页面宽 ${se.scrollWidth}px，超出窗口 ${se.scrollWidth - vw}px`, box: { x: 0, y: 0, w: vw, h: 4 } })
 
+  // 抽屉和对话框的正文该竖着滚；能横着滚说明里面有东西撑宽了，右边的按钮要拖一下才看得见
+  if (modal) for (const el of modal.querySelectorAll('*')) {
+    if (el.clientHeight < 160 || el.scrollWidth <= el.clientWidth + 1 || el.matches('pre, textarea, table') || el.querySelector('table') || [...el.querySelectorAll('*')].some((n) => getComputedStyle(n).whiteSpace === 'pre') || !/(auto|scroll)/.test(getComputedStyle(el).overflowY)) continue
+    issues.push({ rule: 'page-x', what: label(el).slice(0, 60), detail: `内容宽 ${el.scrollWidth}px，超出 ${el.scrollWidth - el.clientWidth}px`, box: box(el.getBoundingClientRect()) })
+  }
+
   // spill：文字溢出自己的盒子
   const texts = [...scope.querySelectorAll('body *')].filter((el) => el.childElementCount === 0 && el.textContent.trim() && visible(el))
   for (const el of texts) {
@@ -178,6 +192,8 @@ function probe() {
     for (let j = i + 1; j < runs.length; j++) {
       const a = runs[i], b = runs[j]
       if (a.el === b.el || a.el.contains(b.el) || b.el.contains(a.el)) continue
+      // 正文滚到吸顶栏、保存条下面：被不透明的那层挡住了，不是压在一起
+      if (pinned(a.el) !== pinned(b.el)) continue
       const w = Math.min(a.r.right, b.r.right) - Math.max(a.r.left, b.r.left)
       const h = Math.min(a.r.bottom, b.r.bottom) - Math.max(a.r.top, b.r.top)
       if (w > 3 && h > Math.min(a.r.height, b.r.height) * 0.4) {
@@ -219,44 +235,71 @@ function mark(boxes) {
 
 const browser = await chromium.launch(chromePath ? { executablePath: chromePath } : { channel: 'chrome' })
 await mkdir(out, { recursive: true })
-const report = []
-for (const view of VIEWS) {
-  const context = await browser.newContext({ viewport: { width: view.width, height: view.height }, colorScheme: view.theme, deviceScaleFactor: 1 })
-  // 主题跟系统走：colorScheme 已经切了；清掉手动选过的主题
-  await context.addInitScript(() => { try { localStorage.removeItem('meshonal.theme') } catch {} })
-  const page = await context.newPage()
-  for (const p of PAGES.filter((p) => (!p.minWidth || view.width >= p.minWidth) && (!view.mobile || p.mobile))) {
-    const id = `${p.name}-${view.theme}-${view.width}`.replace(/[\s/]+/g, '_')
-    try {
-      await page.goto(base + p.path, { waitUntil: 'domcontentloaded' })
-      await page.waitForLoadState('networkidle', { timeout: 15000 }).catch(() => {})
-      await page.waitForFunction(() => !document.querySelector('[aria-busy="true"]'), null, { timeout: 15000 }).catch(() => {})
-      for (const text of p.open ?? []) {
-        const target = page.getByRole('button', { name: text }).first()
-        await target.click({ timeout: 5000 })
-        await page.waitForTimeout(500)
-      }
-      for (const selector of p.click ?? []) {
-        await page.locator(selector).first().click({ timeout: 5000 })
-        await page.waitForTimeout(400)
-      }
-      for (const key of p.keys ?? []) { await page.keyboard.press(key); await page.waitForTimeout(400) }
-      await page.waitForTimeout(600) // 入场动效播完
-      const issues = await page.evaluate(probe)
-      if (issues.length) await page.evaluate(mark, issues.map((i) => i.box))
-      await page.screenshot({ path: join(out, `${id}.png`) })
-      if (issues.length) await page.evaluate(() => document.getElementById('__ux_layout_marks')?.remove())
-      report.push({ page: p.name, path: p.path, ...view, screenshot: `${id}.png`, issues })
-      console.log(`${issues.length ? '✗' : '✓'} ${p.name} · ${view.theme} · ${view.width}${issues.length ? `：${issues.length} 处` : ''}`)
-      for (const i of issues.slice(0, 12)) console.log(`    ${i.rule.padEnd(7)} ${i.what} —— ${i.detail}`)
-      if (issues.length > 12) console.log(`    …还有 ${issues.length - 12} 处，见报告`)
-    } catch (error) {
-      report.push({ page: p.name, path: p.path, ...view, error: String(error).split('\n')[0] })
-      console.log(`! ${p.name} · ${view.theme} · ${view.width}：打不开 —— ${String(error).split('\n')[0]}`)
+
+/** 页面在轮询、收推送，网络不会真的安静下来；改看内容：骨架没了，而且半秒没再变。 */
+function settled() {
+  return new Promise((resolve) => {
+    let timer
+    const arm = () => {
+      clearTimeout(timer)
+      timer = setTimeout(() => (document.querySelector('#main')?.innerText.trim() && !document.querySelector('[aria-busy="true"], .sk') ? done() : arm()), 500)
     }
-  }
-  await context.close()
+    const observer = new MutationObserver(arm)
+    const done = (ok = true) => { observer.disconnect(); clearTimeout(timer); resolve(ok) }
+    observer.observe(document.body, { childList: true, subtree: true, characterData: true })
+    arm()
+    setTimeout(() => done(false), 20000)
+  })
 }
+
+async function check(page, view, p) {
+  const name = `${p.name} · ${view.theme} · ${view.width}`
+  const id = `${p.name}-${view.theme}-${view.width}`.replace(/[\s/]+/g, '_')
+  try {
+    await page.goto(base + p.path, { waitUntil: 'domcontentloaded' })
+    await page.waitForLoadState('load')
+    if (!await page.evaluate(settled)) throw new Error('20 秒后还在加载')
+    for (const text of p.open ?? []) {
+      const target = page.getByRole('button', { name: text }).first()
+      await target.click({ timeout: 5000 })
+      await page.waitForTimeout(500)
+    }
+    for (const selector of p.click ?? []) {
+      await page.locator(selector).first().click({ timeout: 5000 })
+      await page.waitForTimeout(400)
+    }
+    for (const key of p.keys ?? []) { await page.keyboard.press(key); await page.waitForTimeout(400) }
+    await page.waitForTimeout(600) // 入场动效播完
+    const issues = await page.evaluate(probe)
+    if (issues.length) await page.evaluate(mark, issues.map((i) => i.box))
+    await page.screenshot({ path: join(out, `${id}.png`) })
+    if (issues.length) await page.evaluate(() => document.getElementById('__ux_layout_marks')?.remove())
+    console.log([
+      `${issues.length ? '✗' : '✓'} ${name}${issues.length ? `：${issues.length} 处` : ''}`,
+      ...issues.slice(0, 12).map((i) => `    ${i.rule.padEnd(7)} ${i.what} —— ${i.detail}`),
+      ...(issues.length > 12 ? [`    …还有 ${issues.length - 12} 处，见报告`] : []),
+    ].join('\n'))
+    return { page: p.name, path: p.path, ...view, screenshot: `${id}.png`, issues }
+  } catch (error) {
+    console.log(`! ${name}：打不开 —— ${String(error).split('\n')[0]}`)
+    return { page: p.name, path: p.path, ...view, error: String(error).split('\n')[0] }
+  }
+}
+
+// 页面互不相干，几个窗口一起跑；每个窗口一份独立的浏览器状态，浮层和草稿不会串到别的页面
+const todo = VIEWS.flatMap((view) => PAGES.filter((p) => (!p.minWidth || view.width >= p.minWidth) && (!view.mobile || p.mobile)).map((p) => ({ view, p })))
+const report = Array(todo.length)
+let next = 0
+await Promise.all(Array.from({ length: Math.min(jobs, todo.length) }, async () => {
+  while (next < todo.length) {
+    const i = next++
+    const { view, p } = todo[i]
+    const context = await browser.newContext({ viewport: { width: view.width, height: view.height }, colorScheme: view.theme, deviceScaleFactor: 1 })
+    if (user) await context.addInitScript(([id, spaceId]) => { localStorage.setItem('meshonal.steward.me', id); localStorage.setItem(`meshonal.attention.me:${spaceId}`, id) }, [user, space])
+    report[i] = await check(await context.newPage(), view, p)
+    await context.close()
+  }
+}))
 await browser.close()
 await writeFile(join(out, 'report.json'), JSON.stringify(report, null, 2))
 const total = report.reduce((n, r) => n + (r.issues?.length ?? 0), 0)

@@ -15,7 +15,7 @@ import './team.css'
 export function TeamPage({ railToggle }: { railToggle?: ReactNode } = {}) {
   const { spaceId } = useLocation()
   const user = useSyncExternalStore(subscribeActingUser, () => actingUser(spaceId))
-  useCrumbs([{ label: '空间总管', to: '/steward' }, { label: '团队讨论与派工' }], [])
+  useCrumbs([{ label: '首页', to: '/' }, { label: '团队讨论与渠道消息' }], [])
   return <TeamRoom key={JSON.stringify([spaceId, user])} spaceId={spaceId} user={user} railToggle={railToggle} />
 }
 
@@ -24,7 +24,7 @@ function TeamRoom({ spaceId, user, railToggle }: { spaceId?: string; user?: stri
   const source = spaceId ? root.forSpace(spaceId) : root
   const isCurrent = useCallback(() => {
     const locationScope = splitSpace(location.pathname)
-    return ['/steward', '/solo'].includes(locationScope.rest) && new URLSearchParams(location.search).get('room') === 'team' && locationScope.spaceId === spaceId && actingUser(spaceId) === user
+    return locationScope.rest === '/' && new URLSearchParams(location.search).get('room') === 'team' && locationScope.spaceId === spaceId && actingUser(spaceId) === user
   }, [spaceId, user])
   const team = useTeam(source, isCurrent)
   const viewer = useAsync(() => source.me(), [spaceId, user])
@@ -56,7 +56,7 @@ function TeamRoom({ spaceId, user, railToggle }: { spaceId?: string; user?: stri
   }
   return (
     <div className="page team-page">
-      <PageHeader title="团队讨论与派工" description="本空间成员都能看到这里的消息和任务结果，包括来自已绑定渠道的消息。" actions={
+      <PageHeader title="团队讨论与渠道消息" description="本空间成员都能看到这里的消息和任务结果，包括来自飞书等渠道的消息。要派活，直接在首页跟总管说。" actions={
         <>
           {railToggle}
           <button type="button" className="btn" onClick={refresh} disabled={team.loading && !data}><RotateCw aria-hidden /> 刷新</button>

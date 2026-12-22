@@ -4,7 +4,7 @@ import type { EvalCase } from '@meshonal/core'
 import { invalidate, useAsync, useSource } from '../../api'
 import { EmptyState, ErrorState, ReasonDialog, Segmented, SkeletonRows, toast, useStagger } from '../../components/ui'
 import { fmtDate, fmtRelative } from '../../lib/format'
-import { Link, setQuery } from '../../lib/router'
+import { Link, navigate } from '../../lib/router'
 import { SampleActions } from './sample-actions'
 import { SAMPLE_KIND, shortId, targetKey } from './labels'
 
@@ -16,7 +16,7 @@ const checkpointParts = (id: string) => {
 }
 
 /**
- * 样本（docs/design/21 §6）：必须拦住（来自人确认的漏检）与无缺陷（人确认无问题的评审调用），
+ * 回归用例（docs/design/21 §6 的样本，放在流水线页）：必须拦住（来自人确认的漏检）与无缺陷（人确认无问题的评审调用），
  * 都绑定检查点当时的快照。退役需要原因，退役后不再参与新的评测；已有报告用的是开始时冻结的副本，不受影响。
  */
 export function Samples() {
@@ -37,7 +37,7 @@ export function Samples() {
       <div className="ev-toolbar">
         <Segmented<Filter>
           size="sm"
-          ariaLabel="样本筛选"
+          ariaLabel="用例筛选"
           value={filter}
           onChange={setFilter}
           options={[
@@ -62,8 +62,8 @@ export function Samples() {
             compact
             icon={FlaskConical}
             action={filter !== 'retired' ? <SampleActions /> : undefined}
-            title={filter === 'retired' ? '没有退役的样本' : '还没有样本'}
-            body={filter === 'retired' ? '退役的样本会留在这里，带退役时间。' : '确认一个"本该拦住"的漏检后，在缺陷详情里生成必拦样本；评审调用确认没问题时，在检查点里生成无缺陷样本。'}
+            title={filter === 'retired' ? '没有退役的用例' : '还没有回归用例'}
+            body={filter === 'retired' ? '退役的用例会留在这里，带退役时间。' : '确认一个"本该拦住"的漏检后，在缺陷详情里生成必拦用例；评审调用确认没问题时，在检查点里生成无缺陷用例。改了技能或 prompt，拿它们回放一遍就知道有没有变差。'}
           />
         ) : (
           <ul className="sm-list">
@@ -112,7 +112,7 @@ export function Samples() {
                     ) : (
                       <>
                         <span className="faint">{fmtRelative(c.createdAt)}</span>
-                        <button type="button" className="btn btn-xs btn-ghost" onClick={() => setQuery({ tab: 'runs', new: targetKey(c.target) })} title="以这个样本的目标新建评测">
+                        <button type="button" className="btn btn-xs btn-ghost" onClick={() => navigate(`/eval?tab=runs&new=${encodeURIComponent(targetKey(c.target))}`)} title="以这个样本的目标新建评测">
                           评测
                         </button>
                         <button type="button" className="btn btn-xs btn-ghost" onClick={() => setRetire(c)}>

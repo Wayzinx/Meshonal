@@ -12,17 +12,17 @@ import '../steward/steward-page.css'
 // 空间列表只提供全员待办数，个人筛选留到目标空间计算，避免逐个空间加载成员与需求。
 function Pending() {
   const spaces = useAsync((ds) => ds.spaces(), [])
-  const waiting = (spaces.data ?? []).filter((s) => (s.pendingAttention ?? 0) > 0)
+  const waiting = (spaces.data ?? []).filter((s) => (s.needs ?? 0) > 0)
   if (!waiting.length) return null
   return (
     <div className="sb-section sb-pending">
-      <div className="sb-section-title">全员待办</div>
+      <div className="sb-section-title">各空间待办</div>
       {waiting.map((s) => (
         <div key={s.id} className="sb-attention-links">
-          <Link to={spacePath(s.id, '/attention?scope=all')} className="sb-req" title={`${s.name} 全员待办 ${s.pendingAttention} 项`}>
+          <Link to={spacePath(s.id, '/attention?scope=all')} className="sb-req" title={`${s.name}：${s.needs} 件事等人处理`}>
             <SpaceMark space={s} size={16} />
             <span className="truncate">{s.name}</span>
-            <span className="sb-badge num">{s.pendingAttention}</span>
+            <span className="sb-badge num">{s.needs}</span>
           </Link>
           <Link to={spacePath(s.id, '/attention?scope=mine')} className="sb-req" aria-label={`查看 ${s.name} 派给我的待办`}>我的</Link>
         </div>

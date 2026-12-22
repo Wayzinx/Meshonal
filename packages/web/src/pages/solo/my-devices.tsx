@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { CheckCircle2, Copy, Download, Folder, FolderGit2, Laptop, MoreHorizontal, Pencil, Plus, RefreshCw, Settings2, Smartphone, Terminal, Trash2 } from 'lucide-react'
-import type { UserDevice, UserDeviceHostInfo, UserDevicePairing } from '@meshonal/core'
-import { invalidate, useSource, type AsyncState } from '../../api'
+import { CheckCircle2, Copy, Download, Folder, FolderGit2, KeyRound, Laptop, MoreHorizontal, Pencil, Plus, RefreshCw, Settings2, Share2, Smartphone, Terminal, Trash2 } from 'lucide-react'
+import type { DeviceGrant, UserDevice, UserDeviceHostInfo, UserDevicePairing } from '@meshonal/core'
+import { invalidate, useAsync, useSource, type AsyncState } from '../../api'
 import { MobilePairDialog } from '../../components/mobile-pair-modal'
 import { agentName, agentState, deviceAgents, deviceStatusText } from '../../components/steward/talk'
 import { AgentIcon, agentGlyph } from '../../components/steward/talk-picker'
@@ -10,6 +10,8 @@ import { Dialog, Drawer, EmptyState, ErrorState, Menu, Segmented, SkeletonRows, 
 import { fmtRelative } from '../../lib/format'
 import { navigate, setQuery } from '../../lib/router'
 import { personalSteward, splitSpace } from '../../lib/space'
+import { DeviceAgentsPanel } from '../devices/device-agents'
+import { LendForm, grantText } from '../devices/lend-form'
 import { LINK_DOWNLOAD, PLATFORM_LABEL, SSH_STATE_LABELS, SSH_TARGET, hubAddress, linkCommand, linkDownloadCommand, linkHub, loopbackHub } from '../devices/model'
 import './my-devices.css'
 
@@ -478,11 +480,14 @@ function EditLocalDirs({ device, onCancel, onSaved }: { device: UserDevice; onCa
   )
 }
 
-function DeviceCard({ device, onPair, onReconnectGuide, onEditDirs, onChanged, onTalk }: {
+function DeviceCard({ device, spaceName, onPair, onReconnectGuide, onEditDirs, onLend, onSetup, onChanged, onTalk }: {
   device: UserDevice
+  spaceName: (id: string) => string
   onPair: (p: UserDevicePairing, relink: boolean) => void
   onReconnectGuide: (device: UserDevice) => void
   onEditDirs: (device: UserDevice) => void
+  onLend: (device: UserDevice, grant?: DeviceGrant) => void
+  onSetup: (device: UserDevice) => void
   onChanged: () => void
   onTalk: (harness: string) => void
 }) {
@@ -528,7 +533,10 @@ function DeviceCard({ device, onPair, onReconnectGuide, onEditDirs, onChanged, o
       toast(`已移除 ${device.displayName}`)
       onChanged()
     }, '没移除成')
+  const connected = device.status !== 'pending'
   const items: MenuItem[] = [
+    ...(connected && ds.lendMyDevice ? [{ id: 'lend', label: '借给空间', icon: Share2, onSelect: () => onLend(device) }] : []),
+    ...(connected && ds.myDeviceSetup ? [{ id: 'setup', label: '安装与登录 Agent', icon: KeyRound, onSelect: () => onSetup(device) }] : []),
     ...(source === 'local' && ds.updateMyDevice ? [{ id: 'dirs', label: '管理工作目录', icon: Folder, onSelect: () => onEditDirs(device) }] : []),
     ...((source === 'local' || source === 'ssh') && ds.reconnectMyDevice ? [{ id: 'reconnect', label: '立即重连', icon: RefreshCw, onSelect: reconnect }] : []),
     ...(source === 'link' && device.status !== 'pending' && device.scope ? [{ id: 'reconnect-cmd', label: '重连命令（免配对）', icon: Terminal, onSelect: () => onReconnectGuide(device) }] : []),
@@ -607,8 +615,10 @@ function DeviceCard({ device, onPair, onReconnectGuide, onEditDirs, onChanged, o
         <div className="mydev-agents" aria-label="设备上的 Agent">
           {agents.map((a) => {
             const state = agentState(device, a)
+            // 没登录的直接带去登录；其余用不了的只说明原因
+            const login = !state.ok && device.status === 'online' && a.state === 'needs_login' && !!ds.myDeviceSetup
             return (
-              <button key={a.harness} type="button" className="ui-chip clickable pressable mydev-agent" disabled={!state.ok} title={state.ok ? `和 ${agentName(a.harness, a)} 开个新对话` : state.note} onClick={() => onTalk(a.harness)}>
+              <button key={a.harness} type="button" className="ui-chip clickable pressable mydev-agent" disabled={!state.ok && !login} title={state.ok ? `和 ${agentName(a.harness, a)} 开个新对话` : login ? `登录 ${agentName(a.harness, a)}` : state.note} onClick={() => (login ? onSetup(device) : onTalk(a.harness))}>
                 <AgentIcon harness={a.harness} size={12} />
                 {agentName(a.harness, a)}
                 {state.note && <span className="faint">{state.note}</span>}
@@ -629,11 +639,37 @@ function DeviceCard({ device, onPair, onReconnectGuide, onEditDirs, onChanged, o
           ))}
         </ul>
       )}
+      {connected && ds.lendMyDevice && (
+        <div className="mydev-lent">
+          {device.grants?.length ? (
+            <ul aria-label="借给了哪些空间">
+              {device.grants.map((grant) => {
+                const active = device.lentActive?.[grant.spaceId]
+                return (
+                  <li key={grant.spaceId}>
+                    <button type="button" className="mydev-grant pressable" title="改借出范围，或收回" onClick={() => onLend(device, grant)}>
+                      <Share2 aria-hidden />
+                      <span className="mydev-grant-space truncate">借给 {spaceName(grant.spaceId)}</span>
+                      <span className="faint truncate">{grantText(device, grant)}</span>
+                      {!!active && <span className="mydev-grant-active num">{active} 个在跑</span>}
+                    </button>
+                  </li>
+                )
+              })}
+            </ul>
+          ) : (
+            <span className="faint">只有你能用</span>
+          )}
+          <button type="button" className="btn btn-ghost btn-xs" onClick={() => onLend(device)}>
+            <Plus aria-hidden /> 借给空间
+          </button>
+        </div>
+      )}
       <Dialog
         open={confirm === 'remove'}
         onClose={() => setConfirm(undefined)}
         title={`移除 ${device.displayName}？`}
-        description="这台电脑上的连接会断开，正在跑的对话会停下。和它的会话记录保留。"
+        description={`这台电脑上的连接会断开，正在跑的对话会停下${device.grants?.length ? `，${device.grants.map((grant) => spaceName(grant.spaceId)).join('、')} 也不能再用它` : ''}。和它的会话记录保留。`}
         tone="danger"
         size="sm"
         footer={
@@ -679,6 +715,8 @@ export function MyDevicesDrawer({ open, onClose, devices, adding: addingFromUrl 
   const [pairing, setPairing] = useState<{ data: UserDevicePairing; relink: boolean }>()
   const [reconnecting, setReconnecting] = useState<UserDevice>()
   const [editingDirs, setEditingDirs] = useState<UserDevice>()
+  const [lending, setLending] = useState<{ id: string; grant?: DeviceGrant }>()
+  const [settingUp, setSettingUp] = useState<string>()
   const [quickBusy, setQuickBusy] = useState(false)
   const [mobilePairOpen, setMobilePairOpen] = useState(false)
   useEffect(() => {
@@ -687,12 +725,19 @@ export function MyDevicesDrawer({ open, onClose, devices, adding: addingFromUrl 
       setPairing(undefined)
       setReconnecting(undefined)
       setEditingDirs(undefined)
+      setLending(undefined)
+      setSettingUp(undefined)
     } else {
       if (addingFromUrl) setAdding(true)
       ds.myDeviceHost?.().then(setHost, () => setHost(undefined))
     }
   }, [open, addingFromUrl, ds])
   const list = devices.data ?? []
+  const spaces = useAsync(async (s) => (open ? s.spaces() : undefined), [open])
+  const spaceName = (id: string) => spaces.data?.find((space) => space.id === id)?.name ?? id
+  // 用列表里最新的那份：登录进度、目录都会随轮询更新
+  const lendTarget = lending && list.find((d) => d.id === lending.id)
+  const setupTarget = list.find((d) => d.id === settingUp)
   const hasLocal = list.some((d) => d.source === 'local')
   // 配对页或刚连上的本机/SSH 托管设备在探测中时 3 秒拉一次，不等侧栏的 20 秒
   const paired = pairing && (list.find((d) => d.id === pairing.data.device.id) ?? pairing.data.device)
@@ -748,6 +793,18 @@ export function MyDevicesDrawer({ open, onClose, devices, adding: addingFromUrl 
     />
   ) : editingDirs ? (
     <EditLocalDirs device={editingDirs} onCancel={() => setEditingDirs(undefined)} onSaved={() => { setEditingDirs(undefined); invalidate() }} />
+  ) : lendTarget ? (
+    <LendForm device={lendTarget} grant={lending?.grant} onCancel={() => setLending(undefined)} onDone={() => { setLending(undefined); invalidate() }} />
+  ) : setupTarget && ds.myDeviceSetup ? (
+    <div className="mydev-setup">
+      <p className="faint mydev-note">在这台电脑上装一次、登录一次就行：你自己用，和借给哪些空间，都是同一份登录。</p>
+      {setupTarget.status !== 'online' && <p className="faint mydev-note">设备上线后才能操作。</p>}
+      <DeviceAgentsPanel own canManage source={ds.myDeviceSetup} onChanged={() => reload.current()}
+        device={{ nodeId: setupTarget.id, displayName: setupTarget.displayName, status: setupTarget.status, agents: setupTarget.agents, setupTasks: setupTarget.setupTasks }} />
+      <div className="mydev-inline-actions">
+        <button type="button" className="btn btn-sm" onClick={() => setSettingUp(undefined)}>回到设备列表</button>
+      </div>
+    </div>
   ) : adding && devices.data !== null ? (
     <AddDevice
       host={host}
@@ -780,7 +837,7 @@ export function MyDevicesDrawer({ open, onClose, devices, adding: addingFromUrl 
       <EmptyState
         compact
         title="还没有设备"
-        body={host?.canUseHost ? '可以一键接入本机 Mac，或通过 SSH 直连 Devbox，断线和重启都会自动恢复。' : '把自己的电脑配对一次，就能在管家里直接和上面的 Claude Code、Codex 对话，不需要哪个空间批准。'}
+        body={host?.canUseHost ? '可以一键接入本机 Mac，或通过 SSH 直连 Devbox，断线和重启都会自动恢复。' : '把自己的电脑配对一次，就能在管家里直接和上面的 Claude Code、Codex 对话；需要时再借给空间。'}
         action={
           <button type="button" className="btn btn-primary" onClick={() => setAdding(true)}>
             <Plus aria-hidden /> 添加电脑
@@ -799,6 +856,9 @@ export function MyDevicesDrawer({ open, onClose, devices, adding: addingFromUrl 
             onPair={(p, relink) => setPairing({ data: p, relink })}
             onReconnectGuide={setReconnecting}
             onEditDirs={setEditingDirs}
+            spaceName={spaceName}
+            onLend={(target, grant) => setLending({ id: target.id, grant })}
+            onSetup={(target) => setSettingUp(target.id)}
             onChanged={invalidate}
             onTalk={(h) => talkTo(d.id, h)}
           />
@@ -806,13 +866,13 @@ export function MyDevicesDrawer({ open, onClose, devices, adding: addingFromUrl 
       </ul>
     </>
   )
-  const subView = Boolean(paired || reconnecting || editingDirs || adding)
+  const subView = Boolean(paired || reconnecting || editingDirs || lendTarget || setupTarget || adding)
   return (
     <Drawer
       open={open}
       onClose={onClose}
-      title={paired ? `配对 ${paired.displayName}` : reconnecting ? `重连 ${reconnecting.displayName}` : editingDirs ? `${editingDirs.displayName} 的工作目录` : adding && devices.data !== null ? '添加电脑' : '我的设备'}
-      description="登记在你的账号下，只有你能用；Agent 用的是那台电脑上你自己登录的账号和订阅。"
+      title={paired ? `配对 ${paired.displayName}` : reconnecting ? `重连 ${reconnecting.displayName}` : editingDirs ? `${editingDirs.displayName} 的工作目录` : lendTarget ? `${lending?.grant ? '改借出范围' : '借出'}：${lendTarget.displayName}` : setupTarget ? `${setupTarget.displayName} 上的 Agent` : adding && devices.data !== null ? '添加电脑' : '我的设备'}
+      description={subView ? undefined : '登记在你的账号下，缺省只有你能用，也可以借给空间。Agent 用的是那台电脑上你自己登录的账号和订阅。'}
       width={560}
       headerActions={
         !subView ? (

@@ -102,7 +102,7 @@ function RunPanel({ target, onNode }: { target: FocusTarget; onNode: (node: stri
 
 /** 需求：卡片 + 最近一次运行。 */
 function RequirementPanel({ target, onNode }: { target: FocusTarget; onNode: (runId: string, node: string) => void }) {
-  const r = useAsync((ds) => ds.requirement(target.ref.id), [target.ref.id])
+  const r = useAsync((ds) => ds.requirementRuns(target.ref.id), [target.ref.id])
   const runId = r.data?.current?.runId ?? r.data?.latestRunId
   return (
     <>

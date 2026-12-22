@@ -1,0 +1,97 @@
+/* 流程 / 验收 / 准出三格（docs/design/48 §1）。流程格放阶段轨道所以最宽，另外两格等宽。 */
+.outcome-bar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 208px 208px;
+  margin-top: var(--sp-3);
+}
+.outcome-cell {
+  display: grid;
+  align-content: start;
+  gap: var(--sp-2);
+  min-width: 0;
+  padding: var(--sp-3) var(--sp-4);
+}
+.outcome-cell + .outcome-cell {
+  border-left: 1px solid var(--divider);
+}
+.outcome-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 26px;
+  font-size: var(--text-ui);
+}
+.outcome-head b {
+  font-weight: 600;
+  white-space: nowrap;
+}
+.outcome-label {
+  margin-right: 2px;
+  color: var(--text-3);
+  font-size: var(--text-meta);
+}
+.outcome-at,
+.outcome-go {
+  color: var(--text-2);
+  font-size: var(--text-meta);
+}
+.outcome-at {
+  text-decoration: underline;
+  text-decoration-color: var(--border-strong);
+  text-underline-offset: 3px;
+}
+.outcome-go {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex: none;
+  text-decoration: none;
+}
+.outcome-at:hover,
+.outcome-go:hover {
+  color: var(--text);
+}
+.outcome-go svg {
+  width: 12px;
+  height: 12px;
+}
+.outcome-link {
+  border: none;
+  border-radius: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease);
+}
+.outcome-link:last-child {
+  border-radius: 0 var(--radius) var(--radius) 0;
+}
+.outcome-link:hover {
+  background: var(--surface-hover);
+}
+.outcome-link:active {
+  background: var(--surface-active);
+}
+.outcome-note {
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: var(--text-meta);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* 窄屏或停靠面板打开时：流程占一整行，验收和准出并排在下面 */
+@container req-head (max-width: 860px) {
+  .outcome-bar {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .outcome-flow {
+    grid-column: 1 / -1;
+    border-bottom: 1px solid var(--divider);
+  }
+  .outcome-flow + .outcome-cell {
+    border-left: none;
+  }
+}

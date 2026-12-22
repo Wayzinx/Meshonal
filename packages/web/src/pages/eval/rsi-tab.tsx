@@ -112,9 +112,9 @@ export function RsiTab() {
             <BookOpen />
             {busy === 'seed_kb_from_decisions' ? '沉淀中…' : '沉淀决策到知识库'}
           </button>
-          <button type="button" className="btn btn-sm" disabled={busy !== null} onClick={() => runAction('enable_goal_drive', '开启活跃需求持续推进')}>
+          <button type="button" className="btn btn-sm" disabled={busy !== null} title="只动从没设置过的需求，人停过的不碰；单个需求在它的「对话」里开关" onClick={() => runAction('enable_goal_drive', '开启持续推进')}>
             <Play />
-            {busy === 'enable_goal_drive' ? '开启中…' : '活跃需求开启持续推进'}
+            {busy === 'enable_goal_drive' ? '开启中…' : '给进行中的需求开启持续推进'}
           </button>
           <button
             type="button"

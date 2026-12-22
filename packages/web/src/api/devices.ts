@@ -1,4 +1,4 @@
-import type { AgentQuota, DeviceAgentCapability, DeviceSetupTaskView } from '@meshonal/core'
+import type { AgentQuota, DeviceAgentCapability, DeviceDir, DeviceGrantScope, DeviceSetupTaskView } from '@meshonal/core'
 
 export type { DeviceSetupTaskView }
 
@@ -31,6 +31,15 @@ export interface DeviceSshRequest extends ComputerDetails {
   nodeId?: string
 }
 
+/** 在设备上装 Agent、登录、下发密钥、重新探测（docs/design/42 §6）：空间设备和「我的设备」同一套，只是地址不同。 */
+export interface DeviceSetupApi {
+  installDeviceAgent?(nodeId: string, harness: string, reason: string, signal?: AbortSignal): Promise<DeviceSetupTaskView>
+  setDeviceAgentKey?(nodeId: string, harness: string, env: string, value: string | null, reason: string, signal?: AbortSignal): Promise<DeviceSetupTaskView>
+  loginDeviceAgent?(nodeId: string, harness: string, reason: string, signal?: AbortSignal): Promise<DeviceSetupTaskView>
+  probeDeviceAgent?(nodeId: string, harness: string, options?: { listModels?: boolean }, signal?: AbortSignal): Promise<DeviceSetupTaskView>
+  deviceSetupTask?(nodeId: string, taskId: string, signal?: AbortSignal): Promise<DeviceSetupTaskView>
+}
+
 export interface SpaceDevice extends Partial<Pick<ComputerDetails, 'displayName' | 'platform'>> {
   nodeId: string
   harness: string
@@ -44,6 +53,9 @@ export interface SpaceDevice extends Partial<Pick<ComputerDetails, 'displayName'
   maxConcurrency?: number
   activeJobs?: Array<{ id: string; harness: string }>
   workspaceModes?: Array<'shared' | 'worktree'>
+  dirs?: DeviceDir[]
+  /** 机主借给这个空间的；登录、安装、升级都归机主管（docs/design/43 第二阶段）。 */
+  lent?: { by: string; scope: DeviceGrantScope; dir?: string; activeCount: number }
   ssh?: SshDeviceConfig
   sshState?: SshConnectionState
   sshError?: string

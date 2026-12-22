@@ -1,0 +1,83 @@
+/* 为什么派给它（docs/design/49 §2） */
+.dpr,
+.dpr-line {
+  margin: 4px 0 0;
+  color: var(--text-3);
+  font-size: var(--text-meta);
+  line-height: 1.55;
+}
+.dpr > summary {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  cursor: pointer;
+  list-style: none;
+}
+.dpr > summary::-webkit-details-marker {
+  display: none;
+}
+.dpr > summary:hover {
+  color: var(--text-2);
+}
+.dpr > summary > svg {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  margin-top: 3px;
+  transition: rotate var(--dur-fast) var(--ease-codex);
+}
+.dpr[open] > summary > svg {
+  rotate: 90deg;
+}
+.dpr ol {
+  display: grid;
+  gap: 6px;
+  margin: 6px 0 0;
+  padding: 0 0 0 16px;
+  list-style: none;
+}
+.dpr li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0 var(--sp-2);
+}
+.dpr-name {
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+.dpr li[data-state='chosen'] .dpr-name {
+  color: var(--text);
+  font-weight: 500;
+}
+.dpr li[data-state='out'] .dpr-name {
+  color: var(--text-3);
+}
+.dpr-why {
+  grid-column: 1 / -1;
+  overflow-wrap: anywhere;
+}
+
+.dpr-wait {
+  display: flex;
+  gap: var(--sp-2);
+  margin: 0 0 var(--sp-3);
+  padding: var(--sp-2) var(--sp-3);
+  border-radius: var(--radius-sm);
+  background: color-mix(in oklch, var(--st-waiting) 10%, transparent);
+  color: var(--text);
+  font-size: var(--text-ui);
+  line-height: 1.5;
+}
+.dpr-wait > svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin-top: 3px;
+  color: var(--st-waiting);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dpr > summary > svg {
+    transition: none;
+  }
+}

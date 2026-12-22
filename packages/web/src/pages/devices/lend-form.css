@@ -1,0 +1,32 @@
+.lend {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--sp-4);
+}
+.lend .segmented {
+  justify-self: start;
+}
+.lend-device {
+  margin-bottom: var(--sp-4);
+}
+.lend-note {
+  margin: 0;
+  padding: var(--sp-3);
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: var(--text-meta);
+}
+.lend-error {
+  margin: 0;
+  color: var(--st-failed);
+  font-size: var(--text-meta);
+}
+.lend-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--sp-2);
+}
+.lend-back {
+  margin-inline-end: auto;
+}

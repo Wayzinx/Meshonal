@@ -22,6 +22,9 @@ export const RECEIPT_LABEL: Record<DelegationStatus, string> = {
   uncertain: '不确定是否送达',
 }
 
+/** 转达没走通多半是对方没跑成（执行失败、节点停了），不是谁拒绝了。 */
+const labelOf = (status: DelegationStatus, kind: ReceiptKind) => (kind === 'relay' && status === 'refused' ? '没能回复' : RECEIPT_LABEL[status])
+
 /** 旧数据：answered → replied，failed → uncertain（api.ts StewardDelegation 的约定）。 */
 export function normReceipt(s: DelegationStatus | 'answered' | 'failed'): DelegationStatus {
   return s === 'answered' ? 'replied' : s === 'failed' ? 'uncertain' : s
@@ -55,7 +58,7 @@ export function ReceiptRail({ status: raw, kind = 'task', compact }: { status: D
   const shown = problem ? steps.slice(0, Math.max(1, reached + 1)) : steps
   const End = problem ? PROBLEM[problem] : undefined
   return (
-    <ol className={`rcpt${compact ? ' is-compact' : ''}${problem ? ` is-${problem}` : ''}${last ? ' is-final' : ''}`} aria-label={`回执：${RECEIPT_LABEL[status]}`}>
+    <ol className={`rcpt${compact ? ' is-compact' : ''}${problem ? ` is-${problem}` : ''}${last ? ' is-final' : ''}`} aria-label={`回执：${labelOf(status, kind)}`}>
       {shown.map((s, i) => {
         const state = problem === 'uncertain' ? 'unsure' : i < reached || (i === reached && (last || problem)) ? 'done' : i === reached ? 'cur' : 'todo'
         return (
@@ -68,7 +71,7 @@ export function ReceiptRail({ status: raw, kind = 'task', compact }: { status: D
       {problem && End && (
         <li className={`rcpt-end tone-${problem}`} style={{ '--i': shown.length } as CSSProperties}>
           <End aria-hidden />
-          <span>{RECEIPT_LABEL[problem]}</span>
+          <span>{labelOf(problem, kind)}</span>
         </li>
       )}
     </ol>
@@ -108,9 +111,9 @@ export function HopChain({ hops, chain, refused }: { hops?: number; chain?: stri
 
 /**
  * 重发：只对过期 / 不确定开放，由人决定并写原因。
- * 不确定的先提醒去群聊看一眼——可能已经送达，重发会让同一件事做两遍。
+ * 不确定的先提醒去原处看一眼——可能已经送达，重发会让同一件事做两遍。
  */
-export function ResendButton({ status: raw, what, onResend, roomHref }: { status: DelegationStatus | 'answered' | 'failed'; what: string; onResend: (reason: string) => Promise<void>; roomHref?: string }) {
+export function ResendButton({ status: raw, what, onResend, roomHref, roomName = '群聊' }: { status: DelegationStatus | 'answered' | 'failed'; what: string; onResend: (reason: string) => Promise<void>; roomHref?: string; roomName?: string }) {
   const status = normReceipt(raw)
   const [open, setOpen] = useState(false)
   if (status !== 'uncertain' && status !== 'expired') return null
@@ -131,7 +134,7 @@ export function ResendButton({ status: raw, what, onResend, roomHref }: { status
               上次发送时出错，<b>可能已经送达</b>。重发前先
               {roomHref ? (
                 <Link to={roomHref} onClick={() => setOpen(false)}>
-                  到群聊看一眼
+                  到{roomName}看一眼
                 </Link>
               ) : (
                 '在群里往下看一眼'

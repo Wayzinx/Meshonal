@@ -277,6 +277,7 @@ export function ConnectDialog({ open, pairing, connected, sshResult, expired, er
     </label>
   </form>
   return <Dialog open={open} onClose={onClose} dismissible={false} className="device-dialog" title="添加电脑"
+    description={first ? '接入团队公用的机器。自己的电脑在「我的设备」登记一次，用「借出我的设备」借给空间就行，不用在这里再配一遍。' : undefined}
     footer={<><button type="button" className="btn" onClick={onClose}>{first ? '取消' : '关闭'}</button>
       {first && <button className="btn btn-primary" type="submit" form={formId} disabled={busy || !valid} aria-busy={busy}>{mode === 'ssh' ? '一键直连' : '下一步'}</button>}</>}>
     {content}

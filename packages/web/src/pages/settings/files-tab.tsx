@@ -8,6 +8,7 @@ import { EmptyState, ErrorState, SkeletonRows, toast, useStagger } from '../../c
 import { StewardEditButton } from './ask-steward'
 import { ROLE_ORIGIN, RoleForm, RoleHead } from './role-form'
 import { selectorText } from './runtime/shared'
+import { SETTING_SOURCE } from '../../lib/role-executor'
 import { setQuery, useLocation } from '../../lib/router'
 import { ReadOnlyNote, useAccess } from './access'
 import { NewFileButton } from './new-file'
@@ -23,17 +24,15 @@ interface Entry {
   role?: AgentRoleView
 }
 
-const SOURCE_SHORT: Record<AgentRoleView['effective']['source'], string> = { role: '', 'space-default': '默认路由', builtin: '内置' }
-
 /** 角色优先用结构化接口（含插件角色、生效来源）；服务端没有这个接口时退回空间详情里的列表。 */
 function entries(kind: SpaceFileKind, sp: SpaceDetail, roles?: AgentRoleView[]): Entry[] {
   if (kind === 'skill') return sp.skills.map((s) => ({ name: s.name, title: s.name, description: s.description, meta: [s.path] }))
   if (roles)
     return roles.map((r) => {
-      const src = SOURCE_SHORT[r.effective.source]
-      return { name: r.role, title: r.title, description: r.description, harness: r.effective.harness.harness, role: r, meta: [r.role, `${selectorText(r.effective.harness)}${src ? `（${src}）` : ''}`, r.origin === 'space' ? `写 ${r.writeScope.join(' ')}` : ROLE_ORIGIN[r.origin]] }
+      const { effective: e } = r
+      return { name: r.role, title: r.title, description: r.description, harness: e?.harness.harness, role: r, meta: [r.role, e ? `${selectorText(e.harness)}${e.source === 'role' ? '' : `（${SETTING_SOURCE[e.source]}）`}` : '没有执行器', r.origin === 'space' ? `写 ${r.writeScope.join(' ')}` : ROLE_ORIGIN[r.origin]] }
     })
-  return sp.agents.map((a) => ({ name: a.role, title: a.title, description: a.description, harness: a.harness.harness, meta: [a.role, [a.harness.harness, a.harness.model].filter(Boolean).join(' · '), `写 ${a.writeScope.join(' ')}`] }))
+  return sp.agents.map((a) => ({ name: a.role, title: a.title, description: a.description, harness: a.harness?.harness, meta: [a.role, a.harness ? selectorText(a.harness) : '没有执行器', `写 ${a.writeScope.join(' ')}`] }))
 }
 
 /** 粗略的改动行数：按行号逐行比较，够用来提示"改了多少"。 */

@@ -43,17 +43,6 @@
 .share-bar span:hover {
   opacity: 0.75;
 }
-
-/* 总览主区：交付泳道 + 等你决定。按页面容器宽度排：宽时两列；窄时（停靠面板打开）上下叠，有待决定的事时决定在前。 */
-.overview {
-  container: ov / inline-size;
-}
-.overview > .page-header {
-  margin-bottom: var(--sp-4);
-}
-.overview > .tiles {
-  margin-bottom: var(--sp-3);
-}
 /* 轻盈单行遥测摘要条：默认低对比退居视觉次层，展开后平滑披露分布条、趋势图与质量日志入口；异常态醒目警示 */
 .ov-telemetry {
   margin-bottom: var(--sp-4);
@@ -298,33 +287,6 @@
     transition: none;
   }
 }
-.ov-main {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--sp-4);
-  align-items: start;
-}
-/* 宽容器：泳道 + 右侧"等你决定"吸顶；窄容器：泳道在前（视觉主角不被长待办挤到首屏外），决定在后 */
-@container ov (min-width: 900px) {
-  .ov-main {
-    grid-template-columns: minmax(0, 1fr) 300px;
-  }
-  .ov-decisions {
-    position: sticky;
-    top: calc(var(--topbar-h) + 16px);
-    /* 吸顶时整列不能比视口高，否则最后几条待办永远滚不到 */
-    max-height: calc(var(--panel-h) - var(--topbar-h) - 32px);
-  }
-}
-@container ov (min-width: 1200px) {
-  .ov-main {
-    grid-template-columns: minmax(0, 1fr) 340px;
-  }
-}
-.ov-decisions {
-  display: flex;
-  flex-direction: column;
-}
 .ov-clear {
   display: flex;
   align-items: center;
@@ -344,81 +306,6 @@
   flex-basis: 100%;
   padding-left: 24px;
   font-size: var(--text-meta);
-}
-.ov-run-trend {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 2px;
-  font-size: var(--text-label);
-  line-height: 1.2;
-  color: var(--text-3);
-}
-/* 等你决定下方：阻塞却没有待办的需求、全部风险（含与需求无关的），每条点到依据 */
-.ov-stuck,
-.ov-risks {
-  flex: none;
-  padding: 10px 12px 12px;
-  border-top: 1px solid var(--divider);
-}
-.ov-sub-head {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 0 8px 6px;
-  font-size: var(--text-meta);
-  font-weight: 600;
-  color: var(--text-2);
-}
-.ov-sub-head svg {
-  width: 14px;
-  height: 14px;
-}
-.ov-stuck .ov-sub-head svg {
-  color: var(--st-failed);
-}
-.ov-risks .ov-sub-head svg {
-  color: var(--st-waiting);
-}
-.ov-sub-list {
-  display: grid;
-  gap: 2px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.ov-sub-item {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: baseline;
-  gap: 2px 8px;
-  padding: 6px 8px;
-  border-radius: var(--radius-sm);
-  font-size: var(--text-ui);
-  color: var(--text);
-  transition: background-color var(--dur-fast) var(--ease);
-}
-.ov-sub-item:hover {
-  background: var(--surface-hover);
-}
-.ov-stuck .ov-sub-item {
-  grid-template-columns: auto minmax(0, 1fr);
-}
-.ov-sub-note {
-  grid-column: 1 / -1;
-  font-size: var(--text-meta);
-  color: var(--text-3);
-}
-.risk-item {
-  color: var(--st-waiting);
-}
-.risk-item.high {
-  color: var(--st-failed);
-}
-.attention-panel-list {
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
 }
 
 .req-table td {
@@ -706,180 +593,7 @@
   box-shadow: inset 2px 0 0 var(--ink);
 }
 
-/* ---------------------------------------------------------------- M4："自上次以来"横幅 */
-.since-banner {
-  margin-bottom: var(--sp-3);
-  padding: 10px var(--sp-4);
-  background: var(--surface);
-  border-radius: var(--r-md);
-  box-shadow: var(--elev-1);
-  animation: since-in var(--dur-enter) var(--ease-out-soft) both;
-}
-@keyframes since-in {
-  from {
-    opacity: 0;
-    transform: translateY(-4px);
-  }
-}
-.since-head {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-3);
-  min-width: 0;
-}
-.since-icon {
-  margin-top: 1px;
-}
-.since-main {
-  flex: 1;
-  min-width: 0;
-}
-.since-title {
-  display: flex;
-  align-items: baseline;
-  gap: var(--sp-2);
-  font-size: var(--text-ui);
-  font-weight: 600;
-}
-.since-when {
-  font-size: var(--text-meta);
-  font-weight: 400;
-  color: var(--text-3);
-}
-.since-summary {
-  margin: 2px 0 0;
-  font-size: var(--text-body);
-  color: var(--text-2);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.since-counts {
-  display: flex;
-  gap: var(--sp-2);
-  flex: none;
-}
-.since-count {
-  padding: 2px 8px;
-  border-radius: var(--radius-pill);
-  background: var(--surface-2);
-  font-size: var(--text-meta);
-  color: var(--text-2);
-  white-space: nowrap;
-}
-.since-count b {
-  color: var(--text);
-}
-.since-count.waiting b {
-  color: var(--st-waiting);
-}
-.since-count.risk b {
-  color: var(--st-failed);
-}
-.since-actions {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-1);
-  flex: none;
-}
-.since-chevron {
-  transition: transform var(--dur) var(--ease-out-soft);
-}
-.since-chevron.up {
-  transform: rotate(180deg);
-}
-.since-body {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--sp-6);
-  padding: var(--sp-4) 0 var(--sp-2) 44px;
-}
-.since-col {
-  display: grid;
-  align-content: start;
-  gap: 2px;
-  min-width: 0;
-}
-.since-col-title {
-  display: flex;
-  gap: 6px;
-  margin-bottom: var(--sp-1);
-  font-size: var(--text-label);
-  font-weight: 600;
-  letter-spacing: var(--tracking-label);
-  color: var(--text-3);
-}
-.since-item {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-2);
-  min-width: 0;
-  margin: 0 -8px;
-  padding: 6px 8px;
-  border-radius: var(--r-sm);
-  color: var(--text);
-  font-size: var(--text-body);
-  text-decoration: none;
-  transition: background-color var(--dur-fast) var(--ease);
-}
-.since-item:hover {
-  background: var(--surface-hover);
-}
-.since-item:active {
-  background: var(--surface-active);
-}
-.since-id {
-  flex: none;
-  font-size: var(--text-meta);
-  color: var(--text-3);
-}
-.since-meta {
-  flex: none;
-  margin-left: auto;
-  font-size: var(--text-meta);
-  color: var(--text-3);
-}
-.since-level {
-  flex: none;
-  padding: 0 5px;
-  border-radius: var(--r-sm);
-  font-size: var(--text-meta);
-  font-weight: 600;
-  background: var(--st-waiting-soft);
-  color: var(--st-waiting);
-}
-.since-level.high {
-  background: var(--st-failed-soft);
-  color: var(--st-failed);
-}
-.since-empty {
-  font-size: var(--text-body);
-  padding: 6px 0;
-}
-.since-foot {
-  display: flex;
-  justify-content: flex-end;
-}
-@media (max-width: 1180px) {
-  .since-counts {
-    display: none;
-  }
-  .since-body {
-    grid-template-columns: minmax(0, 1fr);
-    gap: var(--sp-4);
-    padding-left: 0;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .since-banner {
-    animation-name: fade-only-in;
-  }
-  .since-chevron {
-    transition: none;
-  }
-}
-
-/* ---------------------------------------------------------------- 交付泳道（总览） */
+/* ---------------------------------------------------------------- 交付泳道（首页） */
 .req-lanes-box {
   container: lanes / inline-size;
 }
@@ -1016,29 +730,6 @@
   gap: 10px;
   justify-self: end;
 }
-.rl-wait {
-  padding: 2px 8px;
-  border-radius: var(--radius-pill);
-  font-size: var(--text-meta);
-  font-weight: 600;
-  color: var(--st-waiting);
-  background: var(--st-waiting-soft);
-  box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--st-waiting) 22%, transparent);
-  white-space: nowrap;
-}
-.rl-usage {
-  display: inline-flex;
-  align-items: center;
-  justify-content: flex-end;
-  min-width: 112px;
-  gap: 8px;
-}
-.rl-tokens {
-  min-width: 42px;
-  font-size: var(--text-meta);
-  color: var(--text-3);
-  text-align: end;
-}
 @media (hover: hover) and (pointer: fine) {
   .req-lane:hover .rl-meta .mono {
     color: var(--text-2);
@@ -1047,7 +738,29 @@
 .req-lane:focus-visible .rl-meta .mono {
   color: var(--text-2);
 }
-/* 宽容器：标题 | 泳道 + 当前 | 等你 / Token 三列；列宽定在列表上，各行用 subgrid 对齐 */
+/* 验收到哪、能不能准出：两个独立结论，各占一格 */
+.rl-fact {
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-hover);
+  font-size: var(--text-meta);
+  color: var(--text-3);
+  white-space: nowrap;
+}
+.rl-fact b {
+  font-weight: 600;
+  color: var(--text-2);
+}
+.rl-fact[data-tone='success'] b {
+  color: var(--st-success);
+}
+.rl-fact[data-tone='waiting'] b {
+  color: var(--st-waiting);
+}
+.rl-fact[data-tone='failed'] b {
+  color: var(--st-failed);
+}
+/* 宽容器：标题 | 泳道 + 走到哪 | 验收与准出三列；列宽定在列表上，各行用 subgrid 对齐 */
 @container lanes (min-width: 680px) {
   .req-lanes {
     grid-template-columns: minmax(0, 1fr) minmax(200px, 0.8fr) auto;
@@ -1067,11 +780,4 @@
   .rl-progress .lane-track {
     max-width: none;
   }
-}
-
-.ov-first-actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: var(--sp-2);
 }

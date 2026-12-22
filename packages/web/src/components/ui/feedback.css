@@ -201,23 +201,27 @@
 }
 .ui-drawer-head {
   display: flex;
-  align-items: flex-start;
-  gap: var(--sp-2);
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px var(--sp-2);
   padding: var(--sp-4) var(--sp-3) var(--sp-3) var(--sp-5);
   border-bottom: 1px solid var(--divider);
 }
+/* 标题和右侧按钮同一行，说明另起一行占满宽度；挤在按钮左边时窄屏一行只剩几个字 */
 .ui-drawer-head-text {
-  flex: 1;
-  min-width: 0;
+  display: contents;
 }
 .ui-drawer-title {
+  flex: 1;
+  min-width: 0;
   font-size: var(--text-title);
   font-weight: 600;
   letter-spacing: -0.012em;
   line-height: 1.35;
 }
 .ui-drawer-desc {
-  margin-top: 2px;
+  order: 1;
+  flex: 1 0 100%;
   font-size: var(--text-meta);
   color: var(--text-2);
 }

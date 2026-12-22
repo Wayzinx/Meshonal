@@ -1,26 +1,8 @@
 .req-header {
+  container: req-head / inline-size;
   margin-bottom: 12px;
 }
-.req-header-top {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.req-id-chip {
-  display: inline-flex;
-  align-items: center;
-  height: 22px;
-  padding: 0 8px;
-  border-radius: var(--radius-sm);
-  font-size: var(--text-meta);
-  font-weight: 600;
-  color: var(--text-2);
-  background: var(--surface);
-  border: 1px solid var(--border-strong);
-}
 .req-h1 {
-  margin-top: 8px;
   font-size: var(--text-headline);
   font-weight: 600;
   letter-spacing: -0.025em;
@@ -43,99 +25,40 @@
 .req-fact .mono {
   color: var(--text);
 }
-.req-stage-card {
-  margin-top: 12px;
-  padding: 10px 14px 12px;
-}
-.req-stage-head {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px 10px;
-  margin-bottom: 10px;
-  padding-bottom: 8px;
-  border-bottom: 1px solid var(--divider);
-  font-size: var(--text-meta);
-}
-.req-primary-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 22px;
-  padding: 0 8px;
-  border-radius: var(--radius-sm);
-  background: var(--accent-soft);
-  color: var(--accent-text);
-  font-size: var(--text-label);
-  font-weight: 600;
-}
-.req-primary-badge svg {
-  width: 12px;
-  height: 12px;
-}
 .req-primary-select.ui-select-menu {
   min-width: 0;
   max-width: min(440px, 100%);
 }
-.req-primary-title {
-  font-size: var(--text-ui);
-  font-weight: 500;
-  color: var(--text);
-}
-.req-primary-rule {
-  font-size: var(--text-label);
-}
-.req-stage-side {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.req-sub-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 24px;
-  padding: 0 8px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-pill);
-  background: var(--surface-2);
-  color: var(--text-2);
-  font: inherit;
-  font-size: var(--text-label);
-  cursor: pointer;
-  transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
-}
-.req-sub-pill:hover {
-  background: var(--surface-hover);
-  border-color: var(--border-strong);
-  color: var(--text);
-}
-.req-primary-run-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 24px;
-  padding: 0 8px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--text-2);
-  font-size: var(--text-label);
-  text-decoration: none;
-  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
-}
-.req-primary-run-link:hover {
-  background: var(--surface-hover);
-  border-color: var(--border-strong);
-  color: var(--text);
-}
-.req-primary-run-link svg {
-  width: 11px;
-  height: 11px;
-}
 .req-tab-body {
+  container: req-body / inline-size;
   padding-top: 16px;
+}
+.req-parts {
+  margin-bottom: var(--sp-3);
+}
+.req-runs {
+  display: grid;
+  gap: var(--sp-3);
+}
+.runs-primary-card {
+  display: grid;
+  gap: var(--sp-2);
+  padding: 10px 14px;
+}
+.runs-primary-pick {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px var(--sp-2);
+  font-size: var(--text-ui);
+}
+.runs-primary-pick > svg {
+  width: 14px;
+  height: 14px;
+  color: var(--text-3);
+}
+.runs-primary-pick .faint {
+  font-size: var(--text-meta);
 }
 
 /* ---------------------------------------------------------------- 公共产物 */
@@ -1224,37 +1147,6 @@
   --xy-controls-button-border-color: var(--border);
 }
 
-/* ---------------------------------------------------------------- 头部：一句话状态 */
-.req-summary {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px 10px;
-  margin-top: var(--sp-2);
-  font-size: var(--text-body);
-  color: var(--text);
-}
-.req-summary .status-dot {
-  margin-right: 2px;
-}
-.req-summary-sub {
-  font-size: var(--text-ui);
-  color: var(--text-3);
-}
-.req-summary a {
-  color: inherit;
-  text-decoration: underline;
-  text-decoration-color: var(--border-strong);
-  text-underline-offset: 3px;
-  transition: text-decoration-color var(--dur-fast) var(--ease);
-}
-.req-summary a:hover {
-  text-decoration-color: currentColor;
-}
-.req-summary .tier-glyph {
-  color: var(--text-2);
-}
-
 /* ---------------------------------------------------------------- 头部：需要你决策 */
 .req-decisions {
   margin-top: var(--sp-3);
@@ -1279,6 +1171,22 @@
   list-style: none;
   margin: 0;
   padding: 0;
+}
+.req-decisions-more {
+  width: 100%;
+  padding: 7px;
+  border: none;
+  border-top: 1px solid var(--divider);
+  border-radius: 0 0 var(--radius) var(--radius);
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--text-meta);
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease);
+}
+.req-decisions-more:hover {
+  background: var(--surface-hover);
 }
 @keyframes decision-in {
   from {
@@ -1444,9 +1352,4 @@
 }
 .run-sub .tier-glyph {
   flex: none;
-}
-
-/* M4：需求页的管家建议（页头之下、阶段条之上） */
-.req-suggest {
-  margin: var(--sp-2) 0 var(--sp-3);
 }

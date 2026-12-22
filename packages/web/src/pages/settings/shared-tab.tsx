@@ -3,13 +3,12 @@ import type { AgentRoleView, SpaceDetail } from '@meshonal/core'
 import type { AsyncState } from '../../api'
 import { AgentMark } from '../../components/agent-mark'
 import { EmptyState, ErrorState, SkeletonRows } from '../../components/ui'
+import { SETTING_SOURCE } from '../../lib/role-executor'
 import { setQuery } from '../../lib/router'
 import { selectorText } from './runtime/shared'
 import { ROLE_ORIGIN } from './role-form'
 import { SettingsStack } from './layout.js'
 import './shared-tab.css'
-
-const SOURCE: Record<AgentRoleView['effective']['source'], string> = { role: '角色档案', 'space-default': '默认路由', builtin: '内置默认' }
 
 /**
  * 共享资源（docs/design/30 §3）：代码仓库、技能、知识库都挂在空间上，所有角色共用；
@@ -79,8 +78,8 @@ export function SharedTab({ space, roles: q }: { space?: SpaceDetail; roles: Asy
                   </span>
                 </th>
                 <td className="shared-run">
-                  <span className="mono truncate">{selectorText(r.effective.harness)}</span>
-                  <span className="faint">{r.effective.source === 'role' ? ROLE_ORIGIN[r.origin] : SOURCE[r.effective.source]}</span>
+                  <span className="mono truncate">{r.effective ? selectorText(r.effective.harness) : '没有执行器'}</span>
+                  {r.effective && <span className="faint">{r.effective.source === 'role' ? ROLE_ORIGIN[r.origin] : SETTING_SOURCE[r.effective.source]}</span>}
                 </td>
                 {skills.map((s, i) => (
                   <td key={s} className={`shared-cell${i === 0 ? ' grp-start' : ''}`}>

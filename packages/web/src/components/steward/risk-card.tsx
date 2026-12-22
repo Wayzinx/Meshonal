@@ -29,7 +29,7 @@ const KIND_LABEL: Record<Risk['kind'], string> = {
   knowledge: '知识库',
 }
 
-const SNOOZE = [
+export const SNOOZE = [
   { id: '1h', label: '1 小时后', ms: 3600_000 },
   { id: '3h', label: '3 小时后', ms: 3 * 3600_000 },
   { id: 'tomorrow', label: '明天 09:30', ms: 0 },
@@ -40,6 +40,8 @@ const tomorrow930 = () => {
   d.setHours(9, 30, 0, 0)
   return d.toISOString()
 }
+
+export const snoozeUntil = (option: (typeof SNOOZE)[number]) => (option.ms ? new Date(Date.now() + option.ms).toISOString() : tomorrow930())
 
 export function riskContext(r: Risk): StewardContextRef[] {
   const out: StewardContextRef[] = [{ type: 'space', id: r.spaceId, label: r.spaceId }]
@@ -159,7 +161,7 @@ export function RiskCard({ risk, onChange, onAsk, compact, className, style }: {
         anchor={snoozeBtn}
         placement="bottom-end"
         ariaLabel="什么时候再提醒"
-        items={SNOOZE.map((s, i) => ({ id: s.id, label: s.label, icon: Clock, section: i === 0 ? '再提醒我' : undefined, onSelect: () => void setState('snoozed', s.ms ? new Date(Date.now() + s.ms).toISOString() : tomorrow930()) }))}
+        items={SNOOZE.map((s, i) => ({ id: s.id, label: s.label, icon: Clock, section: i === 0 ? '再提醒我' : undefined, onSelect: () => void setState('snoozed', snoozeUntil(s)) }))}
       />
     </article>
   )

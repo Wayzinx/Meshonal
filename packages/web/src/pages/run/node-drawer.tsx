@@ -3,11 +3,10 @@ import { ClipboardCheck, FileDiff, FileInput, Fingerprint, Layers, ListChecks, L
 import type { Expansion, GraphNode } from '@meshonal/core'
 import { useAsync } from '../../api'
 import { ErrorState, KindIcon, Skeleton, StatusBadge, TabPanel, Tabs, type TabDef } from '../../components/ui'
-import { askSteward } from '../../lib/ui-store'
 import { Link, setQuery, useLocation } from '../../lib/router'
 import { labLink } from '../eval/lab-model'
 import { GitBranch } from 'lucide-react'
-import { NODE_STATUS } from '../../lib/status'
+import { nodeStatusMeta } from '../../lib/status'
 import { nodeLabel } from './node-label'
 import { ContextTab, GateTab, IoTab, JudgeTab, OverviewTab, PromptTab, TraceTab } from './drawer-tabs'
 import { CompletionTab } from './completion-tab'
@@ -18,7 +17,6 @@ import { ReviewTab } from './review/review-tab'
 import { CheckpointsTab } from './checkpoints-tab'
 import { ChangesCard } from './changes/changes-card'
 import './drawer.css'
-import { BeeGlyph } from '../../components/identity'
 import { AgentMark, markOf } from '../../components/agent-mark'
 
 const MIN_W = 440
@@ -99,6 +97,7 @@ export function NodeDrawer({ runId, requirementId, nodeId, graphNode, expansions
   const tab = visible.includes(requested) ? requested : 'overview'
   const kind = d?.kind ?? graphNode?.kind
   const status = d?.state.status ?? graphNode?.status
+  const waiting = d ? d.state.waiting : graphNode?.waiting
   const title = graphNode ? nodeLabel(graphNode, expansions).title : d?.title
 
   return (
@@ -121,22 +120,14 @@ export function NodeDrawer({ runId, requirementId, nodeId, graphNode, expansions
               {graphNode?.harness && <span className="mono">{graphNode.harness}</span>}
             </div>
           </div>
-          {status && <StatusBadge meta={NODE_STATUS[status]} />}
+          {status && <StatusBadge meta={nodeStatusMeta(status, waiting)} />}
           {(kind === 'agent' || d?.events.some(e => e.type === 'invocation.started' || e.type === 'harness.message')) &&
             <Link className="btn btn-sm" to={labLink({ kind: 'node', runId, nodeId })}><GitBranch />回放实验</Link>}
-          <button
-            className="btn btn-ghost btn-icon btn-sm"
-            onClick={() => askSteward(status === 'failed' || status === 'blocked' ? `${title ?? nodeId} 为什么${status === 'failed' ? '失败' : '卡住'}了？该怎么处理？` : `${title ?? nodeId} 现在怎么样了？`, [{ type: 'node', id: nodeId, parent: runId, label: title ?? nodeId }, { type: 'run', id: runId, label: runId }])}
-            aria-label="问总管这个节点"
-            title="问总管这个节点"
-          >
-            <BeeGlyph />
-          </button>
           <button className="btn btn-ghost btn-icon btn-sm" onClick={() => setQuery({ node: undefined, dtab: undefined, seq: undefined, at: undefined })} aria-label="关闭" title="关闭（Esc）">
             <X />
           </button>
         </div>
-        <NodeBrief d={d} graphNode={graphNode} runId={runId} requirementId={requirementId} title={title ?? nodeId} liveTick={liveTick} />
+        <NodeBrief d={d} graphNode={graphNode} runId={runId} title={title ?? nodeId} liveTick={liveTick} />
         </TabPanel>
         <Tabs size="sm" tabs={tabs} value={tab} onChange={(t) => setQuery({ dtab: t === 'overview' ? undefined : t, seq: undefined, at: undefined })} />
       </div>

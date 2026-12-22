@@ -7,7 +7,7 @@ import { useAsync, useSource } from '../../api'
 import { fmtRelative } from '../../lib/format'
 import { matchPath, navigate, useLocation } from '../../lib/router'
 import { stewardName, useStewardName } from '../../lib/steward-name'
-import { REQ_STATUS, RUN_STATUS, toneVar } from '../../lib/status'
+import { reqStatusMeta, RUN_STATUS, toneVar } from '../../lib/status'
 import { setTheme } from '../../lib/theme'
 import { GLOSSARY, termTitle, type Term } from '../../lib/glossary'
 import { toast } from '../ui/toast'
@@ -115,7 +115,7 @@ export function usePaletteData(active: boolean): PaletteData {
       })
     }
     for (const r of reqs.data ?? []) {
-      const st = REQ_STATUS[r.status]
+      const st = reqStatusMeta(r)
       out.push({ id: `req:${r.id}`, group: '需求', label: r.title, code: r.id, hint: st.label, icon: FileText, tone: toneVar(st.tone), keywords: `${r.id} ${r.title}`, run: () => navigate(`/req/${r.id}`) })
     }
     for (const r of sortedRuns.slice(0, 30)) {

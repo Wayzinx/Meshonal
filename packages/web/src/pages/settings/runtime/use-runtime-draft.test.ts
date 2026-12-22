@@ -3,7 +3,7 @@ import type { RuntimeConfig } from '@meshonal/core'
 const store = vi.hoisted(() => ({ value: undefined as unknown }))
 vi.mock('react', () => ({ useState: (init: () => unknown) => { if (store.value === undefined) store.value = init(); return [store.value, (next: unknown) => { store.value = typeof next === 'function' ? (next as (x: unknown) => unknown)(store.value) : next }] } }))
 import { useRuntimeDraft } from './use-runtime-draft'
-const cfg = (revision: string, address: string): RuntimeConfig => ({ revision, providers: { qa: { protocol: 'openai-chat', baseURL: address } }, models: {}, roles: {}, system: {}, harnesses: [], harnessOverrides: {}, keys: {}, presets: { providers: [], acp: [] } })
+const cfg = (revision: string, address: string): RuntimeConfig => ({ revision, providers: { qa: { protocol: 'openai-chat', baseURL: address } }, models: {}, roles: {}, system: {}, scheduling: {}, harnesses: [], harnessOverrides: {}, keys: {}, presets: { providers: [], acp: [] } })
 const init = (c: RuntimeConfig) => ({ address: c.providers.qa!.baseURL ?? '' })
 beforeEach(() => { store.value = undefined })
 it('服务器刷新不改变旧草稿及baseRevision，显式重载才能更新', () => {

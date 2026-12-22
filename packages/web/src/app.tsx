@@ -7,20 +7,18 @@ import { SpaceCreateDialog } from './components/space-create'
 import { MeshonalLoader } from './components/meshonal'
 import { EmptyState, ErrorState, Skeleton, SkeletonGrid, Toaster } from './components/ui'
 import { matchPath, useLocation } from './lib/router'
-import { personalSteward } from './lib/space'
+import { isThreadPage, personalSteward } from './lib/space'
 import { actingUser, stewardUser, subscribeActingUser } from './lib/acting-user'
 import { useGlobalShortcuts } from './lib/shortcuts'
 import './lib/theme'
 import { openCreateRequirement, openCreateSpace, openSteward, useStewardDock } from './lib/ui-store'
-import { OverviewPage } from './pages/overview'
 import { NotFoundPage, SpaceNotFoundPage } from './pages/placeholder'
 import { RequirementsPage } from './pages/requirements'
 
-// 按需加载（docs/design/22 §3.5：首屏 JS 增量 ≤ 60KB）：Solo、停靠面板、知识库页
-// 总览与需求列表是最常见的首屏，随主包；其余页面按路由分包（画布、运行详情、评测、设置各自较重），首屏渲染后空闲时预取
+// 按需加载（docs/design/22 §3.5：首屏 JS 增量 ≤ 60KB）：需求列表随主包，其余页面按路由分包
+// （首页带着整套对话组件，画布、运行详情、评测、设置各自较重），首屏渲染后空闲时预取
 const PAGES = {
   attention: () => import('./pages/attention'),
-  board: () => import('./pages/board'),
   devices: () => import('./pages/devices'),
   eval: () => import('./pages/eval'),
   requirement: () => import('./pages/requirement'),
@@ -34,10 +32,8 @@ const PAGES = {
   knowledge: () => import('./pages/knowledge'),
   knowledgeDetail: () => import('./pages/knowledge/detail'),
   uiGallery: () => import('./pages/ui-gallery'),
-  automations: () => import('./pages/automations'),
 }
 const AttentionPage = lazy(() => PAGES.attention().then((m) => ({ default: m.AttentionPage })))
-const BoardPage = lazy(() => PAGES.board().then((m) => ({ default: m.BoardPage })))
 const DevicesPage = lazy(() => PAGES.devices().then((m) => ({ default: m.DevicesPage })))
 const EvalPage = lazy(() => PAGES.eval().then((m) => ({ default: m.EvalPage })))
 const RequirementPage = lazy(() => PAGES.requirement().then((m) => ({ default: m.RequirementPage })))
@@ -51,7 +47,6 @@ const StewardDock = lazy(() => import('./components/steward/dock').then((m) => (
 const KnowledgeListPage = lazy(() => PAGES.knowledge().then((m) => ({ default: m.KnowledgeListPage })))
 const KnowledgeDetailPage = lazy(() => PAGES.knowledgeDetail().then((m) => ({ default: m.KnowledgeDetailPage })))
 const UiGalleryPage = lazy(() => PAGES.uiGallery().then((m) => ({ default: m.UiGalleryPage })))
-const AutomationsPage = lazy(() => PAGES.automations().then((m) => ({ default: m.AutomationsPage })))
 const LoginPage = lazy(() => import('./pages/login').then((m) => ({ default: m.LoginPage })))
 const LoginSetupPage = lazy(() => import('./pages/login-setup.js').then(m => ({ default: m.LoginSetupPage })))
 const AccountPage = lazy(() => import('./pages/account').then((m) => ({ default: m.AccountPage })))
@@ -84,10 +79,8 @@ function Routes() {
 }
 
 function SpaceRoutes({ path }: { path: string }) {
-  if (path === '/' || path === '') return <OverviewPage />
-  if (path === '/board') return <BoardPage />
-  // 个人管家与空间「总控」（含 ?room=team 空间讨论，由 SoloPage 共享总控会话子栏）
-  if (path === '/solo' || path === '/steward' || path === '/personal') return <SoloPage />
+  // 空间首页（总管对话 + 待办 + 需求进度）与个人管家共用一套对话外壳
+  if (path === '/' || path === '' || path === '/solo' || path === '/personal') return <SoloPage />
   if (path === '/spaces') return <SpacesPage />
   if (path === '/account') return <AccountPage />
   if (path === '/requirements') return <RequirementsPage />
@@ -97,7 +90,6 @@ function SpaceRoutes({ path }: { path: string }) {
   if (path === '/settings') return <SettingsPage />
   if (path === '/workflows') return <WorkflowsListPage />
   if (path === '/eval') return <EvalPage />
-  if (path === '/automations') return <AutomationsPage />
   // 组件陈列（docs/design/30 §1）：不进导航，⌘K 搜"组件"可达
   if (path === '/ui') return <UiGalleryPage />
   const kb = matchPath('/knowledge/:id', path)
@@ -126,8 +118,7 @@ function RouteFallback() {
 function DockMount() {
   const dock = useStewardDock()
   const { path, query } = useLocation()
-  const fullThread = ['/solo', '/steward', '/personal'].includes(path) && query.get('room') !== 'team'
-  if (fullThread || (!dock.open && dock.nonce === 0)) return null
+  if (isThreadPage(path, query) || (!dock.open && dock.nonce === 0)) return null
   return (
     <Suspense fallback={null}>
       <StewardDock />

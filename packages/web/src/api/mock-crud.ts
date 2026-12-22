@@ -32,10 +32,10 @@ export const MOCK_SERVER_INFO: ServerInfo = {
 }
 
 /** 空间卡片的统计（requirements / active 之外的字段）。 */
-export const SPACE_STATS: Record<string, Pick<SpaceSummary, 'color' | 'risks' | 'pendingAttention' | 'lastActivityAt'>> = {
-  'hello-delivery': { color: 'oklch(0.62 0.17 47)', risks: 4, pendingAttention: 3, lastActivityAt: ago(4) },
-  'growth-lab': { color: 'oklch(0.58 0.11 155)', risks: 0, pendingAttention: 0, lastActivityAt: ago(3 * 24 * 60) },
-  payments: { color: 'oklch(0.55 0.12 255)', risks: 1, pendingAttention: 1, lastActivityAt: ago(52) },
+export const SPACE_STATS: Record<string, Pick<SpaceSummary, 'color' | 'risks' | 'pendingAttention' | 'needs' | 'lastActivityAt'>> = {
+  'hello-delivery': { color: 'oklch(0.62 0.17 47)', risks: 4, pendingAttention: 3, needs: 7, lastActivityAt: ago(4) },
+  'growth-lab': { color: 'oklch(0.58 0.11 155)', risks: 0, pendingAttention: 0, needs: 0, lastActivityAt: ago(3 * 24 * 60) },
+  payments: { color: 'oklch(0.55 0.12 255)', risks: 1, pendingAttention: 1, needs: 2, lastActivityAt: ago(52) },
   'payments-legacy': { color: 'oklch(0.56 0.012 75)', risks: 0, pendingAttention: 0, lastActivityAt: ago(9 * 24 * 60) },
   'growth-2025': { color: 'oklch(0.54 0.12 300)', risks: 0, pendingAttention: 0, lastActivityAt: ago(40 * 24 * 60) },
 }

@@ -2,9 +2,10 @@ import type { CSSProperties } from 'react'
 import { Handle, Position, type NodeProps, type Node } from '@xyflow/react'
 import { Network } from 'lucide-react'
 import { ActivityLine, useSteadyActivity } from '../../components/activity-line'
+import { waitText } from '../../components/dispatch-reason'
 import { KindIcon } from '../../components/ui'
-import { fmtDuration, fmtTokens, totalTokens } from '../../lib/format'
-import { NODE_KIND, NODE_STATUS, STAGE_STATUS, toneSoftVar, toneVar } from '../../lib/status'
+import { fmtDuration, fmtTokens, fmtUpcoming, totalTokens } from '../../lib/format'
+import { NODE_KIND, NODE_STATUS, nodeStatusMeta, STAGE_STATUS, toneSoftVar, toneVar } from '../../lib/status'
 import type { DagNodeData, GroupData, LaneData } from './dag-layout'
 import { ReviewBadges, ReworkTargetBadge } from './review/dag-review'
 
@@ -22,13 +23,13 @@ function Handles() {
 
 export function DagNodeView({ data }: NodeProps<Node<DagNodeData, 'dag'>>) {
   const n = data.node
-  const meta = NODE_STATUS[n.status]
+  const meta = nodeStatusMeta(n.status, n.waiting)
   const StatusIcon = meta.icon
   const tokens = totalTokens(n.usage)
   const role = n.role ? `${n.role}${n.harness ? ` · ${n.harness}` : ''}` : NODE_KIND[n.kind].label
-  const sub = n.bottleneck?.kind === 'human_wait' && n.status === 'running' ? n.bottleneck.label : data.label.sub ? `${data.label.sub}${n.role ? ` · ${role}` : ''}` : role
+  const sub = n.waiting ? [meta.label, n.waiting.until && fmtUpcoming(n.waiting.until), role].filter(Boolean).join(' · ') : n.bottleneck?.kind === 'human_wait' && n.status === 'running' ? n.bottleneck.label : data.label.sub ? `${data.label.sub}${n.role ? ` · ${role}` : ''}` : role
   const showIteration = n.iteration !== undefined && !data.hideIteration
-  const activity = useSteadyActivity(n.status === 'running' ? n.activity : undefined)
+  const activity = useSteadyActivity(n.status === 'running' && !n.waiting ? n.activity : undefined)
   const bottleneckShort = n.bottleneck?.kind === 'hollow_execution' ? '疑似空转'
     : n.bottleneck?.kind === 'repeated_failure' ? '重复失败'
     : n.bottleneck?.kind === 'guard_violation' ? '守卫拦截'
@@ -37,9 +38,9 @@ export function DagNodeView({ data }: NodeProps<Node<DagNodeData, 'dag'>>) {
   return (
     <div
       data-steward-anchor={n.id}
-      className={`dag-node st-${n.status} tone-${meta.tone}${data.selected ? ' selected' : ''}`}
+      className={`dag-node st-${n.waiting ? 'ready' : n.status} tone-${meta.tone}${data.selected ? ' selected' : ''}`}
       style={{ '--tone': toneVar(meta.tone), '--tone-soft': toneSoftVar(meta.tone) } as CSSProperties}
-      title={`${data.label.title}\n${n.id} · ${meta.label}${n.error ? `\n错误：${n.error}` : ''}${n.bottleneck ? `\n卡点：${n.bottleneck.label}` : ''}`}
+      title={`${data.label.title}\n${n.id} · ${meta.label}${n.waiting ? `\n${waitText(n.waiting)}` : ''}${n.error ? `\n错误：${n.error}` : ''}${n.bottleneck ? `\n卡点：${n.bottleneck.label}` : ''}`}
     >
       <Handles />
       <div className="dag-row">

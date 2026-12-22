@@ -6,7 +6,7 @@ export interface IdleGapRange {
   start: number
   end: number
   durationMs: number
-  reason: 'human_wait' | 'idle'
+  reason: 'human_wait' | 'dispatch_wait' | 'idle'
   nodeId?: string
 }
 
@@ -117,6 +117,21 @@ export function tickLabel(t: number, step: number, spanMs = 0): string {
   const hm = step < 60_000 ? `${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}` : `${p2(d.getHours())}:${p2(d.getMinutes())}`
   if (spanMs >= 20 * 3600_000) return `${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${hm}`
   return hm
+}
+
+/** 刻度和空窗标签用等宽小字，按字数估宽，不为它量一遍 DOM。 */
+export const labelPx = (text: string) => text.length * 7 + 6
+
+/** 标得下的刻度：文字不压在压缩槽上，也不和前一个刻度的文字叠在一起。标不下的只留竖线。 */
+export function labelledTicks(at: number[], mapper: AxisMapper, trackPx: number, widthPx: number): number[] {
+  const half = (widthPx / 2 / Math.max(1, trackPx)) * 100
+  let edge = -Infinity
+  return at.filter((t) => {
+    const p = mapper.toPct(t)
+    if (p - half < edge || mapper.gaps.some((g) => p + half > g.leftPct && p - half < g.leftPct + g.widthPct)) return false
+    edge = p + half
+    return true
+  })
 }
 
 /** 缩放到以 at 为中心、跨度乘以 factor 的窗口，限制在 [minSpan, 整体跨度 × 1.2] 内。 */

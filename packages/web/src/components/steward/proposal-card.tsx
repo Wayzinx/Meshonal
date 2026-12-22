@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Ban, Check, CircleAlert, Hourglass, RotateCcw, Shield, ShieldAlert, ShieldCheck, Undo2, X } from 'lucide-react'
+import { Ban, Check, CircleAlert, Hourglass, RotateCcw, Shield, ShieldAlert, ShieldCheck, TriangleAlert, Undo2, X } from 'lucide-react'
 import type { Proposal, ProposalStep } from '@meshonal/core'
 import { invalidate, useSource } from '../../api'
 import { toast } from '../ui'
@@ -156,6 +156,12 @@ export function ProposalCard({ proposal, onChange, animate }: { proposal: Propos
         </div>
       </header>
       <p className="stw-proposal-sum">{p.summary}</p>
+      {p.warnings?.map((warning) => (
+        <p key={warning} className="stw-proposal-warn">
+          <TriangleAlert aria-hidden />
+          <span>{warning}</span>
+        </p>
+      ))}
       <ol className="stw-steps">
         {steps.map((s, i) => (
           <ProposalStepView

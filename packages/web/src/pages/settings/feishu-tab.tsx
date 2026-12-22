@@ -127,8 +127,8 @@ export function FeishuEditor({ source, initial, members }: { source: FeishuClien
         }
       >
         <div className="settings-prose">
-          <p>每个空间可绑定一个飞书群，与总管的「空间讨论」共用消息。在群里 <strong>@机器人</strong> 和总管聊天、建需求或查看待办；需要拍板时，用群里的卡片确认。</p>
-          <p>绑定后，全群都能看到团队会话的新消息和运行通知。成员映射决定谁能发指令和审批。单向通知 Webhook 在<Link to="/automations">自动化</Link>中配置。</p>
+          <p>每个空间可绑定一个飞书群，消息记录在<Link to="/?room=team">团队讨论与渠道消息</Link>里。在群里 <strong>@机器人</strong> 和总管聊天、建需求或查看待办；需要拍板时，用群里的卡片确认。</p>
+          <p>绑定后，全群都能看到团队会话的新消息和运行通知。成员映射决定谁能发指令和审批。单向通知 Webhook 在流水线页的<Link to="/workflows?tab=automations">自动化</Link>里配置。</p>
         </div>
         {!status.configured && <p className="feishu-message" role="note">请联系 Hub 运维启用飞书企业应用后，再来绑定群。</p>}
         {source.mock && <p className="feishu-message" role="note">这里展示演示数据，不能保存或解绑。</p>}

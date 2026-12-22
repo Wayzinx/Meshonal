@@ -86,7 +86,7 @@ export function RunsTab({
       })
       onChanged?.()
       invalidate()
-      toast('已设为主流程', { body: `顶部阶段条与需求终态已切换到 ${r.workflowTitle ?? r.workflowId}` })
+      toast('已设为主流程', { body: `顶部的流程进度已切换到 ${r.workflowTitle ?? r.workflowId}` })
     } catch (e) {
       toast('设为主流程失败', { tone: 'failed', body: (e as Error).message })
     } finally {
@@ -192,7 +192,7 @@ export function RunsTab({
           ]}
         />
         <span className="runs-toolbar-hint faint">
-          主流程决定需求进度与结束；子流程和 BTW 会话独立留痕，不覆盖主线。
+          主流程跑完后还要验收，需求才算交付。
         </span>
       </div>
 
@@ -204,7 +204,7 @@ export function RunsTab({
               <b>主流程运行</b>
               {primaryWorkflowId && <span className="chip mono">{primaryWorkflowId}</span>}
               <span className="num faint">{primaryRuns.length}</span>
-              <span className="runs-section-note faint">主流程正常结束即代表需求结束</span>
+              <span className="runs-section-note faint">决定页面顶部的流程进度</span>
             </div>
             {renderTable(primaryRuns, false)}
           </section>

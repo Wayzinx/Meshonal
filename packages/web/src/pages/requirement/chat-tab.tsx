@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { RequirementDetail, RoomMessage } from '@meshonal/core'
+import type { RequirementDetailWithGoal, RoomMessage } from '@meshonal/core'
 import { MessagesSquare, RotateCw, Settings2, TriangleAlert } from 'lucide-react'
 import { useAsync } from '../../api'
 import { EmptyState, ErrorState, SkeletonRows, toast } from '../../components/ui'
 import { LeadLight } from '../../components/lead-light'
 import { Link, setQuery, useLocation } from '../../lib/router'
 import { Composer, type ComposerApi } from './chat/composer'
+import { DriveBar } from './chat/drive-bar'
 import { leadTurnFailure, leadUsesMock } from './chat/lead-receipts'
 import { MemberList } from './chat/member-list'
 import { MessageFeed, type FeedApi } from './chat/message-feed'
@@ -38,7 +39,7 @@ function jumpTarget(messages: RoomMessage[], q: URLSearchParams): string | undef
  * 需求页 · 群聊：成员栏 + 消息流（实时到达、Lead 逐字流出）+ 输入框（@ 成员 / @lead）。
  * URL：`?tab=chat&compose=<文本>` 预填输入框；`msg` / `artifact` / `node` 定位并高亮消息（见 jumpTarget）。
  */
-export function ChatTab({ id, detail }: { id: string; detail?: RequirementDetail }) {
+export function ChatTab({ id, detail, onChanged }: { id: string; detail?: RequirementDetailWithGoal; onChanged: () => void }) {
   const chat = useChat(id)
   const attention = useAsync((ds) => ds.attention(), [id])
   const [replyTo, setReplyTo] = useState<RoomMessage>()
@@ -79,6 +80,16 @@ export function ChatTab({ id, detail }: { id: string; detail?: RequirementDetail
     if (attnPulse) reloadAttention()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [attnPulse])
+
+  // 持续推进每走一步都会在群里留言：开着时跟着新消息刷新它的状态
+  const driving = detail?.goal.drive.enabled === true
+  const count = chat.loading ? undefined : chat.messages.length
+  const lastCount = useRef<number | undefined>(undefined)
+  useEffect(() => {
+    if (driving && lastCount.current !== undefined && lastCount.current !== count) onChanged()
+    lastCount.current = count
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [driving, count])
 
   const onTaskRoles = useCallback((runId: string, roles: string[]) => setTaskRoles((s) => (s[runId]?.join() === roles.join() ? s : { ...s, [runId]: roles })), [])
   const busy = useMemo(() => {
@@ -138,6 +149,7 @@ export function ChatTab({ id, detail }: { id: string; detail?: RequirementDetail
           {room.external && <span className="chip mono">已绑定 {room.external.kind}</span>}
           <span className="faint chat-head-count">{room.members.length} 位成员</span>
         </header>
+        {detail && <DriveBar r={detail} onChanged={onChanged} />}
         {showFailure && (
           <div className="chat-lead-failure" role="alert">
             <TriangleAlert aria-hidden />

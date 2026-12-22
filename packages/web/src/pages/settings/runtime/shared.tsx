@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { CircleAlert, CircleCheck, Coins, KeyRound, LoaderCircle, PlugZap, RotateCw } from 'lucide-react'
 import type { HarnessSelector, Pairing, RuntimeConfig, RuntimeConfigPatch, RuntimeTestRequest, RuntimeTestResult, SecretSource, Usage } from '@meshonal/core'
-import { RuntimeConflictError, invalidate, useAsync, useSource } from '../../../api'
+import { RoleConflictError, RuntimeConflictError, invalidate, useAsync, useSource } from '../../../api'
 import { Dialog, Drawer, ReasonField, reasonOk, toast } from '../../../components/ui'
 import { fmtTokens } from '../../../lib/format'
 import { pairingText } from '../../../lib/pairing'
@@ -87,7 +87,7 @@ export function EditorDrawer({
       await onSave(reason.trim())
       onClose()
     } catch (e) {
-      setError({ message: (e as Error).message, conflict: e instanceof RuntimeConflictError || (e instanceof ProviderPartialSaveError && e.conflict), reload: e instanceof ProviderPartialSaveError })
+      setError({ message: (e as Error).message, conflict: e instanceof RuntimeConflictError || e instanceof RoleConflictError || (e instanceof ProviderPartialSaveError && e.conflict), reload: e instanceof ProviderPartialSaveError })
     } finally {
       setBusy(false)
     }

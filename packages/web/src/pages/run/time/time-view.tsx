@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { ChevronRight, RotateCcw } from 'lucide-react'
-import type { NodeStatus, RunDetail, RunTimeline } from '@meshonal/core'
+import type { DispatchWait, NodeStatus, RunDetail, RunTimeline } from '@meshonal/core'
 import { useAsync } from '../../../api'
 import { useSecondTick } from '../../../components/activity-line'
 import { harnessHue } from '../../../components/agent-mark'
@@ -9,8 +9,9 @@ import { toolAction } from '../../../lib/actions'
 import { fmtDuration, fmtTime, fmtTokens } from '../../../lib/format'
 import { prefersReducedMotion } from '../../../lib/motion'
 import { setQuery } from '../../../lib/router'
-import { NODE_STATUS, toneVar } from '../../../lib/status'
-import { clampPan, createAxisMapper, tickLabel, ticks, zoomAround, type AxisMapper, type IdleGapRange, type Window } from './scale'
+import { NODE_STATUS, nodeStatusMeta, toneVar } from '../../../lib/status'
+import { stageSpans } from '../stage-span'
+import { clampPan, createAxisMapper, labelPx, labelledTicks, tickLabel, ticks, zoomAround, type AxisMapper, type IdleGapRange, type Window } from './scale'
 import './time-view.css'
 
 /**
@@ -23,9 +24,12 @@ import './time-view.css'
 type Lane = RunTimeline['lanes'][number]
 type Seg = Lane['segments'][number]
 type Inv = NonNullable<Lane['invocations']>[number]
+/** 中途换过候选的那几次调用：和前一次不是同一个。头一次就按分数选了备选的不算换。 */
+const switches = (lane: Lane): Inv[] => (lane.invocations ?? []).filter((v, i, all) => i > 0 && (v.fallbackIndex ?? 0) !== (all[i - 1]!.fallbackIndex ?? 0))
+
 type Row =
   | { type: 'stage'; key: string; title: string; index: number; span?: [number, number] }
-  | { type: 'lane'; key: string; lane: Lane; depth: number; status: NodeStatus; expandable: boolean; open: boolean }
+  | { type: 'lane'; key: string; lane: Lane; depth: number; status: NodeStatus; waiting?: DispatchWait; expandable: boolean; open: boolean }
   | { type: 'inv'; key: string; lane: Lane; inv: Inv; depth: number; n: number }
 
 const ROW = 28
@@ -33,7 +37,8 @@ const LABEL_W = 232
 const CTX_H = 132
 const OVERSCAN = 8
 
-const SEG_LABEL: Record<Seg['kind'], string> = { run: '执行', wait: '等人', queue: '就绪未调度', tool: '工具步骤', compact: '压缩上下文' }
+const GAP_LABEL: Record<IdleGapRange['reason'], string> = { human_wait: '人工等待', dispatch_wait: '等名额或等恢复', idle: '空闲空窗' }
+const SEG_LABEL: Record<Seg['kind'], string> = { run: '执行', wait: '等人', queue: '排队', tool: '工具步骤', compact: '压缩上下文' }
 
 const end = (s: { end?: string }, now: number) => (s.end ? Date.parse(s.end) : now)
 
@@ -49,11 +54,12 @@ function depthOf(lane: Lane, byId: Map<string, Lane>): number {
 
 function buildRows(tl: RunTimeline, detail: RunDetail, open: Set<string>, now: number): Row[] {
   const byId = new Map(tl.lanes.map((l) => [l.nodeId, l]))
-  const status = new Map(detail.graph.nodes.map((n) => [n.id, n.status]))
+  const graph = new Map(detail.graph.nodes.map((n) => [n.id, n]))
   const stages = detail.workflow.stages
+  const spans = stageSpans(tl.lanes.map(({ nodeId, stage, parent }) => ({ id: nodeId, stage, parent })), detail.graph.edges, stages.map((s) => s.id))
   const groups = new Map<string, Lane[]>()
   for (const l of tl.lanes) {
-    const k = l.stage && stages.some((s) => s.id === l.stage) ? l.stage : '__other'
+    const k = stages[spans.get(l.nodeId)?.[0] ?? -1]?.id ?? '__other'
     groups.set(k, [...(groups.get(k) ?? []), l])
   }
   const order = [...stages.map((s) => s.id), '__other'].filter((k) => groups.has(k))
@@ -67,7 +73,7 @@ function buildRows(tl: RunTimeline, detail: RunDetail, open: Set<string>, now: n
       const invs = l.invocations ?? []
       const expandable = invs.length > 1
       const isOpen = expandable && open.has(l.nodeId)
-      rows.push({ type: 'lane', key: `l:${l.nodeId}`, lane: l, depth: depthOf(l, byId), status: status.get(l.nodeId) ?? 'pending', expandable, open: isOpen })
+      rows.push({ type: 'lane', key: `l:${l.nodeId}`, lane: l, depth: depthOf(l, byId), status: graph.get(l.nodeId)?.status ?? 'pending', waiting: graph.get(l.nodeId)?.waiting, expandable, open: isOpen })
       if (isOpen) invs.forEach((inv, n) => rows.push({ type: 'inv', key: `i:${l.nodeId}:${inv.id}`, lane: l, inv, depth: depthOf(l, byId) + 1, n }))
     }
   })
@@ -144,7 +150,7 @@ function TimeLegend() {
     <div className="tv-legend" aria-label="图例">
       <span><i className="lg lg-run" />执行</span>
       <span><i className="lg lg-wait" />等人</span>
-      <span><i className="lg lg-queue" />就绪未调度</span>
+      <span><i className="lg lg-queue" />排队</span>
       <span><i className="lg lg-tool" />工具步骤</span>
       <span><i className="lg lg-long" />长步骤</span>
       <span><i className="lg lg-compact" />压缩</span>
@@ -168,7 +174,7 @@ function TimeBody({ tl, detail, selected }: { tl: RunTimeline; detail: RunDetail
   )
   const [compressGaps, setCompressGaps] = useState(true)
   const mapper = useMemo(() => createAxisMapper(view, rawGaps, compressGaps && !zoom), [view, rawGaps, compressGaps, zoom])
-  const [open, setOpen] = useState<Set<string>>(() => new Set(tl.lanes.filter((l) => l.invocations?.some((v) => v.fallbackIndex)).map((l) => l.nodeId)))
+  const [open, setOpen] = useState<Set<string>>(() => new Set(tl.lanes.filter((l) => switches(l).length).map((l) => l.nodeId)))
   const rows = useMemo(() => buildRows(tl, detail, open, now), [tl, detail, open, now])
   const [hover, setHover] = useState<Hover | null>(null)
   const [brush, setBrush] = useState<{ a: number; b: number } | null>(null)
@@ -307,21 +313,23 @@ function TimeBody({ tl, detail, selected }: { tl: RunTimeline; detail: RunDetail
           )}
         </div>
         <div className="tv-axis-track" ref={trackRef}>
-          {tickAt.map((t) => (
+          {labelledTicks(tickAt, mapper, trackW, labelPx(tickLabel(tickAt[0] ?? view[0], step, viewSpan))).map((t) => (
             <span key={t} className="tv-tick mono num" style={{ left: `${mapper.toPct(t)}%` }}>
               {tickLabel(t, step, viewSpan)}
             </span>
           ))}
-          {mapper.gaps.map((g, idx) => (
-            <span
+          {mapper.gaps.map((g, idx) => {
+            const text = `⋯ ${fmtDuration(g.durationMs)}`
+            return <span
               key={`gap-tag-${idx}`}
               className="tv-gap-tag mono"
               style={{ left: `${g.leftPct}%`, width: `${g.widthPct}%` }}
-              title={`${g.reason === 'human_wait' ? '人工等待' : '空闲空窗'} ${fmtDuration(g.durationMs)}（点击「已压空窗」切回真实墙钟比例）`}
+              title={`${GAP_LABEL[g.reason]} ${fmtDuration(g.durationMs)}（点击「已压空窗」切回真实墙钟比例）`}
             >
-              ⋯ {fmtDuration(g.durationMs)}
+              {/* 槽太窄放不下就只留底纹，悬停看时长；切成半个字没有意义 */}
+              {(g.widthPct / 100) * trackW >= labelPx(text) && text}
             </span>
-          ))}
+          })}
           {nowPct !== undefined && nowPct >= 0 && nowPct <= 100 && (
             <span className="tv-now-tag" style={{ left: `${nowPct}%` }}>
               现在
@@ -384,7 +392,7 @@ function RowView({ row, i, view, mapper, now, hovered, selected, onToggle }: { r
     )
   }
   const lane = row.lane
-  const meta = NODE_STATUS[row.type === 'lane' ? row.status : 'running']
+  const meta = row.type === 'lane' ? nodeStatusMeta(row.status, row.waiting) : NODE_STATUS.running
   const segs = row.type === 'inv' ? lane.segments.filter((s) => s.invocationId === row.inv.id) : lane.segments
   const ordered = segs.map((s, k) => ({ s, k })).sort((a, b) => z(a.s) - z(b.s))
   return (
@@ -402,13 +410,13 @@ function RowView({ row, i, view, mapper, now, hovered, selected, onToggle }: { r
             <button className="tv-name truncate" onClick={() => setQuery({ node: lane.nodeId, dtab: undefined })} title={`${lane.title}\n${lane.nodeId}`}>
               {lane.title}
             </button>
-            {row.expandable && (lane.invocations!.some((v) => v.fallbackIndex) ? <span className="tv-fb" title="这个节点中途换过 harness（fallback）">换 harness</span> : <span className="tv-calls" title="这个节点执行过多次（重试或循环的不同轮次）">×{lane.invocations!.length}</span>)}
+            {row.expandable && (switches(lane).length ? <span className="tv-fb" title="这个节点中途换过执行器">换执行器</span> : <span className="tv-calls" title="这个节点执行过多次（重试或循环的不同轮次）">×{lane.invocations!.length}</span>)}
           </>
         ) : (
           <span className="tv-inv-label truncate" title={`${row.inv.role ?? ''}${row.inv.round ? ` 第 ${row.inv.round} 轮` : ''} · ${row.inv.harness}${row.inv.model ? ` · ${row.inv.model}` : ''}`}>
             <i style={{ background: harnessHue(row.inv.harness) }} />
             {row.inv.role && row.inv.role !== 'producer' ? `${row.inv.role}${row.inv.round ? ` R${row.inv.round}` : ''} · ` : ''}
-            {row.inv.fallbackIndex ? `备用#${row.inv.fallbackIndex}` : `第${row.inv.attempt ?? row.n + 1}次`} · <span className="mono">{row.inv.harness}</span>
+            {row.inv.fallbackIndex ? `备选 ${row.inv.fallbackIndex}` : `第${row.inv.attempt ?? row.n + 1}次`} · <span className="mono">{row.inv.harness}</span>
             {row.inv.outcome === 'error' && <b className="tv-inv-err">出错</b>}
           </span>
         )}
@@ -422,7 +430,7 @@ function RowView({ row, i, view, mapper, now, hovered, selected, onToggle }: { r
           if (s.kind === 'compact') return <span key={k} data-seg={k} className="tv-seg tv-compact" style={{ left: `${mapper.toPct(a)}%` }} />
           return <span key={k} data-seg={k} className={`tv-seg tv-${s.kind}${s.long ? ' is-long' : ''}${s.ok === false ? ' is-fail' : ''}${!s.end ? ' is-live' : ''}${s.kind === 'run' && row.type === 'lane' && row.status === 'failed' ? ' is-failed' : ''}`} style={spanStyle(a, b, mapper)} />
         })}
-        {row.type === 'lane' && !row.open && lane.invocations?.filter((v) => v.fallbackIndex).map((inv) => (
+        {row.type === 'lane' && !row.open && switches(lane).map((inv) => (
           <span key={inv.id} className="tv-switch" style={{ left: `${mapper.toPct(Date.parse(inv.start))}%` }} title={`换到 ${inv.harness}`}>
             <b>{inv.harness}</b>
           </span>
@@ -474,7 +482,7 @@ function Tip({ hover, now }: { hover: Hover; now: number }) {
     line = (
       <>
         <b>调用</b> <span className="mono">{inv.harness}{inv.model ? ` · ${inv.model}` : ''}</span>
-        {inv.outcome === 'error' && <b className="tv-tip-bad"> 出错{lane.invocations?.some((v) => (v.fallbackIndex ?? 0) > (inv.fallbackIndex ?? 0)) ? '，已换下一个候选' : ''}</b>}
+        {inv.outcome === 'error' && <b className="tv-tip-bad"> 出错{switches(lane).some((v) => Date.parse(v.start) >= Date.parse(inv.start)) ? '，已换下一个候选' : ''}</b>}
       </>
     )
   }

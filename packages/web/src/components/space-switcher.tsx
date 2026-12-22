@@ -117,7 +117,7 @@ export function SpaceSwitcher({ fallbackName }: { fallbackName?: string }) {
                       ) : (
                         '还没有需求'
                       )}
-                      {!!s.risks && <span className="space-option-risk"> · {s.risks} 个风险</span>}
+                      {!!s.needs && <span className="space-option-risk"> · {s.needs} 件待办</span>}
                     </span>
                   </span>
                   {on && <Check className="space-check" aria-hidden />}

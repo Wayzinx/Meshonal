@@ -36,7 +36,6 @@ export function SampleActions({ target, example }: { target?: EvalTarget; exampl
       {q.data?.defects && <Link className="btn btn-sm" to={q.data.defects}>查看需求缺陷</Link>}
       {example && <Link className="btn btn-sm" to={`/eval?tab=runs&new=${encodeURIComponent(example)}`}>切换到有样本的目标</Link>}
       {!q.loading && !q.data?.defects && target?.kind !== 'skill' && <Link className="btn btn-sm" to="/requirements">从需求查找评审或缺陷</Link>}
-      <Link className="btn btn-sm" to="/eval?tab=suites">查看基准套件</Link>
     </div>
   )
 }

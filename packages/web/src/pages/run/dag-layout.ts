@@ -3,11 +3,12 @@ import type { FlowEdge, ReworkEdge } from './dag-edges'
 import type { Expansion, GraphEdge, GraphNode, StageDef, StageProgress, Usage } from '@meshonal/core'
 import { VERDICT } from '../../lib/status'
 import { nodeLabel, type NodeLabel } from './node-label'
+import { stageSpans, type StageSpan } from './stage-span'
 
 /**
  * DAG 布局（不依赖 dagre / elk）：
  * - 每个阶段一列，列头显示阶段名；列内按依赖拓扑排序、自上而下堆叠；
- * - loop 节点本身是分组框，循环体在框内按依赖分层（从左到右）；
+ * - loop 节点本身是分组框，循环体在框内按依赖分层（从左到右）；自己没写阶段、步骤分属几个阶段的循环横跨这几列，步骤各归各列；
  * - planner 的展开节点放进它右侧的虚线分组框，每个条目一行，行内按依赖、没有依赖时按展开顺序从左到右；
  * - 边的连接点按相对位置选：左右相邻走右→左，同列相邻走下→上，同列跨行走左侧括号。
  */
@@ -99,6 +100,22 @@ export interface Layout {
   edges: Edge[]
   /** 每个阶段包含的节点 id（聚焦视图用）。 */
   stageNodes: Map<string, string[]>
+  /** 节点画在哪个阶段那一列；横跨几列的循环取第一列。 */
+  stageOf: Map<string, string>
+}
+
+/** 排好内部的分组框：每列要多宽、多高；列宽全部定下后再落位，子节点坐标相对分组框。 */
+interface GroupBox {
+  widths: number[]
+  h: number
+  place: (gx: number, gy: number) => void
+}
+/** 顶层节点（连同它的分组框）占的一块：从第几列开始、每列要多宽、多高。 */
+interface Block {
+  first: number
+  widths: number[]
+  h: number
+  place: (y: number) => void
 }
 
 export function layoutRun(graph: { nodes: GraphNode[]; edges: GraphEdge[] }, stageDefs: StageDef[], stages: StageProgress[], expansions: Expansion[], selected?: string): Layout {
@@ -115,10 +132,57 @@ export function layoutRun(graph: { nodes: GraphNode[]; edges: GraphEdge[] }, sta
   const abs = new Map<string, Box>()
   const columnOf = new Map<string, number>()
   const itemIndex = new Map<string, number>()
-  const stageNodes = new Map<string, string[]>()
+  const stageIds = stageDefs.map((s) => s.id)
+  const spans = stageSpans(graph.nodes, graph.edges, stageIds)
+  if (top.some((n) => !spans.has(n.id))) stageIds.push('__other')
+  const spanOf = (id: string): StageSpan => spans.get(id) ?? [stageIds.length - 1, stageIds.length - 1]
+  const stageNodes = new Map<string, string[]>(stageIds.map((id) => [id, []]))
+  const colX: number[] = []
+  const colW = stageIds.map(() => NW)
 
-  /** 分组框内部布局，返回框的尺寸；子节点坐标相对分组框。 */
-  function layoutGroup(groupId: string, kids: GraphNode[], variant: 'loop' | 'expand'): { w: number; h: number; place: (gx: number, gy: number) => void } {
+  function pushLeaf(kid: GraphNode, groupId: string, group: { x: number; y: number }, rel: { x: number; y: number }, variant: 'loop' | 'expand') {
+    abs.set(kid.id, { x: group.x + rel.x, y: group.y + rel.y, w: NW, h: NH })
+    const hideIteration = variant === 'loop' && kid.iteration === byId.get(kid.parent ?? '')?.iteration
+    leaves.push({ id: kid.id, type: 'dag', parentId: groupId, extent: 'parent', position: rel, width: NW, height: NH, data: leaf(kid, { hideIteration }), draggable: false, zIndex: 4 })
+  }
+
+  const laneInLoop = (id: string, first: number, last: number) => Math.min(last, Math.max(first, spanOf(id)[0]))
+
+  /** 循环横跨几个阶段：框从第一列画到最后一列，步骤放在自己阶段那一列里。步骤之间有往回走的依赖时放弃，改用紧凑布局。 */
+  function layoutSpanning(loopId: string, kids: GraphNode[], [first, last]: StageSpan): GroupBox | undefined {
+    const col = new Map(kids.map((k) => [k.id, laneInLoop(k.id, first, last)]))
+    if (graph.edges.some((e) => e.kind === 'dep' && col.has(e.from) && col.has(e.to) && col.get(e.from)! > col.get(e.to)!)) return undefined
+    const pos = new Map<string, { sub: number; row: number }>()
+    const widths: number[] = []
+    let rows = 1
+    for (let c = first; c <= last; c++) {
+      const ids = kids.filter((k) => col.get(k.id) === c).map((k) => k.id)
+      const depth = depthMap(ids, graph.edges)
+      const perSub = new Map<number, number>()
+      for (const id of topoOrder(ids, graph.edges)) {
+        const sub = depth.get(id)!
+        const row = perSub.get(sub) ?? 0
+        perSub.set(sub, row + 1)
+        pos.set(id, { sub, row })
+        rows = Math.max(rows, row + 1)
+      }
+      const subs = Math.max(1, perSub.size)
+      widths.push(subs * NW + (subs - 1) * LOOP_GAP_X + (c === first ? PAD : 0) + (c === last ? PAD : 0))
+    }
+    return {
+      widths,
+      h: HEAD + rows * NH + (rows - 1) * GAP_Y + PAD,
+      place(gx, gy) {
+        for (const k of kids) {
+          const c = col.get(k.id)!
+          const { sub, row } = pos.get(k.id)!
+          pushLeaf(k, loopId, { x: gx, y: gy }, { x: colX[c]! - gx + (c === first ? PAD : 0) + sub * (NW + LOOP_GAP_X), y: HEAD + row * (NH + GAP_Y) }, 'loop')
+        }
+      },
+    }
+  }
+
+  function layoutGroup(groupId: string, kids: GraphNode[], variant: 'loop' | 'expand'): GroupBox {
     const ids = kids.map((k) => k.id)
     const pos = new Map<string, { col: number; row: number }>()
     if (variant === 'expand') {
@@ -145,76 +209,102 @@ export function layoutRun(graph: { nodes: GraphNode[]; edges: GraphEdge[] }, sta
     const w = PAD * 2 + cols * NW + (cols - 1) * gapX
     const h = HEAD + rows * NH + (rows - 1) * GAP_Y + PAD
     return {
-      w,
+      widths: [w],
       h,
       place(gx, gy) {
         for (const k of kids) {
           const p = pos.get(k.id)!
-          const rel = { x: PAD + p.col * (NW + gapX), y: HEAD + p.row * (NH + GAP_Y) }
-          abs.set(k.id, { x: gx + rel.x, y: gy + rel.y, w: NW, h: NH })
-          const parent = byId.get(k.parent ?? '')
-          const hideIteration = variant === 'loop' && k.iteration === parent?.iteration
-          leaves.push({ id: k.id, type: 'dag', parentId: groupId, extent: 'parent', position: rel, width: NW, height: NH, data: leaf(k, { hideIteration }), draggable: false, zIndex: 4 })
+          pushLeaf(k, groupId, { x: gx, y: gy }, { x: PAD + p.col * (NW + gapX), y: HEAD + p.row * (NH + GAP_Y) }, variant)
         }
       },
     }
   }
 
-  const stageIds = [...stageDefs.map((s) => s.id)]
-  if (top.some((n) => !n.stage || !stageIds.includes(n.stage))) stageIds.push('__other')
-  let x = 0
-  let maxH = 0
-  const colBoxes: Array<{ x: number; w: number; stageId: string }> = []
-
-  stageIds.forEach((stageId, ci) => {
-    const items = top.filter((n) => (stageId === '__other' ? !n.stage || !stageDefs.some((s) => s.id === n.stage) : n.stage === stageId))
-    const order = topoOrder(
-      items.map((n) => n.id),
-      graph.edges,
-    )
-    let y = 0
-    let colW = NW
-    const ids: string[] = []
-    order.forEach((id, idx) => {
-      const n = byId.get(id)!
-      const kids = children.get(id) ?? []
-      ids.push(id, ...kids.map((k) => k.id))
-      columnOf.set(id, ci)
-      itemIndex.set(id, idx)
-      for (const k of kids) columnOf.set(k.id, ci)
-      if (n.kind === 'loop' && kids.length) {
-        const g = layoutGroup(id, kids, 'loop')
-        abs.set(id, { x, y, w: g.w, h: g.h })
-        groups.push({ id, type: 'group', position: { x, y }, width: g.w, height: g.h, style: { width: g.w, height: g.h }, data: { title: n.title, variant: 'loop', node: n, childCount: kids.length, usage: sumUsage(kids), selected: id === selected }, draggable: false, zIndex: 1 })
+  function loopBlock(n: GraphNode, kids: GraphNode[]): Block {
+    const span = spanOf(n.id)
+    const spanning = span[1] > span[0] ? layoutSpanning(n.id, kids, span) : undefined
+    const g = spanning ?? layoutGroup(n.id, kids, 'loop')
+    const [first] = span
+    const end = first + g.widths.length - 1
+    // 横跨几列时步骤归各自的阶段；聚焦某个阶段只看那一列，不把整个循环框拉进来
+    if (spanning) for (const k of kids) stageNodes.get(stageIds[laneInLoop(k.id, ...span)]!)!.push(k.id)
+    else stageNodes.get(stageIds[first]!)!.push(n.id, ...kids.map((k) => k.id))
+    return {
+      first,
+      widths: g.widths,
+      h: g.h + 4,
+      place(y) {
+        const x = colX[first]!
+        const w = spanning ? colX[end]! + colW[end]! - x : g.widths[0]!
+        abs.set(n.id, { x, y, w, h: g.h })
+        groups.push({ id: n.id, type: 'group', position: { x, y }, width: w, height: g.h, style: { width: w, height: g.h }, data: { title: n.title, variant: 'loop', node: n, childCount: kids.length, usage: sumUsage(kids), selected: n.id === selected }, draggable: false, zIndex: 1 })
         g.place(x, y)
-        colW = Math.max(colW, g.w)
-        y += g.h + GAP_Y + 4
-        return
-      }
-      if (n.kind === 'planner' && kids.length) {
-        const gid = `__expand__/${id}`
-        const g = layoutGroup(gid, kids, 'expand')
+      },
+    }
+  }
+
+  function plannerBlock(n: GraphNode, kids: GraphNode[]): Block {
+    const gid = `__expand__/${n.id}`
+    const g = layoutGroup(gid, kids, 'expand')
+    const [first] = spanOf(n.id)
+    stageNodes.get(stageIds[first]!)!.push(n.id, ...kids.map((k) => k.id))
+    return {
+      first,
+      widths: [NW + EXP_GAP + g.widths[0]!],
+      h: g.h + 4,
+      place(y) {
+        const x = colX[first]!
+        const w = g.widths[0]!
         const nodeY = y + HEAD - 2
-        abs.set(id, { x, y: nodeY, w: NW, h: NH })
-        leaves.push({ id, type: 'dag', position: { x, y: nodeY }, width: NW, height: NH, data: leaf(n), draggable: false, zIndex: 4 })
+        abs.set(n.id, { x, y: nodeY, w: NW, h: NH })
+        leaves.push({ id: n.id, type: 'dag', position: { x, y: nodeY }, width: NW, height: NH, data: leaf(n), draggable: false, zIndex: 4 })
         const gx = x + NW + EXP_GAP
-        abs.set(gid, { x: gx, y, w: g.w, h: g.h })
+        abs.set(gid, { x: gx, y, w, h: g.h })
         const itemCount = new Set(kids.map((k) => k.id.split('/').slice(-2, -1)[0])).size
-        groups.push({ id: gid, type: 'group', position: { x: gx, y }, width: g.w, height: g.h, style: { width: g.w, height: g.h }, data: { title: '动态展开', variant: 'expand', childCount: kids.length, items: itemCount, usage: sumUsage(kids) }, draggable: false, zIndex: 1 })
+        groups.push({ id: gid, type: 'group', position: { x: gx, y }, width: w, height: g.h, style: { width: w, height: g.h }, data: { title: '动态展开', variant: 'expand', childCount: kids.length, items: itemCount, usage: sumUsage(kids) }, draggable: false, zIndex: 1 })
         g.place(gx, y)
-        colW = Math.max(colW, NW + EXP_GAP + g.w)
-        y += g.h + GAP_Y + 4
-        return
-      }
-      abs.set(id, { x, y, w: NW, h: NH })
-      leaves.push({ id, type: 'dag', position: { x, y }, width: NW, height: NH, data: leaf(n), draggable: false, zIndex: 4 })
-      y += NH + GAP_Y
+      },
+    }
+  }
+
+  function nodeBlock(n: GraphNode): Block {
+    const [first] = spanOf(n.id)
+    stageNodes.get(stageIds[first]!)!.push(n.id)
+    return {
+      first,
+      widths: [NW],
+      h: NH,
+      place(y) {
+        const x = colX[first]!
+        abs.set(n.id, { x, y, w: NW, h: NH })
+        leaves.push({ id: n.id, type: 'dag', position: { x, y }, width: NW, height: NH, data: leaf(n), draggable: false, zIndex: 4 })
+      },
+    }
+  }
+
+  // 先按依赖顺序量出每块要多宽，定下列宽和列位置，再自上而下落位；横跨几列的块要避开这几列里已经放下的内容
+  const placed = stageIds.map(() => 0)
+  const blocks = topoOrder(top.map((n) => n.id), graph.edges).map((id) => {
+    const n = byId.get(id)!
+    const kids = children.get(id) ?? []
+    const block = n.kind === 'loop' && kids.length ? loopBlock(n, kids) : n.kind === 'planner' && kids.length ? plannerBlock(n, kids) : nodeBlock(n)
+    for (const item of [n, ...kids]) columnOf.set(item.id, block.first)
+    itemIndex.set(id, placed[block.first]!)
+    block.widths.forEach((w, i) => {
+      placed[block.first + i]!++
+      colW[block.first + i] = Math.max(colW[block.first + i]!, w)
     })
-    stageNodes.set(stageId, ids)
-    colBoxes.push({ x, w: colW, stageId })
-    maxH = Math.max(maxH, y - GAP_Y)
-    x += colW + COL_GAP
+    return block
   })
+  colW.reduce((x, w) => (colX.push(x), x + w + COL_GAP), 0)
+  const bottom = stageIds.map(() => 0)
+  for (const { first, widths, h, place } of blocks) {
+    const y = Math.max(...bottom.slice(first, first + widths.length))
+    place(y)
+    bottom.fill(y + h + GAP_Y, first, first + widths.length)
+  }
+  const maxH = Math.max(0, ...bottom) - GAP_Y
+  const colBoxes = stageIds.map((stageId, i) => ({ x: colX[i]!, w: colW[i]!, stageId }))
 
   colBoxes.forEach((c, i) => {
     const stage = stages.find((s) => s.id === c.stageId) ?? { id: c.stageId, title: '其他', status: 'todo' as const, done: 0, total: 0 }
@@ -320,7 +410,7 @@ export function layoutRun(graph: { nodes: GraphNode[]; edges: GraphEdge[] }, sta
   })
 
   flow.push(...lanes, ...groups, ...leaves)
-  return { nodes: flow, edges, stageNodes }
+  return { nodes: flow, edges, stageNodes, stageOf: new Map(graph.nodes.map((n) => [n.id, stageIds[spanOf(n.id)[0]]!])) }
 }
 
 function edgeId(seen: Map<string, number>, base: string): string {

@@ -2,6 +2,7 @@ import { useMemo, useState, type CSSProperties, type ReactNode } from 'react'
 import { ArrowRight, Check, ChevronDown, Copy, ExternalLink, Eye, FileText, Shrink, TriangleAlert, X } from 'lucide-react'
 import type { ContextSource, EventEnvelope, EventPayloads, JudgeVerdict, NodeDetail } from '@meshonal/core'
 import { useAsync } from '../../api'
+import { DispatchReason, DispatchWaitNote } from '../../components/dispatch-reason'
 import { EventTimeline, pairingLine } from '../../components/event-timeline'
 import { EmptyState, Meter, Segmented, Skeleton, StatusBadge, toast } from '../../components/ui'
 import { JsonView } from '../../lib/json-view'
@@ -11,7 +12,7 @@ import { Link, setQuery } from '../../lib/router'
 import { TimeboxBar } from '../../components/timebox'
 import { ChangesCard } from './changes/changes-card'
 import { StructuredNodeTrace } from './trace-view'
-import { ARTIFACT_KIND, CONTEXT_SOURCE, NODE_KIND, NODE_STATUS, VERDICT } from '../../lib/status'
+import { ARTIFACT_KIND, CONTEXT_SOURCE, NODE_KIND, nodeStatusMeta, VERDICT } from '../../lib/status'
 import { attentionHref } from '../attention-target.js'
 
 const eventsOf = <T extends keyof EventPayloads>(d: NodeDetail, type: T) => d.events.filter((e) => e.type === type) as Array<EventEnvelope<T>>
@@ -31,6 +32,7 @@ export function OverviewTab({ d, runId, requirementId }: { d: NodeDetail; runId:
   const s = d.state
   const harness = eventsOf(d, 'harness.started').at(-1)?.data
   const invocation = eventsOf(d, 'invocation.started').filter((e) => !e.data.repair).at(-1)?.data
+  const decision = eventsOf(d, 'dispatch.decided').at(-1)?.data
   const ms = durationBetween(s.startedAt, s.endedAt)
   const u = s.usage
   const requested = eventsOf(d, 'human.requested').at(-1)
@@ -48,6 +50,7 @@ export function OverviewTab({ d, runId, requirementId }: { d: NodeDetail; runId:
   const earlier = allViolations.filter((v) => v.seq <= lo).length
   return (
     <div className="dpad">
+      {s.status === 'running' && s.waiting && <DispatchWaitNote waiting={s.waiting} />}
       {s.error && (
         <div className="d-callout failed">
           <TriangleAlert />
@@ -83,7 +86,7 @@ export function OverviewTab({ d, runId, requirementId }: { d: NodeDetail; runId:
       )}
       <dl className="facts">
         <Fact label="状态">
-          <StatusBadge meta={NODE_STATUS[s.status]} />
+          <StatusBadge meta={nodeStatusMeta(s.status, s.waiting)} />
         </Fact>
         <Fact label="类型">{NODE_KIND[d.kind].label}</Fact>
         {d.role && (
@@ -92,10 +95,11 @@ export function OverviewTab({ d, runId, requirementId }: { d: NodeDetail; runId:
           </Fact>
         )}
         {harness && (
-          <Fact label="Harness">
+          <Fact label="执行器">
             <span className="mono">{harness.harness}</span>
             {harness.model && <span className="faint mono"> · {harness.model}</span>}
             {invocation?.pairing && invocation.pairing.mode !== 'builtin' && <div className="faint d-pairing">{pairingLine(invocation.harness, invocation.provider, invocation.pairing)}</div>}
+            {decision && !s.waiting && <DispatchReason decision={decision} />}
           </Fact>
         )}
         {s.sessionRef && (

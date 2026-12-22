@@ -3,12 +3,12 @@ import { usePresence } from '../lib/motion'
 import { Boxes, ChevronRight, KeyRound, Menu, MessagesSquare, Monitor, Moon, PanelLeftClose, PanelLeftOpen, Plus, Search, Sun, TriangleAlert, UserRound, X } from 'lucide-react'
 import { invalidate, useAsync, useSource } from '../api'
 import { Link, useLocation } from '../lib/router'
-import { lastSpaceId, personalSteward, spacePath } from '../lib/space'
+import { isThreadPage, lastSpaceId, personalSteward, spacePath } from '../lib/space'
 import { SHORTCUTS, shortcutLabel } from '../lib/shortcuts'
 import { openCreateRequirement, setStewardUnread, toggleSidebar, toggleSteward, useSidebarCollapsed, useStewardDock, useStewardUnread } from '../lib/ui-store'
 import { PageHeader } from './ui/page-header'
 import { PageTransition } from './ui/page-transition'
-import { REQ_STATUS } from '../lib/status'
+import { reqBusy, reqStatusMeta } from '../lib/status'
 import { useTheme, type ThemePref } from '../lib/theme'
 import { CommandPalette, setPaletteOpen } from './command-palette'
 import { SpaceSwitcher } from './space-switcher'
@@ -82,20 +82,20 @@ function useStewardUnreadSync() {
   }, [ds])
 }
 
-/** 导轨顶部的图标按钮：总管停靠面板 ⌘J（只在空间其他页；总控与个人页本身就是整页对话）/ 搜索 ⌘K / 收起 ⌘B。 */
+/** 导轨顶部的图标按钮：总管停靠面板 ⌘J（只在空间其他页；首页与个人页本身就是整页对话）/ 搜索 ⌘K / 收起 ⌘B。 */
 function RailTools({ collapsed, mode }: { collapsed: boolean; mode: RailMode }) {
   const { path, query } = useLocation()
   const unread = useStewardUnread()
   const dock = useStewardDock()
   const Collapse = collapsed ? PanelLeftOpen : PanelLeftClose
-  const fullThread = ['/solo', '/steward', '/personal'].includes(path) && query.get('room') !== 'team'
-  const showDock = mode === 'space' && !fullThread
+  const showDock = mode === 'space' && !isThreadPage(path, query)
   return (
     <div className="sb-tools">
       {showDock && (
-        <button type="button" className={`sb-tool${dock.open ? ' on' : ''}`} onClick={toggleSteward} title={tip('在旁边问总管', SHORTCUTS.steward)} aria-label={`在旁边问总管${unread ? `，${unread} 条未读` : ''}`} aria-pressed={dock.open}>
+        <button type="button" className={`sb-tool${dock.open ? ' on' : ''}`} onClick={toggleSteward} title={tip('在旁边问总管', SHORTCUTS.steward)} aria-label={`在旁边问总管${unread ? '，有新动态' : ''}`} aria-pressed={dock.open}>
           <MessagesSquare aria-hidden />
-          {unread > 0 && <span className="sb-tool-dot num">{unread > 9 ? '9+' : unread}</span>}
+          {/* 只提示有新动态、不给数字：等人处理的事只在"待办"上计数，两个数字并排会让人分不清 */}
+          {unread > 0 && <span className="sb-tool-dot" />}
         </button>
       )}
       <button type="button" className="sb-tool" onClick={() => setPaletteOpen(true)} title={tip('搜索或跳转', SHORTCUTS.palette)} aria-label="搜索或跳转">
@@ -139,7 +139,7 @@ let lastPersonal: string | undefined
 /**
  * 侧栏分两种模式：
  * - 个人：你自己的管家，跨空间，左栏是新对话、等我处理、会话动态与我的设备；
- * - 空间：空间选择 + 总控（空间总管）、总览、需求、待办等导航 + 最近的需求。
+ * - 空间：空间选择 + 首页、需求、待办、流水线、设备、设置 + 最近的需求。
  */
 function Sidebar({ open, onClose, mode }: { open: boolean; onClose: () => void; mode: RailMode }) {
   const collapsed = useSidebarCollapsed()
@@ -152,7 +152,7 @@ function Sidebar({ open, onClose, mode }: { open: boolean; onClose: () => void; 
   const home: Record<RailMode, string> = { personal: '/personal', space: space ? spacePath(space) : '/' }
   const modes = [
     { mode: 'personal' as const, label: '个人', icon: UserRound, title: '你自己的管家：跨空间的待办、设备与查询，其他成员看不到' },
-    { mode: 'space' as const, label: '空间', icon: Boxes, title: '空间总管、总览、需求、待办与设置' },
+    { mode: 'space' as const, label: '空间', icon: Boxes, title: '当前空间的首页、需求、待办与设置' },
   ]
   return (
     <aside className={`sidebar${open ? ' open' : ''}${collapsed ? ' collapsed' : ''}`} data-mode={mode} aria-label="主导航">
@@ -211,7 +211,7 @@ function SpaceRail({ collapsed }: { collapsed: boolean }) {
   const access = useMissingSpace(spaceId)
   const missing = access.data
   const project = useAsync((ds) => ds.project(), [spaceId])
-  const pending = project.data?.attention.length ?? 0
+  const pending = project.data?.needs?.length ?? 0
   const items = SPACE_NAV.map((n) => ({
     ...n,
     active: n.active(path),
@@ -255,13 +255,10 @@ function SpaceRail({ collapsed }: { collapsed: boolean }) {
         <div className="sb-section">
           <div className="sb-section-title">最近的需求</div>
           {recent.map((r) => {
-            const busy =
-              r.stages.some((s) => s.status === 'running') ||
-              r.current?.status === 'running' ||
-              Boolean(r.recentRuns?.some((run) => run.status === 'running'))
+            const busy = reqBusy(r), st = reqStatusMeta(r)
             return (
-              <Link key={r.id} to={`/req/${r.id}`} className={`sb-req${path === `/req/${r.id}` ? ' active' : ''}`} title={`${r.id} ${r.title} · ${REQ_STATUS[r.status].label}`}>
-                <StatusDot tone={busy ? 'running' : REQ_STATUS[r.status].tone} pulse={busy} />
+              <Link key={r.id} to={`/req/${r.id}`} className={`sb-req${path === `/req/${r.id}` ? ' active' : ''}`} title={`${r.id} ${r.title} · ${st.label}`}>
+                <StatusDot tone={busy ? 'running' : st.tone} pulse={busy} />
                 <span className="mono sb-req-id">{r.id}</span>
                 <span className="truncate">{r.title}</span>
               </Link>
@@ -282,13 +279,7 @@ function Topbar({ onMenu }: { onMenu: () => void }) {
   const { spaceId } = useLocation()
   const online = useOnline()
   const project = useAsync((d) => d.project(), [spaceId])
-  const running =
-    project.data?.requirements.filter(
-      (r) =>
-        r.stages.some((s) => s.status === 'running') ||
-        r.current?.status === 'running' ||
-        Boolean(r.recentRuns?.some((run) => run.status === 'running')),
-    ) ?? []
+  const running = project.data?.requirements.filter(reqBusy) ?? []
   const global = personalSteward(location.pathname)
   const workflows = useAsync((d) => global ? Promise.resolve([]) : d.workflows(), [spaceId, global])
   const space = global ? undefined : project.data?.name

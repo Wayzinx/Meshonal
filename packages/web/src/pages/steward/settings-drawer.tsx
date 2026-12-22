@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
-import { Brain, SlidersHorizontal } from 'lucide-react'
+import { Activity, Brain, SlidersHorizontal } from 'lucide-react'
 import type { StewardPrefs } from '@meshonal/core'
 import { useAsync, useSource } from '../../api'
 import { Drawer, ErrorState, SkeletonText, TabPanel, Tabs, toast } from '../../components/ui'
+import { setQuery } from '../../lib/router'
 import { personalSteward } from '../../lib/space'
 import { useStewardName } from '../../lib/steward-name'
 import { PrefsForm } from './prefs-form'
@@ -77,7 +78,9 @@ export function SettingsDrawer({ open, onClose }: { open: boolean; onClose: () =
       width={560}
       footer={
         <>
-          {dirty && <span className="faint stwp-dirty">有未保存的修改</span>}
+          {dirty ? <span className="faint stwp-dirty">有未保存的修改</span> : (
+            <button type="button" className="btn btn-ghost stwp-dirty" onClick={() => setQuery({ drawer: 'health', settings: undefined })}><Activity aria-hidden />产品健康</button>
+          )}
           <button
             type="button"
             className="btn"

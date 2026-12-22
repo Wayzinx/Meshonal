@@ -58,8 +58,8 @@ export function SubmitToSpaceDialog({ draft, origin, device, onClose, onCreated 
   const roles = useAsync(async (s) => {
     if (!flow || !chosen) return []
     const detail = await s.forSpace(chosen.id).space()
-    return [...new Set(detail.agents.flatMap(({ harness }) => [harness, ...(harness?.fallback ?? [])])
-      .filter((h) => h?.harness).map((h) => h.harness === 'mock' ? '模拟执行' : agentName(h.harness)))]
+    return [...new Set(detail.agents.flatMap(({ harness }) => harness ? [harness, ...(harness.fallback ?? [])] : [])
+      .map((h) => h.harness === 'mock' ? '模拟执行' : agentName(h.harness)))]
   }, [chosen?.id, flow?.id, flow?.rev])
   const approval = JSON.stringify([chosen?.id, flow?.id, flow?.rev, roles.data, roles.error?.message])
   const ready = !reading && !fileProblem(files, true) && !ds.mock && !spaces.error && !spaces.loading && !!chosen && !!title.trim() && !!text.trim() && (!workflow || (!!flow && !flows.error && !flows.loading && !roles.loading && confirmed === approval)) && !busy && !result

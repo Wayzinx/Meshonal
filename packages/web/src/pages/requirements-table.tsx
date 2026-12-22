@@ -11,9 +11,9 @@ import { RunBars } from "../components/viz";
 import { costOf, fmtDateTime, fmtRelative, fmtTokens, totalTokens } from "../lib/format";
 import { navigate } from "../lib/router";
 import { useMemberName } from "../api";
-import { REQ_STATUS } from "../lib/status";
+import { reqStatusMeta } from "../lib/status";
 import { CurrentNodeCell } from "./requirements-current";
-import { StageCell } from "./overview-lanes";
+import { StageCell } from "./requirement-lanes";
 import { RiskMark, type RiskIndex } from "./requirements-risk";
 import type { ReqSort, ReqView } from "./requirements-query";
 
@@ -141,7 +141,7 @@ export function RequirementsTable({
                   >
                     {r.title}
                   </span>
-                  <StatusBadge meta={REQ_STATUS[r.status]} />
+                  <StatusBadge meta={reqStatusMeta(r)} />
                   <RiskMark risks={risks?.get(r.id)} reqId={r.id} />
                 </div>
                 {/* 极窄（手机）时阶段列收起，阶段放到标题下面一行 */}

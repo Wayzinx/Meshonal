@@ -257,16 +257,10 @@
   position: absolute;
   top: 1px;
   right: 0;
-  min-width: 15px;
-  height: 15px;
-  padding: 0 4px;
-  border-radius: var(--radius-pill);
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
   background: var(--accent);
-  color: oklch(0.18 0.01 50);
-  font-size: var(--text-label);
-  font-weight: 600;
-  line-height: 15px;
-  text-align: center;
   box-shadow: 0 0 0 2px var(--rail);
 }
 .sb-brand-text {

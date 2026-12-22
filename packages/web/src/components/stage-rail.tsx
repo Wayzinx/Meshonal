@@ -27,6 +27,7 @@ export function StageRail({
   activeId,
   current,
   size = 'md',
+  stageHint = '点击在画布上定位',
 }: {
   stages: StageProgress[]
   empty?: string
@@ -34,6 +35,8 @@ export function StageRail({
   activeId?: string
   current?: { title: string; status?: NodeStatus }
   size?: 'md' | 'sm'
+  /** 站点可点时，悬停提示点了会怎样。 */
+  stageHint?: string
 }) {
   const [settled, setSettled] = useState(false)
   useEffect(() => {
@@ -78,7 +81,7 @@ export function StageRail({
               <Tag
                 {...(onStage ? { type: 'button' as const, onClick: () => onStage(s.id), 'aria-pressed': activeId === s.id } : {})}
                 className={`rail-hit${onStage ? ' rail-click' : ''}`}
-                title={`${label}${onStage ? (size === 'sm' ? ' · 点击在画布上定位' : ' · 点击去运行页') : ''}`}
+                title={`${label}${onStage ? ` · ${stageHint}` : ''}`}
                 aria-label={label}
               >
                 <span className="rail-node">

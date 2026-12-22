@@ -11,7 +11,7 @@ import { useEntityFocus, type FocusTarget } from '../../../components/steward/fo
 import { KindIcon, Skeleton, StatusBadge } from '../../../components/ui'
 import { fmtDuration, fmtTime } from '../../../lib/format'
 import { Link, navigate, useSpaceHref } from '../../../lib/router'
-import { NODE_STATUS, runStatusMeta } from '../../../lib/status'
+import { nodeStatusMeta, runStatusMeta } from '../../../lib/status'
 import { useIsDark } from '../../../lib/theme'
 import { decorate, useCompletionPulses, useReplay } from '../../run/canvas-motion'
 import { layoutRun, type FlowNode } from '../../run/dag-layout'
@@ -51,9 +51,8 @@ export function RunGraph({ detail, selected, onSelect, interactive }: { detail: 
   const view = useMemo(() => decorate(layout, hover ?? selected, pulses, replay), [layout, hover, selected, pulses, replay])
   const rf = useRef<ReactFlowInstance<FlowNode> | null>(null)
 
-  const sel = selected ? detail.graph.nodes.find((n) => n.id === selected) : undefined
   const active = stages.find((s) => s.status === 'running' || s.status === 'waiting_human' || s.status === 'failed')
-  const stageId = sel?.stage ?? active?.id ?? stages[stages.length - 1]?.id
+  const stageId = (selected && layout.stageOf.get(selected)) ?? active?.id ?? stages[stages.length - 1]?.id
   const fit = (i: ReactFlowInstance<FlowNode>, animate: boolean) => {
     const ids = stageId ? (layout.stageNodes.get(stageId) ?? []) : []
     void i.fitView({ nodes: ids.length ? [...ids, `__lane__/${stageId}`].map((id) => ({ id })) : undefined, padding: FIT_PADDING, maxZoom: 0.95, minZoom: 0.3, duration: animate ? 400 : 0 })
@@ -172,7 +171,7 @@ export function NodeView({ runId, nodeId, target, run, inPanel }: { runId: strin
         <KindIcon kind={kind} size={24} />
         <b className="ent-title truncate">{title}</b>
         <span className="ent-gap" />
-        <StatusBadge meta={NODE_STATUS[status]} subtle />
+        <StatusBadge meta={nodeStatusMeta(status, n?.state.waiting ?? g?.waiting)} subtle />
       </div>
       <dl className="ent-rows">
         {(n?.role ?? g?.role) && (

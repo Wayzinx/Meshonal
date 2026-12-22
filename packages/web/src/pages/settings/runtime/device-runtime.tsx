@@ -22,7 +22,7 @@ function HubInventory({ settings }: { settings: ReactNode }) {
       : !harnesses.data ? <SkeletonRows rows={3} /> : <RuntimeList rows={rows} pendingModels={!catalog.data && !catalog.error} />}
     {catalog.error && <ErrorState compact title="无法读取本机模型目录" error={catalog.error} onRetry={catalog.reload} />}
     <details className="dr-advanced" open={advanced} onToggle={event => setAdvanced(event.currentTarget.open)}>
-      <summary><ChevronRight aria-hidden /><strong>高级设置</strong><span className="faint">Hub 工具管理、空间模型 API 与默认路由</span></summary>
+      <summary><ChevronRight aria-hidden /><strong>高级设置</strong><span className="faint">Hub 工具管理与空间模型 API</span></summary>
       {advanced && settings}
     </details>
   </>
@@ -54,7 +54,7 @@ export function DeviceRuntime({ hubSettings }: { hubSettings: ReactNode }) {
         <SelectMenu id="runtime-device" ariaLabel="执行设备" value={selected} placeholder="所选设备" onChange={value => setQuery({ device: value || undefined })}
           options={[
             { value: '', label: `本机 Hub${machine.data ? ` · ${machine.data.name}` : ''}`, icon: Server },
-            ...devices.map(d => ({ value: d.nodeId, label: `${d.displayName ?? d.nodeId} · ${d.personal ? '我的设备 · ' : ''}${deviceStatus[d.status]}`, icon: Laptop })),
+            ...devices.map(d => ({ value: d.nodeId, label: `${d.displayName ?? d.nodeId} · ${d.personal ? '我的设备 · ' : d.lent ? '借来的 · ' : ''}${deviceStatus[d.status]}`, icon: Laptop })),
           ]} />
         <Link to="/devices" className="btn btn-sm">管理设备 <ArrowUpRight aria-hidden /></Link>
       </div>

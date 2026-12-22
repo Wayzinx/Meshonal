@@ -4,6 +4,7 @@ import { useSource, type SpaceDevice } from '../../../api/index.js'
 import { BrandIcon, harnessIconKey } from '../../../components/brand/brand-icon.js'
 import { EmptyState, Skeleton, toast } from '../../../components/ui.js'
 import { Link } from '../../../lib/router.js'
+import { askSteward } from '../../../lib/ui-store.js'
 import type { DeviceRuntimeRow } from '../../devices/runtime-inventory.js'
 import { useAccess } from '../access.js'
 
@@ -27,7 +28,8 @@ function QueryModels({ device, agent, refresh }: { device: SpaceDevice; agent: s
   const tasks = device.setupTasks?.filter(t => t.agent === agent && t.kind === 'list-models') ?? []
   const latest = tasks.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0]
   const pending = tasks.some(t => t.status === 'queued' || t.status === 'running')
-  if (!access.ok || source.mock || !source.probeDeviceAgent) return null
+  // 借来的设备归机主管，空间这边不能去探测
+  if (!access.ok || source.mock || !source.probeDeviceAgent || device.lent) return null
   return <><button className="btn btn-sm btn-ghost" type="button" disabled={pending || sending} onClick={async () => {
     setSending(true)
     try {
@@ -49,7 +51,7 @@ export function RuntimeList({ rows, device, refresh, pendingModels = false }: { 
     {rows.length ? <ul className="card dr-list">{rows.map(row => {
       const ready = row.state === 'ready' || row.state === 'auth_unknown'
       const canUse = access.ok && !device?.personal && ready
-      const link = device ? `/solo?room=team&device=${encodeURIComponent(device.nodeId)}&harness=${encodeURIComponent(row.id)}` : `/solo?harness=${encodeURIComponent(row.id)}`
+      const where = device?.displayName ?? device?.nodeId
       return <li key={row.id}>
         <div className="dr-name"><span className="dr-icon"><BrandIcon k={row.icon ?? harnessIconKey(row)} label={row.name} size={19} /></span>
           <div><strong>{row.name}</strong><small className="faint">{row.note ?? row.id}</small></div>
@@ -59,7 +61,9 @@ export function RuntimeList({ rows, device, refresh, pendingModels = false }: { 
           {device && refresh && !row.models.length && device.agents?.some(a => a.harness === row.id && a.available) && <QueryModels device={device} agent={row.id} refresh={refresh} />}
         </div>
         <span className="dr-state" data-state={row.state}>{row.state === 'ready' ? <Check aria-hidden /> : <KeyRound aria-hidden />}{STATE[row.state]}</span>
-        <div>{canUse && <Link className="btn btn-sm" to={link} aria-label={`在 ${device?.displayName ?? device?.nodeId ?? '本机 Hub'} 上使用 ${row.name}`}>使用 <ArrowUpRight aria-hidden /></Link>}</div>
+        <div>{canUse && (where
+          ? <button type="button" className="btn btn-sm" aria-label={`让总管把活派给 ${where} 上的 ${row.name}`} onClick={() => askSteward(`用 ${where} 上的 ${row.name} 做：`)}>派活 <ArrowUpRight aria-hidden /></button>
+          : <Link className="btn btn-sm" to={`/?harness=${encodeURIComponent(row.id)}`} aria-label={`用本机 Hub 上的 ${row.name} 开个对话`}>对话 <ArrowUpRight aria-hidden /></Link>)}</div>
       </li>
     })}</ul> : <div className="card"><EmptyState compact title={device && !device.agents?.length ? '设备尚未上报 Harness 清单' : '未发现已安装的 Harness'} body={device ? '在设备上配置 Agent，连接后由设备报告；不会改用 Hub 上的模型。' : '在运行 Hub 的电脑上安装并登录 Agent，再刷新此页。'} /></div>}
   </section>

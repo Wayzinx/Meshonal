@@ -4,6 +4,8 @@
  * 所有时间相对页面加载时刻，"x 分钟前"始终合理。
  */
 import type {
+  DispatchCandidate,
+  DispatchDecision,
   Actor,
   ArtifactComment,
   ArtifactKind,
@@ -596,6 +598,24 @@ function buildRun(plan: RunPlan, records: ArtifactRecord[], contents: Map<string
   }
 }
 
+type Factor = NonNullable<DispatchCandidate['factors']>[number]
+
+/** 演示派活：分数和说法照 core 的 dispatch-rank 写（docs/design/49 §2）。again：重做，接着原会话；down：主选没登录，换了备用。 */
+function decisionOf(harness: string, { again = false, down = false } = {}): DispatchDecision {
+  const other = harness === 'codex' ? 'claude-code' : 'codex'
+  const scored = (id: string, position: number, factors: Factor[]): DispatchCandidate =>
+    ({ harness: id, model: MODEL[id], position, score: factors.reduce((sum, f) => sum + f.points, 0), factors })
+  const mine = scored(harness, down ? 1 : 0, [
+    ...(again ? [{ name: 'session' as const, points: 100, detail: '上一轮会话在它这里，接着干' }] : []),
+    down ? { name: 'order', points: 20, detail: '第 1 备用' } : { name: 'order', points: 30, detail: '主选' },
+    { name: 'record', points: 35, detail: '这个角色最近 12 次成了 11 次' }, { name: 'quota', points: 20, detail: '剩余额度 64%' }, { name: 'load', points: 9, detail: '正在跑 1 个' },
+  ])
+  const theirs = down
+    ? { harness: other, model: MODEL[other], position: 0, excluded: '登录或认证失败，剩余约 9 分钟' }
+    : scored(other, 1, [{ name: 'order', points: 20, detail: '第 1 备用' }, { name: 'record', points: 32, detail: '这个角色还没用过它' }, { name: 'quota', points: 15, detail: '剩余额度未知' }, { name: 'load', points: 10, detail: '空闲' }])
+  return { position: mine.position, strategy: 'auto', candidates: [mine, theirs, { harness: 'opencode-acp', model: 'kimi-k2', position: 2, excluded: '额度用完或被限流，预计 14:49 恢复' }] }
+}
+
 function buildEvents(
   plan: RunPlan,
   order: TplNode[],
@@ -630,6 +650,7 @@ function buildEvents(
 
       if (t.kind === 'agent' || t.kind === 'planner' || (t.kind === 'judge' && e.usage)) {
         const harness = HARNESS[t.role ?? ''] ?? 'claude-code'
+        push(tick(0.01), 'dispatch.decided', ENGINE, decisionOf(harness, { again: idx > 0, down: t.id === 'automate' }), t.id)
         push(tick(0.02), 'harness.started', actor, { harness, model: MODEL[harness], sessionId: `${harness === 'codex' ? 'cx' : 'cc'}-${fakeHash(plan.runId + t.id).slice(0, 12)}` }, t.id)
         const ctx = context.get(t.id)
         if (ctx && idx === 0) push(tick(0.03), 'context.assembled', ENGINE, ctx.snapshots[0]!, t.id)

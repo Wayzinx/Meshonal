@@ -25,9 +25,6 @@
   gap: var(--sp-3);
   min-height: 52px;
 }
-.rt-route .rt-row-main {
-  grid-template-columns: minmax(180px, 0.9fr) minmax(0, 2fr) auto;
-}
 .rt-row-name {
   display: flex;
   align-items: center;
@@ -62,72 +59,6 @@
 .models-table tr:hover .rt-row-acts,
 .models-table tr:focus-within .rt-row-acts {
   opacity: 1;
-}
-
-/* 系统角色名 */
-.rt-sys {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-}
-.rt-sys > svg {
-  flex: none;
-  width: 16px;
-  height: 16px;
-  color: var(--accent-text);
-}
-.rt-sys > span {
-  display: grid;
-  gap: 1px;
-  min-width: 0;
-}
-.rt-sys b {
-  font-size: var(--text-ui);
-  font-weight: 500;
-}
-.rt-sys .faint {
-  overflow: hidden;
-  font-size: var(--text-meta);
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-/* harness · 模型 · effort · 备选 */
-.rt-selchips {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  font-size: var(--text-meta);
-}
-.rt-h {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 22px;
-  padding: 0 8px;
-  border-radius: var(--radius-xs);
-  color: var(--text);
-  background: var(--surface-2);
-  box-shadow: inset 0 0 0 1px var(--border);
-}
-.rt-h::before {
-  content: '';
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--st-success);
-}
-.rt-h.down::before {
-  background: var(--st-failed);
-}
-.rt-m {
-  color: var(--text-2);
-}
-.rt-fb {
-  font-size: var(--text-label);
 }
 
 /* 密钥来源 */
@@ -449,24 +380,6 @@
 .rt-sel-type {
   flex: none;
 }
-.rt-fallbacks {
-  display: grid;
-  gap: 6px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.rt-fallback {
-  display: grid;
-  grid-template-columns: 16px minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 6px;
-}
-.rt-fallback-arrow {
-  width: 14px;
-  height: 14px;
-  color: var(--text-3);
-}
 .rt-add-fallback {
   justify-self: start;
 }
@@ -565,8 +478,7 @@
 }
 
 @media (max-width: 760px) {
-  .rt-row-main,
-  .rt-route .rt-row-main {
+  .rt-row-main {
     grid-template-columns: minmax(0, 1fr) auto;
     padding: 10px 0;
   }
@@ -574,26 +486,11 @@
   .rt-url {
     display: none;
   }
-  .rt-row-main > .rt-key,
-  .rt-route .rt-selchips {
+  .rt-row-main > .rt-key {
     grid-column: 1 / -1;
     order: 3;
   }
   .rt-acp-grid {
     grid-template-columns: minmax(0, 1fr);
   }
-}
-/* 默认路由行：角色档案自己写了 harness 时标出来（docs/design/30 §3） */
-.rt-override {
-  flex: none;
-  padding: 1px 8px;
-  border: 1px dashed var(--border-strong);
-  border-radius: var(--radius-pill);
-  font-size: var(--text-label);
-  color: var(--text-3);
-  text-decoration: none;
-}
-.rt-override:hover {
-  border-color: var(--accent);
-  color: var(--accent-text);
 }

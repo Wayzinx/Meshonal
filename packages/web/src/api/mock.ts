@@ -1,6 +1,7 @@
 import type {
   Actor,
   ArtifactRecord,
+  DispatchWait,
   EvalSampleRequest,
   EventEnvelope,
   EventPayloads,
@@ -21,7 +22,9 @@ import { createMockLessons } from './mock-lessons'
 import { attentionView, budgetStatus, decorateAttentions, enrichM3, qualityOf, sumQuality } from './mock-m3-runs'
 import { previewRoute } from './mock-route'
 import { addUsage, ZERO, type MockDb, type MockRun } from './mock-data'
+import { mockGoal, mockGoalWrites, mockOutcome } from './mock-goal'
 import { mockDaily, mockHistory } from './mock-history'
+import { requirementGroup, type RequirementGroup } from '@meshonal/core/outcome'
 import { totalTokens } from '../lib/format'
 import { createMockReviews } from './mock-reviews'
 import type { WorkflowApi } from './mock-workflows'
@@ -88,7 +91,7 @@ export function createProjectMock(db: MockDb): ProjectSource {
   }
 
   function graphNodes(run: MockRun): GraphNode[] {
-    return run.graph.nodes.map((n) => ({ ...n, usage: liveUsage(run, n.id, n.usage), activity: n.status === 'running' && run.live.includes(n.id) && (n.kind === 'agent' || n.kind === 'judge') ? mockActivity(n.id) : undefined }))
+    return run.graph.nodes.map((n) => ({ ...n, ...waitOf(run, n.id), usage: liveUsage(run, n.id, n.usage), activity: n.status === 'running' && run.live.includes(n.id) && (n.kind === 'agent' || n.kind === 'judge') ? mockActivity(n.id) : undefined }))
   }
 
   function runUsage(run: MockRun): Usage {
@@ -127,6 +130,11 @@ export function createProjectMock(db: MockDb): ProjectSource {
     run.state.status = 'failed'
     demoFailed.set(id, nodes.map((n) => n.id))
   }
+  // 演示"在排队"：?mock=1&queued=<runId> 把正在跑的节点当作还没轮到
+  const queued = new Set(typeof location === 'undefined' ? [] : new URLSearchParams(location.search).getAll('queued'))
+  const waiting: DispatchWait = { kind: 'slot', reason: '能用的执行器都排满了', since: new Date(LOADED - 3 * 60_000).toISOString() }
+  for (const id of queued) for (const n of Object.values(db.runs.get(id)?.state.nodes ?? {})) if (n.status === 'running') n.waiting = waiting
+  const waitOf = (run: MockRun, id: string) => (run.state.nodes[id]?.waiting ? { waiting: run.state.nodes[id].waiting } : {})
   const isInterrupted = (run: MockRun) => (run.state.status === 'running' && interrupted.has(run.state.runId) ? { interrupted: true as const } : {})
 
   function primaryOf(reqId: string) {
@@ -195,9 +203,10 @@ export function createProjectMock(db: MockDb): ProjectSource {
       latestSubflowRunId: latestSubflowRun?.state.runId,
       pendingAttention: db.attention.filter((a) => a.requirementId === id && !a.answeredAt).length,
       usage: runs.reduce<Usage>((acc, r) => addUsage(acc, runUsage(r)), ZERO),
-      current: primaryRun && pick ? { runId: primaryRun.state.runId, nodeId: pick.id, title: pick.title, status: pick.status } : undefined,
+      current: primaryRun && pick ? { runId: primaryRun.state.runId, nodeId: pick.id, title: pick.title, status: pick.status, ...waitOf(primaryRun, pick.id) } : undefined,
       tier: primaryRun?.state.route?.tier,
       quality: runs.length ? sumQuality(runs.map(qualityOf)) : undefined,
+      outcome: mockOutcome(req, mockGoal(db, req), primaryRun, Boolean(primaryRun && isInterrupted(primaryRun).interrupted)),
       recentRuns: [
         ...mockHistory(id),
         ...[...runs].reverse().map((r) => ({ runId: r.state.runId, status: r.state.status, startedAt: r.state.startedAt, tokens: totalTokens(runUsage(r)), kind: r.state.workflowId === 'task' || r.state.kind === 'task' ? ('task' as const) : ('workflow' as const) })),
@@ -221,8 +230,10 @@ export function createProjectMock(db: MockDb): ProjectSource {
   return {
     mock: true,
     ...createMockRequirementCrud(db, summary, (id) => runsOf(id).length > 0),
+    ...mockGoalWrites,
     project() {
       const requirements = db.requirements.map((r) => summary(r.id))
+      const count = (group: RequirementGroup) => requirements.filter((r) => requirementGroup(r) === group).length
       return delay({
         name: db.project.name,
         description: db.project.description,
@@ -230,9 +241,10 @@ export function createProjectMock(db: MockDb): ProjectSource {
         attention: db.attention.filter((a) => !a.answeredAt).map((a) => attentionView(db, a)),
         totals: {
           requirements: requirements.length,
-          active: requirements.filter((r) => r.status === 'active').length,
-          delivered: requirements.filter((r) => r.status === 'delivered').length,
-          blocked: requirements.filter((r) => r.status === 'blocked').length,
+          active: count('active'),
+          delivered: count('delivered'),
+          blocked: count('blocked'),
+          review: count('review'),
           runs: db.runs.size,
           usage: requirements.reduce<Usage>((acc, r) => addUsage(acc, r.usage), ZERO),
           verified: requirements.reduce((s, r) => s + (r.quality?.verified ?? 0), 0),
@@ -243,9 +255,12 @@ export function createProjectMock(db: MockDb): ProjectSource {
     },
     requirements: () => delay(db.requirements.map((r) => summary(r.id))),
     requirement(id) {
-      if (!db.requirements.some((r) => r.id === id)) return fail(`需求 ${id} 不存在`)
-      return delay({ ...summary(id), artifacts: db.artifacts.get(id) ?? [], runs: runsOf(id).map(runSummary) })
+      const req = db.requirements.find((r) => r.id === id)
+      if (!req) return fail(`需求 ${id} 不存在`)
+      const s = summary(id)
+      return delay({ ...s, outcome: s.outcome!, goal: mockGoal(db, req), recentWorkflowStages: s.stages, artifacts: db.artifacts.get(id) ?? [], runs: runsOf(id).map(runSummary) })
     },
+    requirementRuns: (id) => (db.requirements.some((r) => r.id === id) ? delay({ ...summary(id), runs: runsOf(id).map(runSummary) }) : fail(`需求 ${id} 不存在`)),
     artifacts: (id) => delay(db.artifacts.get(id) ?? []),
     artifact(id, path, version) {
       const rec = db.artifacts.get(id)?.find((a) => a.path === path)
@@ -253,7 +268,7 @@ export function createProjectMock(db: MockDb): ProjectSource {
       const ver = version ?? rec.versions[rec.versions.length - 1]!.version
       const c = db.contents.get(`${id}:${path}@${ver}`)
       if (!c) return fail(`产物 ${path}@v${ver} 不存在`)
-      return delay({ path, version: ver, mediaType: c.mediaType, content: c.content, encoding: c.encoding ?? 'utf8' }, 60)
+      return delay({ path, version: ver, mediaType: c.mediaType, content: c.content, encoding: c.encoding ?? 'utf8', derivedFrom: rec.versions.find((v) => v.version === ver)?.derivedFrom }, 60)
     },
     editArtifact(id, path, body) {
       if (!body.reason.trim()) return fail('reason 必填')
@@ -412,6 +427,7 @@ export function createProjectMock(db: MockDb): ProjectSource {
               status: st?.status ?? n.status,
               harness: st?.sessionRef?.harness ?? n.harness,
               sessionId: st?.sessionRef?.sessionId,
+              ...(st?.waiting ? { waiting: st.waiting } : {}),
               liveTurn: false,
               activeFollowup: false,
               messageCount: run.events.filter((e) => e.nodeId === n.id && e.type === 'harness.message').length,
@@ -510,7 +526,7 @@ export function createProjectMock(db: MockDb): ProjectSource {
         const st = run.state.nodes[n.id]
         const s = st?.startedAt ? Date.parse(st.startedAt) : startMs
         const e = st?.endedAt ? Date.parse(st.endedAt) : endMs
-        const dur = Math.max(0, e - s)
+        const dur = st?.startedAt ? Math.max(0, e - s) : 0
         const waitMs = n.status === 'waiting_human' || n.kind === 'human' ? dur : 0
         const activeMs = Math.max(0, dur - waitMs)
         const tokens = (n.usage?.inputTokens ?? 0) + (n.usage?.outputTokens ?? 0)
@@ -684,6 +700,7 @@ export function createProjectMock(db: MockDb): ProjectSource {
     refreshCatalog: runtime.refreshCatalog,
     runtimeConfig: runtime.runtimeConfig,
     patchRuntime: runtime.patchRuntime,
+    scheduling: runtime.scheduling,
     testRuntime: runtime.testRuntime,
     putSecret: runtime.putSecret,
     deleteSecret: runtime.deleteSecret,

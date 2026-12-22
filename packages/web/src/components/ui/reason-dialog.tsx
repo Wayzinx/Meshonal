@@ -48,6 +48,7 @@ export function ReasonDialog({
   title,
   description,
   risk = 'write',
+  needsReason = true,
   confirmLabel = '确认',
   children,
   onSubmit,
@@ -57,6 +58,8 @@ export function ReasonDialog({
   title: ReactNode
   description?: ReactNode
   risk?: Risk
+  /** 只动自己的东西、没有审计可写时不问原因，onSubmit 收到空串。 */
+  needsReason?: boolean
   confirmLabel?: string
   children?: ReactNode
   onSubmit: (reason: string) => void | Promise<void>
@@ -80,8 +83,9 @@ export function ReasonDialog({
     if (error && (!document.activeElement || document.activeElement === document.body)) errorRef.current?.focus()
   }, [error])
 
+  const ready = !needsReason || reasonOk(reason)
   const submit = async () => {
-    if (!reasonOk(reason) || pending.current) return
+    if (!ready || pending.current) return
     pending.current = true
     const nonce = session.current.nonce
     const current = () => session.current.open && session.current.nonce === nonce
@@ -118,7 +122,7 @@ export function ReasonDialog({
             取消
           </button>
           {/* 提交中不用 disabled：获得焦点的按钮被禁用后焦点会掉到 body，Esc / Tab 都失灵；aria-disabled 保留焦点，点击由 pending 挡掉 */}
-          <button type="button" className={`btn btn-sm ${risk === 'dangerous' ? 'btn-danger' : 'btn-primary'}`} disabled={!reasonOk(reason)} aria-disabled={busy || undefined} onClick={submit}>
+          <button type="button" className={`btn btn-sm ${risk === 'dangerous' ? 'btn-danger' : 'btn-primary'}`} disabled={!ready} aria-disabled={busy || undefined} onClick={submit}>
             {busy ? '提交中…' : confirmLabel}
           </button>
         </>
@@ -135,7 +139,7 @@ export function ReasonDialog({
         }}
       >
         {children}
-        <ReasonField value={reason} onChange={setReason} risk={risk} autoFocus />
+        {needsReason && <ReasonField value={reason} onChange={setReason} risk={risk} autoFocus />}
       </form>
     </Dialog>
   )

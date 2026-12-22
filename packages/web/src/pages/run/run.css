@@ -18,18 +18,15 @@
   border-bottom: 1px solid var(--border);
   background: var(--bg);
 }
-.run-page[data-view='sessions'] .run-header,
-.run-page[data-view='board'] .run-header {
+.run-page[data-view='sessions'] .run-header {
   padding: 7px 16px;
 }
-.run-page[data-view='sessions'] .run-recover,
-.run-page[data-view='board'] .run-recover {
+.run-page[data-view='sessions'] .run-recover {
   margin-top: 6px;
   padding: 5px 8px 5px 10px;
   font-size: var(--text-meta);
 }
-.run-page[data-view='sessions'] .run-recover-text,
-.run-page[data-view='board'] .run-recover-text {
+.run-page[data-view='sessions'] .run-recover-text {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -373,6 +370,8 @@
   color: var(--text-2);
 }
 .dag-tok {
+  flex: none;
+  white-space: nowrap;
   font-size: 11px;
   color: var(--text-2);
 }

@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Activity, CircleHelp, PanelLeftClose, PanelLeftOpen, Settings2 } from 'lucide-react'
+import { CircleHelp, PanelLeftClose, PanelLeftOpen, Settings2 } from 'lucide-react'
 import type { StewardContextRef, StewardThread } from '@meshonal/core'
 import { useAsync, type AsyncState } from '../../api'
 import { useCrumbs } from '../../components/layout'
@@ -18,6 +18,7 @@ import { closeSteward, useStewardDock } from '../../lib/ui-store'
 import { HealthDrawer } from '../steward/health-drawer'
 import { SettingsDrawer } from '../steward/settings-drawer'
 import { FocusPanel } from './focus-panel'
+import { SpaceHome, SpaceHomeHead } from '../home/space-home'
 import { SoloHero, SoloHome } from './home'
 import { QuickStart } from './quick-start'
 import { MyDevicesDrawer, openMyDevices } from './my-devices'
@@ -31,11 +32,12 @@ import './solo.css'
 const TeamPage = lazy(() => import('../team').then((m) => ({ default: m.TeamPage })))
 
 const RAIL_KEY = 'meshonal.steward.rail.collapsed'
+/** 会话栏默认收起：首页先看事，不先看历史会话；展开过的人保持展开。 */
 function readRailCollapsed(): boolean {
   try {
-    return localStorage.getItem(RAIL_KEY) === '1'
+    return localStorage.getItem(RAIL_KEY) !== '0'
   } catch {
-    return false
+    return true
   }
 }
 
@@ -62,9 +64,9 @@ function TeamFallback() {
 }
 
 /**
- * 个人（管家）与空间「总控」（总管）整页入口：
+ * 个人（管家）与空间首页（总管）共用的整页入口：
  * - 个人页：左侧主栏即个人会话与设备，工作区直接铺满对话与焦点面板；
- * - 空间「总控」：主栏保留空间页面导航，工作区左侧提供可折叠的总控会话 / 空间讨论子栏，右侧在总管对话与空间讨论间切换。
+ * - 空间首页：没选会话时是输入框 + 待办 + 需求进度（pages/home），选了会话就是和总管的对话；左侧有可展开的会话栏。
  */
 export function SoloPage() {
   const shared = !personalSteward(location.pathname)
@@ -145,7 +147,7 @@ function SpaceControlWorkspace() {
 }
 
 /**
- * Solo（docs/design/28）：和管家 / 总管直接对话，需求、运行、节点在会话里实时画出来，右侧焦点面板展开完整视图。
+ * 对话页（docs/design/28）：和管家 / 总管直接对话，需求、运行、节点在会话里实时画出来，右侧焦点面板展开完整视图。
  * ?thread=<id> 选中会话；?focus=requirement:<space>/<id> | run:<space>/<runId>[/<nodeId>] | space:<id> 焦点面板（刷新、分享后回到同一视图）；
  * ?focus=digest | <风险 key> 定位到首页"今天"里那张卡；?side=feed 栏内看动态；?drawer=health | settings | devices 打开抽屉；
  * 个人页 ?device=<id>&agent=<harness> 新对话预先选好设备上的 Agent（docs/design/46 §4）。
@@ -185,7 +187,8 @@ function SoloChat({ shared, threads, railToggle }: { shared: boolean; threads: A
   const [follow, setFollow] = useState(!focus)
   const followRef = useRef(follow)
   followRef.current = follow
-  useCrumbs([{ label: shared ? '空间总管' : '个人' }], [shared])
+  const title = threads.data?.find((t) => t.id === threadId)?.title ?? '会话'
+  useCrumbs(shared ? (threadId ? [{ label: '首页', to: '/' }, { label: title }] : [{ label: '首页' }]) : [{ label: '个人' }], [shared, threadId, title])
 
   useEffect(() => {
     if (rawFocus && !focus && !threadId) focusAnchor([rawFocus], 120)
@@ -294,17 +297,13 @@ function SoloChat({ shared, threads, railToggle }: { shared: boolean; threads: A
               {!threadId && <button type="button" className="btn btn-ghost btn-sm solo-head-btn" onClick={() => setQuery({ drawer: 'guide' })}>
                 <CircleHelp aria-hidden />快速上手
               </button>}
-              <button type="button" className="btn btn-ghost btn-sm solo-head-btn" onClick={() => setQuery({ drawer: 'health' })}>
-                <Activity aria-hidden />
-                产品健康
-              </button>
               <button type="button" className="btn btn-ghost btn-icon btn-sm solo-head-icon" title={`${name}设置`} aria-label={`${name}设置`} onClick={() => setQuery({ drawer: 'settings' })}>
                 <Settings2 aria-hidden />
               </button>
             </span>
           </header>
           <ThreadView
-            className="solo-thread"
+            className={`solo-thread${shared ? ' is-space-home' : ''}`}
             initialRuntime={shared ? (requestedHarness ? { harness: requestedHarness } : undefined) : talkInit}
             talk={shared ? undefined : { devices: devices.data, onManage: () => openMyDevices(), onOpen: devices.reload }}
             threadId={threadId}
@@ -319,8 +318,8 @@ function SoloChat({ shared, threads, railToggle }: { shared: boolean; threads: A
             placeholder={`问${name}，或 @ 一个需求、运行、节点`}
             ask={ask}
             onAskConsumed={() => setAsk(undefined)}
-            hero={<SoloHero />}
-            empty={(ask) => (
+            hero={shared ? <SpaceHomeHead /> : <SoloHero />}
+            empty={shared ? <SpaceHome /> : (ask) => (
               <SoloHome
                 defaultBriefOpen={Boolean(rawFocus && !focus)}
                 ask={(text, c) => {

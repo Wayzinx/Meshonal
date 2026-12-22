@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { Background, BackgroundVariant, Controls, MiniMap, Panel, ReactFlow, type ReactFlowInstance } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
-import { Columns3, Crosshair, Fingerprint, GanttChartSquare, History, ListTree, Map as MapIcon, Maximize2, MessagesSquare, OctagonX, Play, RotateCw, Settings2, Square, Unplug, Workflow } from 'lucide-react'
+import { Crosshair, Fingerprint, GanttChartSquare, History, ListTree, Map as MapIcon, Maximize2, MessagesSquare, OctagonX, Play, RotateCw, Settings2, Square, Unplug, Workflow } from 'lucide-react'
 import type { RunDetail, RunSummary } from '@meshonal/core'
+import { requirementGroup } from '@meshonal/core/outcome'
 import { supersededBy } from './run-context'
 import { useAsync, useSource } from '../../api'
 import { DeliveryButton } from '../../components/delivery-button'
@@ -12,16 +13,15 @@ import { CountUp, Dialog, ErrorState, Segmented, Skeleton, StatusBadge, Suggesti
 import { fmtCost, fmtDate, fmtDuration, fmtTokens, totalTokens } from '../../lib/format'
 import { useLastDefined, usePresence } from '../../lib/motion'
 import { Link, setQuery, useLocation } from '../../lib/router'
-import { NODE_STATUS, RUN_STATUS, runStatusMeta } from '../../lib/status'
+import { nodeStatusMeta, RUN_STATUS, runStatusMeta } from '../../lib/status'
 import { useIsDark } from '../../lib/theme'
-import { layoutRun, type FlowNode } from './dag-layout'
+import { layoutRun, type DagNodeData, type FlowNode } from './dag-layout'
 import { decorate, useCompletionPulses, useReplay } from './canvas-motion'
 import { nodeTypes } from './dag-nodes'
 import { edgeTypes } from './dag-edges'
 import { EventTicker } from '../../components/event-ticker'
 import { NodeDrawer } from './node-drawer'
 import { recoveryPlan, selectedRetries } from './recovery'
-import { RunBoardView } from './run-board-view'
 import { RunCounters } from './run-counters'
 import { RunSessionsView } from './sessions-view'
 import { TimeView } from './time/time-view'
@@ -55,24 +55,42 @@ function useMiniMapPref(): [boolean, (v: boolean) => void] {
   return [on, set]
 }
 
-type RunView = 'canvas' | 'board' | 'sessions' | 'trace' | 'time'
+type RunView = 'canvas' | 'sessions' | 'trace'
+/** 轨迹的两种读法：逐步看每个节点做了什么，或者放到时间轴上看谁和谁并行、在哪等了多久。 */
+type TraceBy = 'steps' | 'time'
 
-/** 画布 / 看板 / 会话 / 轨迹 / 时间切换：五个视图在同一位置放同一个开关，写进 URL 的 view。 */
+/** 画布 / 会话 / 轨迹切换：三个视图在同一位置放同一个开关，写进 URL 的 view。 */
 function ViewSwitch({ value }: { value: RunView }) {
   return (
     <Segmented<RunView>
       size="sm"
       ariaLabel="运行视图"
       value={value}
-      onChange={(v) => setQuery({ view: v === 'canvas' ? undefined : v })}
+      onChange={(v) => setQuery({ view: v === 'canvas' ? undefined : v, by: undefined })}
       options={[
         { value: 'canvas', label: '画布', icon: Workflow },
-        { value: 'board', label: '看板', icon: Columns3 },
         { value: 'sessions', label: '会话', icon: MessagesSquare },
         { value: 'trace', label: '轨迹', icon: ListTree },
-        { value: 'time', label: '时间', icon: GanttChartSquare },
       ]}
     />
+  )
+}
+
+function TraceToolbar({ by }: { by: TraceBy }) {
+  return (
+    <>
+      <ViewSwitch value="trace" />
+      <Segmented<TraceBy>
+        size="sm"
+        ariaLabel="轨迹读法"
+        value={by}
+        onChange={(next) => setQuery({ view: 'trace', by: next === 'time' ? next : undefined })}
+        options={[
+          { value: 'steps', label: '按步骤', icon: ListTree },
+          { value: 'time', label: '按时间', icon: GanttChartSquare },
+        ]}
+      />
+    </>
   )
 }
 
@@ -95,17 +113,10 @@ export function RunPage({ runId }: { runId: string }) {
   const selected = query.get('node') ?? undefined
   const stageFocus = query.get('stage') ?? undefined
   const viewParam = query.get('view')
-  const view: RunView =
-    viewParam === 'time'
-      ? 'time'
-      : viewParam === 'trace'
-        ? 'trace'
-        : viewParam === 'sessions'
-          ? 'sessions'
-          : viewParam === 'board'
-            ? 'board'
-            : 'canvas'
-  const fullBleed = view === 'sessions' || view === 'board'
+  // 旧链接 ?view=time 是现在的"轨迹 · 按时间"
+  const view: RunView = viewParam === 'trace' || viewParam === 'time' ? 'trace' : viewParam === 'sessions' ? 'sessions' : 'canvas'
+  const traceBy: TraceBy = viewParam === 'time' || query.get('by') === 'time' ? 'time' : 'steps'
+  const fullBleed = view === 'sessions'
   const suggestions = useStewardSuggestions('run', runId)
   const q = useAsync((s) => s.run(runId), [runId])
   const audit = useAsync((s) => s.audit(runId), [runId])
@@ -113,7 +124,7 @@ export function RunPage({ runId }: { runId: string }) {
   // 头部用量取 server 的 RunSummary.usage（与运行列表、需求页同一口径），web 不自己累加。
   // 同时取需求的运行历史，识别旧运行是否被后来的流水线取代。
   const reqId = q.data?.run.requirementId
-  const runs = useAsync((s) => (reqId ? s.requirement(reqId) : Promise.resolve(undefined)), [runId, reqId])
+  const runs = useAsync((s) => (reqId ? s.requirementRuns(reqId) : Promise.resolve(undefined)), [runId, reqId])
   const summary = runs.data?.runs.find((r) => r.runId === runId)
   const reload = useRef({ run: q.reload, usage: runs.reload })
   reload.current = { run: q.reload, usage: runs.reload }
@@ -233,7 +244,7 @@ export function RunPage({ runId }: { runId: string }) {
           {d && <DeliveryButton runId={runId} />}
         </div>
         {/* 等运行列表到了再画：先画红色"重试"再换成"已被取代"，正好是误点的时候 */}
-        {d && (d.interrupted || d.run.status === 'failed') && (runs.data || runs.error) && <RecoveryBar detail={d} newer={newer} delivered={runs.data?.status === 'delivered'} historyUnknown={!!runs.error} onDone={q.reload} />}
+        {d && (d.interrupted || d.run.status === 'failed') && (runs.data || runs.error) && <RecoveryBar detail={d} newer={newer} delivered={runs.data ? requirementGroup(runs.data) === 'delivered' : false} historyUnknown={!!runs.error} onDone={q.reload} />}
         {!fullBleed && (
           <div className="run-stage-row">
             {d ? <StageRail size="sm" stages={stages} empty="这个流程没有划分阶段" onStage={(id) => setQuery({ stage: id === stageFocus ? undefined : id })} activeId={stageFocus} /> : <Skeleton h={26} />}
@@ -251,28 +262,24 @@ export function RunPage({ runId }: { runId: string }) {
               <Skeleton w="100%" h={180} />
             </div>
           </div>
-        ) : view === 'board' ? (
-          <div key="board" className="run-view">
-            <RunBoardView runId={runId} detail={d} liveTick={liveTick} requirementTitle={runs.data?.title} toolbar={<ViewSwitch value="board" />} />
-          </div>
         ) : view === 'sessions' ? (
           <div key="sessions" className="run-view">
             <RunSessionsView runId={runId} detail={d} liveTick={liveTick} selected={selected} toolbar={<ViewSwitch value="sessions" />} />
           </div>
-        ) : view === 'time' ? (
+        ) : view === 'trace' && traceBy === 'time' ? (
           <div key="time" className="run-view">
-            <TimeView runId={runId} detail={d} liveTick={liveTick} selected={selected} toolbar={<ViewSwitch value="time" />} />
+            <TimeView runId={runId} detail={d} liveTick={liveTick} selected={selected} toolbar={<TraceToolbar by="time" />} />
           </div>
         ) : view === 'trace' ? (
           <div key="trace" className="run-view">
-            <RunTraceView runId={runId} liveTick={liveTick} selected={selected} toolbar={<ViewSwitch value="trace" />} />
+            <RunTraceView runId={runId} liveTick={liveTick} selected={selected} toolbar={<TraceToolbar by="steps" />} />
           </div>
         ) : (
           <div key="canvas" className="run-view">
             <RunCanvas detail={d} selected={selected} stageFocus={stageFocus} />
           </div>
         )}
-        {d && !fullBleed && (view !== 'trace' || Boolean(query.get('dtab'))) && drawerPresence.mounted && drawerNodeId && d.run.nodes[drawerNodeId] && (
+        {d && !fullBleed && (view !== 'trace' || traceBy === 'time' || Boolean(query.get('dtab'))) && drawerPresence.mounted && drawerNodeId && d.run.nodes[drawerNodeId] && (
           <NodeDrawer presence={drawerPresence.state} runId={runId} requirementId={d.run.requirementId} nodeId={drawerNodeId} graphNode={d.graph.nodes.find((n) => n.id === drawerNodeId)} expansions={d.run.expansions} liveTick={liveTick} />
         )}
       </div>
@@ -443,10 +450,9 @@ function RunCanvas({ detail, selected, stageFocus }: { detail: RunDetail; select
   const view = useMemo(() => decorate(layout, focus, pulses, replay, Boolean(selected && !hover)), [layout, focus, pulses, replay, selected, hover])
 
   function focusStage(instance: ReactFlowInstance<FlowNode>, animate: boolean, pick?: string) {
-    const sel = selected ? detail.graph.nodes.find((n) => n.id === selected) : undefined
     const active = stages.find((s) => s.status === 'running' || s.status === 'waiting_human' || s.status === 'failed')
-    const loopStage = detail.graph.nodes.find((n) => n.kind === 'loop')?.stage
-    const stageId = pick ?? sel?.stage ?? active?.id ?? loopStage ?? stages[stages.length - 1]?.id
+    const loop = detail.graph.nodes.find((n) => n.kind === 'loop')
+    const stageId = pick ?? (selected && layout.stageOf.get(selected)) ?? active?.id ?? (loop && layout.stageOf.get(loop.id)) ?? stages[stages.length - 1]?.id
     const ids = stageId ? (layout.stageNodes.get(stageId) ?? []) : []
     void instance.fitView({
       nodes: [...ids, `__lane__/${stageId}`].map((id) => ({ id })),
@@ -464,7 +470,8 @@ function RunCanvas({ detail, selected, stageFocus }: { detail: RunDetail; select
     if (stageFocus && rf.current) focusRef.current(rf.current, true, stageFocus)
   }, [stageFocus])
   // 回放时画布跟着在跑的阶段走，结束后回到原来的聚焦
-  const replayStage = replay.playing ? detail.graph.nodes.find((n) => n.stage && replay.phaseOf(n.id) === 'run')?.stage : undefined
+  const replayed = replay.playing ? detail.graph.nodes.find((n) => n.kind !== 'loop' && replay.phaseOf(n.id) === 'run') : undefined
+  const replayStage = replayed && layout.stageOf.get(replayed.id)
   useEffect(() => {
     if (replayStage && rf.current) focusRef.current(rf.current, true, replayStage)
   }, [replayStage])
@@ -517,7 +524,11 @@ function RunCanvas({ detail, selected, stageFocus }: { detail: RunDetail; select
           zoomable
           position="bottom-left"
           style={{ marginLeft: 56, width: 168, height: 104 }}
-          nodeClassName={(n) => (n.type === 'lane' ? 'mm-lane' : n.type === 'group' ? 'mm-group' : `mm-${NODE_STATUS[(n.data as { node: { status: keyof typeof NODE_STATUS } }).node.status].tone}`)}
+          nodeClassName={(n) => {
+            if (n.type !== 'dag') return `mm-${n.type}`
+            const { node } = n.data as DagNodeData
+            return `mm-${nodeStatusMeta(node.status, node.waiting).tone}`
+          }}
           nodeBorderRadius={4}
           maskColor="var(--mm-mask)"
         />

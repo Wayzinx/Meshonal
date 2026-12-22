@@ -58,7 +58,7 @@ function StartRunDialog({ open, r, onClose, onChanged }: { open: boolean; r: Req
       onClose={() => { if (!busy) onClose() }}
       size="sm"
       title={`启动 ${r.id} 的主流程`}
-      description={r.primaryWorkflowId ? '按当前绑定的需求主流程启动一次正式运行；主流程正常完成后需求即结束。启动后各节点会调用 Agent 并消耗 token。' : '和新建需求时的「创建并启动」一样，由服务端路由器按需求内容选流程。启动后各节点会调用 Agent，开始消耗 token。'}
+      description={r.primaryWorkflowId ? '按当前绑定的主流程启动一次正式运行。跑完后还要对照验收标准确认，需求才算交付。启动后各节点会调用 Agent 并消耗 Token。' : '和新建需求时的「创建并启动」一样，由服务端路由器按需求内容选流程。启动后各节点会调用 Agent，开始消耗 token。'}
       footer={
         <>
           <button type="button" className="btn" disabled={busy} onClick={onClose} data-autofocus>

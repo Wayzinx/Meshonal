@@ -1,4 +1,4 @@
-/* 需求页头的就地编辑（B 组）。布局沿用 requirement.css 的 .req-header-top / .req-h1 / .req-facts。 */
+/* 需求页头的就地编辑（B 组）。事实行沿用 requirement.css 的 .req-h1 / .req-facts。 */
 .rh-inline {
   position: relative;
   display: inline-flex;
@@ -71,6 +71,47 @@
   font-size: var(--text-meta);
 }
 
+/* ---------------------------------------------------------------- 第一行：标题、状态、主要操作 */
+.rh-top {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px var(--sp-3);
+}
+.rh-h1 {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+/* 按钮左右各有 6px 负边距，标题按抵消后的宽度算；不补回来，短标题也会折行 */
+.rh-h1 .rh-inline {
+  max-width: calc(100% + 12px);
+}
+.rh-link {
+  color: inherit;
+  text-decoration: none;
+  transition: color var(--dur-fast) var(--ease);
+}
+.rh-link:hover {
+  color: var(--text);
+}
+.rh-link svg {
+  flex: none;
+  width: 13px;
+  height: 13px;
+  color: var(--text-3);
+}
+.rh-link .truncate {
+  max-width: 220px;
+}
+.rh-desc-toggle svg {
+  width: 13px;
+  height: 13px;
+  transition: transform var(--dur-fast) var(--ease);
+}
+.rh-desc-toggle[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+
 /* ---------------------------------------------------------------- 描述 */
 .rh-desc {
   position: relative;
@@ -98,27 +139,6 @@
 .rh-desc-text {
   white-space: pre-wrap;
 }
-.rh-desc.clamped .rh-desc-text {
-  display: -webkit-box;
-  -webkit-line-clamp: 3;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-.rh-more {
-  margin-top: 2px;
-  padding: 0;
-  border: none;
-  background: none;
-  color: var(--text-3);
-  font: inherit;
-  font-size: var(--text-meta);
-  cursor: pointer;
-  border-radius: var(--r-sm);
-  transition: color var(--dur-fast) var(--ease);
-}
-.rh-more:hover {
-  color: var(--text);
-}
 
 /* ---------------------------------------------------------------- 事实行里可点的项 */
 .rh-fact-btn {
@@ -141,12 +161,6 @@
 .rh-fact-btn svg {
   width: 14px;
   height: 14px;
-  color: var(--text-3);
-}
-.req-header-top .rh-fact-btn {
-  margin: 0;
-  height: 22px;
-  font-size: var(--text-meta);
   color: var(--text-3);
 }
 .rh-overdue {
@@ -199,10 +213,6 @@
 }
 .rh-archived .btn {
   margin-left: auto;
-}
-/* 运行被人工终止：用等待色和归档条区分开，提示可以重新启动 */
-.rh-terminated {
-  background: var(--st-waiting-soft);
 }
 .rh-confirm-title {
   margin: 0;

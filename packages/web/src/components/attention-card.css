@@ -9,8 +9,7 @@
 .att-card-shell[data-exiting='true'],
 .chat-attn .att-card-shell,
 .ent .att-card-shell:last-child,
-.att-groups .card > div:last-child > .att-card-shell,
-.attention-panel-list > div:last-child > .att-card-shell {
+.att-groups .card > div:last-child > .att-card-shell {
   border-bottom-color: transparent;
 }
 .att-card {

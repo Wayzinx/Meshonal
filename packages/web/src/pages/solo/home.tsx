@@ -1,8 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowUpRight, ChevronDown, CircleCheck, FileText } from 'lucide-react'
 import type { StewardContextRef, StewardPick } from '@meshonal/core'
-import { Link } from '../../lib/router'
-import { personalSteward } from '../../lib/space'
 import { prefersReducedMotion } from '../../lib/motion'
 import { useAsync } from '../../api'
 import { Bee } from '../../components/mascot'
@@ -19,13 +17,11 @@ const greeting = () => {
 
 /** 输入框上方：精炼节拍蜂 + 利落问候与一句克制说明（docs/design/46 §2）。 */
 export function SoloHero() {
-  const shared = !personalSteward(location.pathname)
-  const space = useAsync((ds) => (shared ? ds.space().then((s) => s.name) : Promise.resolve(undefined)), [shared])
   return (
     <div className="solo-hello">
-      <Bee className="solo-hello-bee" state="greet" size={56} interactive follow label={shared ? '总管' : '管家'} />
-      <h1>{shared ? (space.data ? `${space.data} 的总管` : '总管') : `${greeting()}，有什么要我做的？`}</h1>
-      <p className="solo-hello-sub faint">{shared ? <>此处对话对空间成员可见。<Link to="/steward?room=team">进入团队讨论与派工</Link></> : '跨空间查进度、处理待办。对话保存在 Hub，其他空间成员不可见。'}</p>
+      <Bee className="solo-hello-bee" state="greet" size={56} interactive follow label="管家" />
+      <h1>{greeting()}，有什么要我做的？</h1>
+      <p className="solo-hello-sub faint">跨空间查进度、处理待办。对话保存在 Hub，其他空间成员不可见。</p>
     </div>
   )
 }

@@ -17,6 +17,7 @@ export function createM6Http({ req, get }: Http): M6Source {
         if (e instanceof ApiRequestError && e.status === 409) throw new RuntimeConflictError(e.message)
         throw e
       }),
+    scheduling: () => get('/space/scheduling'),
     pairings: () => get('/pairings'),
     runtimeCatalog: () => get('/space/runtime/catalog'),
     refreshCatalog: (target) => req('POST', '/space/runtime/catalog/refresh', { target }),

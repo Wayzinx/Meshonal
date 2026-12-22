@@ -34,11 +34,13 @@ button.sb-device {
 /* 抽屉 */
 .mydev-body {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--sp-4);
   padding: var(--sp-5);
 }
 .mydev-list {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--sp-3);
   margin: 0;
   padding: 0;
@@ -46,6 +48,7 @@ button.sb-device {
 }
 .mydev {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--sp-2);
   padding: var(--sp-3) var(--sp-4);
 }
@@ -260,4 +263,65 @@ button.sb-device {
 }
 .solo-head-device[data-warn] {
   color: var(--st-waiting);
+}
+
+/* 借给了哪些空间：一行一个，点开改范围或收回 */
+.mydev-lent {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-1) var(--sp-2);
+  padding-top: var(--sp-2);
+  border-top: 1px solid var(--divider);
+  font-size: var(--text-meta);
+}
+.mydev-lent ul {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+  flex: 1 0 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.mydev-grant {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  width: 100%;
+  min-width: 0;
+  padding: var(--sp-1) var(--sp-2);
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.mydev-grant:hover {
+  background: var(--surface-hover);
+}
+.mydev-grant > svg {
+  width: 13px;
+  height: 13px;
+  flex: none;
+  color: var(--text-3);
+}
+.mydev-grant-space {
+  flex: 0 1 auto;
+}
+.mydev-grant > .faint {
+  flex: 1;
+  min-width: 0;
+}
+.mydev-grant-active {
+  flex: none;
+  color: var(--st-running);
+}
+.mydev-setup {
+  display: grid;
+  gap: var(--sp-3);
 }

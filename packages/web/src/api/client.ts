@@ -4,10 +4,12 @@ import { actingUserHeader, currentPlatformIdentity } from '../lib/acting-user'
 import { redirectToLogin } from './auth'
 import { whileVisible } from '../lib/visible'
 import { isNetworkError, reportConnection } from '../lib/connection'
+import { createGoalHttp } from './client-goal'
 import { createM4Http } from './client-m4'
 import { createM5Http } from './client-m5'
 import { createM6Http } from './client-m6'
 import { createM8Http } from './client-m8'
+import type { DeviceSetupApi } from './devices'
 import { fetchStream } from './sse'
 import { WorkflowConflictError, type DataSource, type EvalOutputSnapshot } from './source'
 
@@ -97,6 +99,19 @@ export function createHttpSource(base = '/api', space?: string): DataSource {
     return request
   }
 
+  const deviceSetup = (base: string): DeviceSetupApi => {
+    const agent = (nodeId: string, harness: string) => `${base}/${enc(nodeId)}/agents/${enc(harness)}`
+    return {
+      installDeviceAgent: (nodeId, harness, reason, signal) => req('POST', `${agent(nodeId, harness)}/install`, { reason }, signal),
+      setDeviceAgentKey: (nodeId, harness, env, value, reason, signal) => req(
+        value === null ? 'DELETE' : 'PUT', `${agent(nodeId, harness)}/keys/${enc(env)}`, value === null ? { reason } : { value, reason }, signal,
+      ),
+      loginDeviceAgent: (nodeId, harness, reason, signal) => req('POST', `${agent(nodeId, harness)}/login`, { reason }, signal),
+      probeDeviceAgent: (nodeId, harness, options, signal) => req('POST', `${agent(nodeId, harness)}/probe`, options ?? {}, signal),
+      deviceSetupTask: (nodeId, taskId, signal) => req('GET', `${base}/${enc(nodeId)}/setup-tasks/${enc(taskId)}`, undefined, signal),
+    }
+  }
+
   const bound = new Map<string, DataSource>()
   return {
     mock: false,
@@ -105,6 +120,7 @@ export function createHttpSource(base = '/api', space?: string): DataSource {
     me: () => get('/me'),
     requirements: () => get('/requirements'),
     requirement: (id) => get(`/requirements/${enc(id)}`),
+    requirementRuns: (id) => get(`/requirements/${enc(id)}/runs`),
     artifacts: (id) => get(`/requirements/${enc(id)}/artifacts`),
     artifact: (id, path, version) => get(`/requirements/${enc(id)}/artifact${qs({ path, version })}`),
     editArtifact: (id, path, body) => req('PUT', `/requirements/${enc(id)}/artifact${qs({ path })}`, body),
@@ -134,7 +150,6 @@ export function createHttpSource(base = '/api', space?: string): DataSource {
     team: (signal) => req('GET', '/space/team', undefined, signal),
     postTeamMessage: (body, signal) => req('POST', '/space/team/messages', body, signal),
     devices: (signal) => req('GET', '/space/devices', undefined, signal),
-    requestPersonalDevice: body => req('POST', '/space/devices/personal', body),
     approvePersonalDevice: nodeId => req('POST', `/space/devices/personal/${enc(nodeId)}/approve`),
     personalDeviceCode: nodeId => req('POST', `/space/devices/personal/${enc(nodeId)}/code`),
     startPersonalDeviceJob: (nodeId, body) => req('POST', `/space/devices/personal/${enc(nodeId)}/jobs`, body),
@@ -152,21 +167,16 @@ export function createHttpSource(base = '/api', space?: string): DataSource {
     renameMyDevice: (id, body) => req('PATCH', `/me/devices/${enc(id)}`, body),
     updateMyDevice: (id, body) => req('PATCH', `/me/devices/${enc(id)}`, body),
     removeMyDevice: id => req<void>('DELETE', `/me/devices/${enc(id)}`),
+    lendMyDevice: (id, spaceId, body) => req('PUT', `/me/devices/${enc(id)}/grants/${enc(spaceId)}`, body),
+    takeBackMyDevice: (id, spaceId) => req('DELETE', `/me/devices/${enc(id)}/grants/${enc(spaceId)}`),
+    myDeviceSetup: deviceSetup('/me/devices'),
+    removeLentDevice: async (nodeId, signal) => { await req('DELETE', `/space/devices/lent/${enc(nodeId)}`, undefined, signal) },
     createDeviceLink: (body, signal) => req('POST', DEVICE_LINK_PATH, body, signal),
     createSshDevice: (body, signal) => req('POST', '/space/devices/ssh', body, signal),
     reconnectDevice: (nodeId, signal) => req('POST', `/space/devices/${enc(nodeId)}/reconnect`, {}, signal),
     updateDevice: (nodeId, signal) => req('POST', `/space/devices/${enc(nodeId)}/update`, {}, signal),
     updateAllDevices: (signal) => req('POST', '/space/devices/update-all', {}, signal),
-    installDeviceAgent: (nodeId, harness, reason, signal) => req('POST', `/space/devices/${enc(nodeId)}/agents/${enc(harness)}/install`, { reason }, signal),
-    setDeviceAgentKey: (nodeId, harness, env, value, reason, signal) => req(
-      value === null ? 'DELETE' : 'PUT',
-      `/space/devices/${enc(nodeId)}/agents/${enc(harness)}/keys/${enc(env)}`,
-      value === null ? { reason } : { value, reason },
-      signal,
-    ),
-    loginDeviceAgent: (nodeId, harness, reason, signal) => req('POST', `/space/devices/${enc(nodeId)}/agents/${enc(harness)}/login`, { reason }, signal),
-    probeDeviceAgent: (nodeId, harness, options, signal) => req('POST', `/space/devices/${enc(nodeId)}/agents/${enc(harness)}/probe`, options ?? {}, signal),
-    deviceSetupTask: (nodeId, taskId, signal) => req('GET', `/space/devices/${enc(nodeId)}/setup-tasks/${enc(taskId)}`, undefined, signal),
+    ...deviceSetup('/space/devices'),
     runtimeQuota: (sync, signal) => req('GET', `/space/runtime/quota${sync ? '?sync=1' : ''}`, undefined, signal),
     refreshRuntimeQuota: (signal) => req('POST', '/space/runtime/quota/refresh', {}, signal),
     revokeDevice: async (nodeId, signal) => { await req('DELETE', `/space/devices/${enc(nodeId)}`, undefined, signal) },
@@ -259,6 +269,7 @@ export function createHttpSource(base = '/api', space?: string): DataSource {
     }),
     ...createM6Http({ req, get }),
     ...createM8Http({ req, get }),
+    ...createGoalHttp(req),
   }
 }
 

@@ -1,4 +1,5 @@
 import type { SpaceDetail } from '@meshonal/core'
+import { needsOf } from '@meshonal/core/needs'
 import { currentSpaceId } from '../lib/space'
 import { actingUser } from '../lib/acting-user'
 import { createProjectMock, type ProjectSource } from './mock'
@@ -240,6 +241,15 @@ export function createMockSource(): DataSource {
     stewardFind: async (q: string, opts?: Parameters<DataSource['stewardFind']>[1]) => delay(mockFind(await soloSpaces(), q, opts), 80),
     stewardPicks: async (limit?: number) => delay(mockPicks(await soloSpaces(), limit), 80),
   }
+  /** 待办清单和服务端同一个算法：审批、失败、待验收来自这个空间，提案和风险来自演示总管。 */
+  const overview = {
+    project: async () => {
+      const sp = current() ?? spaces[0]!
+      const [base, proposals, risks] = await Promise.all([project().project(), steward.proposals('pending'), steward.risks({ space: sp.detail.id, state: 'open' })])
+      const mine = proposals.filter((p) => p.steps.some((step) => step.spaceId === sp.detail.id))
+      return { ...base, needs: needsOf({ requirements: base.requirements, attention: base.attention, proposals: mine, risks, members: sp.detail.members }) }
+    },
+  }
   const bound = new Map<string, DataSource>()
   const forSpace = (id: string): DataSource => {
     let b = bound.get(id)
@@ -257,7 +267,7 @@ export function createMockSource(): DataSource {
   }
 
   // 所有需求 / 运行类接口按当前空间转发；方法在调用时取空间，切换空间不需要重建数据源
-  const globals = { mock: true, forSpace, ...spaceApi, ...workflowApi, ...crudApi, ...steward, ...solo, ...m8.api, ...runtimeSecrets }
+  const globals = { mock: true, forSpace, ...spaceApi, ...workflowApi, ...crudApi, ...steward, ...solo, ...overview, ...m8.api, ...runtimeSecrets }
   const root: DataSource = new Proxy(globals as DataSource, {
     get(target, key: string) {
       if (key in target) return target[key as keyof DataSource]

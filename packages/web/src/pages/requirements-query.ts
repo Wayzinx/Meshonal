@@ -1,12 +1,15 @@
 import type { RequirementSummary } from '@meshonal/core'
+import { requirementGroup } from '@meshonal/core/outcome'
 import { costOf, totalTokens } from '../lib/format'
 
-/** 需求列表的筛选与排序，全部写进 URL（?status=&mine=1&q=&sort=&order=），分享出去看到的是同一份。 */
-export type ReqFilter = 'all' | 'active' | 'blocked' | 'delivered' | 'draft' | 'risk'
+/** 需求列表的筛选与排序，全部写进 URL（?view=board&status=&mine=1&q=&sort=&order=），分享出去看到的是同一份。 */
+export type ReqFilter = 'all' | 'active' | 'review' | 'blocked' | 'delivered' | 'draft' | 'risk'
 export type ReqSort = 'id' | 'stage' | 'tokens' | 'cost' | 'intercepted' | 'updated'
 export type SortOrder = 'asc' | 'desc'
+export type ReqLayout = 'list' | 'board'
 
 export interface ReqView {
+  layout: ReqLayout
   filter: ReqFilter
   mine: boolean
   text: string
@@ -14,7 +17,7 @@ export interface ReqView {
   order: SortOrder
 }
 
-const FILTERS: ReqFilter[] = ['all', 'active', 'blocked', 'delivered', 'draft', 'risk']
+const FILTERS: ReqFilter[] = ['all', 'active', 'review', 'blocked', 'delivered', 'draft', 'risk']
 const SORTS: ReqSort[] = ['id', 'stage', 'tokens', 'cost', 'intercepted', 'updated']
 /** 第一次点表头时的方向：数量和时间先看大的 / 新的，ID 和阶段从前往后。 */
 export const FIRST_ORDER: Record<ReqSort, SortOrder> = { id: 'asc', stage: 'asc', tokens: 'desc', cost: 'desc', intercepted: 'desc', updated: 'desc' }
@@ -24,6 +27,7 @@ export function readView(query: URLSearchParams): ReqView {
   const sort = query.get('sort') as ReqSort
   const known = SORTS.includes(sort) ? sort : undefined
   return {
+    layout: query.get('view') === 'board' ? 'board' : 'list',
     filter: FILTERS.includes(filter) ? filter : 'all',
     mine: query.get('mine') === '1',
     text: query.get('q') ?? '',
@@ -37,6 +41,9 @@ export function sortPatch(view: ReqView, key: ReqSort): Record<string, string | 
   const order = view.sort === key ? (view.order === 'asc' ? 'desc' : 'asc') : FIRST_ORDER[key]
   return { sort: key, order: order === FIRST_ORDER[key] ? undefined : order }
 }
+
+/** 状态筛选；风险另有来源，由页面自己判断。 */
+export const inStatus = (r: RequirementSummary, filter: ReqFilter) => filter === 'all' || requirementGroup(r) === filter
 
 export const matchText = (r: RequirementSummary, text: string) => {
   const t = text.trim().toLowerCase()

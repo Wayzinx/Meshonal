@@ -37,11 +37,12 @@ export function laneIndexAt(x: number, count: number): number {
   return Math.max(0, Math.min(count - 1, i))
 }
 
-/** 节点所属阶段：顶层节点读 stage，loop 体内节点跟随 loop。 */
+const ownStage = (node: EditableNode | undefined) => literalOf<string>(node?.props.stage)
+
+/** 节点所属阶段：先看自己写的，loop 体内节点跟随 loop；loop 自己没写时取体内第一个写了阶段的步骤。 */
 export function stageOfNode(model: EditableWorkflow, id: string): string | undefined {
   const loc = findNode(model.nodes, id)
-  if (!loc) return undefined
-  return literalOf<string>(loc.node.props.stage) ?? (loc.parent ? literalOf<string>(loc.parent.props.stage) : undefined)
+  return ownStage(loc?.node) ?? ownStage(loc?.parent) ?? loc?.node.body?.map(ownStage).find(Boolean)
 }
 
 export function titleOf(node: EditableNode): { text: string; code: boolean } {

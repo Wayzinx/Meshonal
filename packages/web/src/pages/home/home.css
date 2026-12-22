@@ -1,0 +1,114 @@
+/* 空间首页：标题 → 输入框 → 待办 → 需求进度 → 上次来过之后 → 用量。一列到底，比纯对话页宽，放得下阶段泳道。 */
+.solo-thread.is-space-home .stw-hero {
+  width: min(1040px, calc(100% - 48px));
+  gap: var(--sp-4);
+  padding: 52px 0 40px;
+}
+.home-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--sp-4);
+}
+.home-head-main {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.home-head h1 {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.015em;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.home-head p {
+  margin: 0;
+  font-size: var(--text-ui);
+  color: var(--text-2);
+}
+.home {
+  container: ov / inline-size;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--sp-4);
+}
+.home > .ov-telemetry {
+  margin-bottom: 0;
+}
+.home-since {
+  border: 1px solid var(--divider);
+  border-radius: var(--r-md);
+  background: color-mix(in oklch, var(--surface) 58%, transparent);
+}
+.home-since-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 3px 6px 3px 14px;
+  font-size: var(--text-meta);
+  color: var(--text-2);
+}
+.home-since-head > svg {
+  flex: none;
+  width: 13px;
+  height: 13px;
+  color: var(--text-3);
+}
+.home-since-title {
+  flex: none;
+  font-weight: 500;
+}
+.home-since-latest {
+  flex: 1;
+  min-width: 0;
+  color: var(--text-3);
+}
+.home-since-list {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 4px 6px 8px;
+  border-top: 1px solid var(--divider);
+  list-style: none;
+}
+.home-since-item {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 10px;
+  padding: 6px 8px;
+  border-radius: var(--r-sm);
+  font-size: var(--text-ui);
+  color: var(--text);
+  transition: background-color var(--dur-fast) var(--ease-codex);
+}
+.home-since-item > :last-child {
+  font-size: var(--text-meta);
+}
+.home-since-word {
+  font-size: var(--text-meta);
+  color: var(--text-3);
+}
+@media (hover: hover) and (pointer: fine) {
+  .home-since-item:hover {
+    background: var(--surface-hover);
+  }
+}
+@container ov (max-width: 560px) {
+  .home-since-title {
+    flex: 1;
+  }
+  .home-since-latest {
+    display: none;
+  }
+}
+@media (max-width: 640px) {
+  .solo-thread.is-space-home .stw-hero {
+    width: calc(100% - 24px);
+    padding-top: 48px;
+  }
+}

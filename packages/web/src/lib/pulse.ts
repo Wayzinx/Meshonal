@@ -1,9 +1,11 @@
 import type { ProjectOverview } from '@meshonal/core'
+import { reqBusy } from './status'
 
 /** 脉搏快照（docs/design/25 §4）：只留比较需要的字段。 */
 export interface PulseSnap {
   /** 变化签名：不同就让页面刷新。 */
   sig: string
+  /** 等人处理的件数：和待办页、侧栏角标同一份清单。 */
   waiting: number
   running: number
   reqs: Map<string, { title: string; runId?: string; live: boolean; runStatus?: string }>
@@ -21,9 +23,10 @@ export function pulseSnap(p: ProjectOverview): PulseSnap {
   const attention = new Map(p.attention.map((a) => [a.requestId, { requirementId: a.requirementId, ask: a.ask }] as const))
   const sig = [
     ...p.requirements.map((r) => `${r.id}:${r.status}:${r.latestRunId ?? ''}:${r.current?.nodeId ?? ''}:${r.current?.status ?? ''}:${r.stages.map((s) => s.status[0]).join('')}:${r.recentRuns?.length ?? 0}`),
+    ...(p.needs ?? []).map((need) => need.key).sort(),
     ...[...attention.keys()].sort(),
   ].join('|')
-  return { sig, waiting: p.attention.length, running: p.requirements.filter((r) => r.stages.some((s) => s.status === 'running')).length, reqs, attention }
+  return { sig, waiting: p.needs?.length ?? 0, running: p.requirements.filter(reqBusy).length, reqs, attention }
 }
 
 export type PulseEvent =

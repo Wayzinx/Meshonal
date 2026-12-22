@@ -4,6 +4,7 @@
  */
 import type { AgentRoleView, AgentRoleWrite, AutomationConfig, AutomationDelivery, AutomationRunRecord, AutomationsView, AutomationView, ChannelConfig, ChannelView, HarnessSelector, RuntimeConfig, SecretSource } from '@meshonal/core'
 import { nextCron, parseCron } from '../lib/cron'
+import { backupsOf, roleDefault } from '../lib/role-executor'
 import type { MockSpace } from './mock-space'
 import type { WorkflowApi } from './mock-workflows'
 import { RoleConflictError, type M8Source } from './source-m8'
@@ -144,12 +145,15 @@ export function createMockM8({ withSpace, workflowsOf, runtimeConfig }: Ctx): { 
     const { front, body } = parseProfile(text)
     const harness = harnessOf(front)
     cfg ??= await runtimeConfig().catch(() => undefined)
-    const routed = cfg?.roles[role]
-    const effective: AgentRoleView['effective'] = harness ? { harness, source: 'role' } : routed ? { harness: routed, source: 'space-default' } : { harness: { harness: 'native' }, source: 'builtin' }
+    const routed = cfg && roleDefault(cfg, role), space = cfg?.scheduling.harness
+    const pick: AgentRoleView['effective'] = harness ? { harness, source: 'role' } : routed ? { harness: routed, source: 'role-default' } : space && { harness: space, source: 'space-default' }
+    const backups = pick && backupsOf(pick.harness, space)
+    const effective = pick && { ...pick, harness: backups?.length ? { ...pick.harness, fallback: backups.map(({ fallback: _, ...s }) => s) } : pick.harness }
     const skills = list(front.skills) ?? []
     const knowledge = list(front.knowledge)
     const problems = [
       ...skills.filter((s) => !sp.detail.skills.some((x) => x.name === s)).map((s) => `技能 ${s} 不存在：在"技能"里新建，或从档案里去掉`),
+      ...(effective ? [] : [`角色 ${role} 没有指定执行器。到「空间设置 › 调度」选一个空间默认执行器，或在「角色」里给它单独指定`]),
       ...(knowledge ?? []).filter((k) => !sp.detail.knowledge.some((x) => x.id === k)).map((k) => `知识库 ${k} 没有绑定到这个空间`),
     ]
     return {
@@ -160,7 +164,7 @@ export function createMockM8({ withSpace, workflowsOf, runtimeConfig }: Ctx): { 
       origin: own !== undefined ? 'space' : 'plugin',
       revision: hashOf(text),
       ...(harness ? { harness } : {}),
-      effective,
+      ...(effective ? { effective } : {}),
       skills,
       ...(knowledge ? { knowledge } : {}),
       writeScope: list(front.writeScope) ?? [],

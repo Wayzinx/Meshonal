@@ -133,6 +133,9 @@
   font-weight: 400;
   color: var(--text-3);
 }
+.ov-field > .ov-field-hint {
+  margin-left: 0; /* 单独占一行的说明跟着控件左对齐；靠右只用在和标题同一行时 */
+}
 .ov-req {
   font-size: var(--text-label);
   font-weight: 500;

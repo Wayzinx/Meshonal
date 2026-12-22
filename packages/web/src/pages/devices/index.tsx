@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { ArrowUpRight, ChevronRight, ExternalLink, Laptop, Plus, RotateCw } from 'lucide-react'
-import { useAsync, useSource, type DeviceSshRequest, type SpaceDevice } from '../../api/index.js'
+import { ArrowUpRight, ChevronRight, ExternalLink, Laptop, Plus, RotateCw, Share2 } from 'lucide-react'
+import { useAsync, useMemberName, useSource, type DeviceSshRequest, type SpaceDevice } from '../../api/index.js'
 import type { ComputerDetails } from '../../api/devices.js'
 import { useCrumbs } from '../../components/layout.js'
 import { Dialog, PageHeader, Skeleton, SkeletonRows } from '../../components/ui.js'
@@ -8,7 +8,9 @@ import { actingUserHeader, currentPlatformIdentity, setActingUser, subscribeActi
 import { Link, useLocation } from '../../lib/router.js'
 import { splitSpace } from '../../lib/space.js'
 import { ConnectDialog, DeviceTime, type Pairing } from './connect-dialog.js'
+import { openMyDevices } from '../solo/my-devices.js'
 import { DeviceAgentsPanel, ProbeDeviceButton } from './device-agents.js'
+import { GRANT_SCOPE, LendDialog } from './lend-form.js'
 import { authDenied, canManageDevices, deviceError, deviceIdentityStep, DEVICE_ID, hubAddress, LINK_HARNESS_LABELS, LINK_HARNESS_SET, PLATFORM_LABEL, ROLE_LABELS, SSH_STATE_LABELS } from './model.js'
 import { deviceStatus, hubRows, runtimePath } from './runtime-inventory.js'
 import { PersonalDevices } from './personal-devices.js'
@@ -53,7 +55,11 @@ function DevicesSession({ spaceId, user }: { spaceId?: string; user?: string }) 
   const me = viewer.error ? undefined : viewer.data
   const isOwner = me?.member?.role === 'owner'
   const step = source.mock ? undefined : deviceIdentityStep(me, user, gateway)
-  const canUsePersonal = gateway && me?.member && me.member.role !== 'viewer' && source.requestPersonalDevice
+  const nameOf = useMemberName()
+  // 第一阶段单独绑到空间的个人设备：还有就照旧显示，不再新增
+  const hasPersonal = gateway && me?.member && me.member.role !== 'viewer' && data?.devices.some(device => device.personal)
+  const canLend = !source.mock && !step && me?.member && me.member.role !== 'viewer' && source.lendMyDevice
+  const [lending, setLending] = useState<{ deviceId?: string }>()
   const canManage = !step && canManageDevices(me, user, source.mock) && !!data
   const hub = hubAddress(location.origin)
   const closing = useCallback(() => {
@@ -142,11 +148,14 @@ function DevicesSession({ spaceId, user }: { spaceId?: string; user?: string }) 
     closing()
     setRevoked(device.displayName ?? device.nodeId)
   })
+  const removeLent = (device: SpaceDevice) => void write('revoke', (signal) => source.removeLentDevice!(device.nodeId, signal), () => {
+    closing()
+    setRevoked(device.displayName ?? device.nodeId)
+  })
   const refreshPage = () => { void refresh(); viewer.reload(); local.reload(); machine.reload() }
 
   const accessBanner = source.mock ? <p>演示数据只读。连接真实 Hub 后可管理设备。</p>
     : viewer.error ? <p role="alert">无法确认空间身份，请刷新后重试。</p>
-    : gateway ? <p>当前身份来自平台登录。项目成员可申请绑定个人设备，空间 Owner 可批准。</p>
     : step === 'register' ? <>
       <p>本机 Agent 无需配对。要接入团队电脑，请先在空间成员里添加一位所有者（owner），保存后回到这里确认身份。</p>
       <Link to="/settings?tab=members" className="btn btn-sm">添加空间所有者</Link>
@@ -157,7 +166,7 @@ function DevicesSession({ spaceId, user }: { spaceId?: string; user?: string }) 
       <p>查看团队设备需要已登记的空间成员身份。</p>
       <Link to="/attention" className="btn btn-sm">前往待办选择「我是」</Link>
     </>
-    : me && !isOwner ? <p>连接和撤销设备仅限空间 Owner。如果需要接入设备，请联系此空间的所有者。</p>
+    : me && !isOwner ? <p>添加和撤销团队设备仅限空间 Owner。{canLend && '自己的电脑可以用「借出我的设备」借给这个空间。'}</p>
     : null
 
   return (
@@ -165,6 +174,7 @@ function DevicesSession({ spaceId, user }: { spaceId?: string; user?: string }) 
       <PageHeader title={TITLE} description="查看本机 Hub 和已接入电脑上的 Agent。" actions={<>
         <button type="button" className="btn" onClick={refreshPage} disabled={loading}><RotateCw aria-hidden /> 刷新</button>
         {canManage && hasUpdatable && <button type="button" className="btn" disabled={busy} onClick={updateAll}>全部升级 Link</button>}
+        {canLend && <button type="button" className={canManage ? 'btn' : 'btn btn-primary'} onClick={() => { setRevoked(undefined); setLending({}) }}><Share2 aria-hidden /> 借出我的设备</button>}
         {canManage && <button type="button" className="btn btn-primary" onClick={() => { setRevoked(undefined); setDialog('link') }}><Plus aria-hidden /> 添加电脑</button>}
       </>} />
 
@@ -178,7 +188,6 @@ function DevicesSession({ spaceId, user }: { spaceId?: string; user?: string }) 
 
       {accessBanner && <div className="device-access">{accessBanner}</div>}
 
-      {canUsePersonal && data && <PersonalDevices source={source} data={data} hub={hub} admin={isOwner === true} refresh={() => void refresh(true)} />}
       <section className="card devices-inventory" aria-labelledby="device-inventory-title">
         <header className="device-inventory-head"><h2 id="device-inventory-title">执行设备</h2><span className="device-meta">{data && !error ? `${sharedDevices.length + 1} 台设备` : '本机 1 台'}</span></header>
         {error && <p className="device-error device-load-error" role="alert">{data ? '刷新失败，列表为上次读取的状态。' : '无法读取设备列表。'}{error}</p>}
@@ -202,10 +211,12 @@ function DevicesSession({ spaceId, user }: { spaceId?: string; user?: string }) 
             <strong>{device.displayName ?? device.nodeId}</strong>
             <span className="device-meta">
               {device.platform && <>{PLATFORM_LABEL[device.platform]} · </>}
-              模式：{LINK_HARNESS_LABELS[device.harness] ?? device.harness} · {SOURCE_LABEL[device.source]}
-              {device.maxConcurrency && device.maxConcurrency > 1 ? <> · {device.activeJobs?.length ?? 0}/{device.maxConcurrency} 并发槽位</> : null}
-              {device.workspaceModes?.includes('worktree') ? <> · 支持 Worktree 隔离</> : null}
+              {device.lent ? <>{device.lent.by === me?.id ? '你' : nameOf(device.lent.by)}借出 · {GRANT_SCOPE[device.lent.scope].label}</>
+                : <>模式：{LINK_HARNESS_LABELS[device.harness] ?? device.harness} · {SOURCE_LABEL[device.source]}</>}
+              {device.maxConcurrency && device.maxConcurrency > 1 ? <> · {device.lent?.activeCount ?? device.activeJobs?.length ?? 0}/{device.maxConcurrency} 并发槽位</> : null}
+              {!device.lent && device.workspaceModes?.includes('worktree') ? <> · 支持 Worktree 隔离</> : null}
             </span>
+            {device.lent && <span className="device-meta">{device.lent.dir ? <>目录：<code>{device.lent.dir}</code>，每件活在单独的 worktree 里做</> : '借出的目录不在了，机主要重新选一个'}</span>}
             {device.ssh && (
               <span className="device-meta">
                 SSH：<code>{device.ssh.target}{device.ssh.port ? `:${device.ssh.port}` : ''}</code> · 目录：<code>{device.ssh.projectDir}</code>
@@ -213,7 +224,7 @@ function DevicesSession({ spaceId, user }: { spaceId?: string; user?: string }) 
               </span>
             )}
             {device.sshError && device.status !== 'online' && <span className="device-error" role="alert">{device.sshError}</span>}
-            <DeviceAgentsPanel device={device} source={source} canManage={canManage} onChanged={() => void refresh(true)} />
+            <DeviceAgentsPanel device={device} source={source} canManage={canManage && !device.lent} onChanged={() => void refresh(true)} />
             {device.tags && device.tags.length > 0 && (
               <div className="device-chips" aria-label="设备标签">
                 {device.tags.map((tag) => <span key={tag} className="device-tag">#{tag}</span>)}
@@ -235,20 +246,24 @@ function DevicesSession({ spaceId, user }: { spaceId?: string; user?: string }) 
           <div className="device-row-actions">
             <span className="device-status" data-status={device.status}>{deviceStatus[device.status]}</span>
             <Link className="btn btn-sm" to={runtimePath(device)}>查看 Harness 与模型 <ArrowUpRight aria-hidden /></Link>
-            {canManage && <ProbeDeviceButton device={device} source={source} disabled={busy} onStarted={() => void refresh(true)} />}
+            {device.lent?.by === me?.id && canLend && <button type="button" className="btn btn-sm" onClick={() => setLending({ deviceId: device.nodeId })}>改借出范围</button>}
+            {canManage && device.lent && device.lent.by !== me?.id && <button type="button" className="btn btn-sm" aria-label={`把 ${device.displayName ?? device.nodeId} 移出空间`} onClick={() => setDialog(device)}>移出空间</button>}
+            {canManage && !device.lent && <ProbeDeviceButton device={device} source={source} disabled={busy} onStarted={() => void refresh(true)} />}
             {canManage && device.updateAvailable && device.canSelfUpdate !== false && <button type="button" className="btn btn-sm" disabled={busy || device.updateState === 'pending'} onClick={() => updateNode(device)}>{device.updateState === 'pending' ? '排空升级中' : '升级 Link'}</button>}
             {canManage && device.source === 'ssh' && <button type="button" className="btn btn-sm" disabled={busy} onClick={() => reconnect(device)}>重连</button>}
-            {canManage && (device.source === 'link' || device.source === 'ssh') && <button type="button" className="btn btn-sm" aria-label={`撤销设备 ${device.displayName ?? device.nodeId} 的连接`} onClick={() => setDialog(device)}>{device.source === 'ssh' ? '断开并移除' : '撤销连接'}</button>}
+            {canManage && !device.lent && (device.source === 'link' || device.source === 'ssh') && <button type="button" className="btn btn-sm" aria-label={`撤销设备 ${device.displayName ?? device.nodeId} 的连接`} onClick={() => setDialog(device)}>{device.source === 'ssh' ? '断开并移除' : '撤销连接'}</button>}
           </div>
         </li>)}</ul>
         {!data && !error && loading && <div className="device-loading" role="status" aria-label="正在读取远端设备"><SkeletonRows rows={1} /></div>}
-        {data && !error && !sharedDevices.length && <p className="device-meta device-inventory-foot">还没有接入远端共享电脑。{canManage ? '可通过「添加电脑」连接已配置好 Agent 的设备。' : '本机 Hub 不需要另外注册。'}</p>}
+        {data && !error && !sharedDevices.length && <p className="device-meta device-inventory-foot">还没有接入别的电脑。{canLend ? '自己的电脑在「我的设备」登记一次，用「借出我的设备」借给空间；' : ''}{canManage ? '团队公用的机器用「添加电脑」接入。' : '本机 Hub 不需要另外注册。'}</p>}
       </section>
+
+      {hasPersonal && data && <PersonalDevices source={source} data={data} hub={hub} admin={isOwner === true} refresh={() => void refresh(true)} />}
 
       <details className="card device-protocol">
         <summary><ChevronRight aria-hidden className="device-protocol-chev" /> 接入自有 Agent</summary>
         <div className="device-protocol-body">
-          <p>已有 Agent 服务可以实现 Worker 协议，由 Hub 管理员通过 <code>MESHONAL_TEAM_NODES</code> 登记空间、节点和 harness。接入后会显示在上方执行设备列表中，可在<Link to="/steward?room=team">团队讨论与派工</Link>里用「直接开发」选择。</p>
+          <p>已有 Agent 服务可以实现 Worker 协议，由 Hub 管理员通过 <code>MESHONAL_TEAM_NODES</code> 登记空间、节点和 harness。接入后会显示在上方执行设备列表中，在<Link to="/">首页</Link>跟总管说「用某台设备上的某个 Agent 做……」就能派活。</p>
           <a className="device-protocol-link" href="https://github.com/Wayzinx/Meshonal/blob/main/examples/team-delivery/README.md#接入已有的-agent-进程" target="_blank" rel="noreferrer">
             查看 Worker 协议和接入步骤 <ExternalLink aria-hidden />
           </a>
@@ -258,10 +273,13 @@ function DevicesSession({ spaceId, user }: { spaceId?: string; user?: string }) 
       {sharedDevices.some(d => d.source === 'env') && <p className="device-note"><Laptop aria-hidden /> 环境变量管理的设备须由 Hub 管理员修改服务配置，不能在本页撤销。</p>}
 
       <ConnectDialog open={canManage && dialog === 'link'} connected={connected} pairing={pairing} sshResult={sshResult} expired={expired} error={writeError} busy={busy} onClose={closing} onLink={link} onSsh={connectSsh} />
-      <Dialog open={canManage && !!revokeTarget} onClose={closing} dismissible={false} className="device-dialog" title="撤销设备连接？" tone="danger" size="sm"
+      {canLend && data && <LendDialog open={!!lending} spaceId={data.spaceId} deviceId={lending?.deviceId} onClose={() => setLending(undefined)} onDone={() => void refresh(true)} onAdd={() => openMyDevices(true)} />}
+      <Dialog open={canManage && !!revokeTarget} onClose={closing} dismissible={false} className="device-dialog" title={revokeTarget?.lent ? '把借来的设备移出空间？' : '撤销设备连接？'} tone="danger" size="sm"
         footer={<><button type="button" className="btn" onClick={closing}>取消</button><button type="button" className="btn btn-danger" disabled={busy || !revokeTarget} aria-busy={busy}
-          onClick={() => { if (revokeTarget) revoke(revokeTarget) }}>撤销连接</button></>}>
-        {revokeTarget && <p className="device-confirm">设备 <strong>{revokeTarget.displayName ?? revokeTarget.nodeId}</strong> 将不能再连接此空间；重新接入需要新的配对码。</p>}
+          onClick={() => { if (revokeTarget) (revokeTarget.lent ? removeLent : revoke)(revokeTarget) }}>{revokeTarget?.lent ? '移出空间' : '撤销连接'}</button></>}>
+        {revokeTarget && <p className="device-confirm">{revokeTarget.lent
+          ? <><strong>{revokeTarget.displayName ?? revokeTarget.nodeId}</strong> 上由这个空间派的作业会随即停下。机主自己的使用不受影响，也可以再借回来。</>
+          : <>设备 <strong>{revokeTarget.displayName ?? revokeTarget.nodeId}</strong> 将不能再连接此空间；重新接入需要新的配对码。</>}</p>}
         {revokeTarget && writeError && <p className="device-error" role="alert">{writeError}</p>}
       </Dialog>
     </div>

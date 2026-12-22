@@ -19,9 +19,17 @@ type StartVT = (cb: () => void) => unknown
 export function viewTransitionsEnabled(): boolean {
   return typeof document !== 'undefined' && typeof (document as unknown as { startViewTransition?: StartVT }).startViewTransition === 'function'
 }
+/** 并进别的页面的旧地址（docs/design/29）：查询参数照带，另补上落到哪个视图。 */
+const MOVED: Record<string, { to: string; set?: Record<string, string> }> = {
+  '/steward': { to: '/' },
+  '/team': { to: '/', set: { room: 'team' } },
+  '/board': { to: '/requirements', set: { view: 'board' } },
+  '/automations': { to: '/workflows', set: { tab: 'automations' } },
+}
+
 /**
- * 旧地址 → 现在的地址：管家整页并入 Solo（docs/design/28），管家设置在 Solo 的设置抽屉里，/settings/:tab 是 ?tab= 的别名。
- * 跳转前和打开页面时就换掉：旧地址不进历史，侧栏也不会把它记成空间里最后去过的页面（再点「空间」又被弹回 Solo）。
+ * 旧地址 → 现在的地址：总管和总览合成了首页，管家设置在它的设置抽屉里，/settings/:tab 是 ?tab= 的别名。
+ * 跳转前和打开页面时就换掉：旧地址不进历史，侧栏也不会把它记成空间里最后去过的页面。
  */
 function canonical(url: URL): URL {
   const { spaceId, rest } = splitSpace(url.pathname)
@@ -35,12 +43,14 @@ function canonical(url: URL): URL {
     // 带空间前缀的旧链接只负责导航，不把空间操作或草稿带进个人会话。
     for (const key of [...url.searchParams.keys()]) if (!['mock', 'theme', 'thread'].includes(key)) url.searchParams.delete(key)
   }
-  else if (rest === '/team') {
-    url.searchParams.set('room', 'team')
-    to(spaceId ? '/solo' : '/steward')
+  else if (rest === '/solo' && spaceId) to('/') // 不带空间前缀的 /solo 是个人页
+  else if (Object.hasOwn(MOVED, rest)) {
+    const { to: path, set = {} } = MOVED[rest]!
+    for (const [key, value] of Object.entries(set)) url.searchParams.set(key, value)
+    to(path)
   }
-  else if (rest === '/steward' && spaceId) to('/solo')
-  else if (rest === '/settings' && url.searchParams.get('tab') === 'steward') to('/solo', '?drawer=settings')
+  else if (rest === '/eval' && url.searchParams.get('tab') === 'cases') to('/workflows')
+  else if (rest === '/settings' && url.searchParams.get('tab') === 'steward') to('/', '?drawer=settings')
   else if (tab) to('/settings', `?tab=${tab}`)
   return url
 }
@@ -92,7 +102,7 @@ function withSticky(to: string): string {
   const { spaceId, rest } = splitSpace(location.pathname)
   if (spaceId && url.pathname !== '/personal' && !url.pathname.startsWith('/s/')) url.pathname = spacePath(spaceId, url.pathname)
   else if (url.pathname === '/solo' && rest === '/personal') url.pathname = '/personal'
-  else if (url.pathname === '/solo' && !spaceId && !['/solo', '/spaces'].includes(rest)) url.pathname = '/steward'
+  else if (url.pathname === '/solo' && !spaceId && !['/solo', '/spaces'].includes(rest)) url.pathname = '/'
   canonical(url)
   const current = new URLSearchParams(location.search)
   for (const key of STICKY) {

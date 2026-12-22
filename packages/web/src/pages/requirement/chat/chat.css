@@ -107,7 +107,9 @@
   color: var(--text-3);
 }
 .chat-head-count {
+  flex: none;
   font-size: var(--text-meta);
+  white-space: nowrap;
 }
 .chat-feed-wrap {
   position: relative;

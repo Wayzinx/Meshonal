@@ -7,9 +7,13 @@ import { SPACE_NAV } from '../../lib/nav'
 import { PAGES, suggestPage } from './pages'
 
 describe('⌘K 页面', () => {
-  it('能直接进入团队讨论，并保留空间管家的旧搜索词', () => {
-    expect(PAGES.find((p) => p.to === '/steward?room=team')?.label).toBe('团队讨论与派工')
-    expect(PAGES.find((p) => p.to === '/steward')?.keywords).toContain('空间管家')
+  it('合并后的页面仍能用旧名字搜到', () => {
+    const search = (word: string) => PAGES.filter((p) => `${p.label} ${p.keywords}`.includes(word)).map((p) => p.to)
+    expect(search('总览')).toEqual(['/'])
+    expect(search('空间总管')).toEqual(['/'])
+    expect(search('执行看板')).toEqual(['/requirements?view=board'])
+    expect(search('自动化')).toEqual(['/workflows?tab=automations'])
+    expect(search('知识库')).toEqual(['/knowledge'])
   })
 
   it('覆盖侧栏全部入口', () => {
@@ -22,9 +26,9 @@ describe('⌘K 页面', () => {
     for (const w of ['评测', 'eval', 'pingce']) expect(`${evalPage.label} ${evalPage.keywords}`.toLowerCase()).toContain(w)
   })
 
-  it('设备与 Agent 是默认可见的空间页面，可以搜到 Codex 或配对', () => {
+  it('设备是默认可见的空间页面，可以搜到 Codex 或配对', () => {
     const devices = PAGES.find((p) => p.to === '/devices')
-    expect(devices).toMatchObject({ label: '设备与 Agent', keywords: expect.stringMatching(/codex.*配对/) })
+    expect(devices).toMatchObject({ label: '设备', keywords: expect.stringMatching(/codex.*配对/) })
     expect(devices?.dev).toBeUndefined()
   })
 })
@@ -47,15 +51,20 @@ describe('suggestPage', () => {
 describe('侧栏高亮', () => {
   it('只认本页和下级页面，打错的地址不高亮', () => {
     const active = (path: string) => SPACE_NAV.filter((n) => n.active(path)).map((n) => n.label)
-    expect(active('/steward')).toEqual(['空间总管'])
-    expect(active('/solo')).toEqual(['空间总管'])
-    expect(active('/stewards')).toEqual([])
-    expect(active('/settings')).toEqual(['空间设置'])
+    expect(active('/')).toEqual(['首页'])
+    expect(active('/attention')).toEqual(['待办'])
+    expect(active('/settings')).toEqual(['设置'])
     expect(active('/settingss')).toEqual([])
     expect(active('/req/REQ-001')).toEqual(['需求'])
     expect(active('/run/r1')).toEqual(['需求'])
     expect(active('/requirements')).toEqual(['需求'])
     expect(active('/workflows/wf-1')).toEqual(['流水线'])
-    expect(active('/devices')).toEqual(['设备与 Agent'])
+    expect(active('/devices')).toEqual(['设备'])
+  })
+
+  it('不在侧栏上的页面归到放它的那一项', () => {
+    const active = (path: string) => SPACE_NAV.filter((n) => n.active(path)).map((n) => n.label)
+    expect(active('/eval')).toEqual(['流水线'])
+    expect(active('/knowledge/kb-1')).toEqual(['设置'])
   })
 })

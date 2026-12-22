@@ -5,7 +5,7 @@ import { diffPulse, pulseIcon, pulseSnap, pulseTitle } from './pulse'
 const req = (id: string, over: Partial<RequirementSummary> = {}): RequirementSummary =>
   ({ id, title: `需求 ${id}`, status: 'active', stages: [], pendingAttention: 0, usage: { inputTokens: 0, outputTokens: 0 }, latestRunId: 'r1', ...over }) as RequirementSummary
 const overview = (requirements: RequirementSummary[], asks: Array<[string, string]> = []): ProjectOverview =>
-  ({ name: 'p', requirements, attention: asks.map(([requestId, requirementId]) => ({ requestId, requirementId, ask: '要不要继续？' })), totals: {} }) as unknown as ProjectOverview
+  ({ name: 'p', requirements, attention: asks.map(([requestId, requirementId]) => ({ requestId, requirementId, ask: '要不要继续？' })), needs: asks.map(([key]) => ({ key })), totals: {} }) as unknown as ProjectOverview
 
 describe('脉搏', () => {
   it('同一次运行从在跑变成结束 → 运行结束，结果取最近运行的状态', () => {
@@ -23,9 +23,12 @@ describe('脉搏', () => {
     expect(after.waiting).toBe(2)
   })
 
-  it('没变化时签名相同', () => {
+  it('没变化时签名相同；多出一条提案或风险也要刷新，并算进等人处理的件数', () => {
     const o = overview([req('REQ-1')], [['a1', 'REQ-1']])
     expect(pulseSnap(o).sig).toBe(pulseSnap(o).sig)
+    const more = pulseSnap({ ...o, needs: [...o.needs!, { key: 'proposal:p1' }] as ProjectOverview['needs'] })
+    expect(more.sig).not.toBe(pulseSnap(o).sig)
+    expect(more.waiting).toBe(2)
   })
 
   it('标题与图标', () => {

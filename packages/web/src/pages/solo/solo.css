@@ -700,8 +700,13 @@
   color: var(--text-3);
   opacity: 0.55;
 }
+/* 一行放不下时每一段各自省略，不折行；光标停上去看全名 */
 .solo-crumb {
+  flex: 0 1 auto;
   min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   padding: 2px 5px;
   border: 0;
   border-radius: var(--radius-xs);

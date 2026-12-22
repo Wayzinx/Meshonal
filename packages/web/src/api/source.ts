@@ -9,7 +9,7 @@ import type {
   ArtifactEditResponse,
   ArtifactFinalRequest,
   ArtifactFinalResponse,
-  ArtifactRecord,
+  ArtifactListItem,
   AttentionItem,
   ReviewIssue,
   TextAnchor,
@@ -29,8 +29,9 @@ import type {
   ModelInfo,
   NodeDetail,
   ProjectOverview,
-  RequirementDetail,
+  RequirementDetailWithGoal,
   RequirementMetrics,
+  RequirementRuns,
   RepoBinding,
   RequirementSummary,
   ReviewSummary,
@@ -77,10 +78,12 @@ import type {
   Viewer,
   WorkflowBenchMetrics,
 } from '@meshonal/core'
+import type { GoalSource } from './source-goal'
 import type { CrudSource, KnowledgeSource, StewardSource } from './source-m4'
 import type { M5Source } from './source-m5'
 import type { M6Source } from './source-m6'
 import type { M8Source } from './source-m8'
+import type { DeviceSetupApi } from './devices.js'
 import type { FeishuSource } from './feishu.js'
 
 export type { CrudSource, KnowledgeSource, StewardSource, StewardThreadDetail } from './source-m4'
@@ -199,7 +202,7 @@ export interface LocalFolder {
 }
 
 /** Web 用到的全部数据接口：真实 HTTP 客户端和演示数据实现同一份。 */
-export interface DataSource extends CrudSource, StewardSource, KnowledgeSource, M5Source, M6Source, M8Source, FeishuSource {
+export interface DataSource extends CrudSource, GoalSource, StewardSource, KnowledgeSource, M5Source, M6Source, M8Source, FeishuSource, DeviceSetupApi {
   readonly mock: boolean
   /** 绑定到某个空间的数据源（空间内接口固定加该空间前缀，不看当前地址）：Solo 这类全局页按实体所在空间取数（docs/design/28 §2）。 */
   forSpace(spaceId: string): DataSource
@@ -207,8 +210,10 @@ export interface DataSource extends CrudSource, StewardSource, KnowledgeSource, 
   me(): Promise<Viewer>
   project(): Promise<ProjectOverview>
   requirements(): Promise<RequirementSummary[]>
-  requirement(id: string): Promise<RequirementDetail>
-  artifacts(id: string): Promise<ArtifactRecord[]>
+  requirement(id: string): Promise<RequirementDetailWithGoal>
+  /** 摘要 + 全部运行，不带产物；会反复刷新、只看状态和运行的地方用它，别用 requirement。 */
+  requirementRuns(id: string): Promise<RequirementRuns>
+  artifacts(id: string): Promise<ArtifactListItem[]>
   artifact(id: string, path: string, version?: number): Promise<ArtifactContent>
   editArtifact(id: string, path: string, body: ArtifactEditRequest): Promise<ArtifactEditResponse>
   setArtifactFinal(id: string, path: string, body: ArtifactFinalRequest): Promise<ArtifactFinalResponse>
@@ -241,7 +246,6 @@ export interface DataSource extends CrudSource, StewardSource, KnowledgeSource, 
   team(signal?: AbortSignal): Promise<import('./team').TeamSnapshot>
   postTeamMessage(body: import('./team').TeamPost, signal?: AbortSignal): Promise<import('./team').TeamSnapshot>
   devices(signal?: AbortSignal): Promise<import('./devices.js').SpaceDevices>
-  requestPersonalDevice?(body: { displayName: string; platform: 'mac' | 'linux'; agents: string[] }): Promise<{ nodeId: string }>
   approvePersonalDevice?(nodeId: string): Promise<void>
   personalDeviceCode?(nodeId: string): Promise<import('./devices.js').DeviceLink>
   startPersonalDeviceJob?(nodeId: string, body: { harness: string; prompt: string }): Promise<{ id: string }>
@@ -260,17 +264,18 @@ export interface DataSource extends CrudSource, StewardSource, KnowledgeSource, 
   renameMyDevice?(id: string, body: import('@meshonal/core').UserDeviceCreateRequest): Promise<import('@meshonal/core').UserDevice>
   updateMyDevice?(id: string, body: import('@meshonal/core').UserDevicePatchRequest): Promise<import('@meshonal/core').UserDevice>
   removeMyDevice?(id: string): Promise<void>
+  /** 借给空间、改借出范围；收回（docs/design/43 第二阶段）。 */
+  lendMyDevice?(id: string, spaceId: string, body: import('@meshonal/core').UserDeviceGrantRequest): Promise<import('@meshonal/core').UserDevice>
+  takeBackMyDevice?(id: string, spaceId: string): Promise<import('@meshonal/core').UserDevice>
+  /** 我的设备上的 Agent 安装与登录：登录一次，自己用和借给哪些空间都是同一份。 */
+  myDeviceSetup?: DeviceSetupApi
+  /** 空间 Owner 把别人借来的设备移出空间。 */
+  removeLentDevice?(nodeId: string, signal?: AbortSignal): Promise<void>
   createDeviceLink(body: import('./devices.js').DeviceLinkRequest, signal?: AbortSignal): Promise<import('./devices.js').DeviceLink>
   createSshDevice(body: import('./devices.js').DeviceSshRequest, signal?: AbortSignal): Promise<import('./devices.js').SpaceDevice>
   reconnectDevice(nodeId: string, signal?: AbortSignal): Promise<import('./devices.js').ReconnectDeviceResponse>
   updateDevice?(nodeId: string, signal?: AbortSignal): Promise<import('./devices.js').UpdateDeviceResponse>
   updateAllDevices?(signal?: AbortSignal): Promise<import('./devices.js').UpdateAllDevicesResponse>
-  /** 远端绑定设备上的 Agent 安装、密钥下发、设备码登录与探测/列模型（docs/design/42 §6）。 */
-  installDeviceAgent?(nodeId: string, harness: string, reason: string, signal?: AbortSignal): Promise<import('./devices.js').DeviceSetupTaskView>
-  setDeviceAgentKey?(nodeId: string, harness: string, env: string, value: string | null, reason: string, signal?: AbortSignal): Promise<import('./devices.js').DeviceSetupTaskView>
-  loginDeviceAgent?(nodeId: string, harness: string, reason: string, signal?: AbortSignal): Promise<import('./devices.js').DeviceSetupTaskView>
-  probeDeviceAgent?(nodeId: string, harness: string, options?: { listModels?: boolean }, signal?: AbortSignal): Promise<import('./devices.js').DeviceSetupTaskView>
-  deviceSetupTask?(nodeId: string, taskId: string, signal?: AbortSignal): Promise<import('./devices.js').DeviceSetupTaskView>
   runtimeQuota?(sync?: boolean, signal?: AbortSignal): Promise<import('@meshonal/core').QuotaSnapshot>
   refreshRuntimeQuota?(signal?: AbortSignal): Promise<import('@meshonal/core').QuotaSnapshot>
   revokeDevice(nodeId: string, signal?: AbortSignal): Promise<void>

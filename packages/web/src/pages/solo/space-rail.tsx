@@ -6,8 +6,8 @@ import { StewardSidebar } from '../steward/sidebar'
 import { useStewardRailActions } from './use-steward-rail'
 
 /**
- * 空间「总控」页内的会话子栏：新对话、团队讨论与派工、总管会话 / 动态、需求与 Agent 会话。
- * 保留左侧主导航为空间页列表，切换总控与总览 / 看板 / 需求只需一次点击。
+ * 空间首页的会话子栏：新对话、总管会话 / 动态、各需求的对话。
+ * 团队讨论已并入和总管的对话（docs/design/29）；只有留下过消息（含渠道消息）的空间才显示它的历史入口。
  */
 export function SpaceStewardRail({
   threads,
@@ -22,14 +22,16 @@ export function SpaceStewardRail({
 }) {
   const { query, spaceId } = useLocation()
   const project = useAsync((ds) => ds.project(), [spaceId])
+  const visible = open || narrow
+  const team = useAsync((ds) => (visible ? ds.team().catch(() => undefined) : Promise.resolve(undefined)), [spaceId, visible])
   const threadId = query.get('thread') ?? undefined
   const isTeam = query.get('room') === 'team'
   const side = query.get('side') === 'feed' ? 'feed' : 'threads'
   const closeIfNarrow = narrow ? onClose : undefined
-  const { changed, pick, fresh, onFeed } = useStewardRailActions({ homePath: '/steward', threadId, onNavigate: closeIfNarrow })
-  if (!open && !narrow) return null
+  const { changed, pick, fresh, onFeed } = useStewardRailActions({ homePath: '/', threadId, onNavigate: closeIfNarrow })
+  if (!visible) return null
   return (
-    <aside className={`solo-side${narrow && open ? ' is-drawer-open' : ''}`} aria-label="空间总管会话与团队讨论" aria-hidden={narrow && !open ? true : undefined}>
+    <aside className={`solo-side${narrow && open ? ' is-drawer-open' : ''}`} aria-label="和总管的会话" aria-hidden={narrow && !open ? true : undefined}>
       <div className="solo-side-actions">
         <div className="solo-side-top">
           <button type="button" className="sb-new" onClick={fresh} aria-label="新对话">
@@ -42,10 +44,12 @@ export function SpaceStewardRail({
             </button>
           )}
         </div>
-        <Link to="/steward?room=team" className={`solo-side-team${isTeam ? ' active' : ''}`} aria-current={isTeam ? 'page' : undefined} title="与团队讨论、启动流水线或给开发机派工" onClick={closeIfNarrow}>
-          <MessagesSquare aria-hidden />
-          <span>团队讨论与派工</span>
-        </Link>
+        {(isTeam || !!team.data?.messages.length) && (
+          <Link to="/?room=team" className={`solo-side-team${isTeam ? ' active' : ''}`} aria-current={isTeam ? 'page' : undefined} title="以前的团队讨论，以及飞书等渠道里的消息" onClick={closeIfNarrow}>
+            <MessagesSquare aria-hidden />
+            <span>团队讨论与渠道消息</span>
+          </Link>
+        )}
       </div>
       <StewardSidebar
         view={side}
@@ -58,7 +62,7 @@ export function SpaceStewardRail({
       />
       {!!project.data?.requirements.length && (
         <div className="solo-side-reqs">
-          <div className="sb-section-title">需求与 Agent 会话</div>
+          <div className="sb-section-title">各需求的对话</div>
           {project.data.requirements.map((req) => (
             <Link key={req.id} className="sb-req" to={`/req/${encodeURIComponent(req.id)}?tab=chat`} title={`${req.id} · ${req.title}`} onClick={closeIfNarrow}>
               <FolderOpen aria-hidden size={14} />
