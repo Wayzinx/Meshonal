@@ -98,6 +98,7 @@ it('需求 Lead 的复核请求只交给该空间总管，复核工具限制在�
     expect(JSON.stringify(evidence)).not.toContain(other.id)
     return '已核对本需求，不执行变更。'
   } })
+  f.stores.config.lead = { harness: { harness: 'mock' } }
   const lead = createLeadRuntime({ stores: f.stores, profiles: {}, harnesses: { mock: {
     id: 'mock', displayName: 'mock', available: async () => ({ ok: true }), capabilities: { structuredOutput: true },
     run: async () => ({ ok: true, finalText: '', structured: { reply: '请求只读复核', actions: [{ type: 'command', id: 'steward.review', input: { text: '核对验收证据' } }] } }),
@@ -246,7 +247,7 @@ it('Solo find/picks 参数校验、真实快照、用户偏好与访问范围隔
     expect(await response.text()).toMatch(/请/)
   }
   const found = await (await f.request('/find?q=req-02&types=requirement&limit=100')).json()
-  expect(found).toMatchObject({ ambiguous: false, items: [{ ref: { id: 'REQ-002', spaceId }, snapshot: { title: '订单导出报表', status: '还没开始', tone: 'neutral' }, match: 'id', score: expect.any(Number) }] })
+  expect(found).toMatchObject({ ambiguous: false, items: [{ ref: { id: 'REQ-002', spaceId }, snapshot: { title: '订单导出报表', status: '未开始', tone: 'neutral' }, match: 'id', score: expect.any(Number) }] })
   expect((await (await f.request(`/find?q=req-02&space=${spaceId}`)).json()).items).toHaveLength(1)
   expect((await (await f.request(`/find?q=req-02&spaceId=${spaceId}`)).json()).items).toHaveLength(1)
   expect((await (await f.request('/picks')).json()).items).toMatchObject([{ ref: { id: 'REQ-002', spaceId }, reason: 'changed' }])
@@ -404,7 +405,7 @@ it('Lead 异步执行失败时群聊回执标为 refused 而非成功 replied', 
     { threadId: thread.id, messageId: 'm-fail', proposals: [], delegations: [] },
   )
   await vi.waitFor(async () => {
-    const refreshed = (await agent.tools.refreshDelegations()).find((d) => d.messageId === (result.data as { messageId: string }).messageId)
+    const refreshed = (await agent.tools.delegations.refresh()).find((d) => d.messageId === (result.data as { messageId: string }).messageId)
     expect(refreshed?.status).toBe('refused')
     expect(refreshed?.reply).toContain('Lead 执行失败')
   })

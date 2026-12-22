@@ -1,5 +1,5 @@
 import { clearHarnessAvailability } from './harness-availability.js'
-import { assertSecretName, harnessSelectors, patchRuntimeConfig, providerProtocols, readRuntimeConfig, RuntimeConfigError, selectHarness, setLocalSecret, systemWrite, validateHarnessSelector,
+import { assertSecretName, harnessSelectors, patchRuntimeConfig, providerProtocols, readRuntimeConfig, RuntimeConfigError, findHarness, setLocalSecret, systemWrite, validateHarnessSelector,
   type EngineDeps, type ProviderBridge, type ProjectStores, type RuntimeConfig, type RuntimeTestRequest, type MeshonalConfig } from '@meshonal/core'
 import { ACP_PRESETS, PROVIDER_PRESETS, optionalAcp, createHarnesses, providerConfig, collectSecrets, createRedactor, withProviderPresets } from '@meshonal/harness'
 import { actor, authorize, body, HttpError, text } from './http.js'
@@ -11,6 +11,7 @@ import { agentInstallJob, listAgentSetup, setupSpecOf, startAgentInstall } from 
 import { agentSecretName } from '@meshonal/harness'
 import { createRuntimeModelCatalog } from './runtime-catalog.js'
 import { RuntimeQuotaService, type RuntimeQuotaOptions } from './runtime-quota.js'
+import { schedulingView } from './scheduling-view.js'
 import { providerBrands, type CatalogCallbacks } from './catalog.js'
 
 export interface RuntimeCallbacks {
@@ -36,7 +37,9 @@ function assertProfilesKeepHarnesses(runtime: EngineDeps | undefined, config: Me
   if (!removed.size) return
   const users = new Map<string, string[]>()
   for (const role of Object.keys(runtime.profiles)) {
-    const [primary, ...backups] = harnessSelectors(selectHarness(role, undefined, { config, profiles: runtime.profiles, harnesses: runtime.harnesses }))
+    const selector = findHarness(role, undefined, { config, profiles: runtime.profiles })
+    if (!selector) continue
+    const [primary, ...backups] = harnessSelectors(selector)
     if (removed.has(primary!.harness)) users.set(primary!.harness, [...users.get(primary!.harness) ?? [], role])
     for (const id of new Set(backups.map(s => s.harness).filter(id => removed.has(id) && id !== primary!.harness))) users.set(id, [...users.get(id) ?? [], `${role}（备用）`])
   }
@@ -69,6 +72,7 @@ export function runtimeRoutes(add: (method: string, path: string, handler: Handl
     return catalog.refresh(stores, input.target)
   })
   add('GET', '/api/space/runtime', ({ stores }) => view(stores.config))
+  add('GET', '/api/space/scheduling', ({ stores }) => schedulingView(stores))
   add('PATCH', '/api/space/runtime', async ({ stores, request }) => {
     authorize(request, stores, 'owner')
     const input = await body(request)
@@ -92,8 +96,9 @@ export function runtimeRoutes(add: (method: string, path: string, handler: Handl
             if (!builtinHarnesses.includes(id) && !stores.config.harnesses?.some(h => h.id === id)) harnesses[id] = harness
           }
           try {
-            for (const selector of [...Object.values(config.roles ?? {}), ...Object.values(readRuntimeConfig(config, presets).system)]) validateHarnessSelector(selector, normalized, harnesses, options.bridge)
-          } catch { throw new RuntimeConfigError(400, 'roles/system：harness 与模型或 provider 协议不兼容；请检查选择的能力后重试') }
+            const { system, scheduling } = readRuntimeConfig(config, presets)
+            for (const selector of [...Object.values(config.roles ?? {}), ...Object.values(system), ...(scheduling.harness ? [scheduling.harness] : [])]) validateHarnessSelector(selector, normalized, harnesses, options.bridge)
+          } catch { throw new RuntimeConfigError(400, 'roles/system/scheduling：harness 与模型或 provider 协议不兼容；请检查选择的能力后重试') }
           return () => {}
         },
       })

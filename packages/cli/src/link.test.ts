@@ -34,6 +34,8 @@ beforeEach(async () => {
     response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(path.endsWith('/link') ? { token: TOKEN } : { job: null }))
   }
   server = createServer((request, response) => {
+    // 本机的端口探测工具会对新开的端口发 GET /，不算 Link 发的
+    if (request.method === 'GET' && request.url === '/') { response.writeHead(404).end(); return }
     let data = ''
     request.setEncoding('utf8').on('data', (chunk) => { data += chunk })
     request.once('end', () => {
@@ -235,8 +237,9 @@ it('帮助公开 link、stdin 和 --relink；HTTPS 归一化不丢失代理路�
 
 it('不向环境代理发送链接码或 Worker 凭据', async () => {
   let forwarded = false
-  const proxy = createServer((_request, response) => {
-    forwarded = true
+  const proxy = createServer((request, response) => {
+    // 经代理的请求带完整 URL；GET / 是本机的端口探测
+    forwarded ||= request.url !== '/'
     response.writeHead(403).end()
   }).listen(0, '127.0.0.1')
   proxy.on('connect', (_request, socket) => {

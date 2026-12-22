@@ -1,4 +1,5 @@
-import type { MeshonalConfig } from '../types.js'
+import type { HarnessSelector, MeshonalConfig } from '../types.js'
+import { MAX_RESET_WAIT_MS } from '../engine/retry-at.js'
 import { SECRET_NAME } from '../secrets/index.js'
 
 export interface RuntimeValidationOptions {
@@ -30,6 +31,41 @@ function httpURL(value: unknown, field: string): void {
   let url: URL
   try { url = new URL(value as string) } catch { invalid(field, '需要 HTTP(S) 地址') }
   if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.hash) invalid(field, '地址不能含凭据或 fragment')
+}
+
+/** 只看写得对不对；指向的 harness、provider 在不在，由 validateRuntimeConfig 接着查。 */
+function selectorShape(s: unknown, path: string, depth = 0): asserts s is HarnessSelector {
+  if (!object(s) || !string(s.harness)) invalid(path, '需要 harness')
+  if (depth > 20) invalid(path, 'fallback 嵌套过深')
+  fields(s, ['harness', 'model', 'provider', 'effort', 'fallback'], path)
+  if (s.model !== undefined && !string(s.model)) invalid(`${path}.model`, '需要模型别名或厂商模型名')
+  if (s.provider !== undefined && !string(s.provider)) invalid(`${path}.provider`, 'provider 不存在')
+  if (s.effort !== undefined && !['low', 'medium', 'high', 'xhigh', 'max'].includes(s.effort as string)) invalid(`${path}.effort`, '推理强度不合法')
+  if (s.fallback === undefined) return
+  if (!Array.isArray(s.fallback)) invalid(`${path}.fallback`, '必须是数组')
+  s.fallback.forEach((v, i) => selectorShape(v, `${path}.fallback.${i}`, depth + 1))
+}
+
+const MAX_LIMIT = 64
+const whole = (value: unknown, min: number, max: number): value is number => Number.isSafeInteger(value) && (value as number) >= min && (value as number) <= max
+
+export function validateScheduling({ scheduling, retry }: Pick<MeshonalConfig, 'scheduling' | 'retry'>): void {
+  if (scheduling !== undefined) {
+    if (!object(scheduling)) invalid('scheduling', '必须是对象')
+    fields(scheduling, ['harness', 'strategy', 'limits', 'resetWaitMinutes'], 'scheduling')
+    if (scheduling.harness !== undefined) selectorShape(scheduling.harness, 'scheduling.harness')
+    if (scheduling.strategy !== undefined && !['auto', 'ordered'].includes(String(scheduling.strategy))) invalid('scheduling.strategy', '只能是 auto 或 ordered')
+    if (scheduling.resetWaitMinutes !== undefined && !whole(scheduling.resetWaitMinutes, 0, MAX_RESET_WAIT_MS / 60_000)) invalid('scheduling.resetWaitMinutes', '必须是 0 到 7 天之间的整数分钟')
+    if (scheduling.limits !== undefined) {
+      if (!object(scheduling.limits)) invalid('scheduling.limits', '必须是对象')
+      fields(scheduling.limits, ['space', 'harness'], 'scheduling.limits')
+      if (scheduling.limits.space !== undefined && !whole(scheduling.limits.space, 1, MAX_LIMIT)) invalid('scheduling.limits.space', `必须是 1 到 ${MAX_LIMIT} 的整数`)
+      if (scheduling.limits.harness !== undefined && !object(scheduling.limits.harness)) invalid('scheduling.limits.harness', '必须是 执行器 → 上限 的对象')
+      for (const [id, limit] of Object.entries(scheduling.limits.harness ?? {})) if (!whole(limit, 1, MAX_LIMIT)) invalid(`scheduling.limits.harness.${id}`, `必须是 1 到 ${MAX_LIMIT} 的整数`)
+    }
+  }
+  if (retry?.maxSameFailure !== undefined && !whole(retry.maxSameFailure, 1, 10)) invalid('scheduling.maxSameFailure', '必须是 1 到 10 的整数')
+  if (retry?.transientBackoffMs !== undefined && (!Array.isArray(retry.transientBackoffMs) || retry.transientBackoffMs.length > 10 || retry.transientBackoffMs.some(ms => !whole(ms, 0, 3_600_000)))) invalid('scheduling.transientBackoffMs', '最多 10 个，每个不超过 1 小时')
 }
 
 export function validateRuntimeConfig(config: MeshonalConfig, options: RuntimeValidationOptions): void {
@@ -117,21 +153,19 @@ export function validateRuntimeConfig(config: MeshonalConfig, options: RuntimeVa
     if (override.command !== undefined && !string(override.command)) invalid(`${path}.command`, '需要可执行文件路径')
     if (override.env !== undefined) map(override.env, `${path}.env`)
   }
-  const selector = (s: unknown, path: string, depth = 0): void => {
-    if (!object(s) || !string(s.harness)) invalid(path, '需要 harness')
-    if (depth > 20) invalid(path, 'fallback 嵌套过深')
-    fields(s, ['harness', 'model', 'provider', 'effort', 'fallback'], path)
+  const known = (s: HarnessSelector, path: string): void => {
     if (!ids.has(s.harness) || config.harnessOverrides?.[s.harness]?.disabled) invalid(`${path}.harness`, 'harness 不存在或本空间已停用')
-    if (s.model !== undefined && !string(s.model)) invalid(`${path}.model`, '需要模型别名或厂商模型名')
-    if (s.provider !== undefined && (!string(s.provider) || !Object.hasOwn(config.providers ?? {}, s.provider))) invalid(`${path}.provider`, 'provider 不存在')
-    if (s.effort !== undefined && !['low', 'medium', 'high', 'xhigh', 'max'].includes(s.effort as string)) invalid(`${path}.effort`, '推理强度不合法')
-    if (s.fallback !== undefined) {
-      if (!Array.isArray(s.fallback)) invalid(`${path}.fallback`, '必须是数组')
-      s.fallback.forEach((v, i) => selector(v, `${path}.fallback.${i}`, depth + 1))
-    }
+    if (s.provider !== undefined && !Object.hasOwn(config.providers ?? {}, s.provider)) invalid(`${path}.provider`, 'provider 不存在')
+    s.fallback?.forEach((v, i) => known(v, `${path}.fallback.${i}`))
+  }
+  const selector = (s: unknown, path: string): void => {
+    selectorShape(s, path)
+    known(s, path)
   }
   for (const [id, value] of Object.entries(config.roles ?? {})) selector(value, `roles.${id}`)
   for (const [id, value] of Object.entries({ lead: config.lead?.harness, route: config.route?.harness, steward: config.steward?.harness, learner: config.lessons?.learner })) {
     if (value !== undefined) selector(value, `system.${id}`)
   }
+  if (config.scheduling?.harness !== undefined) selector(config.scheduling.harness, 'scheduling.harness')
+  validateScheduling(config)
 }

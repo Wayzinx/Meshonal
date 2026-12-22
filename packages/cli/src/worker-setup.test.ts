@@ -96,7 +96,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
 
   it('ACP 启动失败与成功的空模型清单不混淆', async () => {
     const dir = await tempDir()
-    await expect(listAcpModels([join(dir, 'missing')], dir, {}, 1000)).rejects.toThrow('ENOENT')
+    await expect(listAcpModels([join(dir, 'missing')], dir, {})).rejects.toThrow('ENOENT')
     const fixture = join(dir, 'empty')
     await writeFile(fixture, `${nodeShebang}require('node:readline').createInterface({input:process.stdin}).on('line', line => {
 const {id, method} = JSON.parse(line); console.log(JSON.stringify({jsonrpc:'2.0', id, result: method === 'initialize' ? {protocolVersion:1} : {sessionId:'empty'}})); });`, { mode: 0o700 })

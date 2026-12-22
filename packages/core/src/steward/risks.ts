@@ -1,12 +1,22 @@
 import type { Risk, RiskStateRequest, StewardPrefs } from '../api.js'
-import { computeRisks } from '../insights/risks.js'
-import { type StewardDeps, timestamp, StewardError } from './contracts.js'
+import type { ProjectStores } from '../interfaces.js'
+import { computeRisks, type ComputedRisk } from '../insights/risks.js'
+import { type ExtraRisks, type StewardDeps, timestamp, StewardError } from './contracts.js'
 import { StewardStore } from './store.js'
 
-const riskCache = new Map<
-  string,
-  { until: number; pending: Promise<Awaited<ReturnType<typeof computeRisks>>> }
->()
+const riskCache = new Map<string, { until: number; pending: Promise<Array<ComputedRisk | Risk>> }>()
+/** 算一遍要读全部运行和评测记录；首页、待办、管家会接连来问，cacheForMs 内共用同一份结果。 */
+function computedRisks(space: { id: string; stores: ProjectStores }, now: Date, extra: ExtraRisks | undefined, cacheForMs: number): Promise<Array<ComputedRisk | Risk>> {
+  const key = space.stores.projectDir
+  const cached = cacheForMs ? riskCache.get(key) : undefined
+  if (cached && cached.until > now.getTime()) return cached.pending
+  const pending = (async () => [...await computeRisks(space.stores, space.id, now), ...await extra?.(space) ?? []])()
+  if (!cacheForMs) return pending
+  if (riskCache.size >= 1000) riskCache.delete(riskCache.keys().next().value!)
+  riskCache.set(key, { until: now.getTime() + cacheForMs, pending })
+  void pending.catch(() => riskCache.delete(key))
+  return pending
+}
 interface StoredRisk extends Risk {
   lastNotifiedAt?: string
   lastNotifiedDetail?: string
@@ -26,30 +36,8 @@ export async function refreshRisks(
   const spaces = await deps.spaces(),
     now = deps.now?.() ?? new Date(),
     at = now.toISOString()
-  const computed = (
-    await Promise.all(
-      spaces
-        .filter((space) => !space.archived)
-        .map(async (summary) => {
-          const space = await deps.open(summary.id)
-          const key = space.stores.projectDir
-          let cached = cacheForMs ? riskCache.get(key) : undefined
-          if (!cached || cached.until <= now.getTime()) {
-            const pending = (async () => [
-              ...(await computeRisks(space.stores, space.id, now)),
-              ...((await deps.extraRisks?.(space)) ?? []),
-            ])()
-            cached = { until: now.getTime() + cacheForMs, pending }
-            if (cacheForMs) {
-              if (riskCache.size >= 1000) riskCache.delete(riskCache.keys().next().value!)
-              riskCache.set(key, cached)
-              void pending.catch(() => riskCache.delete(key))
-            }
-          }
-          return cached.pending
-        }),
-    )
-  ).flat()
+  const computed = (await Promise.all(spaces.filter((space) => !space.archived)
+    .map(async (summary) => computedRisks(await deps.open(summary.id), now, deps.extraRisks, cacheForMs)))).flat()
   return store.serial(async () => {
     const previous = (await store.read<Record<string, StoredRisk>>('risks.json')) ?? {},
       prefs = await store.prefs()
@@ -126,6 +114,13 @@ export async function refreshRisks(
     await store.write('risks.json', next)
     return Object.values(next)
   })
+}
+const OPEN_RISKS_TTL_MS = 15_000
+/** 空间里还开着的风险：现算的结果套上总管记下的「稍后提醒 / 忽略」。只读，不发提醒，也不改记录。 */
+export async function openRisks(store: StewardStore, space: { id: string; stores: ProjectStores }, now: Date, extra?: ExtraRisks): Promise<Risk[]> {
+  const [computed, known] = await Promise.all([computedRisks(space, now, extra, OPEN_RISKS_TTL_MS), store.read<Record<string, StoredRisk>>('risks.json')])
+  const muted = (risk: StoredRisk | undefined) => risk?.state === 'ignored' || (risk?.state === 'snoozed' && Date.parse(risk.snoozedUntil ?? '') > now.getTime())
+  return computed.filter((risk) => !muted(known?.[risk.key])).map((risk) => ({ ...risk, state: 'open' as const, firstSeenAt: known?.[risk.key]?.firstSeenAt ?? risk.firstSeenAt }))
 }
 export async function setRiskState(
   deps: StewardDeps,

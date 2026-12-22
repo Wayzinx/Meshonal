@@ -156,7 +156,12 @@ export function parseRetryAt(message: string, now = Date.now()): RetryAtHint | u
 
 /** 给人看的恢复时间（本机时区）；括号里的 ISO 让下游（Lead、Goal-Drive）能原样读回来。 */
 export function formatResetAt(at: number): string {
+  return `${formatMoment(at)} 恢复（${new Date(at).toISOString()}）`
+}
+
+/** 给人看的时刻（本机时区）。 */
+export function formatMoment(at: number): string {
   const date = new Date(at)
   const pad = (value: number) => String(value).padStart(2, '0')
-  return `${date.getMonth() + 1}月${date.getDate()}日 ${pad(date.getHours())}:${pad(date.getMinutes())} 恢复（${date.toISOString()}）`
+  return `${date.getMonth() + 1}月${date.getDate()}日 ${pad(date.getHours())}:${pad(date.getMinutes())}`
 }

@@ -6,7 +6,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { promisify } from 'node:util'
-import { initProject, StewardAgent, type HarnessAdapter, type HarnessRequest, type ProviderBridge, type StewardPrefs } from '@meshonal/core'
+import { dispatchQueue, initProject, listDispatchTallies, resetHarnessCircuit, StewardAgent, type HarnessAdapter, type HarnessEvent, type HarnessRequest, type ProviderBridge, type StewardPrefs } from '@meshonal/core'
 import { createStewardDeps } from './steward-routes.js'
 import { failureText, STEWARD_IDLE_MS, stewardRuntime } from './steward-runtime.js'
 import { clearHarnessAvailability } from './harness-availability.js'
@@ -71,6 +71,43 @@ it('运行组合展示可用、缺密钥、协议不匹配和未安装原因，�
   f.deps.open = async id => id === 'preferred' ? { ...await open(visible[0]!.id), stores: other } : open(id)
   const selected = await f.runtime.runtimeChoices!({ ...prefs, defaultSpace: 'preferred' })
   expect(selected.filter(c => c.harness === 'native')).toMatchObject([{ model: 'good', modelLabel: 'preferred-model', spaceId: 'preferred' }])
+})
+it('没点名时按派活规则选：主选没装就用备用并在回复里说明，结果记进健康和成绩；点名的不换', async () => {
+  const f = await fixture()
+  f.stores.config.steward = { harness: { harness: 'claude-code' } }
+  f.stores.config.scheduling = { harness: { harness: 'codex' } }
+  const ask = async (runtime: Awaited<ReturnType<NonNullable<typeof f.runtime.resolveRuntime>>>) =>
+    runtime.run!({ threadId: 'thread-a', messages: [{ role: 'user', content: '你好' }], specs: [], call: async () => ({}), onEvent: () => {}, signal: new AbortController().signal })
+  const first = await f.runtime.resolveRuntime!(prefs)
+  expect(first.harness).toBe('codex')
+  expect(await ask(first)).toBe('done\n\n（没用主选 claude-code：claude-code 未安装或不可用，请安装后重新选择；这一轮由 codex 回答。）')
+  expect(await listDispatchTallies(f.stores.meshonalDir)).toMatchObject([{ role: 'steward', harness: 'codex', ok: 1, total: 1 }])
+  // 主选装好了但登录过期：还没开口就失败，当场换备用；下一轮先避开它
+  f.adapters['claude-code'] = { ...adapter('claude-code', ['anthropic-messages']), run: async () => ({ ok: false, finalText: '', error: '401 Unauthorized' }) }
+  clearHarnessAvailability(f.stores.projectDir)
+  const second = await f.runtime.resolveRuntime!(prefs)
+  expect(second.harness).toBe('claude-code')
+  expect(await ask(second)).toBe('done\n\n（没用主选 claude-code：登录或认证失败；这一轮由 codex 回答。）')
+  expect(second.harness).toBe('codex')
+  expect(await ask(await f.runtime.resolveRuntime!(prefs))).toContain('没用主选 claude-code：冷却中（登录或认证失败')
+  await expect(ask(await f.runtime.resolveRuntime!(prefs, { harness: 'claude-code' }))).rejects.toThrow('claude-code 回复失败')
+  expect(dispatchQueue(f.stores.meshonalDir).view().space.active).toBe(0)
+})
+it('已经说了话、动了手，或失败和账号环境无关：如实报错，不换一个重说一遍', async () => {
+  const f = await fixture()
+  f.stores.config.steward = { harness: { harness: 'claude-code' } }
+  f.stores.config.scheduling = { harness: { harness: 'codex' } }
+  const fail = async (event: HarnessEvent | undefined, error: string) => {
+    await resetHarnessCircuit(f.stores.meshonalDir)
+    f.adapters['claude-code'] = { ...adapter('claude-code', ['anthropic-messages']), run: async (_, emit) => { if (event) emit(event); return { ok: false, finalText: '', error } } }
+    clearHarnessAvailability(f.stores.projectDir)
+    const runtime = await f.runtime.resolveRuntime!(prefs)
+    await expect(runtime.run!({ threadId: 'thread-a', messages: [{ role: 'user', content: '你好' }], specs: [], call: async () => ({}), onEvent: () => {}, signal: new AbortController().signal }))
+      .rejects.toThrow('claude-code 回复失败')
+  }
+  await fail({ type: 'message', role: 'assistant', text: '我先看一下' }, '401 Unauthorized')
+  await fail({ type: 'tool_call', tool: 'exec', input: 'ls', output: '', ok: true }, '401 Unauthorized')
+  await fail(undefined, '输出格式不对')
 })
 it('离线和直连对话不探测未选中的 CLI', async () => {
   const f = await fixture()

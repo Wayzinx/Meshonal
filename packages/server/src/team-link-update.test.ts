@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { initProject } from '@meshonal/core'
 import { createServer } from './index.js'
 import { createLinkBundleProvider } from './link-bundle.js'
-import { ackTeamNodeUpdate, enqueueTeamJob, pollTeamJob, requestTeamNodeUpdate, selectBestTeamNode, teamPresence } from './team-hub.js'
+import { ackTeamNodeUpdate, enqueueTeamJob, pollTeamJob, requestTeamNodeUpdate, matchTeamNodes, teamPresence } from './team-hub.js'
 
 const dirs: string[] = []
 afterEach(async () => {
@@ -41,8 +41,8 @@ describe('team link self-update', () => {
     const req = await requestTeamNodeUpdate(stores, 'mac-1', 'build-v2', 'alice')
     expect(req.status).toBe('queued')
 
-    // 排空期间 selectBestTeamNode 避开待升级节点
-    expect(await selectBestTeamNode(stores, { harness: 'codex' })).toBeUndefined()
+    // 排空期间挑设备会避开待升级节点
+    expect(await matchTeamNodes(stores, { harness: 'codex' })).toEqual({ matches: [], rejected: [expect.objectContaining({ reason: expect.stringContaining('正在升级 Link') })] })
 
     // 即使有排队任务，poll 也不会派发，而是下发 update 指令
     await enqueueTeamJob(stores, { id: 'job-1', nodeId: 'mac-1', harness: 'codex', prompt: 'hello', actorId: 'alice' })

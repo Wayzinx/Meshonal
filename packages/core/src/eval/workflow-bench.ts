@@ -58,13 +58,14 @@ export interface WorkflowBenchOptions {
 
 /**
  * 基准从空间配置里沿用的部分，让用例和真实运行用同样的角色路由、模型、重试、预算、沙箱、协议桥和上下文策略。
- * 没写 harness 的角色档案靠 roles 路由，不带就会落到 mock。仓库、成员、Lead、自动化、知识库、
+ * 没写执行器的角色靠空间默认，不带就会报错；评测要可比，所以固定按顺序派，不让成绩和负载影响选谁。仓库、成员、Lead、自动化、知识库、
  * 配额守卫和跨运行预算策略不带：临时项目不能指向真实仓库，后几项依赖空间自己的账本。经验库另走 lessons 只读召回。
  */
 const INHERITED_CONFIG = ['roles', 'models', 'providers', 'retry', 'output', 'budget', 'sandbox', 'bridge', 'contextBudgetTokens', 'contextInline'] as const
 
 export function benchConfig(config: MeshonalConfig): Partial<MeshonalConfig> {
-  return structuredClone(Object.fromEntries(INHERITED_CONFIG.filter((key) => config[key] !== undefined).map((key) => [key, config[key]])))
+  const inherited = Object.fromEntries(INHERITED_CONFIG.filter((key) => config[key] !== undefined).map((key) => [key, config[key]]))
+  return structuredClone({ ...inherited, scheduling: { ...(config.scheduling?.harness ? { harness: config.scheduling.harness } : {}), strategy: 'ordered' } })
 }
 
 export interface WorkflowBenchMetrics {

@@ -18,7 +18,7 @@ import { actor, artifactPath, body, HttpError, integer, relativePath, safeId, te
 import { registerEvalRoutes } from './eval-routes.js'
 import { commandExecutor, m3Routes, type M3Callbacks } from './m3-routes.js'
 import type { CatalogCallbacks } from './catalog.js'
-import { nodeDetail, overview, requirement, run, summaries, summary, runSummaries, workflow } from './read-model.js'
+import { artifactList, nodeDetail, overview, requirement, requirementRuns, run, summaries, runSummaries, workflow } from './read-model.js'
 import { createRouter } from './router.js'
 import type { PreviewServer } from './preview.js'
 import { serialize } from './stale.js'
@@ -49,7 +49,7 @@ export interface RequestContext {
 export type Handler = (context: RequestContext) => Promise<unknown> | unknown
 export const STREAMING = Symbol('streaming')
 
-export function routes(connections: Set<() => void>, onAnswer?: (item: AttentionItem) => void | Promise<void>, catalog: CatalogCallbacks & M3Callbacks & RuntimeCallbacks & AutomationCallbacks & GoalCallbacks & { preview?: PreviewServer; feishu?: { bindings: FeishuBindings; configured: boolean }; teamAdmissions?: TeamAdmissions; sshDevices?: SshDeviceManager; linkBundle?: import('./link-bundle.js').LinkBundleProvider } = {}, onLeadMention?: LeadMention) {
+export function routes(connections: Set<() => void>, onAnswer?: (item: AttentionItem) => void | Promise<void>, catalog: CatalogCallbacks & M3Callbacks & RuntimeCallbacks & AutomationCallbacks & GoalCallbacks & { preview?: PreviewServer; feishu?: { bindings: FeishuBindings; configured: boolean }; teamAdmissions?: TeamAdmissions; sshDevices?: SshDeviceManager; linkBundle?: import('./link-bundle.js').LinkBundleProvider; accountDevices?: import('./account-devices.js').AccountDevices } = {}, onLeadMention?: LeadMention) {
   const router = createRouter<Handler>()
   const add = router.add
   const { execute } = commandExecutor(catalog)
@@ -66,7 +66,7 @@ export function routes(connections: Set<() => void>, onAnswer?: (item: Attention
   crudRoutes(add, catalog)
   spaceRoutes(add, connections, onLeadMention, catalog)
   if (catalog.feishu) feishuBindingRoutes(add, catalog.feishu.bindings, catalog.feishu.configured)
-  if (catalog.teamAdmissions) teamDeviceRoutes(add, catalog.teamAdmissions, catalog.sshDevices, catalog.linkBundle)
+  if (catalog.teamAdmissions) teamDeviceRoutes(add, catalog.teamAdmissions, catalog.sshDevices, catalog.linkBundle, catalog.accountDevices)
   teamRoomRoutes(add, catalog, { enqueueTeamJob, teamJobs, teamNodes }, catalog.teamAdmissions
     ? async (stores) => {
       const space = spaceId(stores)
@@ -88,25 +88,23 @@ export function routes(connections: Set<() => void>, onAnswer?: (item: Attention
   add('GET', '/api/project', ({ stores }) => overview(stores))
   add('GET', '/api/requirements', ({ stores, url }) => summaries(stores, url.searchParams.get('archived') === '1'))
   add('GET', '/api/requirements/:id', async ({ stores, params }) => {
-    const item = await requirement(stores, params.id!)
-    const [info, artifacts, runs] = await Promise.all([summary(stores, item), stores.workspaces.listArtifacts(item.id), stores.runs.list({ requirementId: item.id })])
-    return { ...info, artifacts, runs: await runSummaries(stores, runs, { [item.id]: { primaryWorkflowId: info.primaryWorkflowId, primaryRunId: info.primaryRunId } }) }
+    const [info, artifacts] = await Promise.all([requirementRuns(stores, params.id!), artifactList(stores, params.id!)])
+    return { ...info, artifacts }
   })
-  add('GET', '/api/requirements/:id/artifacts', async ({ stores, params }) => {
-    await requirement(stores, params.id!)
-    return stores.workspaces.listArtifacts(params.id!)
-  })
+  add('GET', '/api/requirements/:id/runs', ({ stores, params }) => requirementRuns(stores, params.id!))
+  add('GET', '/api/requirements/:id/artifacts', ({ stores, params }) => artifactList(stores, params.id!))
   add('GET', '/api/requirements/:id/artifact', async ({ stores, params, url }): Promise<ArtifactContent> => {
     await requirement(stores, params.id!)
     const path = artifactPath(url.searchParams.get('path'))
     const requestedVersion = integer(url.searchParams.get('version'), 'version', 1)
     const record = (await listArtifactHistory(stores, params.id!)).find((item) => item.path === path)
     const version = requestedVersion ?? record?.versions.at(-1)?.version
-    if (!record || version === undefined || !record.versions.some((item) => item.version === version)) throw new HttpError(404, '产物或版本不存在')
+    const found = record?.versions.find((item) => item.version === version)
+    if (!record || version === undefined || !found) throw new HttpError(404, '产物或版本不存在')
     const content = await stores.workspaces.readArtifact({ workspace: params.id!, path, version })
     if (!content) throw new HttpError(404, '产物内容不存在')
     const encoding = isUtf8(content) && !content.includes(0) ? 'utf8' : 'base64'
-    return { path, version, mediaType: record.mediaType, content: content.toString(encoding), encoding }
+    return { path, version, mediaType: record.mediaType, content: content.toString(encoding), encoding, derivedFrom: found.derivedFrom }
   })
   add('PUT', '/api/requirements/:id/artifact', async ({ stores, params, url, request }) => {
     await requirement(stores, params.id!)

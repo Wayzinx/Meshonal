@@ -70,6 +70,24 @@ describe('确定性风险规则', () => {
     snapshot.runs.push({ run: { ...run, status: 'waiting_human' }, events: many })
     expect(() => computeRiskSnapshot(snapshot, 'shop', now)).not.toThrow()
   })
+  it('进程已经退出的运行报"中断"，不叫人去检查"运行中的节点"，也不再算预算', () => {
+    const snapshot = base(); snapshot.runs.push({ run, interrupted: true, events: [event('harness.usage', { inputTokens: 100, outputTokens: 0 })] })
+    expect(computeRiskSnapshot(snapshot, 'shop', now)).toMatchObject([{ kind: 'stalled', level: 'medium', title: '运行中断了' }])
+  })
+  it('后来重跑过同一条流程，或主运行开始得更晚，旧运行的问题不再报；还在跑的照报', () => {
+    const later = (over: Partial<RunState>): RunState => ({ ...run, runId: 'run-2', status: 'succeeded', startedAt: '2026-11-06T11:30:00Z', ...over })
+    const stuck = event('review.exhausted', { rounds: 2, action: 'human', reason: 'no_progress' })
+    const kinds = (old: Partial<RunState>, next: RunState, primaryRunId?: string) => {
+      const snapshot = base()
+      snapshot.requirements.push({ id: 'REQ-001', title: '需求', status: 'active', links: [], createdAt: run.startedAt, updatedAt: run.startedAt, primaryRunId })
+      snapshot.runs.push({ run: { ...run, ...old }, events: [stuck], lastAt: '2026-11-06T11:59:00Z' }, { run: next, events: [] })
+      return computeRiskSnapshot(snapshot, 'shop', now).map((risk) => risk.kind)
+    }
+    expect(kinds({ status: 'failed' }, later({}))).toEqual([])
+    expect(kinds({ status: 'failed' }, later({ workflowId: 'other' }))).toEqual(['review-stuck'])
+    expect(kinds({ status: 'failed' }, later({ workflowId: 'other' }), 'run-2')).toEqual([])
+    expect(kinds({ status: 'running' }, later({}))).toEqual(['review-stuck'])
+  })
   it('完成的节点不继续报历史失败，已交付需求不报截止', () => {
     const snapshot = base(); snapshot.runs.push({ run: { ...run, status: 'succeeded' }, events: [event('gate.result', { pass: false, checks: [] })] })
     snapshot.requirements.push({ id: 'REQ-001', title: '完成', status: 'delivered', links: [], createdAt: '2026-01-01', updatedAt: '2026-01-01', dueAt: '2026-01-02' })

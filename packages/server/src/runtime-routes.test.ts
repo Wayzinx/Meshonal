@@ -4,7 +4,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { afterEach, expect, it, vi } from 'vitest'
-import { initProject, resolveSecret, type AgentProfile, type RuntimeConfig, type HarnessAdapter, type MeshonalConfig } from '@meshonal/core'
+import { dispatchQueue, initProject, recordDispatch, recordHarnessFailure, resolveSecret, type SchedulingView, type AgentProfile, type RuntimeConfig, type HarnessAdapter, type MeshonalConfig } from '@meshonal/core'
 import { createServer, type ServerOptions } from './index.js'
 import { configuredChat } from './knowledge-runtime.js'
 
@@ -57,6 +57,23 @@ it('读视图预设、owner 权限、400 字段错误、409 与空密钥体约�
   expect(invalid.status).toBe(400); expect(await invalid.json()).toMatchObject({ error: expect.stringContaining('models.wrong.provider') })
   const saved = await f.patch({ roles: { dev: { harness: 'mock' } } }); expect(saved.status).toBe(200)
   expect((await f.request('/api/space/runtime', 'PATCH', { baseRevision: initial.revision, reason: 'stale', roles: {} })).status).toBe(409)
+})
+
+it('调度：owner 能改默认执行器和上限；此刻的名额、冷却中的执行器和成绩读得到', async () => {
+  const f = await fixture()
+  expect((await f.patch({ scheduling: { harness: { harness: 'codex' }, limits: { space: 3, harness: { codex: 2 } } } })).status).toBe(200)
+  expect((await f.view()).scheduling).toMatchObject({ harness: { harness: 'codex' }, limits: { space: 3, harness: { codex: 2 } } })
+  expect((await f.patch({ scheduling: { limits: { space: 0 } } })).status).toBe(400)
+  await recordHarnessFailure(f.stores.meshonalDir, { harness: 'claude-code' }, '登录或认证失败', '401')
+  await recordDispatch(f.stores.meshonalDir, { role: 'dev', harness: 'codex' }, true)
+  let finish!: () => void
+  const chat = dispatchQueue(f.stores.meshonalDir).interactive({ title: '总管对话', role: 'steward' }, 'codex', () => new Promise<void>(resolve => { finish = resolve }))
+  const view = await (await f.request('/api/space/scheduling', 'GET', undefined, 'bob')).json() as SchedulingView
+  finish(); await chat
+  expect(view.space).toEqual({ active: 1, limit: 3 })
+  expect(view.active).toEqual([{ title: '总管对话', role: 'steward', harness: 'codex', since: expect.any(String) }])
+  expect(view.harnesses).toEqual([{ harness: 'claude-code', active: 0, cooling: { kind: '登录或认证失败', until: expect.any(String) } }, { harness: 'codex', active: 1, limit: 2 }])
+  expect(view.records).toEqual([{ role: 'dev', harness: 'codex', ok: 1, total: 1 }])
 })
 
 it('已有同名 Antigravity 配置可继续编辑，移除时角色可改用自动注册项', async () => {

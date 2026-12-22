@@ -8,7 +8,8 @@ import { projectCommands as baseProjectCommands } from './commands.js'
 import { convertWorkflow, createWorkflow, discardWorkflow, draftWorkflow } from './workflow-routes.js'
 import { spaceLock } from './space-lock.js'
 import { randomUUID } from 'node:crypto'
-import { assertRequirementId, FsEventStore, deriveRequirementState, listSkills, loadProfiles, openProject, type Actor, type ProjectStores, type RepoBinding, type Requirement, type RequirementStatus, type RunState, type SpaceDetail, type SpaceFile, type SpaceMember, type SpaceSummary, type MeshonalConfig } from '@meshonal/core'
+import { assertRequirementId, FsEventStore, requirementGroup, requirementLifecycle, isBtwRun, spaceNeeds, type NeedRequirement, type RequirementGroup, listSkills, loadProfiles, openProject, roleHarness, validateScheduling, type Actor, type ProjectStores, type RepoBinding, type SpaceDetail, type SpaceFile, type SpaceMember, type SpaceSummary, type MeshonalConfig } from '@meshonal/core'
+import { knowledgeRisks } from '@meshonal/knowledge'
 import { createRepoManager } from '@meshonal/sandbox'
 import { createWorkflowStore, type WorkflowStore } from '@meshonal/workflow-source'
 import { HttpError, safeId, text } from './http.js'
@@ -62,17 +63,18 @@ export async function spaceSummary(stores: ProjectStores): Promise<SpaceSummary>
   const requirements = allRequirements.filter((item) => item.status !== 'archived')
   const runs = await stores.runs.list()
   const lastActivityAt = [...allRequirements.map(item => item.updatedAt), ...runs.map(run => run.endedAt ?? run.startedAt)].sort().at(-1)
-  const pendingAttention = (await stores.attention.list({ pending: true })).filter((item) => requirements.some((req) => req.id === item.requirementId)).length
-  const statuses = await Promise.all(requirements.map((req) => currentStatus(stores, req, runs)))
-  const count = (status: RequirementStatus) => statuses.filter((item) => item === status).length
-  return { pendingAttention, lastActivityAt, id: spaceId(stores), ...stores.config.project, requirements: requirements.length, active: count('active'), blocked: count('blocked') }
-}
-/** 与总览（read-model 的需求摘要）同口径：按最近一次流水线运行推导，Lead 的运行与任务不算；存下来的 status 可能还没跟上。 */
-async function currentStatus(stores: ProjectStores, req: Requirement, runs: RunState[]): Promise<RequirementStatus> {
-  const latest = runs.filter((run) => run.requirementId === req.id && run.kind !== 'task' && run.workflowId !== 'lead' && !run.workflowId.startsWith('task:'))
-    .sort((a, b) => Date.parse(a.startedAt) - Date.parse(b.startedAt) || a.runId.localeCompare(b.runId)).at(-1)
-  const snapshot = latest && await stores.runs.getWorkflow(latest.runId)
-  return latest && snapshot ? deriveRequirementState(snapshot, latest).status : req.status
+  const attention = (await stores.attention.list({ pending: true })).filter((item) => requirements.some((req) => req.id === item.requirementId))
+  // 与总览（read-model 的需求摘要）同口径；存下来的 status 可能还没跟上
+  const states = await Promise.all(requirements.map(async (req): Promise<NeedRequirement> => {
+    const own = runs.filter((run) => run.requirementId === req.id)
+    const { status, outcome, goal, primary } = await requirementLifecycle(stores, req, { runs: own })
+    const latest = own.sort((a, b) => a.startedAt.localeCompare(b.startedAt) || a.runId.localeCompare(b.runId)).slice(-1)
+    return { ...req, status, outcome, goal, primaryRunId: primary.primaryRun?.runId, recentRuns: latest.map((run) => ({ runId: run.runId, status: run.status, startedAt: run.startedAt, kind: isBtwRun(run) ? 'task' : 'workflow' })) }
+  }))
+  const id = spaceId(stores)
+  const needs = await spaceNeeds({ id, stores }, { requirements: states, attention }, new Date(), knowledgeRisks)
+  const count = (group: RequirementGroup) => states.filter((item) => requirementGroup(item) === group).length
+  return { pendingAttention: attention.length, needs: needs.length, lastActivityAt, id, ...stores.config.project, requirements: requirements.length, active: count('active'), blocked: count('blocked') }
 }
 const syncErrorFile = (stores: ProjectStores, id: string) => join(stores.meshonalDir, 'repos', `${id}.sync-error.json`)
 /** 记下最近一次同步失败的原因（message 为空表示成功，清掉）；列表据此显示"同步失败"和原因，刷新后也还在。 */
@@ -95,7 +97,7 @@ export async function spaceDetail(stores: ProjectStores): Promise<SpaceDetail> {
   }))
   const runs = await stores.runs.list()
   return { ...await spaceSummary(stores), members: stores.config.members ?? [], repos, skills: await listSkills(stores.paths.skills),
-    agents: Object.values(profiles).map(({ role, title, description, harness, writeScope }) => ({ role, title, description, harness, writeScope })),
+    agents: Object.values(profiles).map(({ role, title, description, writeScope }) => ({ role, title, description, writeScope, harness: roleHarness(role, { config: stores.config, profiles })?.harness })),
     workflows: (await workflowStore(stores).list()).map((item) => ({ ...item, runs: runs.filter((run) => run.workflowId === item.id).length })),
     knowledge: (stores.config.knowledge ?? []).map(({ id, kind }) => ({ id, kind, description: '' })) }
 }
@@ -194,12 +196,13 @@ export function projectCommands(stores: ProjectStores, handlers: CommandHandlers
 /** 改空间配置时要向写权限守卫登记的路径：配置文件本身（含临时文件与锁）和空间审计日志。 */
 export const CONFIG_WRITE_PATHS = ['meshonal.config.json*', '.meshonal/space-events.jsonl*']
 /** 配置补丁能改的顶层键，管家提案（steward-config-patch.ts）用同一份。 */
-export const CONFIG_PATCH_KEYS = new Set(['project', 'members', 'repos', 'roles', 'models', 'providers', 'budget', 'lead', 'route', 'retry', 'lessons', 'steward', 'knowledgeDefaults', 'contextBudgetTokens', 'contextInline', 'sandbox'])
+export const CONFIG_PATCH_KEYS = new Set(['project', 'members', 'repos', 'roles', 'models', 'providers', 'budget', 'lead', 'route', 'scheduling', 'retry', 'lessons', 'steward', 'knowledgeDefaults', 'contextBudgetTokens', 'contextInline', 'sandbox'])
 const tokenCount = (value: unknown, name: string, min: number): void => {
   if (!Number.isSafeInteger(value) || (value as number) < min) throw new HttpError(400, `${name} 必须是${min > 0 ? '正' : '非负'}整数`)
 }
 /** 和仓库一样只查补丁碰到的项，旧配置不因规则变严挡住其他修改。contextInline 可以填 0：不自动附全文，只给清单。 */
-export function contextSettings(patch: Record<string, unknown>, next: Partial<Config>): void {
+export function patchedSettings(patch: Record<string, unknown>, next: Partial<Config>): void {
+  if (Object.hasOwn(patch, 'scheduling') || Object.hasOwn(patch, 'retry')) validateScheduling(next)
   if (Object.hasOwn(patch, 'contextBudgetTokens') && next.contextBudgetTokens !== undefined) tokenCount(next.contextBudgetTokens, 'contextBudgetTokens', 1)
   if (!Object.hasOwn(patch, 'contextInline') || next.contextInline === undefined) return
   const inline: unknown = next.contextInline
@@ -228,7 +231,7 @@ export async function patchConfig(stores: ProjectStores, patch: Record<string, u
     text(next.project?.name, 'project.name')
     for (const key of ['description', 'color'] as const) if (next.project[key] !== undefined) text(next.project[key], `project.${key}`, true)
     if (next.members !== undefined) next.members = members(next.members)
-    contextSettings(patch, next)
+    patchedSettings(patch, next)
     if (next.repos !== undefined) {
       if (!Array.isArray(next.repos)) throw new HttpError(400, 'repos 必须是数组')
       next.repos = next.repos.map((value) => repoBinding(value as unknown as Record<string, unknown>))

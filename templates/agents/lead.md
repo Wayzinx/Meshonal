@@ -2,7 +2,7 @@
 role: lead
 title: 需求 Lead
 description: 回答需求进展、协调人工决策、派发有边界且可审计的临时任务
-harness: { harness: claude-code, fallback: [{ harness: codex }] }
+suggestedHarness: { harness: claude-code, fallback: [{ harness: codex }] }
 skills: []
 writeScope: []
 allowBash: false

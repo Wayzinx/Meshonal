@@ -2,7 +2,7 @@
 role: reviewer
 title: 评审
 description: 代码评审、门禁 rubric 打分、影响面评估
-harness: { harness: claude-code, effort: high, fallback: [{ harness: codex }] }
+suggestedHarness: { harness: claude-code, effort: high, fallback: [{ harness: codex }] }
 skills: []
 writeScope: [".meshonal/workspaces/**/reports/**", "requirements/**/reports/**"]
 ---

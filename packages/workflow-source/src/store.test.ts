@@ -46,6 +46,24 @@ describe('workflow 存储', () => {
     await store.get('demo')
     expect(await store.revisions('demo')).toHaveLength(1)
   })
+  it('源码没变时不重新校验；改了源码，或引用的旁边文件变了，都重新校验', async () => {
+    const marker = join(dir, 'loads')
+    await writeFile(file, `import { appendFileSync } from 'node:fs'\nappendFileSync(${JSON.stringify(marker)}, 'x')\n${workflowFixture}`)
+    const loads = async () => (await readFile(marker, 'utf8')).length
+    await store.get('demo')
+    const again = createWorkflowStore({ dir: workflows, historyDir: history })
+    expect((await again.get('demo')).snapshot?.id).toBe('demo')
+    expect(await loads()).toBe(1)
+    await writeFile(file, `${await readFile(file, 'utf8')}\n// 改了一行`)
+    await store.get('demo')
+    expect(await loads()).toBe(2)
+
+    await writeFile(join(workflows, 'shared.ts'), "export const title = '旧名字'")
+    await writeFile(file, `import { title } from './shared.ts'\n${workflowFixture.replace("'Demo'", 'title')}`)
+    expect((await store.get('demo')).snapshot?.title).toBe('旧名字')
+    await writeFile(join(workflows, 'shared.ts'), "export const title = '新名字'")
+    expect((await store.get('demo')).snapshot?.title).toBe('新名字')
+  })
   it('缺少 id 时回退文件名；坏源码仍可读取诊断', async () => {
     await writeFile(file, 'export default other')
     expect((await store.list())[0]).toMatchObject({ id: 'sample', editable: false })

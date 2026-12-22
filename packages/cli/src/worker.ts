@@ -6,9 +6,9 @@ import { detectLocalAgents, locateAgentBinary, parseCustomAgents, type AgentRunO
 import type { WorkerHarnessEvent } from './worker-acp.js'
 import { workerEventBatches } from './worker-events.js'
 import { executeDeviceSetupDirective, parseSetupDirective, resolveTrustedPathDirs } from './worker-setup.js'
-import { discoverWorkspaceDirs, resolveWorkerDir, workerDirs, workspaceRoots, type WorkerDir } from './worker-directories.js'
+import { discoverWorkspaceDirs, pickRepoDir, resolveWorkerDir, workerDirs, workspaceRoots, type WorkerDir } from './worker-directories.js'
 import { WorkerModelCache } from './worker-model-cache.js'
-import { isGitRepo, prepareJobWorkspace, type JobFile } from './worker-workspace.js'
+import { prepareJobWorkspace, type JobFile } from './worker-workspace.js'
 import { postTeamBytes, postTeamJson, record, RemoteError, REQUEST_MS, teamEndpoint, teamId, validToken, type TeamDestination } from './team-transport.js'
 import { applyLinkSelfUpdate, canSelfUpdateScript, currentLinkBuildId, isManagedLinkService, parseLinkUpdateDirective, restartLinkProcess, type LinkUpdateDirective } from './link-update.js'
 
@@ -227,30 +227,37 @@ async function runMultiAgentJob(options: {
   })()
 
   let outcome: AgentRunOutcome = { status: 'failed', result: '任务未执行。' }
+  // Agent 还没启动就停下的，Hub 可以放心换一台设备
+  let notStarted = true
   let collected: { artifacts?: JobFile[]; gitDiff?: string; changedFiles?: string[] } = {}
   // 领取后再解目录 id，目录被移除或换成链接时不能退回主目录继续跑。
   const needsWorktree = job.baseCommit !== undefined || job.workspace === 'worktree' || (job.workspace === undefined && defaultWorktree === true)
-  const projectDir = await resolveWorkerDir(options.projectDir, options.dirs, job.dir, needsWorktree)
-  const workspace = projectDir === undefined
-    ? (outcome = { status: 'failed', result: '设备上的工作目录已失效，或不支持所选工作方式；请新建会话重新选择。' }, undefined)
-    : await prepareJobWorkspace({
+  const prepare = async () => {
+    const byRepo = options.dirs?.length && (job.baseCommit !== undefined || (job.workspace === 'worktree' && job.dir === undefined))
+    const dir = byRepo ? await pickRepoDir(options.projectDir, options.dirs, job.dir, job.baseCommit) ?? job.dir : job.dir
+    const projectDir = await resolveWorkerDir(options.projectDir, options.dirs, dir, needsWorktree)
+    if (projectDir === undefined) throw new Error('设备上的工作目录已失效，或不支持所选工作方式；请重新选择目录')
+    return prepareJobWorkspace({
       projectDir, home, nodeId, jobId: job.id,
       requestedMode: job.workspace, defaultWorktree,
       inputs: job.inputs, expectedOutputs: job.expectedOutputs, baseCommit: job.baseCommit, sessionKey: job.sessionKey,
-    }).catch((error: unknown) => {
-      outcome = { status: 'failed', result: `准备工作区失败：${error instanceof Error ? error.message : String(error)}` }
-      return undefined
     })
+  }
+  const workspace = await prepare().catch((error: unknown) => {
+    outcome = { status: 'failed', result: `准备工作区失败：${error instanceof Error ? error.message : String(error)}` }
+    return undefined
+  })
 
   try {
     if (workspace) {
-      const detected = options.inventory ?? await detectLocalAgents(options.projectDir, customSpecs, targetHarness)
+      const detected = options.inventory ?? await detectLocalAgents(options.projectDir, customSpecs, targetHarness, { signal: stop })
       const runner = detected.runners.get(targetHarness)
       if (!runner) {
         outcome = { status: 'failed', result: detected.capabilities.find(a => a.harness === targetHarness)?.reason ?? `本机未找到可用的 ${targetHarness} Agent。` }
       } else if (job.readOnly && (!/^(?:codex|claude-code(?:\.[A-Za-z0-9][A-Za-z0-9_-]{0,31})?)$/.test(targetHarness) || customSpecs.some(spec => spec.id === targetHarness))) {
         outcome = { status: 'failed', result: `远端 ${targetHarness} 不支持强制只读，作业未执行。` }
       } else {
+        notStarted = false
         outcome = await runner({
           prompt: `${job.prompt}${workspace.promptSuffix}`,
           cwd: workspace.cwd,
@@ -286,6 +293,7 @@ async function runMultiAgentJob(options: {
     ...claim,
     status: outcome.status,
     result: outcome.result,
+    ...(notStarted ? { notStarted } : {}),
     ...(outcome.finalText !== undefined ? { finalText: outcome.finalText } : {}),
     ...(outcome.sessionId ? { sessionId: outcome.sessionId } : {}),
     ...(outcome.usage ? { usage: outcome.usage } : {}),
@@ -386,7 +394,7 @@ export async function runTeamWorker(options: WorkerOptions, stop: AbortSignal, r
         },
         onRefreshAgents: async () => {
           const excluded = excludedDirs
-          const next = await detectLocalAgents(cwd, customSpecs, options.harness, { cachedModels, personal, excludedDirs: excluded })
+          const next = await detectLocalAgents(cwd, customSpecs, options.harness, { cachedModels, personal, excludedDirs: excluded, fresh: true, signal: stop })
           if (excluded === excludedDirs) onAgentsUpdated?.(next)
           return next.capabilities
         },
@@ -457,8 +465,6 @@ export async function runTeamWorker(options: WorkerOptions, stop: AbortSignal, r
   // 多 Agent / 多槽位 / 扩展模式
   const platform: 'mac' | 'linux' = process.platform === 'darwin' ? 'mac' : 'linux'
   const maxConcurrency = Math.max(1, Math.min(16, options.concurrency ?? (options.harness === 'auto' ? 2 : 1)))
-  const gitCapable = await isGitRepo(cwd)
-  const workspaceModes: Array<'shared' | 'worktree'> = gitCapable ? ['shared', 'worktree'] : ['shared']
   const fixedDirs = await workerDirs(cwd, options.dirs)
   const roots = await workspaceRoots(options.workspaceRoots)
   let localPaths = options.getLocalDirs?.().slice() ?? []
@@ -466,13 +472,21 @@ export async function runTeamWorker(options: WorkerOptions, stop: AbortSignal, r
   let dirsRefreshedAt = Date.now()
   const fixedExclusions = [...fixedDirs.map(dir => dir.path), ...roots]
   excludedDirs = [...fixedExclusions, ...localPaths]
-  let detected = await detectLocalAgents(cwd, customSpecs, options.harness, { cachedModels, personal, excludedDirs })
+  const detect = () => detectLocalAgents(cwd, customSpecs, options.harness, { cachedModels, personal, excludedDirs, signal: stop })
+  let detected = await detect()
+  if (stop.aborted) return
   if (options.harness !== 'auto' && !detected.runners.has(options.harness)) {
     const reason = detected.capabilities.find(c => c.harness === options.harness)?.reason
     throw new UsageError(reason ?? `找不到可执行的 ${options.harness}；请先安装并加入安全 PATH`)
   }
   let refreshedAt = Date.now()
   let discovering = modelCache.refresh(detected.catalogs, stop)
+  let refreshing: Promise<void> | undefined
+  const adopt = (next: typeof detected) => {
+    detected = next
+    discovering = modelCache.refresh(next.catalogs, stop)
+    refreshedAt = Date.now()
+  }
   const active = new Set<Promise<void>>()
   let poll = 1
   let disconnected = false
@@ -492,16 +506,22 @@ export async function runTeamWorker(options: WorkerOptions, stop: AbortSignal, r
         dirs = await discoverWorkspaceDirs(roots, fixedDirs, dirs, localPaths)
         dirsRefreshedAt = Date.now()
       }
-      if (changed || Date.now() - refreshedAt >= REFRESH_AGENTS_MS) {
-        detected = await detectLocalAgents(cwd, customSpecs, options.harness, { cachedModels, personal, excludedDirs })
-        discovering = modelCache.refresh(detected.catalogs, stop)
-        refreshedAt = Date.now()
+      if (changed) {
+        // 授权的目录变了，旧清单里可能有现在不该信的程序：重新探测完再接活
+        adopt(await detect())
+        if (stop.aborted) break
+      } else if (!refreshing && Date.now() - refreshedAt >= REFRESH_AGENTS_MS) {
+        // 定期复查放在后台：一遍要好几秒，不能让派来的活等着，也不能误了心跳
+        const before = detected
+        refreshing = detect().then(next => { if (before === detected && !stop.aborted) adopt(next) })
+          .catch((error: unknown) => { fatalError ??= error }).finally(() => { refreshing = undefined })
       }
       const pollPayload = {
         poll,
         platform,
         maxConcurrency,
-        workspaceModes,
+        // 新 Hub 按 dirs 里的 git 判断；旧 Hub 只认这一项
+        workspaceModes: dirs.some(dir => dir.git) ? ['shared', 'worktree'] : ['shared'],
         agents: detected.capabilities.map(agent => ({ ...agent, models: agent.available ? cachedModels.get(agent.harness) : undefined })),
         dirs: dirs.map(({ id, label, git }) => ({ id, label, ...(git ? { git } : {}) })),
         ...(options.tags?.length ? { tags: options.tags } : {}),
@@ -537,7 +557,7 @@ export async function runTeamWorker(options: WorkerOptions, stop: AbortSignal, r
       retryDelayMs = POLL_MS
       poll++
       if (record(reply) && reply.setup) {
-        dispatchSetup(reply.setup, (next) => { detected = next; discovering = modelCache.refresh(next.catalogs, stop); refreshedAt = Date.now() })
+        dispatchSetup(reply.setup, adopt)
       }
       const update = record(reply) ? parseLinkUpdateDirective(reply.update) : undefined
       if (update && await handleUpdateDirective(update, async () => { await Promise.allSettled([...active, ...setupPromises]) })) {
@@ -572,7 +592,7 @@ export async function runTeamWorker(options: WorkerOptions, stop: AbortSignal, r
       }
     }
   } finally {
-    await Promise.allSettled([...active, ...setupPromises, discovering])
+    await Promise.allSettled([...active, ...setupPromises, discovering, refreshing])
   }
   if (fatalError && !stop.aborted) throw fatalError
 }

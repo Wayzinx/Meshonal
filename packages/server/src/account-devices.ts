@@ -2,10 +2,13 @@ import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import {
   sha256,
+  type DeviceGrant,
+  type ProjectStores,
   type UserDevice,
   type UserDeviceCreateLocalRequest,
   type UserDeviceCreateRequest,
   type UserDeviceCreateSshRequest,
+  type UserDeviceGrantRequest,
   type UserDevicePairing,
   type UserDevicePatchRequest,
   type UserDeviceReconnectResponse,
@@ -14,7 +17,9 @@ import { HttpError } from './http.js'
 import { browseLocalFolder } from './local-folders.js'
 import type { LocalDeviceManager } from './local-device.js'
 import { computerDetails, validateLocalConfig, validateSshConfig, type TeamAdmissions } from './team-admissions.js'
-import { forgetTeamDevice, teamJobs, teamPresence, type TeamHubScope } from './team-hub.js'
+import { deviceLoad, forgetTeamDevice, teamPresence, updateDeviceGrants, type TeamHubScope } from './team-hub.js'
+import { canLend, pointLentDevice } from './team-lending.js'
+import { listDeviceSetupTasks } from './team-setup.js'
 import type { SshDeviceManager } from './team-ssh.js'
 import { storagePath } from './team-storage.js'
 
@@ -41,6 +46,7 @@ export class AccountDevices {
     teamRoot: string,
     private readonly sshDevices?: SshDeviceManager,
     private readonly localDevices?: LocalDeviceManager,
+    private readonly spaceStores: (id: string) => Promise<ProjectStores | undefined> = async () => undefined,
   ) {
     this.root = storagePath(join(teamRoot, 'accounts'))
   }
@@ -50,6 +56,13 @@ export class AccountDevices {
       meshonalDir: join(this.root, accountScope(ownerId), '.meshonal'),
       config: { members: [{ id: ownerId, name: ownerId, role: 'owner' }] },
     }
+  }
+
+  /** 核对这台设备确实是他的，再给它的队列。 */
+  async ownHub(ownerId: string, id: string): Promise<TeamHubScope> {
+    const record = (await this.admissions.read(accountScope(ownerId)))?.get(id)
+    if (record?.account?.ownerId !== ownerId) throw new HttpError(404, '设备不存在')
+    return this.hub(ownerId)
   }
 
   /** worker 协议用：作用域里登记的设备都属于同一个机主，核对作用域确实是他的再给队列。 */
@@ -65,9 +78,7 @@ export class AccountDevices {
     // 没登记过设备就不碰队列：读队列时的锁目录会顺带建出 Team Link 根目录，权限不是 0700，之后所有空间的配对都读不了
     if (!records.length) return []
     const hub = this.hub(ownerId)
-    const [presence, jobs] = await Promise.all([teamPresence(hub), teamJobs(hub, ownerId)])
-    const active = new Map<string, number>()
-    for (const job of jobs) if (job.status === 'queued' || job.status === 'running') active.set(job.nodeId, (active.get(job.nodeId) ?? 0) + 1)
+    const [presence, load] = await Promise.all([teamPresence(hub), deviceLoad(hub)])
     const devices: UserDevice[] = []
     for (const record of records) {
       const base = {
@@ -75,6 +86,7 @@ export class AccountDevices {
         displayName: record.displayName ?? record.nodeId,
         platform: record.platform ?? 'mac' as const,
         scope,
+        ...(record.account?.grants?.length ? { grants: record.account.grants } : {}),
       }
       if (!('generation' in record)) {
         devices.push({ ...base, source: 'link', status: 'pending', expiresAt: new Date(record.expiresAt).toISOString() })
@@ -84,6 +96,7 @@ export class AccountDevices {
       // 同一节点换过凭据：旧进程留下的在线状态不算
       const seen = presence.get(record.nodeId)
       const node = seen?.generation === record.generation ? seen : undefined
+      const setupTasks = listDeviceSetupTasks(hub, record.nodeId)
       const sshStatus = source === 'ssh' ? this.sshDevices?.status(scope, record.nodeId) : undefined
       const localStatus = source === 'local' ? this.localDevices?.status(scope, record.nodeId) : undefined
       devices.push({
@@ -97,7 +110,8 @@ export class AccountDevices {
         ...(node ? { lastSeenAt: new Date(node.seenAt).toISOString() } : {}),
         ...(node?.agents?.length ? { agents: node.agents } : {}),
         ...(node?.dirs?.length ? { dirs: node.dirs } : {}),
-        ...(active.get(record.nodeId) ? { activeCount: active.get(record.nodeId) } : {}),
+        ...load.get(record.nodeId),
+        ...(setupTasks.length ? { setupTasks } : {}),
         ...(node?.maxConcurrency !== undefined ? { maxConcurrency: node.maxConcurrency } : {}),
         ...(node?.linkVersion ? { linkVersion: node.linkVersion } : {}),
       })
@@ -228,6 +242,38 @@ export class AccountDevices {
     return device
   }
 
+  /** 借给一个空间，或改授权范围（docs/design/43 第二阶段）。 */
+  async lend(ownerId: string, id: string, target: string, input: UserDeviceGrantRequest): Promise<UserDevice> {
+    const device = await this.device(ownerId, id)
+    if (!device) throw new HttpError(404, '设备不存在')
+    const stores = await this.spaceStores(target)
+    if (!stores) throw new HttpError(404, '空间不存在')
+    if (!canLend(stores.config.members, ownerId)) throw new HttpError(403, '只能借给自己有执行权限的空间')
+    if (input.scope !== 'tasks' && input.scope !== 'pipeline') throw new HttpError(400, '借出范围只能是单次任务或流水线')
+    const dir = device.dirs?.find(item => item.id === input.dir)
+    if (!dir?.git) throw new HttpError(409, dir ? `${dir.label} 不是 Git 仓库：别人的任务要在独立 worktree 里做，请换一个目录` : '设备上没有这个目录；设备在线后再选')
+    if (!Array.isArray(input.agents) || !input.agents.length) throw new HttpError(400, '至少借出一个 Agent')
+    const agents = [...new Set(input.agents)]
+    const unknown = agents.find(agent => !device.agents?.some(item => item.harness === agent))
+    if (unknown !== undefined) throw new HttpError(409, `${device.displayName} 上没有 ${unknown}`)
+    if ((await this.admissions.read(target))?.has(id) || this.admissions.env.get(target)?.has(id)) throw new HttpError(409, '这个空间里已有同名设备')
+    await this.setGrant(ownerId, id, target, { spaceId: target, scope: input.scope, dir: dir.id, agents, grantedAt: new Date().toISOString() })
+    await pointLentDevice(stores, target, id, this.hub(ownerId))
+    return (await this.device(ownerId, id))!
+  }
+
+  /** 机主收回，或空间 Owner 把借来的设备移出空间。 */
+  takeBack(ownerId: string, id: string, target: string): Promise<void> {
+    return this.setGrant(ownerId, id, target)
+  }
+
+  private async setGrant(ownerId: string, id: string, target: string, grant?: DeviceGrant): Promise<void> {
+    const grants = await this.admissions.setGrant(accountScope(ownerId), id, target, grant, owner => {
+      if (owner !== ownerId) throw new HttpError(404, '设备不存在')
+    })
+    await updateDeviceGrants(this.hub(ownerId), id, grants)
+  }
+
   async remove(ownerId: string, id: string): Promise<void> {
     const scope = accountScope(ownerId)
     this.sshDevices?.disconnect(scope, id)
@@ -245,8 +291,19 @@ export class AccountDevices {
       return Promise.all([
         this.sshDevices?.startSpace(scope),
         this.localDevices?.startScope(scope),
+        this.pointAll(ownerId),
       ])
     }))
+  }
+
+  /** 空间或 Hub 数据目录搬过家，指针就对不上了：启动时按登记重记一遍。 */
+  private async pointAll(ownerId: string): Promise<void> {
+    for (const record of (await this.admissions.read(accountScope(ownerId)))?.values() ?? []) {
+      for (const { spaceId: target } of record.account?.grants ?? []) {
+        const stores = await this.spaceStores(target)
+        if (stores) await pointLentDevice(stores, target, record.nodeId, this.hub(ownerId))
+      }
+    }
   }
 
   /** 本机首次启动 Hub 且账号从未登记过设备时，自动接入宿主机（已主动移除过的账号不再重复创建）。 */

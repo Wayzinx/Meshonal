@@ -6,11 +6,11 @@ import { parseWorkflowSource } from '@meshonal/workflow-source'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { runTeamWorker } from './team-workflow.js'
 
-const hub = vi.hoisted(() => ({ teamJobs: vi.fn(), teamNodes: vi.fn(), enqueueTeamJob: vi.fn(), cancelTeamJob: vi.fn() }))
+const hub = vi.hoisted(() => ({ teamJobs: vi.fn(), matchTeamNodes: vi.fn(), noDeviceMessage: vi.fn(), enqueueTeamJob: vi.fn(), cancelTeamJob: vi.fn() }))
 vi.mock('./team-hub.js', () => hub)
 
 type Job = { id: string; nodeId: string; harness: string; status: 'queued' | 'running' | 'succeeded' | 'failed'; result?: string }
-const worker = (id: string, harness = 'codex', online = true) => ({ id, harness, online })
+const found = (...ids: string[]) => ({ matches: ids.map(id => ({ id, harness: 'codex', online: true, why: '在跑 0/1' })), rejected: [] })
 const options = { prompt: 'Implement the PRD', harness: 'codex', pollMs: 5 }
 let root: string
 let ctx: NodeContext
@@ -37,7 +37,8 @@ beforeEach(async () => {
   ctx = await fixture('run-real', { type: 'human', id: 'alice' })
   jobs = []
   hub.teamJobs.mockImplementation(async () => jobs.map(job => ({ ...job })))
-  hub.teamNodes.mockResolvedValue([worker('node-a'), worker('node-b')])
+  hub.matchTeamNodes.mockImplementation(async (_stores, { nodeId = 'node-a' }) => found(nodeId))
+  hub.noDeviceMessage.mockImplementation((_criteria, rejected) => `没有可用的远端设备：${rejected[0]?.reason}`)
   hub.enqueueTeamJob.mockImplementation(async (_stores, { id, nodeId, harness }) => {
     jobs.push({ id, nodeId, harness, status: 'succeeded', result: 'worker report' })
     return { id }
@@ -51,14 +52,14 @@ beforeEach(async () => {
 afterEach(async () => { await rm(root, { recursive: true, force: true }) })
 
 describe('团队 Worker 流程步骤', () => {
-  it('在同一空间中选兼容且最空闲的节点，并接住首次轮询前的成功回执', async () => {
-    jobs.push({ id: 'unrelated', nodeId: 'node-a', harness: 'codex', status: 'running' })
-    hub.teamNodes.mockResolvedValue([worker('node-a'), worker('node-b'), worker('node-c', 'codex', false), worker('node-d', 'claude')])
+  it('按流水线的条件选设备，派给排第一的，并接住首次轮询前的成功回执', async () => {
+    hub.matchTeamNodes.mockResolvedValue(found('node-b', 'node-a'))
     const result = await runTeamWorker(ctx, options)
     const jobId = jobs.at(-1)!.id
+    expect(hub.matchTeamNodes).toHaveBeenCalledWith(expect.objectContaining({ projectDir: root }), expect.objectContaining({ harness: 'codex', pipeline: true }))
     expect(result).toMatchObject({ status: 'succeeded', data: { jobId, nodeId: 'node-b', harness: 'codex', status: 'succeeded', result: 'worker report' } })
     expect(hub.enqueueTeamJob).toHaveBeenCalledWith(expect.objectContaining({ projectDir: root }), {
-      id: jobId, nodeId: 'node-b', harness: 'codex', prompt: options.prompt, actorId: 'alice',
+      id: jobId, nodeId: 'node-b', harness: 'codex', prompt: options.prompt, actorId: 'alice', pipeline: true,
     })
     expect(ctx.log).toHaveBeenCalledWith(expect.stringContaining(`jobId=${jobId} nodeId=node-b harness=codex: succeeded\nworker report`))
   })
@@ -78,7 +79,7 @@ describe('团队 Worker 流程步骤', () => {
       return { id }
     })
     const first = await runTeamWorker(ctx, { ...options, nodeId: 'node-a' })
-    hub.teamNodes.mockResolvedValue([worker('node-a', 'codex', false), worker('node-b')])
+    hub.matchTeamNodes.mockResolvedValue(found('node-b'))
     expect(await runTeamWorker(ctx, { ...options, prompt: 'Updated wording' })).toEqual(first)
     expect(first).toMatchObject({ status: 'failed', message: expect.stringContaining('请人工核查'), data: { result: 'tests failed on worker' } })
     expect(await runTeamWorker(ctx, { ...options, nodeId: 'node-b' })).toMatchObject({ status: 'failed', message: expect.stringContaining('目标冲突') })
@@ -86,9 +87,9 @@ describe('团队 Worker 流程步骤', () => {
     expect(hub.cancelTeamJob).not.toHaveBeenCalled()
   })
 
-  it('固定机器离线时不派给备选；入队时掉线也不会改派', async () => {
-    hub.teamNodes.mockResolvedValueOnce([worker('node-a', 'codex', false), worker('node-b')])
-    expect(await runTeamWorker(ctx, { ...options, nodeId: 'node-a' })).toMatchObject({ status: 'blocked' })
+  it('选不出设备时写明原因、不入队；入队时掉线也不会改派', async () => {
+    hub.matchTeamNodes.mockResolvedValueOnce({ matches: [], rejected: [{ id: 'node-a', name: 'Mac', reason: '离线（3 分钟前在线）' }] })
+    expect(await runTeamWorker(ctx, { ...options, nodeId: 'node-a' })).toMatchObject({ status: 'blocked', message: expect.stringContaining('离线（3 分钟前在线）') })
     expect(hub.enqueueTeamJob).not.toHaveBeenCalled()
     hub.enqueueTeamJob.mockRejectedValueOnce(new Error('worker disconnected'))
     expect(await runTeamWorker(ctx, options)).toMatchObject({ status: 'failed', message: expect.stringContaining('worker disconnected') })

@@ -132,6 +132,8 @@ it('poll 遇到 409 租约冲突时不崩溃，换新 session 自动重试恢复
   const seen: Array<{ session: string; poll: number }> = []
   let rejectedOnce = false
   proxy = httpServer((request, response) => {
+    // 本机的端口探测工具会对新开的端口发 GET /，不算 Worker 发的
+    if (request.method === 'GET' && request.url === '/') { response.writeHead(404).end(); return }
     void (async () => {
       const chunks: Buffer[] = []
       for await (const chunk of request) chunks.push(Buffer.from(chunk))

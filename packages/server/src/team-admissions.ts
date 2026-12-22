@@ -2,7 +2,7 @@ import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import { constants } from 'node:fs'
 import { lstat, mkdir, open, readdir, realpath } from 'node:fs/promises'
 import { join } from 'node:path'
-import { sha256 } from '@meshonal/core'
+import { sha256, type DeviceGrant } from '@meshonal/core'
 import { deviceLinkHarnesses } from '@meshonal/harness'
 import { HttpError, text } from './http.js'
 import { confirmLocalFolder, expandHome } from './local-folders.js'
@@ -158,7 +158,7 @@ export interface StaticAdmission {
 interface Computer { displayName: string; platform: 'mac' | 'linux' }
 interface PersonalLink { ownerId: string; allowedAgents: string[]; approved: boolean }
 /** 账号级设备（docs/design/46 §5）：登记在机主自己的作用域里，不需要空间批准。 */
-interface AccountLink { ownerId: string }
+interface AccountLink { ownerId: string; grants?: DeviceGrant[] }
 interface Pending extends Partial<Computer> { nodeId: string; harness: LinkHarness; tags?: string[]; codeHash: string; expiresAt: number; codeExpiresAt?: number; personal?: PersonalLink; account?: AccountLink }
 export interface Enrolled extends Partial<Computer> {
   nodeId: string
@@ -236,6 +236,14 @@ export function computerDetails(name: unknown, platform: unknown): Computer {
   return { displayName, platform }
 }
 
+const ID_LIST = (value: unknown): value is string[] => Array.isArray(value) && value.length > 0 && value.every(id => typeof id === 'string' && id !== 'auto' && teamId(id) === id)
+function validGrants(grants: unknown): boolean {
+  if (grants === undefined) return true
+  return Array.isArray(grants) && new Set(grants.map(grant => grant?.spaceId)).size === grants.length
+    && grants.every(grant => typeof grant?.spaceId === 'string' && teamId(grant.spaceId) === grant.spaceId && (grant.scope === 'tasks' || grant.scope === 'pipeline')
+      && typeof grant.dir === 'string' && teamId(grant.dir) === grant.dir && ID_LIST(grant.agents) && typeof grant.grantedAt === 'string')
+}
+
 function decodeRegistry(value: { version: number; links: Link[] }): Registry {
   if (value?.version !== 1 || !Array.isArray(value.links)) throw new Error('Team Link 注册表格式不合法')
   const records: Registry = new Map()
@@ -246,7 +254,7 @@ function decodeRegistry(value: { version: number; links: Link[] }): Registry {
     if (record.displayName !== undefined || record.platform !== undefined) computerDetails(record.displayName, record.platform)
     if (record.tags !== undefined) validateDeviceTags(record.tags)
     if (record.personal && (typeof record.personal.ownerId !== 'string' || !record.personal.ownerId || typeof record.personal.approved !== 'boolean' || !Array.isArray(record.personal.allowedAgents) || !record.personal.allowedAgents.length || record.personal.allowedAgents.some(id => typeof id !== 'string' || id === 'auto' || teamId(id) !== id))) throw new Error('个人设备授权格式不合法')
-    if (record.account && (typeof record.account.ownerId !== 'string' || !record.account.ownerId || record.personal)) throw new Error('账号设备格式不合法')
+    if (record.account && (typeof record.account.ownerId !== 'string' || !record.account.ownerId || record.personal || !validGrants(record.account.grants))) throw new Error('账号设备格式不合法')
     if ('ssh' in record && record.ssh !== undefined) validateSshConfig(record.ssh)
     if ('local' in record && record.local !== undefined) validateLocalConfig(record.local)
     if ('pickedDirs' in record && record.pickedDirs !== undefined && (!Array.isArray(record.pickedDirs) || record.pickedDirs.some(dir => !record.local?.dirs?.includes(dir)))) throw new Error('本机自选目录格式不合法')
@@ -435,6 +443,21 @@ export class TeamAdmissions {
       record.displayName = computer.displayName
       record.platform = computer.platform
       await this.write(scope, records)
+    })
+  }
+
+  /** 借给空间、改范围或收回（docs/design/43 第二阶段）；grant 不给就是收回。check 在写盘前核对操作人。 */
+  setGrant(scope: string, nodeId: string, spaceId: string, grant: DeviceGrant | undefined, check: (ownerId: string) => void) {
+    return this.locked(scope, false, async records => {
+      const record = records.get(nodeId)
+      if (!record?.account) throw new HttpError(404, '设备不存在')
+      check(record.account.ownerId)
+      const grants = [...(record.account.grants ?? []).filter(item => item.spaceId !== spaceId), ...(grant ? [grant] : [])]
+      if (grants.length > 16) throw new HttpError(409, '一台设备最多借给 16 个空间')
+      const { grants: _, ...account } = record.account
+      record.account = { ...account, ...(grants.length ? { grants } : {}) }
+      await this.write(scope, records)
+      return grants
     })
   }
 

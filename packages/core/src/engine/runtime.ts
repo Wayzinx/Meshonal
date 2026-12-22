@@ -16,6 +16,7 @@ import { WriteGuard } from './guard.js'
 import { saveWorktreeDiff, recordKnowledgeUsage, workingDirectory } from './execution.js'
 import { BlockedError, WorktreeRecoveryError, callHarness, type Emit, type HarnessHost } from './harness.js'
 import { command, Semaphore } from './process.js'
+import { blockedSteps } from './dispatch.js'
 import { BudgetGuard } from './budget.js'
 import { failureCode, FailureError, recordFailure } from './fingerprint.js'
 import { serializePlannerGroups } from './nodes/planner.js'
@@ -91,7 +92,7 @@ export class Runtime implements HarnessHost {
   }
   emit: Emit = async (type, data, nodeId, actor = system) => {
     // 调用身份直接落事件日志，不改变 RunState，避免每次调用重复保存整份状态。
-    if (!['harness.message', 'harness.tool_call', 'log', 'knowledge.query', 'context.assembled', 'context.compacted', 'invocation.started', 'invocation.finished'].includes(type)) await this.save()
+    if (!['harness.message', 'harness.tool_call', 'log', 'knowledge.query', 'context.assembled', 'context.compacted', 'invocation.started', 'invocation.finished', 'dispatch.decided'].includes(type)) await this.save()
     if (type === 'node.finished' && nodeId && this.state.nodes[nodeId]?.status === 'stale') return
     if (type === 'run.finished') data = { status: this.state.status } as typeof data
     const event = await this.deps.stores.events.append(this.state.runId, { type, data, nodeId, actor })
@@ -509,7 +510,7 @@ export class Runtime implements HarnessHost {
     else await this.semaphore.use(async () => {
       if (!await this.budget.check()) { this.state.nodes[entry.def.id]!.status = 'pending'; return }
       await this.runAttempts(entry)
-    })
+    }, blockedSteps(this.graph, entry.def.id))
   }
   private async beginAttempt(ns: NodeState, announce = true): Promise<void> {
     ns.status = 'running'

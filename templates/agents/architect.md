@@ -2,7 +2,7 @@
 role: architect
 title: 架构 / 系分
 description: 系分设计、接口契约、任务拆分
-harness: { harness: claude-code, effort: high, fallback: [{ harness: codex }] }
+suggestedHarness: { harness: claude-code, effort: high, fallback: [{ harness: codex }] }
 skills: []
 writeScope: [".meshonal/workspaces/**", "requirements/**"]
 ---

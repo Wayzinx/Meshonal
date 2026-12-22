@@ -45,18 +45,34 @@ export function command(run: string, cwd: string, env: Record<string, string>, s
   })
 }
 
+/** 单次运行的并发名额；同时有几个在等时，优先级高的先进，相同则先来先进。 */
 export class Semaphore {
   private count = 0
-  private readonly waiters: Array<() => void> = []
+  private readonly waiters: Array<{ priority: number; resume: () => void }> = []
   constructor(private limit: number) {}
   setLimit(limit: number): void { this.limit = limit }
-  async use<T>(fn: () => Promise<T>): Promise<T> {
-    if (this.count >= this.limit) await new Promise<void>((resolve) => this.waiters.push(resolve))
+  async use<T>(fn: () => Promise<T>, priority = 0): Promise<T> {
+    if (this.count >= this.limit) await this.queue(priority)
     else this.count++
+    try { return await fn() } finally { this.leave() }
+  }
+  /** 占着名额干等（等额度恢复）时先让出来，等完再排回来。 */
+  async yield<T>(fn: () => Promise<T>, priority = 0): Promise<T> {
+    this.leave()
     try { return await fn() } finally {
-      const next = this.waiters.shift()
-      if (next) next()
-      else this.count--
+      if (this.count >= this.limit) await this.queue(priority)
+      else this.count++
     }
+  }
+  private queue(priority: number): Promise<void> {
+    return new Promise((resume) => {
+      const at = this.waiters.findIndex((waiter) => waiter.priority < priority)
+      this.waiters.splice(at < 0 ? this.waiters.length : at, 0, { priority, resume })
+    })
+  }
+  private leave(): void {
+    const next = this.waiters.shift()
+    if (next) next.resume()
+    else this.count--
   }
 }

@@ -7,7 +7,7 @@ import type { ProjectStores } from '../interfaces.js'
 import type { Actor } from '../types.js'
 import { initializeGoal, checkEvidence, acceptGoal, updateGoal, goalContext, recordGoalProgress, readGoalView } from './service.js'
 import { appendCheckpoint } from './store.js'
-import { createGoalDrive, driveLeaseFile, driveView, pauseGoalDrive, readGoalDrive, resumeGoalDrive, saveGoalDriveRuntime } from './drive.js'
+import { driveLeaseFile, driveView, enableGoalDrive, pauseGoalDrive, readGoalDrive, resumeGoalDrive, saveGoalDriveRuntime } from './drive.js'
 import { createGoalDriver, type GoalDriverLead, type GoalDriverTickResult } from './driver.js'
 import { LeadTurnError } from '../lead/contracts.js'
 import * as driveApi from './drive.js'
@@ -25,13 +25,13 @@ async function setup(): Promise<{ stores: ProjectStores; requirementId: string }
   const created = await stores.workspaces.createRequirement({ title: '离线可玩战斗' })
   const requirement = await stores.workspaces.updateRequirement(created.id, { description: '目标：交付离线可玩战斗\n\n- [ ] 客户端可启动' })
   await initializeGoal(stores, requirement)
-  await createGoalDrive(stores, requirement.id, { enabled: true, actor: human, reason: '测试开启' })
+  await enableGoalDrive(stores, requirement.id, { note: '测试开启' }, human)
   return { stores, requirementId: requirement.id }
 }
 
-/** 可注入时钟：驱动内部的轮询/冷却/退避全部由测试推进，不依赖真实 sleep。 */
-function clock() {
-  let ms = Date.now() + 60_000
+/** 可注入时钟：驱动内部的轮询/冷却/退避全部由测试推进，不依赖真实 sleep。要让测试里真实发生的事算“回合之后”，用 clock(0)。 */
+function clock(ahead = 60_000) {
+  let ms = Date.now() + ahead
   const timers = new Set<{ fn: () => void; at: number }>()
   return {
     now: () => ms,
@@ -56,9 +56,7 @@ function stub(result: (call: number) => Promise<GoalDriverTickResult> | GoalDriv
 function driverFor(stores: ProjectStores, lead: GoalDriverLead | undefined, time: ReturnType<typeof clock>) {
   return createGoalDriver({
     stores, getLead: () => lead, now: time.now, setTimer: time.setTimer, clearTimer: time.clearTimer,
-    pollMs: 1_000, cooldownMs: 5_000, waitMs: 10_000, activePollMs: 2_000,
-    failureBaseMs: 1_000, failureMaxMs: 60_000, circuitBaseMs: 30_000, circuitMaxMs: 120_000,
-    stagnantBaseMs: 2_000, stagnantMaxMs: 60_000,
+    pollMs: 1_000, cooldownMs: 5_000, failureBaseMs: 1_000, failureMaxMs: 60_000, circuitBaseMs: 30_000, circuitMaxMs: 120_000,
   })
 }
 
@@ -110,25 +108,114 @@ async function openCircuit(driver: ReturnType<typeof driverFor>, time: ReturnTyp
   await driver.tick()
 }
 
-it('到期的开启目标只调用一次 goalTick；等待期间重复 tick 不重复派活', async () => {
+it('刚开启先核对一次；只回复没动作就停着，过多久都不按时间再叫 Lead', async () => {
   const { stores, requirementId } = await setup()
   const time = clock()
   const stubLead = stub()
   const driver = driverFor(stores, stubLead.lead, time)
   await driver.tick()
   expect(stubLead.calls()).toBe(1)
-  expect(stubLead.seen[0]).toMatchObject({ requirementId, reason: expect.stringContaining('目标尚未完成') })
+  expect(stubLead.seen[0]).toEqual({ requirementId, reason: '测试开启。还差 1 条必选验收标准，接着做下一步' })
   const record = (await readGoalDrive(stores, requirementId))!
-  expect(record).toMatchObject({ phase: 'scheduled', stagnant: 1, failures: 0 })
-  expect(Date.parse(record.nextWakeAt!)).toBe(time.now() + 2_000)
+  expect(record).toMatchObject({ phase: 'idle', reason: 'Lead 上一回合只回了话，没有下一步动作', stagnant: 1, failures: 0 })
+  expect(record.nextWakeAt).toBeUndefined()
 
-  // 纯回复不算推进：冷却未到不再调用。
+  // 没有新进展时，时间过去和空唤醒都不花 Token，也不反复写盘。
+  time.advance(86_400_000)
+  await driver.tick()
+  driver.wake(requirementId)
   await driver.tick()
   expect(stubLead.calls()).toBe(1)
-  time.advance(2_001)
+  expect((await readGoalDrive(stores, requirementId))!.updatedAt).toBe(record.updatedAt)
+})
+
+const proposal = (id: string, requirementId: string, patch: object) => ({
+  id, title: '换成短流程', status: 'pending', createdAt: '2026-11-14T00:00:00.000Z',
+  steps: [{ kind: 'command', commandId: 'workflow.create', input: { requirementId, workflowId: 'short' } }], ...patch,
+})
+
+it.each<[string, string, boolean, (stores: ProjectStores, id: string, at: string) => Promise<unknown>]>([
+  ['运行结束', '运行 run-new 失败了', false, async (stores, id, at) => {
+    await workRun(stores, id, 'run-new', 'failed')
+    await stores.runs.save({ ...(await stores.runs.get('run-new'))!, endedAt: at })
+  }],
+  ['运行中断', '运行 run-dead 中断了', false, async (stores, id) => {
+    await workRun(stores, id, 'run-dead', 'running')
+    await writeFile(join(stores.meshonalDir, 'runs', 'run-dead', 'lease.json'), JSON.stringify({ pid: 999_999, host: hostname() }))
+  }],
+  ['待办回答', '待办已处理：用哪个账号？', true, async (stores, id) => {
+    await stores.attention.create({ requestId: 'ask-new', runId: 'run-1', nodeId: 'dev', requirementId: id, ask: '用哪个账号？', form: 'answer' })
+    await stores.attention.answer('ask-new', { by: human, answer: '测试账号' })
+  }],
+  ['提案批准', '提案「换成短流程」已批准', true, async (stores, id, at) => {
+    const dir = join(stores.meshonalDir, 'space-steward', 'proposals')
+    await mkdir(dir, { recursive: true })
+    await writeFile(join(dir, 'prop-1.json'), JSON.stringify(proposal('prop-1', id, { status: 'applied', decidedAt: at })))
+  }],
+  ['改目标', '有人改了目标、验收标准或证据', true, async (stores, id) => updateGoal(stores, id, { nextAction: '先补联机用例' }, human)],
+  ['点继续', '有人让你接着推进', true, async (stores, id) => resumeGoalDrive(stores, id, {}, human)],
+])('停着的时候有新进展就叫一次：%s', async (_, text, byHuman, happen) => {
+  const { stores, requirementId } = await setup()
+  const time = clock(0)
+  const stubLead = stub()
+  const driver = driverFor(stores, stubLead.lead, time)
+  await driver.tick()
+  expect(stubLead.calls()).toBe(1)
+  await new Promise((resolve) => setTimeout(resolve, 2))
+  await happen(stores, requirementId, new Date(time.now() + 1).toISOString())
+  time.advance(1_000)
   await driver.tick()
   expect(stubLead.calls()).toBe(2)
-  expect((await readGoalDrive(stores, requirementId))!.stagnant).toBe(2)
+  expect(stubLead.seen[1]!.reason).toContain(text)
+  expect((await readGoalDrive(stores, requirementId))!).toMatchObject({ phase: 'idle', rounds: byHuman ? 1 : 2 })
+  // 同一件事只说一次。
+  time.advance(60_000)
+  await driver.tick()
+  expect(stubLead.calls()).toBe(2)
+})
+
+it('连着 8 回合验收没往前走就停下等人；运行再结束也不叫，人点继续才重新算', async () => {
+  const { stores, requirementId } = await setup()
+  const time = clock()
+  let run = 0
+  const ended = async () => {
+    const runId = `run-round-${run += 1}`
+    await workRun(stores, requirementId, runId, 'failed')
+    await stores.runs.save({ ...(await stores.runs.get(runId))!, endedAt: new Date(time.now() + 1).toISOString() })
+    time.advance(6_000)
+  }
+  const stubLead = stub(() => ({ results: [{ action: 'dispatch_task', ok: true, message: '已派发' }] }))
+  const driver = driverFor(stores, stubLead.lead, time)
+  for (let round = 0; round < 8; round++) { await driver.tick(); await ended() }
+  expect(stubLead.calls()).toBe(8)
+  await driver.tick()
+  await ended()
+  await driver.tick()
+  expect(stubLead.calls()).toBe(8)
+  expect(await readGoalDrive(stores, requirementId)).toMatchObject({ enabled: true, phase: 'blocked', reason: '连着 8 回合没有新的验收标准拿到证据，先停下等你看方向' })
+
+  await resumeGoalDrive(stores, requirementId, {}, human)
+  await driver.tick()
+  expect(stubLead.calls()).toBe(9)
+  expect(await readGoalDrive(stores, requirementId)).toMatchObject({ phase: 'scheduled', rounds: 1 })
+})
+
+it('人刚回答完、运行正要接着跑时不抢先叫 Lead；一分钟还没起来才叫', async () => {
+  const { stores, requirementId } = await setup()
+  const time = clock(0)
+  const stubLead = stub()
+  const driver = driverFor(stores, stubLead.lead, time)
+  await driver.tick()
+  await workRun(stores, requirementId, 'run-waiting', 'succeeded')
+  await stores.runs.save({ ...(await stores.runs.get('run-waiting'))!, status: 'waiting_human', endedAt: undefined })
+  await stores.attention.create({ requestId: 'ask-2', runId: 'run-waiting', nodeId: 'dev', requirementId, ask: '继续吗？', form: 'approve' })
+  await stores.attention.answer('ask-2', { by: human, decision: 'approve' })
+  await driver.tick()
+  expect(stubLead.calls()).toBe(1)
+  expect(await readGoalDrive(stores, requirementId)).toMatchObject({ phase: 'working', reason: '运行 run-waiting 正要接着跑' })
+  time.advance(120_000)
+  await driver.tick()
+  expect(stubLead.calls()).toBe(2)
 })
 
 it('实际动作后进入冷却并重置无进展计数', async () => {
@@ -233,7 +320,7 @@ it('历史目标（legacy）和暂停的目标都不会调用 Lead', async () =>
   const stubLead = stub()
   await pauseGoalDrive(stores, requirementId, {}, human)
   const legacy = await stores.workspaces.createRequirement({ title: '历史需求' })
-  await createGoalDrive(stores, legacy.id, { enabled: true, actor: human, reason: '历史' })
+  await enableGoalDrive(stores, legacy.id, { note: '历史' }, human)
   const driver = driverFor(stores, stubLead.lead, time)
   await driver.tick()
   expect(stubLead.calls()).toBe(0)
@@ -323,7 +410,7 @@ it('跨进程租约：活进程持有不抢，死亡进程的 claim 可回收', 
 it('重启后按持久化的 nextWakeAt 恢复；到点前不调用，到点后继续', async () => {
   const { stores, requirementId } = await setup()
   const time = clock()
-  const first = stub()
+  const first = stub(() => { throw envFailure() })
   await driverFor(stores, first.lead, time).tick()
   expect(first.calls()).toBe(1)
   const persisted = (await readGoalDrive(stores, requirementId))!
@@ -392,14 +479,13 @@ it('真实运行在途时不重复派活，运行完成且目标仍未满足时�
   expect(stubLead.calls()).toBe(1)
 })
 
-it('Lead 运行时从不可用恢复后，等待到期自动继续推进', async () => {
+it('Lead 运行时从不可用恢复后自动继续推进，新进展没有丢', async () => {
   const { stores, requirementId } = await setup()
   const time = clock()
   let current: GoalDriverLead | undefined
   const driver = createGoalDriver({
     stores, getLead: () => current, now: time.now, setTimer: time.setTimer, clearTimer: time.clearTimer,
-    pollMs: 1_000, cooldownMs: 5_000, waitMs: 10_000, activePollMs: 2_000,
-    failureBaseMs: 1_000, failureMaxMs: 60_000, stagnantBaseMs: 2_000, stagnantMaxMs: 60_000,
+    pollMs: 1_000, cooldownMs: 5_000, failureBaseMs: 1_000, failureMaxMs: 60_000,
   })
   await driver.tick()
   expect(await readGoalDrive(stores, requirementId)).toMatchObject({ phase: 'waiting', reason: expect.stringContaining('Lead 运行时尚未就绪') })
@@ -407,17 +493,15 @@ it('Lead 运行时从不可用恢复后，等待到期自动继续推进', async
   const stubLead = stub()
   current = stubLead.lead
   await driver.tick()
-  expect(stubLead.calls()).toBe(0)
-  time.advance(10_001)
-  await driver.tick()
   expect(stubLead.calls()).toBe(1)
+  expect(stubLead.seen[0]!.reason).toContain('测试开启')
 })
 
 async function addGoal(stores: ProjectStores, title: string): Promise<string> {
   const created = await stores.workspaces.createRequirement({ title })
   const requirement = await stores.workspaces.updateRequirement(created.id, { description: `目标：${title}\n\n- [ ] ${title} 完成` })
   await initializeGoal(stores, requirement)
-  await createGoalDrive(stores, requirement.id, { enabled: true, actor: human, reason: '测试开启' })
+  await enableGoalDrive(stores, requirement.id, { note: '测试开启' }, human)
   return requirement.id
 }
 
@@ -495,7 +579,7 @@ it('一个 Goal 的慢模型不阻塞同项目其他 Goal；stop 阻止新回合
   expect(calls.get(c) ?? 0).toBe(0)
 })
 
-it('慢回合期间到达的唤醒不被冷却吞掉，回合结束后立即复查', async () => {
+it('慢回合期间结束的运行不会漏掉，也不被冷却拖住，回合结束后立即再叫', async () => {
   const { stores, requirementId } = await setup()
   const time = clock()
   let release!: (value: GoalDriverTickResult) => void
@@ -504,8 +588,10 @@ it('慢回合期间到达的唤醒不被冷却吞掉，回合结束后立即复�
   const driver = driverFor(stores, { goalTick: async () => { calls += 1; return calls === 1 ? gate : { run: { runId: `lead-${calls}` }, results: [] } } }, time)
   void driver.tick({ wait: false })
   await vi.waitFor(() => expect(calls).toBe(1), { timeout: 5_000 })
+  await workRun(stores, requirementId, 'run-during', 'succeeded')
+  await stores.runs.save({ ...(await stores.runs.get('run-during'))!, endedAt: new Date(time.now() + 1).toISOString() })
   driver.wake(requirementId)
-  release({ run: { runId: 'lead-1' }, results: [] })
+  release({ run: { runId: 'lead-1' }, results: [{ action: 'cancel_run', ok: true, message: '已取消' }] })
   await driver.drain()
   expect(calls).toBe(2)
 })
@@ -521,7 +607,7 @@ it('连续同类环境失败打开熔断；持久化重载和强制唤醒都不�
   expect(record.circuit).toMatchObject({ kind: '服务暂不可用', count: 3, probes: 0, cooldownMs: 30_000 })
   expect(record.circuit?.openedAt).toBeTruthy()
   expect(Date.parse(record.nextWakeAt!)).toBe(time.now() + 30_000)
-  expect(driveView(record).reason).toContain('熔断')
+  expect(driveView(record).reason).toContain('没跑成（服务暂不可用），先停一阵再试')
 
   // 模拟进程重启：新 driver 仍读持久熔断；自动与强制唤醒都不能在冷却前调用 Lead。
   const restartedLead = stub()
@@ -587,7 +673,7 @@ it('半开探测失败继续熔断并翻倍冷却，达到上限后不再增长'
   expect(record.circuit).toMatchObject({ count: 6, probes: 3, cooldownMs: 120_000 })
 })
 
-it('非环境业务失败不触发熔断；恢复后清空失败计数', async () => {
+it('非环境业务失败不触发熔断；连着 3 次没跑成就停下等人，点继续再试一次', async () => {
   const { stores, requirementId } = await setup()
   const time = clock()
   const stubLead = stub(() => { throw new Error('产物缺少验收证据') })
@@ -597,23 +683,18 @@ it('非环境业务失败不触发熔断；恢复后清空失败计数', async (
   await driver.tick()
   time.advance(2_001)
   await driver.tick()
-  let record = (await readGoalDrive(stores, requirementId))!
+  const record = (await readGoalDrive(stores, requirementId))!
   expect(record.circuit?.openedAt).toBeUndefined()
-  expect(record.failures).toBe(3)
-  time.advance(4_001)
-  await driver.tick()
-  record = (await readGoalDrive(stores, requirementId))!
-  expect(record.failures).toBe(4)
-  expect(record.circuit?.openedAt).toBeUndefined()
-  expect(stubLead.calls()).toBe(4)
+  expect(record).toMatchObject({ phase: 'blocked', failures: 3, reason: 'Lead 连着 3 回合没跑成，先停下等你看：产物缺少验收证据' })
   await driver.stop()
   const reloaded = driverFor(stores, stubLead.lead, time)
-  for (let i = 0; i < 3; i++) await reloaded.tick()
-  expect(stubLead.calls()).toBe(4)
-  time.advance(8_001)
+  time.advance(86_400_000)
   await reloaded.tick()
-  expect(stubLead.calls()).toBe(5)
-  expect((await readGoalDrive(stores, requirementId))?.circuit).toMatchObject({ fingerprint: 'business', count: 0 })
+  expect(stubLead.calls()).toBe(3)
+  await resumeGoalDrive(stores, requirementId, {}, human)
+  await reloaded.tick()
+  expect(stubLead.calls()).toBe(4)
+  expect(await readGoalDrive(stores, requirementId)).toMatchObject({ phase: 'error', failures: 1, circuit: { fingerprint: 'business', count: 0 } })
 })
 
 it('历史 failures=33 的旧记录迁移为保守熔断，不重放失败风暴', async () => {
@@ -629,7 +710,7 @@ it('历史 failures=33 的旧记录迁移为保守熔断，不重放失败风暴
   let record = (await readGoalDrive(stores, requirementId))!
   expect(record.circuit).toMatchObject({ fingerprint: '服务暂不可用', kind: '服务暂不可用', count: 33, probes: 0, cooldownMs: 30_000 })
   expect(Date.parse(record.nextWakeAt!)).toBe(time.now() + 30_000)
-  expect(driveView(record).reason).toContain('熔断')
+  expect(driveView(record).reason).toContain('没跑成（服务暂不可用），先停一阵再试')
 
   driver.wake(requirementId)
   await driver.tick()
@@ -877,7 +958,7 @@ it('额度失败带恢复时间时首错即熔断到恢复时间，到点半开�
   const record = (await readGoalDrive(stores, requirementId))!
   expect(record.circuit).toMatchObject({ kind: '额度用完或被限流', count: 1, probes: 0, retryAt: new Date(resetAt + 60_000).toISOString() })
   expect(record.nextWakeAt).toBe(new Date(resetAt + 60_000).toISOString())
-  expect(record.reason).toMatch(/^额度用完或被限流，预计 .*恢复（.*）；到点自动续跑/)
+  expect(record.reason).toMatch(/^额度用完或被限流，预计 \d+月\d+日 \d\d:\d\d 恢复，到点自动接着做$/)
 
   time.advance(3_600_000)
   driver.wake(requirementId)
@@ -938,15 +1019,14 @@ it('全部必选已满足时隐藏并清除历史停滞：新观测、重载和�
   expect(record.observation?.observed).toHaveLength(7)
   expect(record.observation?.diagnostic).toBeUndefined()
   expect(record.reason).toContain('等待人工接受')
-  // 模拟旧 sidecar 和暂停：读模型即时隐藏旧文字，扫描仍持久清理但不改变暂停意图。
-  await pauseGoalDrive(stores, requirementId, {}, human)
-  record = (await readGoalDrive(stores, requirementId))!
+  // 模拟旧 sidecar：读模型即时隐藏旧文字；人随后暂停，扫描仍持久清理但不改变暂停意图。
   await saveGoalDriveRuntime(stores, requirementId, { observation: { ...record.observation!, completedWorkRuns: 100,
-    diagnostic: '已连续 100 个工作运行，但没有新的必选验收项闭环' } }, { controlVersion: record.version, enabled: false })
+    diagnostic: '已连续 100 个工作运行，但没有新的必选验收项闭环' } }, { controlVersion: record.version, enabled: true })
   const before = await readGoalView(stores, requirement)
   expect(before.completion.percent).toBe(100)
   expect(before.drive.observation?.completedWorkRuns).toBe(0)
   expect(before.drive.reason).not.toContain('没有新的必选验收项闭环')
+  await pauseGoalDrive(stores, requirementId, {}, human)
   await driver.stop()
   await driverFor(stores, stub().lead, time).tick()
   record = (await readGoalDrive(stores, requirementId))!

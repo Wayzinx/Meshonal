@@ -1,15 +1,19 @@
 import type { IncomingMessage } from 'node:http'
 import type {
+  ProjectStores,
   UserDeviceCreateLocalRequest,
   UserDeviceCreateRequest,
   UserDeviceCreateSshRequest,
+  UserDeviceGrantRequest,
   UserDeviceHostInfo,
   UserDevicePatchRequest,
 } from '@meshonal/core'
 import type { AccountDevices, LocalDeviceDefaults } from './account-devices.js'
+import { deviceSetupRoutes } from './device-setup-routes.js'
 import { body, HttpError, text } from './http.js'
 import { teamId } from './team-hub.js'
 import { STREAMING, type Handler } from './routes.js'
+import { auditSpace } from './space.js'
 
 /**
  * 我的设备（docs/design/46 §5）：账号级，只按当前登录的人读写，不经过任何空间的成员表。
@@ -21,6 +25,7 @@ export function accountDeviceRoutes(
   owner: (request: IncomingMessage) => string,
   hostInfo: (request: IncomingMessage) => Promise<UserDeviceHostInfo>,
   localDefaults: () => LocalDeviceDefaults | undefined,
+  spaceStores: (id: string) => Promise<ProjectStores | undefined>,
 ): void {
   const path = '/api/me/devices'
   const computer = (input: Record<string, unknown>): UserDeviceCreateRequest => ({
@@ -88,6 +93,30 @@ export function accountDeviceRoutes(
       return devices.update(owner(request), teamId(params.id!), input as unknown as UserDevicePatchRequest)
     }
     return devices.rename(owner(request), teamId(params.id!), computer(input))
+  })
+  // 登录跟着机器走：在这台设备上装一次、登录一次，自己用和借给哪些空间都是同一份
+  deviceSetupRoutes(add, path, async ({ request }, nodeId) => ({ hub: await devices.ownHub(owner(request), nodeId) }))
+  // 借给空间（docs/design/43 第二阶段）：改动写进那个空间的审计日志，不记目录路径
+  const auditGrant = async (by: string, target: string, reason: string, detail: object) => {
+    const stores = await spaceStores(target)
+    if (stores) await auditSpace(stores, { type: 'human', id: by }, reason, JSON.stringify(detail))
+  }
+  add('PUT', `${path}/:id/grants/:spaceId`, async ({ request, response, params }) => {
+    response.setHeader('cache-control', 'private, no-store')
+    const by = owner(request)
+    const nodeId = teamId(params.id!), target = teamId(params.spaceId!)
+    const input = await body(request, false, 8192) as unknown as UserDeviceGrantRequest
+    const device = await devices.lend(by, nodeId, target, input)
+    await auditGrant(by, target, '借出个人设备', { action: 'lend-device', nodeId, scope: input.scope, agents: input.agents })
+    return device
+  })
+  add('DELETE', `${path}/:id/grants/:spaceId`, async ({ request, response, params }) => {
+    response.setHeader('cache-control', 'private, no-store')
+    const by = owner(request)
+    const nodeId = teamId(params.id!), target = teamId(params.spaceId!)
+    await devices.takeBack(by, nodeId, target)
+    await auditGrant(by, target, '收回个人设备', { action: 'take-back-device', nodeId })
+    return devices.device(by, nodeId)
   })
   add('DELETE', `${path}/:id`, async ({ request, response, params }) => {
     await devices.remove(owner(request), teamId(params.id!))

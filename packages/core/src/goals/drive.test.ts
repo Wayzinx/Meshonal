@@ -10,7 +10,7 @@ import { acceptGoal, checkEvidence, reopenGoal } from './service.js'
 import { goalContext } from './service.js'
 import { GoalValidationError, GoalVersionConflictError } from './store.js'
 import {
-  controlGoalDrive, createGoalDrive, driveFile, driveView, enableGoalDrive, pauseGoalDrive,
+  controlGoalDrive, driveFile, driveView, enableGoalDrive, pauseGoalDrive,
   readGoalDrive, resumeGoalDrive, saveGoalDriveRuntime, stopGoalDriveOnAccept, resumeGoalDriveOnReopen,
 } from './drive.js'
 
@@ -58,12 +58,14 @@ it('历史目标没有 sidecar 时默认不开启；读请求不写盘，普通�
   expect((await readGoalDrive(stores, requirementId))).toBeUndefined()
 })
 
-it('人首次建立目标后自动开启持续推进；人暂停后跨重启保留，Agent 不能暂停/开启', async () => {
+it('建立目标不会顺手开启持续推进；人开启并暂停后跨重启保留，Agent 不能暂停/开启', async () => {
   const { root, stores, requirementId } = await setup()
   await updateGoal(stores, requirementId, {
     objective: '交付离线可玩战斗', criteria: [{ text: '客户端可启动' }, { text: '战斗可复现' }],
   }, human)
-  const created = (await readGoalDrive(stores, requirementId))!
+  // 持续推进会自己唤醒 Lead 花 Token，必须由人单独打开
+  expect(await readGoalDrive(stores, requirementId)).toBeUndefined()
+  const created = await enableGoalDrive(stores, requirementId, {}, human)
   expect(created).toMatchObject({ enabled: true, phase: 'scheduled', enabledBy: human })
   expect(created.version).toBe(1)
 
@@ -85,6 +87,7 @@ it('人首次建立目标后自动开启持续推进；人暂停后跨重启保�
 it('目标编辑不会抹去暂停；暂停后 driver 的运行时写入不能把 enabled 覆盖回来', async () => {
   const { stores, requirementId } = await setup()
   await updateGoal(stores, requirementId, { objective: '交付离线可玩战斗', criteria: [{ text: '客户端可启动' }] }, human)
+  await enableGoalDrive(stores, requirementId, {}, human)
   const paused = await pauseGoalDrive(stores, requirementId, {}, human)
   expect(paused.enabled).toBe(false)
 
@@ -93,7 +96,8 @@ it('目标编辑不会抹去暂停；暂停后 driver 的运行时写入不能�
 
   // 旧 controlVersion 的在途 tick 写运行时状态必须被守卫拒绝。
   const stale = await saveGoalDriveRuntime(stores, requirementId, { phase: 'working', reason: '旧 tick' }, { controlVersion: paused.version, enabled: true })
-  expect(stale).toMatchObject({ enabled: false, phase: 'paused', reason: '人暂停持续推进' })
+  expect(stale).toMatchObject({ enabled: false, phase: 'paused' })
+  expect(stale?.reason).toBeUndefined()
 
   // 当前版本的运行时写入只改 phase/nextWakeAt，不递增控制版本。
   const live = (await readGoalDrive(stores, requirementId))!
@@ -101,25 +105,20 @@ it('目标编辑不会抹去暂停；暂停后 driver 的运行时写入不能�
   expect(updated).toMatchObject({ enabled: false, phase: 'waiting', version: live.version })
 })
 
-it('创建 sidecar 幂等，不覆盖已有暂停；resume/enable 语义可区分', async () => {
+it('从没开过也能先暂停，写的原因照原样给人看；没写就不编一句', async () => {
   const { stores, requirementId } = await setup()
-  await createGoalDrive(stores, requirementId, { enabled: true, actor: human, reason: '创建' })
-  const paused = await pauseGoalDrive(stores, requirementId, {}, human)
-  const again = await createGoalDrive(stores, requirementId, { enabled: true, actor: human, reason: '重复创建' })
-  expect(again).toMatchObject({ enabled: false, phase: 'paused', version: paused.version })
-
-  // 没有 sidecar 时 pause 明确建立暂停记录，之后 enable 才能开启。
-  const other = await setup()
-  const pausedOnly = await pauseGoalDrive(other.stores, other.requirementId, {}, human)
-  expect(pausedOnly).toMatchObject({ enabled: false, phase: 'paused', version: 1 })
-  const enabled = await controlGoalDrive(other.stores, other.requirementId, { action: 'enable', expectedVersion: 1 }, human)
+  const paused = await pauseGoalDrive(stores, requirementId, { note: '等测试账号' }, human)
+  expect(paused).toMatchObject({ enabled: false, phase: 'paused', version: 1 })
+  expect(driveView(paused).reason).toBe('等测试账号')
+  const enabled = await controlGoalDrive(stores, requirementId, { action: 'enable', expectedVersion: 1 }, human)
   expect(enabled).toMatchObject({ enabled: true, phase: 'scheduled', version: 2 })
+  expect(driveView(enabled).reason).toBeUndefined()
 })
 
 it('接受交付自动停止推进，reopen 只恢复接受前明确开启的意图；人暂停过的不恢复', async () => {
   const { stores, requirementId } = await setup('目标：交付离线可玩战斗\n\n- [ ] 客户端可启动')
   await initializeGoal(stores, (await stores.workspaces.getRequirement(requirementId))!)
-  await createGoalDrive(stores, requirementId, { enabled: true, actor: human, reason: '开启' })
+  await enableGoalDrive(stores, requirementId, { note: '开启' }, human)
   const created = await run(stores, requirementId, 'run-1', 'succeeded', { __goal: await goalContext(stores, requirementId) })
   const output = await stores.workspaces.writeArtifact({ ref: { workspace: requirementId, path: 'dist/game.exe' }, content: 'binary',
     kind: 'output', author: agent, producedBy: { runId: created.runId, nodeId: 'dev' } })
@@ -136,7 +135,7 @@ it('接受交付自动停止推进，reopen 只恢复接受前明确开启的意
   // 人在接受前已暂停：接受不改授权意图，reopen 也不能自动恢复。
   const other = await setup('目标：交付离线可玩战斗\n\n- [ ] 客户端可启动')
   await initializeGoal(other.stores, (await other.stores.workspaces.getRequirement(other.requirementId))!)
-  await createGoalDrive(other.stores, other.requirementId, { enabled: true, actor: human, reason: '开启' })
+  await enableGoalDrive(other.stores, other.requirementId, { note: '开启' }, human)
   await pauseGoalDrive(other.stores, other.requirementId, {}, human)
   const otherRun = await run(other.stores, other.requirementId, 'run-1', 'succeeded', { __goal: await goalContext(other.stores, other.requirementId) })
   const otherOutput = await other.stores.workspaces.writeArtifact({ ref: { workspace: other.requirementId, path: 'dist/game.exe' }, content: 'binary',

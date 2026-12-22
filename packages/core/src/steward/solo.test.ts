@@ -1,5 +1,5 @@
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { hostname, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { initProject } from '../store/project.js'
@@ -42,6 +42,8 @@ async function fixture(ids = ['shop']) {
     if (status) {
       const run: RunState = { runId, requirementId: id, workflowId: workflow.id, workflowVersion: '1', status, startedAt: at, ...(status === 'succeeded' ? { endedAt: at } : {}), nodes: { judge: { id: 'judge', status, attempts: 1, outputs: [] } }, args: {}, expansions: [] }
       await space.stores.runs.create(run, workflow)
+      // 真实运行期间引擎持有租约；没有租约会被判为已中断
+      if (status === 'running') await writeFile(join(space.stores.meshonalDir, 'runs', runId, 'lease.json'), JSON.stringify({ pid: process.pid, host: hostname() }))
     }
     return { space, ref: { type: 'requirement' as const, spaceId, id } }
   }
@@ -54,7 +56,7 @@ function blockContext(deps: StewardDeps) {
 
 describe('Solo 快照', () => {
   it.each([
-    [undefined, '还没开始', 'neutral'], ['running', '研发测试 · 失败判决在跑', 'running'], ['waiting_human', '研发测试 · 失败判决等你确认', 'waiting'], ['failed', '研发测试 · 失败判决失败', 'failed'], ['cancelled', '研发测试 · 失败判决已取消', 'failed'], ['succeeded', '已交付', 'success'],
+    [undefined, '未开始', 'neutral'], ['running', '研发测试 · 失败判决在跑', 'running'], ['waiting_human', '研发测试 · 失败判决等你确认', 'waiting'], ['failed', '研发测试 · 失败判决失败', 'failed'], ['cancelled', '研发测试 · 失败判决已取消', 'failed'], ['succeeded', '待验收', 'waiting'],
   ] as const)('%s 的需求人话与颜色', async (status, expected, tone) => {
     const f = await fixture(), { space, ref } = await f.add('shop', undefined, undefined, status)
     const result = await entitySnapshot(space, ref, now)
@@ -90,7 +92,7 @@ describe('Solo 快照', () => {
     expect(await entitySnapshot(space, { type: 'run', id: run.runId })).toMatchObject({ tone: 'waiting' })
     run.status = 'succeeded'; run.nodes.judge!.status = 'skipped'; await space.stores.runs.save(run)
     const snapshot = await entitySnapshot(space, ref)
-    expect(snapshot.status).toContain('尚未交付'); expect(snapshot.tone).toBe('running')
+    expect(snapshot.status).toBe('待验收'); expect(snapshot.tone).toBe('waiting')
   })
   it('动态展开节点可读，并且在对应运行图中校验', async () => {
     const f = await fixture(), { space } = await f.add('shop', undefined, undefined, 'running')
@@ -242,6 +244,8 @@ describe('Solo 推荐', () => {
     const f = await fixture(['shop', 'empty'])
     await f.add('shop', 'REQ-001', '旧交付', 'succeeded', '2026-11-07T12:00:00.000Z', 'run-old')
     await f.add('shop', 'REQ-002', '刚交付', 'succeeded')
+    // 没有目标文件、早已记为已交付的历史需求保持已交付
+    for (const id of ['REQ-001', 'REQ-002']) await (await f.deps.open('shop')).stores.workspaces.updateRequirement(id, { status: 'delivered' })
     const archived = await f.add('shop', 'REQ-003', '归档'); await archived.space.stores.workspaces.updateRequirement(archived.ref.id, { status: 'archived' })
     // 编辑旧交付不会改变其实际交付时间。
     await archived.space.stores.workspaces.updateRequirement('REQ-001', { updatedAt: now })

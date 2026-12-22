@@ -128,6 +128,7 @@ it('开启 autoContinueOnAttention 时，人工回答 Lead 待办后自动触发
   const root = await mkdtemp(join(tmpdir(), 'meshonal-lead-auto-'))
   roots.push(root)
   const stores = await initProject(root)
+  stores.config.lead = { harness: { harness: 'mock' } }
   const req = await stores.workspaces.createRequirement({ title: '自动续推' })
   await stores.chat.addMembers(req.id, [{ id: 'alice', kind: 'human', name: 'Alice' }])
   let turn = 0

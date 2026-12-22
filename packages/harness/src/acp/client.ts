@@ -1,7 +1,12 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { createInterface, type Interface } from 'node:readline'
-import { childEnv, type HarnessRequest } from '@meshonal/core'
+import { childEnv, harnessEnvFailure, type HarnessRequest } from '@meshonal/core'
 import { object, RpcError, type ObjectValue } from './protocol.js'
+
+/** stderr 只留末尾这么多字符，用来判断进程为什么退出。 */
+const STDERR_TAIL = 4000
+/** 只看报错的行：正常日志里也会出现 oauth、rate limit 这类词。 */
+const ERROR_LINE = /error|fail|fatal|panic|denied|expired|unauthori[sz]ed|exceeded|not logged in|错误|失败|过期|未登录/i
 
 interface Pending { resolve: (value: ObjectValue) => void; reject: (error: Error) => void; timer?: ReturnType<typeof setTimeout> }
 
@@ -13,6 +18,7 @@ export class AcpClient {
   private nextId = 0
   private failure?: Error
   private closed = false
+  private stderr = ''
   private readonly ended: Promise<void>
 
   constructor(command: string[], req: HarnessRequest, private readonly redact: (text: string) => string,
@@ -25,10 +31,10 @@ export class AcpClient {
     this.child.on('error', (error: NodeJS.ErrnoException) => this.fail(new Error(error.code === 'ENOENT'
       ? 'ACP 进程启动失败（ENOENT），请检查可执行文件是否已安装、命令路径是否正确'
       : `ACP 进程启动失败（${error.code ?? '未知原因'}），请检查命令路径和执行权限`)))
-    this.child.on('close', (code, signal) => this.fail(new Error(`ACP 进程提前退出（${signal ?? code}），请检查 agent 登录和运行环境`)))
+    this.child.on('close', (code, signal) => this.fail(new Error(`ACP 进程提前退出（${signal ?? code}）${this.exitCause()}，请检查 agent 登录和运行环境`)))
     this.child.stdin!.on('error', () => this.fail(new Error('ACP 输入管道关闭，请检查 agent 是否已退出')))
-    // stderr 不是协议，且可能包含凭据；不转发原文。
-    this.child.stderr!.resume()
+    // stderr 不是协议，且可能包含凭据：只在内存里留末尾一段判断退出原因，不转发原文。
+    this.child.stderr!.on('data', (chunk: Buffer) => { this.stderr = (this.stderr + chunk.toString()).slice(-STDERR_TAIL) })
     this.lines = createInterface({ input: this.child.stdout!, crlfDelay: Infinity })
     this.lines.on('error', () => this.fail(new Error('ACP 输出读取失败，请重新启动 agent')))
     this.lines.on('line', line => {
@@ -44,6 +50,11 @@ export class AcpClient {
       try { this.receive(message) }
       catch (error) { this.fail(new Error(`ACP 消息处理失败：${this.redact(error instanceof Error ? error.message : String(error))}`)) }
     })
+  }
+
+  private exitCause(): string {
+    const kind = harnessEnvFailure(this.stderr.split('\n').filter(line => ERROR_LINE.test(line)).join('\n'))
+    return kind ? `，报错显示${kind}` : ''
   }
 
   private send(value: unknown): void {

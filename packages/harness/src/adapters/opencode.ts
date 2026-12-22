@@ -42,10 +42,13 @@ export function createOpenCodeParser(onEvent: EventSink = () => {}): StreamParse
         if (id && finishedSteps.has(id)) break
         if (id) finishedSteps.add(id)
         const tokens = object(part.tokens)
-        const inputTokens = number(tokens.input)
+        const input = number(tokens.input)
         const outputTokens = number(tokens.output)
-        if (inputTokens !== undefined && outputTokens !== undefined) {
-          const cachedTokens = number(object(tokens.cache).read)
+        if (input !== undefined && outputTokens !== undefined) {
+          const cache = object(tokens.cache)
+          const cachedTokens = number(cache.read)
+          // OpenCode 的 input 不含缓存；core 的 inputTokens 是总输入
+          const inputTokens = input + (cachedTokens ?? 0) + (number(cache.write) ?? 0)
           const costUsd = number(part.cost)
           state.usage({ inputTokens, outputTokens,
             ...(cachedTokens === undefined ? {} : { cachedTokens }),

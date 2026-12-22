@@ -124,7 +124,8 @@ describe('可视化块', () => {
     expect(saved.blocks).toHaveLength(6)
     const lanes = saved.blocks!.find((block): block is Extract<StewardBlock, { type: 'lanes' }> => block.type === 'lanes')
     expect(lanes?.rows).toHaveLength(2)
-    expect(lanes?.rows[0]?.ref).toMatchObject({ type: 'requirement', spaceId: 'shop', id: first.id })
+    // 等人处理的排在最前
+    expect(lanes?.rows[0]?.ref).toMatchObject({ type: 'requirement', spaceId: 'shop', id: second.id })
     expect(events.some((event) => event.type === 'blocks' && event.blocks?.length === 6)).toBe(true)
   })
 
@@ -1499,14 +1500,14 @@ it('M5：taken 回执不是回答，随后 replied；发送错误为 uncertain�
   expect((result.data as StewardDelegation).reply).toBeUndefined()
   for (const listener of f.listeners) listener({ ...reply, id: 'replied', kind: 'text', text: '完成', receipt: { status: 'replied' } })
   await vi.waitFor(() => expect(result.data).toMatchObject({ status: 'replied', reply: '完成' }))
-  await expect(f.agent.tools.resendDelegation('sent-1', '重复')).rejects.toThrow('仅不确定')
+  await expect(f.agent.tools.delegations.resend('sent-1', '重复')).rejects.toThrow('仅不确定')
   const post = vi.spyOn(f.space, 'postToLead').mockRejectedValueOnce(new Error('network'))
   const uncertain = (await f.agent.tools.call('ask_lead', { spaceId: 'shop', requirementId: 'REQ-001', message: '可能送达' }, context)).data as StewardDelegation
   expect(uncertain.status).toBe('uncertain')
   expect(post).toHaveBeenCalledTimes(1)
-  await expect(f.agent.tools.resendDelegation(uncertain.messageId, '')).rejects.toThrow('原因')
+  await expect(f.agent.tools.delegations.resend(uncertain.messageId, '')).rejects.toThrow('原因')
   post.mockResolvedValueOnce('resent-2')
-  expect(await f.agent.tools.resendDelegation(uncertain.messageId, '人工核对未送达')).toMatchObject({ status: 'sent', messageId: 'resent-2' })
+  expect(await f.agent.tools.delegations.resend(uncertain.messageId, '人工核对未送达')).toMatchObject({ status: 'sent', messageId: 'resent-2' })
   expect(await f.agent.store.lines('delegation-audit.jsonl')).toHaveLength(1)
 })
 it('M5：未接手 30 分钟过期，旧 answered/failed 归一并持久回读', async () => {
@@ -1519,7 +1520,7 @@ it('M5：未接手 30 分钟过期，旧 answered/failed 归一并持久回读',
   ] })
   const post = vi.spyOn(f.space, 'postToLead')
   f.clock('2026-11-06T10:30:00Z')
-  const results = await f.agent.tools.refreshDelegations()
+  const results = await f.agent.tools.delegations.refresh()
   expect(new Map(results.map(item => [item.messageId, item.status]))).toEqual(new Map([['answered', 'replied'], ['failed', 'uncertain'], ['sent', 'expired']]))
   expect((await f.agent.store.messages(f.thread.id))[0]!.delegations!.map(item => item.status)).toEqual(['replied', 'uncertain', 'expired'])
   expect(post).not.toHaveBeenCalled()
@@ -1550,7 +1551,7 @@ it('M8：只给需求编号的引用补全真实标题，删除会话后迟到�
     delegation: { spaceId: 'shop', requirementId: req.id, messageId: 'late', status: 'sent', at: '2020-01-01T00:00:00Z' },
   })
   await f.agent.store.deleteThread(thread.id)
-  await f.agent.tools.refreshDelegations()
+  await f.agent.tools.delegations.refresh()
   expect(await f.agent.store.read(`threads/${thread.id}.json`)).toBeUndefined()
   expect(await f.agent.store.lines('feed.jsonl')).toContainEqual(expect.objectContaining({ type: 'delegation', threadId: thread.id }))
 })
@@ -1724,7 +1725,7 @@ it('ask_lead 收到 taken 后尽快返回不阻塞，Lead 异步回复后自动�
   expect(wakeupPrompt).toContain('不要重复调用 ask_lead')
 
   // 幂等性：再次刷新回执不会二次唤醒
-  await agent.tools.refreshDelegations()
+  await agent.tools.delegations.refresh()
   await agent.drain()
   expect(round).toBe(3)
   expect((await agent.store.messages(thread.id)).filter((m) => m.role === 'system')).toHaveLength(1)
@@ -1971,4 +1972,22 @@ it('steward.review 接力复核允许 run_trace 传 nodeId 聚焦单节点，仍
   spy.mockRestore()
   expect(reply.text).toBe('复核完成')
   expect(capturedInput).toEqual({ spaceId: 'shop', runId: 'run-rev-1', nodeId: 'release-check' })
+})
+
+it('提案会清空角色备用执行器时带上后果提示；保留备用或改别的字段不提示', async () => {
+  const f = await fixture()
+  const role = (name: string, fallback: string, title = '测试') => `---\nrole: ${name}\ntitle: ${title}\nharness:\n  harness: codex\n  fallback: ${fallback}\n---\n正文`
+  for (const name of ['qa', 'dev']) await writeFile(join(f.stores.projectDir, `agents/${name}.md`), role(name, '[{ harness: claude-code }]'))
+  const file = (name: string, content: string): ProposalStep => ({ kind: 'file', spaceId: 'shop', path: `agents/${name}.md`, content })
+  const cleared = await f.agent.proposals.create(f.thread.id, '统一配置', '都改成 codex', [file('qa', role('qa', '[]')),
+    { kind: 'command', spaceId: 'shop', commandId: 'file.write', input: { path: 'agents/dev.md', content: role('dev', '[]') } }])
+  expect(cleared.warnings).toEqual([expect.stringContaining('会清空 2 个角色的备用执行器（qa、dev）')])
+  const kept = await f.agent.proposals.create(f.thread.id, '改标题', '只改标题', [file('qa', role('qa', '[{ harness: claude-code }]', '新标题'))])
+  expect(kept.warnings).toBeUndefined()
+  // 有空间默认时，删掉 fallback 这一行只是改成跟随默认；写成空数组才是真的不要备用
+  f.stores.config.scheduling = { harness: { harness: 'trae' } }
+  const follow = await f.agent.proposals.create(f.thread.id, '跟随默认', '不单独写备用', [file('qa', '---\nrole: qa\ntitle: 测试\nharness: codex\n---\n正文')])
+  expect(follow.warnings).toBeUndefined()
+  const only = await f.agent.proposals.create(f.thread.id, '只用一个', '不要备用', [file('qa', role('qa', '[]'))])
+  expect(only.warnings).toEqual([expect.stringContaining('qa')])
 })

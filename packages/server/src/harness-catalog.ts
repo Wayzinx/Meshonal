@@ -1,4 +1,4 @@
-import { canonicalJson, collectSecrets, createRedactor, selectHarness, sha256, type HarnessAdapter, type HarnessInfo, type ProjectStores } from '@meshonal/core'
+import { canonicalJson, collectSecrets, createRedactor, findHarness, sha256, type HarnessAdapter, type HarnessInfo, type ProjectStores } from '@meshonal/core'
 import { createHarnesses, harnessCatalogInfo, harnessCommand, RETIRED_HARNESSES } from '@meshonal/harness'
 import type { CatalogCallbacks } from './catalog.js'
 import type { M3Callbacks } from './m3-routes.js'
@@ -63,7 +63,10 @@ export async function catalogHarnesses(stores: ProjectStores, options: Options,
   // 已有适配器时直接复用探测缓存；旧目录回调也会探测，不能再调用一遍。
   const { adapters, profiles } = resolved ?? await catalogAdapters(stores, options)
   const roles = { ...stores.config.roles }
-  for (const role of Object.keys(profiles)) roles[role] = selectHarness(role, undefined, { config: stores.config, profiles, harnesses: adapters })
+  for (const role of Object.keys(profiles)) {
+    const selector = findHarness(role, undefined, { config: stores.config, profiles })
+    if (selector) roles[role] = selector
+  }
   const rows = Object.values(adapters).map(harness => ({ ...harnessInfo(stores, harness),
     roles: Object.entries(roles).filter(([, selector]) => selector.harness === harness.id).map(([role]) => role).sort() })).filter(listedHarness)
   onRows?.(rows)

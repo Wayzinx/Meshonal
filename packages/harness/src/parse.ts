@@ -25,12 +25,22 @@ export function text(value: unknown): string {
   return typeof value === 'string' ? value : JSON.stringify(value) ?? ''
 }
 
+/**
+ * 统一成 core 的口径：inputTokens 是总输入，cachedTokens 是其中命中缓存的部分。
+ * Anthropic 协议（Claude Code、DSH）报的输入不含缓存，要把读、写缓存加回来；Codex 的 cached_input_tokens 本来就在输入里。
+ */
 export function readUsage(value: unknown, camelCase = false): Usage | undefined {
   const data = object(value)
-  const inputTokens = number(data[camelCase ? 'inputTokens' : 'input_tokens'])
+  const input = number(data[camelCase ? 'inputTokens' : 'input_tokens'])
   const outputTokens = number(data[camelCase ? 'outputTokens' : 'output_tokens'])
-  if (inputTokens === undefined || outputTokens === undefined) return undefined
-  const cachedTokens = number(camelCase ? data.cacheReadTokens : data.cache_read_input_tokens ?? data.cached_input_tokens)
+  if (input === undefined || outputTokens === undefined) return undefined
+  const read = number(camelCase ? data.cacheReadTokens : data.cache_read_input_tokens)
+  const written = number(camelCase ? data.cacheWriteTokens : data.cache_creation_input_tokens)
+  const cachedTokens = read ?? number(data.cached_input_tokens)
+  const total = number(data[camelCase ? 'totalTokens' : 'total_tokens'])
+  const withCache = input + (read ?? 0) + (written ?? 0)
+  // Qwen Code 用同样的字段名，但输入本来就含缓存：它会报总数，加回去超过总数就说明已经含了
+  const inputTokens = total !== undefined && withCache + outputTokens > total ? input : withCache
   return { inputTokens, outputTokens, ...(cachedTokens === undefined ? {} : { cachedTokens }) }
 }
 

@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process'
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { delimiter, dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { parseCliArgs } from './args.js'
@@ -186,6 +187,14 @@ rl.on('line', line => {
     const outcome = await runAcpAgent({ command: [process.execPath, agent], cwd, inputDir, env: {}, prompt: 'read', timeoutMs: 3000, signal: new AbortController().signal, onEvent: () => {} })
     expect(outcome).toMatchObject({ status: 'succeeded', result: 'limit=10/true/true' })
     expect(await readFile(file, 'utf8')).toBe('limit=10')
+  })
+
+  it('agent 把"账号不能用"当回复写出来再正常结束：作业算失败，原因交回 Hub', async () => {
+    const script = fileURLToPath(new URL('../../harness/src/testing/fake-acp-agent.mjs', import.meta.url))
+    const run = (text: string) => runAcpAgent({ command: [process.execPath, script], cwd: tmpdir(), prompt: 'hi', timeoutMs: 3000, signal: new AbortController().signal, onEvent: () => {},
+      env: { FAKE_ACP_SCENARIO: JSON.stringify({ text }) } })
+    expect(await run('\n⚠ You do not have a valid license of this product. (#3501)\n')).toMatchObject({ status: 'failed', result: 'You do not have a valid license of this product. (#3501)', finalText: '' })
+    expect(await run('⚠ 还有 2 项待办')).toMatchObject({ status: 'succeeded', result: '⚠ 还有 2 项待办' })
   })
 
   it('worktree 模式在项目外隔离运行、注入输入文件、采集改动与产出并自动清理 worktree', async () => {

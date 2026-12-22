@@ -6,9 +6,16 @@ import { isEnoent, readJsonFile } from '../store/fs-utils.js'
 
 type ApplyingProposal = Proposal & { applying?: boolean; applyingAt?: string }
 
-/** 管家提案可能落在单空间（.meshonal/steward）或空间根目录（.steward）两种位置。 */
-async function proposalRoots(stores: ProjectStores): Promise<string[]> {
-  return [...new Set([join(stores.meshonalDir, 'steward'), join(dirname(stores.projectDir), '.steward')])]
+/**
+ * 提案有三处：空间总管的在 .meshonal/space-steward/proposals；个人管家的按人分目录，
+ * 单空间时在 .meshonal/steward/<人>，多空间时在空间根目录的 .steward/<人>。
+ */
+async function proposalDirs(stores: ProjectStores): Promise<string[]> {
+  const personal = await Promise.all([join(stores.meshonalDir, 'steward'), join(dirname(stores.projectDir), '.steward')].map(async (root) => {
+    try { return (await readdir(root, { withFileTypes: true })).filter((entry) => entry.isDirectory()).map((entry) => join(root, entry.name)) }
+    catch (error) { if (isEnoent(error)) return []; throw error }
+  }))
+  return [join(stores.meshonalDir, 'space-steward'), ...personal.flat()].map((dir) => join(dir, 'proposals'))
 }
 
 /** 与 server/src/space.ts 同一口径：没写 space.id 的老空间按目录名（去掉归档时间戳）。 */
@@ -33,18 +40,13 @@ function applying(proposal: ApplyingProposal): boolean {
 
 async function proposals(stores: ProjectStores): Promise<ApplyingProposal[]> {
   const rows: ApplyingProposal[] = []
-  for (const root of await proposalRoots(stores)) {
-    let users
-    try { users = await readdir(root, { withFileTypes: true }) } catch (error) { if (isEnoent(error)) continue; throw error }
-    for (const user of users) {
-      if (!user.isDirectory()) continue
-      let files
-      try { files = await readdir(join(root, user.name, 'proposals')) } catch (error) { if (isEnoent(error)) continue; throw error }
-      for (const file of files) {
-        if (!file.endsWith('.json')) continue
-        const proposal = await readJsonFile<ApplyingProposal>(join(root, user.name, 'proposals', file))
-        if (proposal) rows.push(proposal)
-      }
+  for (const dir of await proposalDirs(stores)) {
+    let files
+    try { files = await readdir(dir) } catch (error) { if (isEnoent(error)) continue; throw error }
+    for (const file of files) {
+      if (!file.endsWith('.json')) continue
+      const proposal = await readJsonFile<ApplyingProposal>(join(dir, file))
+      if (proposal) rows.push(proposal)
     }
   }
   return rows
@@ -67,15 +69,16 @@ export async function hasPendingWorkflowCreate(stores: ProjectStores): Promise<b
   return (await pendingWorkflowCreateProposals(stores)).length > 0
 }
 
-/**
- * 只统计真正依赖当前需求的待批提案：别的空间、别的需求（或没有 requirementId 的空间级提案）
- * 不能把当前目标的持续推进拦住。workflow.create 仍由 run.start 前的 workflowCreationBlock 把关。
- */
-export async function pendingRequirementProposals(stores: ProjectStores, requirementId: string): Promise<Proposal[]> {
+/** 真正动到当前需求的提案；别的空间、别的需求（或没有 requirementId 的空间级提案）不算，正在应用的等它有结果再算。 */
+export async function requirementProposals(stores: ProjectStores, requirementId: string): Promise<Proposal[]> {
   const spaceId = projectSpaceId(stores)
-  return (await proposals(stores)).filter((proposal) =>
-    proposal.status === 'pending' && !applying(proposal)
+  return (await proposals(stores)).filter((proposal) => !applying(proposal)
     && proposal.steps.some((step) => step.kind === 'command' && step.input.requirementId === requirementId && inSpace(step, spaceId)))
+}
+
+/** 待批准的才拦住当前目标的持续推进。workflow.create 仍由 run.start 前的 workflowCreationBlock 把关。 */
+export async function pendingRequirementProposals(stores: ProjectStores, requirementId: string): Promise<Proposal[]> {
+  return (await requirementProposals(stores, requirementId)).filter((proposal) => proposal.status === 'pending')
 }
 
 export async function hasPendingRequirementProposal(stores: ProjectStores, requirementId: string): Promise<boolean> {

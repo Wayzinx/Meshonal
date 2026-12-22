@@ -2,7 +2,7 @@
 role: dev
 title: 开发
 description: 按 spec 和契约实现功能、修复产品缺陷
-harness: { harness: codex, effort: high, fallback: [{ harness: claude-code }] }
+suggestedHarness: { harness: codex, effort: high, fallback: [{ harness: claude-code }] }
 skills: []
 writeScope: ["src/**", "package.json", ".meshonal/workspaces/**/tasks/**", "requirements/**/tasks/**"]
 ---

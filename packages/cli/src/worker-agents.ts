@@ -54,6 +54,10 @@ export interface DetectAgentsOptions {
   excludedDirs?: readonly string[]
   /** 账号级设备才可向机主展示个人 CCA 账号。 */
   personal?: boolean
+  /** 人点了重新检测、刚装好或刚登录：不认之前成功过的握手。 */
+  fresh?: boolean
+  /** 停止时立刻结束探测；这时拿到的清单不完整，不能再用。 */
+  signal?: AbortSignal
 }
 
 export interface CustomAgentSpec {
@@ -351,6 +355,8 @@ async function resolveAgent(dirs: string[], cwd: string, harness: string, custom
   return {}
 }
 
+interface InspectedAgent { capability: WorkerAgentCapability; runner?: AgentRunner; catalog?: DeviceModelReader }
+
 /**
  * 扫描当前 Mac / Linux 机器上项目目录之外的绝对 PATH，自动探测全部受支持 Agent 并构造执行器。
  * docs/design/42 §6：同时上报安装状态、登录态、可安装配方、密钥就绪状态与设备级缓存模型。
@@ -361,22 +367,17 @@ export async function detectLocalAgents(
   onlyHarness?: string,
   options: DetectAgentsOptions = {},
 ): Promise<{ capabilities: WorkerAgentCapability[]; runners: Map<string, AgentRunner>; catalogs: Map<string, DeviceModelReader> }> {
+  const { signal } = options
   const cwd = await realpath(projectDir)
   const home = await realpath(homedir())
   const dirs = await resolveTrustedPathDirs(cwd, undefined, options.excludedDirs)
-  const capabilities: WorkerAgentCapability[] = []
-  const runners = new Map<string, AgentRunner>()
-  const catalogs = new Map<string, DeviceModelReader>()
   const custom = new Map(customSpecs.map(spec => [spec.id, spec]))
   const accounts = options.personal ? await accountLaunchers(cwd, dirs, options.excludedDirs) : undefined
   const ids = [...new Set([...Object.keys(AGENT_SETUP), ...Object.keys(optionalDeviceAcp), ...custom.keys(), ...(accounts?.keys() ?? [])])]
   const includeMissing = options.includeMissing ?? (!onlyHarness || onlyHarness === 'auto')
-  for (const id of ids) {
-    if (onlyHarness && onlyHarness !== 'auto' && onlyHarness !== id) continue
+  const inspect = async (id: string): Promise<InspectedAgent | undefined> => {
     const override = custom.get(id)
     const account = !override ? accounts?.get(id) : undefined
-    // Hub 每次最多收 32 项，避免额外账号令整次设备上报失效。
-    if (account && capabilities.length >= 32) break
     const spec = Object.hasOwn(AGENT_SETUP, id) ? AGENT_SETUP[id] : undefined
     const optional = optionalAcp(id)
     const displayName = account ? `CCA ${account.name === 'max' ? 'Max' : account.name === 'pro' ? 'Pro' : account.name}`
@@ -384,39 +385,47 @@ export async function detectLocalAgents(
     const transport = override?.transport ?? spec?.transport ?? (optional ? 'acp' : 'cli')
     const found = account ? { bin: account.bin } : await resolveAgent(dirs, cwd, id, customSpecs, options.excludedDirs)
     const bin = found.bin
-    if (account && !bin) {
-      capabilities.push({ harness: id, displayName, transport, available: false, state: 'error', reason: '未找到可用的 CCA 登录 Shell' })
-      continue
-    }
-    if (!bin && optional && !override && onlyHarness !== id) continue
+    if (account && !bin) return { capability: { harness: id, displayName, transport, available: false, state: 'error', reason: '未找到可用的 CCA 登录 Shell' } }
+    if (!bin && optional && !override && onlyHarness !== id) return undefined
     const meta = override || !spec ? {} : await buildSetupMeta(id, dirs, bin)
     if (!bin) {
-      if (includeMissing || onlyHarness === id || override) capabilities.push({ harness: id, displayName, transport,
-        available: false, state: 'missing', reason: `未在设备上找到 ${override?.command[0] ?? spec?.bin ?? id}`, ...meta })
-      continue
+      return includeMissing || onlyHarness === id || override ? { capability: { harness: id, displayName, transport,
+        available: false, state: 'missing', reason: `未在设备上找到 ${override?.command[0] ?? spec?.bin ?? id}`, ...meta } } : undefined
     }
     const env = deviceAgentEnv(override ? undefined : id, dirs.join(delimiter), home)
     const cmd = found.acpCommand ?? [bin, ...(account?.prefix ?? override?.command.slice(1) ?? [])]
-    const probe = account || override || transport === 'acp' ? undefined : await probeAgentVersion(bin, env)
+    const probe = account || override || transport === 'acp' ? undefined : await probeAgentVersion(bin, env, signal)
     const version = probe?.version
     let auth: { state: AgentSetupState; reason?: string } = { state: 'auth_unknown' }
     if (probe && !probe.ok) auth = { state: 'error', reason: `${displayName} --version 启动失败` }
     else if (transport === 'acp') {
-      auth = await probeAcpAgent(cmd, cwd, env)
+      auth = await probeAcpAgent(cmd, cwd, env, options)
       // 握手只验证协议。仅内置的 agy acp 支持独立登录查询，侧车和自定义命令不套用。
       if (auth.state === 'auth_unknown' && id === 'antigravity' && !override && !process.env.MESHONAL_WORKER_ANTIGRAVITY_CMD && cmd[1] === 'acp') {
-        auth = await probeAgentAuth(id, bin, env, home)
+        auth = await probeAgentAuth(id, bin, env, home, undefined, signal)
       }
-    } else if (!override) auth = await probeAgentAuth(id, bin, env, home, account?.prefix)
+    } else if (!override) auth = await probeAgentAuth(id, bin, env, home, account?.prefix, signal)
     const available = auth.state !== 'needs_login' && auth.state !== 'error'
     const models = available ? options.cachedModels?.get(id) : undefined
-    capabilities.push({ harness: id, displayName, transport, available, ...auth, ...(version ? { version } : {}),
-      ...(models?.length ? { models } : {}), ...meta })
-    if (available && (account || transport === 'acp' || (!override && (deviceCatalogCommand(id) || ['codex', 'trae', 'claude-code'].includes(id))))) {
-      catalogs.set(id, { identity: JSON.stringify([cmd, version, env.CLAUDE_ACCOUNTS_DIR, env.CODEX_HOME, env.CLAUDE_CONFIG_DIR]), read: async () => (await listDeviceAgentModels(id, bin, cwd, env, found.acpCommand, account?.prefix)).models })
+    const capability = { harness: id, displayName, transport, available, ...auth, ...(version ? { version } : {}),
+      ...(models?.length ? { models } : {}), ...meta }
+    if (!available) return { capability }
+    const listable = account || transport === 'acp' || (!override && (deviceCatalogCommand(id) || ['codex', 'trae', 'claude-code'].includes(id)))
+    return {
+      capability,
+      runner: transport === 'acp' ? acpRunner(cmd, env) : override
+        ? genericCliRunner(cmd, env, displayName) : builtinRunner(account ? 'claude-code' : id, bin, env, account?.prefix),
+      ...(listable ? { catalog: { identity: JSON.stringify([cmd, version, env.CLAUDE_ACCOUNTS_DIR, env.CODEX_HOME, env.CLAUDE_CONFIG_DIR]),
+        read: async (stop: AbortSignal) => (await listDeviceAgentModels(id, bin, cwd, env, { acpCommand: found.acpCommand, claudePrefix: account?.prefix, signal: stop })).models } } : {}),
     }
-    if (available) runners.set(id, transport === 'acp' ? acpRunner(cmd, env) : override
-      ? genericCliRunner(cmd, env, displayName) : builtinRunner(account ? 'claude-code' : id, bin, env, account?.prefix))
   }
-  return { capabilities, runners, catalogs }
+  // 一起探测：总时间只看最慢的那个。最慢的往往是要整个启动起来才能握手的 ACP Agent
+  const found = await Promise.all(ids.filter(id => !onlyHarness || onlyHarness === 'auto' || onlyHarness === id).map(inspect))
+  // Hub 每次最多收 32 项；个人账号排在最后，多出来的不报，免得整次上报失效
+  const rows = found.filter(row => row !== undefined).filter((row, index) => index < 32 || !accounts?.has(row.capability.harness))
+  return {
+    capabilities: rows.map(row => row.capability),
+    runners: new Map(rows.flatMap(({ capability, runner }) => runner ? [[capability.harness, runner] as const] : [])),
+    catalogs: new Map(rows.flatMap(({ capability, catalog }) => catalog ? [[capability.harness, catalog] as const] : [])),
+  }
 }

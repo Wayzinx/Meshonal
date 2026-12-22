@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import type { ProjectStores } from '../interfaces.js'
 import type { RunState } from '../types.js'
 import { runDir } from '../store/paths.js'
-import { acquireProcessFile, ownerIsDead, readProcessOwner } from '../store/process-file.js'
+import { acquireProcessFile, liveProcessOwner } from '../store/process-file.js'
 
 export async function withRunLease<T>(stores: ProjectStores, runId: string, fn: () => Promise<T>): Promise<T> {
   const dir = runDir(stores.meshonalDir, runId)
@@ -17,6 +17,5 @@ export async function withRunLease<T>(stores: ProjectStores, runId: string, fn: 
 export async function runLiveness(stores: ProjectStores, runId: string, state?: Pick<RunState, 'status'>): Promise<'active' | 'interrupted' | 'idle'> {
   state ??= await stores.runs.get(runId)
   if (state?.status !== 'running') return 'idle'
-  const owner = await readProcessOwner(join(runDir(stores.meshonalDir, runId), 'lease.json'))
-  return owner === undefined || ownerIsDead(owner) ? 'interrupted' : 'active'
+  return await liveProcessOwner(join(runDir(stores.meshonalDir, runId), 'lease.json')) ? 'active' : 'interrupted'
 }

@@ -5,8 +5,7 @@ import type { Requirement, RouteDecision } from '../types.js'
 import type { CommandContext, CommandDeps, CommandSpec } from './contracts.js'
 import { commandSchemas, objectSchema } from './schema.js'
 import { validateSchema } from '../engine/schema.js'
-import { deriveRequirementState } from '../insights/requirement.js'
-import { resolvePrimaryWorkflow } from '../insights/primary-workflow.js'
+import { requirementLifecycle } from '../insights/lifecycle.js'
 import { assertArtifactPath } from '../store/paths.js'
 import { assertNoSymlinks, readFileIfExists, writeFileAtomic } from '../store/fs-utils.js'
 import { withFileLock } from '../store/file-lock.js'
@@ -108,11 +107,9 @@ export async function archiveRequirement(stores: ProjectStores, id: string): Pro
 }
 export async function restoreRequirement(stores: ProjectStores, id: string): Promise<Requirement> {
   const current = await stores.workspaces.getRequirement(id)
-  const runs = await stores.runs.list({ requirementId: id })
-  const { primaryRun } = resolvePrimaryWorkflow(current, runs)
-  const snapshot = primaryRun && await stores.runs.getWorkflow(primaryRun.runId)
-  const state = primaryRun && snapshot ? deriveRequirementState(snapshot, primaryRun) : { status: 'draft' as const, stage: undefined }
-  return stores.workspaces.updateRequirement(id, { ...state, archivedAt: undefined })
+  if (!current) throw new Error(`需求不存在：${id}`)
+  const { status, stage } = await requirementLifecycle(stores, { ...current, status: 'draft', stage: undefined })
+  return stores.workspaces.updateRequirement(id, { status, stage, archivedAt: undefined })
 }
 export async function writeSpaceFile(stores: ProjectStores, input: { path: string; content: string; baseHash?: string }): Promise<{ path: string; hash: string }> {
   const path = assertArtifactPath(input.path)
@@ -142,7 +139,7 @@ export function crudCommandSpecs(deps: CommandDeps): CommandSpec[] {
     define('workflow.create', '新建流程', objectSchema({ workflowId: text, title: text, template: { type: 'string', enum: [...workflowCreateTemplates] }, edits: { type: 'array' } }, ['workflowId']), (input, context) => { const create = service().workflowCreate; if (!create) throw new Error('新建流程尚未接入'); return create(input as unknown as WorkflowCreateInput, context) }, true),
     define('workflow.convert', '转换流程', objectSchema({ workflowId: text }, ['workflowId']), (input, context) => service().workflowConvert(input.workflowId as string, context), true),
     define('file.write', '写入文件', objectSchema({ path: text, content: text, baseHash: text }, ['path', 'content']), (input) => writeSpaceFile(deps.stores, input as { path: string; content: string; baseHash?: string }), true),
-    define('config.patch', '修改配置', objectSchema({ patch: { type: 'object' } }, ['patch']), (input, context) => service().configPatch(input.patch as Record<string, unknown>, context), true),
+    define('config.patch', '修改配置', objectSchema({ patch: { type: 'object', description: '要改的键，逐层合并；给 null 恢复默认。派活看 scheduling：harness（默认执行器，fallback 是用不了时换的顺序）、strategy（auto 按规则打分，ordered 按顺序）、limits.space 与 limits.harness.<执行器>（同时在跑的上限）、resetWaitMinutes（额度用完最多等几分钟）；单个角色用谁写在角色档案里，不在这里改' } }, ['patch']), (input, context) => service().configPatch(input.patch as Record<string, unknown>, context), true),
   ]
 }
 

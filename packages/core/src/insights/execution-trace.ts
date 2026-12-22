@@ -16,12 +16,14 @@ import type { AttentionItem } from '../interfaces.js'
 import type { RunGraphNode } from '../store/run-graph.js'
 import type {
   ArtifactRef,
+  DispatchDecision,
   EventEnvelope,
   EventPayloads,
   InvocationStart,
   RunState,
   WorkflowSnapshot,
 } from '../types.js'
+import { plainSummary } from '../engine/completion.js'
 import { sessionWaitPhase } from '../engine/session-wait.js'
 import { normalizeHarnessMessage } from './harness-message.js'
 import { buildRunGraph } from './graph.js'
@@ -30,6 +32,7 @@ import { orderedEvents } from './usage.js'
 const LONG_STEP_MS = 15_000
 const IDLE_GAP_MIN_MS = 120_000
 const HUMAN_WAIT_WARN_MS = 5 * 60_000
+const DISPATCH_WAIT_WARN_MS = 5 * 60_000
 const SEVERITY_RANK: Record<TraceBottleneck['severity'], number> = { critical: 3, warn: 2, info: 1 }
 const HOLLOW_PATTERN = /BLOCKED_NOT_EXECUTED|执行\s*0|executed["']?\s*[:=]\s*0|范围未封口|未运行\s*runner|人工执行范围未确认/i
 
@@ -71,12 +74,16 @@ function mergeIntervals(intervals: Array<[number, number]>): Array<[number, numb
   return merged
 }
 
+/** loop / subflow 只是容器：真正干活的是里面的节点，容器自己的起止会把等人和中断的时间也算成执行。 */
+export const isContainer = (kind: string): boolean => kind === 'loop' || kind === 'subflow'
+
 export function computeIdleGaps(
   runStart: string,
   runEnd: string | undefined,
   activeIntervals: Array<[number, number]>,
   waitIntervals: Array<{ start: number; end: number; nodeId?: string }>,
   now = Date.now(),
+  queueIntervals: Array<{ start: number; end: number; nodeId?: string }> = [],
 ): TimelineIdleGap[] {
   const t0 = parseMs(runStart)
   const t1 = parseMs(runEnd) ?? now
@@ -86,13 +93,15 @@ export function computeIdleGaps(
   let cursor = t0
   const pushGap = (a: number, b: number) => {
     if (b - a < IDLE_GAP_MIN_MS) return
-    const waitMatch = waitIntervals.find((w) => Math.min(w.end, b) - Math.max(w.start, a) >= (b - a) * 0.4)
+    const covers = (w: { start: number; end: number }) => Math.min(w.end, b) - Math.max(w.start, a) >= (b - a) * 0.4
+    const waitMatch = waitIntervals.find(covers)
+    const match = waitMatch ?? queueIntervals.find(covers)
     gaps.push({
       start: new Date(a).toISOString(),
       end: new Date(b).toISOString(),
       durationMs: b - a,
-      reason: waitMatch ? 'human_wait' : 'idle',
-      ...(waitMatch?.nodeId ? { nodeId: waitMatch.nodeId } : {}),
+      reason: waitMatch ? 'human_wait' : match ? 'dispatch_wait' : 'idle',
+      ...(match?.nodeId ? { nodeId: match.nodeId } : {}),
     })
   }
   for (const [a, b] of mergedActive) {
@@ -102,6 +111,10 @@ export function computeIdleGaps(
   if (t1 > cursor) pushGap(cursor, t1)
   return gaps
 }
+
+/** 主选没被排除、只是分数不如它。没有派活记录的旧运行一律按故障切换算。 */
+const rankedChoice = (decision?: DispatchDecision): boolean =>
+  decision !== undefined && decision.position > 0 && !decision.candidates.find((item) => item.position === 0)?.excluded
 
 function firstLine(text?: string, max = 140): string | undefined {
   if (!text) return undefined
@@ -144,11 +157,19 @@ export function buildExecutionTrace(
 
   const allActiveIntervals: Array<[number, number]> = []
   const allWaitIntervals: Array<{ start: number; end: number; nodeId?: string }> = []
+  const allQueueIntervals: typeof allWaitIntervals = []
   const allBottlenecks: TraceBottleneck[] = []
   const traceNodes: TraceNode[] = []
+  const activeByNode = new Map<string, Array<[number, number]>>()
 
   for (const gNode of graph.nodes) {
     const nodeEvents = eventsByNode.get(gNode.id) ?? []
+    const ownActive: Array<[number, number]> = []
+    activeByNode.set(gNode.id, ownActive)
+    const ran = (from: number, to: number) => {
+      ownActive.push([from, to])
+      if (!isContainer(gNode.kind)) allActiveIntervals.push([from, to])
+    }
     const runtime = state.nodes[gNode.id]
     const attemptsMap = new Map<number, TraceAttempt>()
     const ensureAttempt = (attemptNum: number, startedAt?: string): TraceAttempt => {
@@ -167,6 +188,8 @@ export function buildExecutionTrace(
     let dialogueWaiting = false
     let openWaitStart: number | undefined
     let openRunStart: number | undefined
+    let openQueueStart: number | undefined
+    let decision: DispatchDecision | undefined
     let nodeWaitMs = 0
     let nodeActiveMs = 0
     let nodeFallbackCount = 0
@@ -181,6 +204,7 @@ export function buildExecutionTrace(
     let reviewExhausted = false
     let maxReviewRound = runtime?.round ?? 0
     let peakContextRatio = 0
+    let lastEventMs = 0
 
     const ownerOf = (event: EventEnvelope) => event.actor.type === 'agent' && event.actor.invocationId ? invocationById.get(event.actor.invocationId) : activeInvocation
     const pushSignal = (signal: TraceSignal) => {
@@ -197,6 +221,11 @@ export function buildExecutionTrace(
           const att = ensureAttempt(currentAttemptNum, event.ts)
           att.startedAt ??= event.ts
           att.status = 'running'
+          // 上一次没有收尾就又开始：进程中途没了，只算到它最后一次有动静的时候
+          if (openRunStart !== undefined && lastEventMs > openRunStart) {
+            ran(openRunStart, lastEventMs)
+            nodeActiveMs += lastEventMs - openRunStart
+          }
           openRunStart = eventMs
           break
         }
@@ -207,7 +236,7 @@ export function buildExecutionTrace(
           att.durationMs = clampDuration(att.startedAt, event.ts, runEndMs)
           att.status = data.status
           if (openRunStart !== undefined) {
-            allActiveIntervals.push([openRunStart, eventMs])
+            ran(openRunStart, eventMs)
             nodeActiveMs += Math.max(0, eventMs - openRunStart)
             openRunStart = undefined
           }
@@ -226,17 +255,38 @@ export function buildExecutionTrace(
           att.status = 'failed'
           att.error = data.error
           if (openRunStart !== undefined) {
-            allActiveIntervals.push([openRunStart, eventMs])
+            ran(openRunStart, eventMs)
             nodeActiveMs += Math.max(0, eventMs - openRunStart)
             openRunStart = undefined
           }
           pushSignal({ seq: event.seq, ts: event.ts, kind: 'error', tone: 'error', title: `执行失败（第 ${att.attempt} 次）`, detail: data.error })
           break
         }
+        // 等名额、等额度恢复时没在干活，不算进执行时长
+        case 'dispatch.waiting': {
+          const data = event.data as EventPayloads['dispatch.waiting']
+          if (openRunStart !== undefined) {
+            ran(openRunStart, eventMs)
+            nodeActiveMs += Math.max(0, eventMs - openRunStart)
+            openRunStart = undefined
+          }
+          openQueueStart ??= eventMs
+          // 排队是常事，等恢复才值得单独说
+          if (data.kind === 'recovery') pushSignal({ seq: event.seq, ts: event.ts, kind: 'fallback', tone: 'warn', title: `等恢复：${data.reason}` })
+          break
+        }
+        case 'dispatch.decided': {
+          decision = event.data as EventPayloads['dispatch.decided']
+          if (openQueueStart === undefined) break
+          allQueueIntervals.push({ start: openQueueStart, end: eventMs, nodeId: gNode.id })
+          openQueueStart = undefined
+          openRunStart = eventMs
+          break
+        }
         case 'human.requested': {
           const data = event.data as EventPayloads['human.requested']
           if (openRunStart !== undefined) {
-            allActiveIntervals.push([openRunStart, eventMs])
+            ran(openRunStart, eventMs)
             nodeActiveMs += Math.max(0, eventMs - openRunStart)
             openRunStart = undefined
           }
@@ -281,7 +331,9 @@ export function buildExecutionTrace(
           const att = ensureAttempt(currentAttemptNum, event.ts)
           const cp = data.checkpointId ? checkpoints.get(data.checkpointId) : undefined
           if (cp?.round && cp.round > maxReviewRound) maxReviewRound = cp.round
-          if (data.fallbackIndex > 0) nodeFallbackCount++
+          // 主选能用、只是按分数选了别的，不算出故障换人；修正追问也不是又换了一次
+          const failover = data.fallbackIndex > 0 && !data.repair && !rankedChoice(decision)
+          if (failover) nodeFallbackCount++
           const inv: TraceInvocation = {
             id: data.id,
             attempt: currentAttemptNum,
@@ -295,6 +347,7 @@ export function buildExecutionTrace(
             model: data.model?.reported ?? data.model?.resolved ?? data.model?.requested,
             startedAt: event.ts,
             repair: data.repair,
+            ...(decision ? { dispatch: decision } : {}),
             promptTokens: lastContext?.totalTokens,
             promptItemCount: lastContext?.itemCount,
             toolSpans: [],
@@ -304,7 +357,7 @@ export function buildExecutionTrace(
           att.invocations.push(inv)
           invocationById.set(inv.id, inv)
           activeInvocation = inv
-          if (data.fallbackIndex > 0) {
+          if (failover) {
             inv.signals.push({ seq: event.seq, ts: event.ts, kind: 'fallback', tone: 'warn', title: `切至备用 Harness #${data.fallbackIndex}：${data.harness}` })
           }
           break
@@ -332,7 +385,7 @@ export function buildExecutionTrace(
             }
             const s = parseMs(inv.startedAt)
             const e = parseMs(inv.endedAt)
-            if (s !== undefined && e !== undefined && e > s) allActiveIntervals.push([s, e])
+            if (s !== undefined && e !== undefined && e > s) ran(s, e)
             if (data.outcome === 'error' && data.error) {
               inv.signals.push({ seq: event.seq, ts: event.ts, kind: 'error', tone: 'error', title: `调用失败（${inv.harness}）`, detail: firstLine(data.error, 200) })
             }
@@ -350,9 +403,10 @@ export function buildExecutionTrace(
           const inv = ownerOf(event)
           nodeTokens += (data.inputTokens ?? 0) + (data.outputTokens ?? 0)
           if (inv) {
-            inv.contextPeak = Math.max(inv.contextPeak ?? 0, data.inputTokens ?? 0)
-            if (inv.contextWindow && inv.contextWindow > 0) {
-              peakContextRatio = Math.max(peakContextRatio, (data.inputTokens ?? 0) / inv.contextWindow)
+            // 有的 harness 一次调用只报一个累计用量：超过窗口的不可能是单次请求，不当峰值
+            if (!inv.contextWindow || data.inputTokens <= inv.contextWindow) {
+              inv.contextPeak = Math.max(inv.contextPeak ?? 0, data.inputTokens)
+              if (inv.contextWindow) peakContextRatio = Math.max(peakContextRatio, data.inputTokens / inv.contextWindow)
             }
             if (!inv.tokens) inv.tokens = { input: 0, output: 0, cached: 0 }
             inv.tokens.input += data.inputTokens ?? 0
@@ -516,7 +570,7 @@ export function buildExecutionTrace(
           if (phase === 'begin') {
             dialogueWaiting = true
             openWaitStart = eventMs
-            if (openRunStart !== undefined) { allActiveIntervals.push([openRunStart, eventMs]); nodeActiveMs += eventMs - openRunStart; openRunStart = undefined }
+            if (openRunStart !== undefined) { ran(openRunStart, eventMs); nodeActiveMs += eventMs - openRunStart; openRunStart = undefined }
           } else if (phase === 'end' && dialogueWaiting && openWaitStart !== undefined) {
             dialogueWaiting = false
             allWaitIntervals.push({ start: openWaitStart, end: eventMs, nodeId: gNode.id }); nodeWaitMs += eventMs - openWaitStart
@@ -532,6 +586,7 @@ export function buildExecutionTrace(
           break
         }
       }
+      lastEventMs = eventMs
     }
 
     // 处理仍在等待或仍在执行的未闭合窗口
@@ -540,9 +595,11 @@ export function buildExecutionTrace(
       nodeWaitMs += Math.max(0, runEndMs - openWaitStart)
     }
     if (openRunStart !== undefined) {
-      allActiveIntervals.push([openRunStart, runEndMs])
+      ran(openRunStart, runEndMs)
       nodeActiveMs += Math.max(0, runEndMs - openRunStart)
     }
+    const queuedMs = openQueueStart === undefined ? 0 : Math.max(0, runEndMs - openQueueStart)
+    if (openQueueStart !== undefined) allQueueIntervals.push({ start: openQueueStart, end: runEndMs, nodeId: gNode.id })
 
     // 避免 invocation.finished 覆盖 tokens 统计缺失
     const usageTokens = (runtime?.usage?.inputTokens ?? 0) + (runtime?.usage?.outputTokens ?? 0)
@@ -577,6 +634,9 @@ export function buildExecutionTrace(
         gNode.status === 'waiting_human' ? `正在等待人工处理（已等 ${fmtShortDuration(nodeWaitMs)}）` : `人工等待耗时 ${fmtShortDuration(nodeWaitMs)}`,
         { durationMs: nodeWaitMs })
     }
+    if (gNode.waiting && (gNode.waiting.kind === 'recovery' || queuedMs >= DISPATCH_WAIT_WARN_MS)) {
+      addB('dispatch_wait', 'warn', `${gNode.waiting.kind === 'recovery' ? '等恢复' : '排队中'}：${gNode.waiting.reason}（已等 ${fmtShortDuration(queuedMs)}）`, { durationMs: queuedMs })
+    }
     if (nodeFallbackCount > 0) {
       addB('harness_fallback', nodeFallbackCount >= 2 ? 'warn' : 'info', `发生 ${nodeFallbackCount} 次 Harness 故障切换`, { count: nodeFallbackCount })
     }
@@ -604,6 +664,7 @@ export function buildExecutionTrace(
       stage: gNode.stage,
       role: gNode.role,
       status: gNode.status,
+      ...(gNode.waiting ? { waiting: gNode.waiting } : {}),
       startedAt: nodeStartedAt,
       endedAt: nodeEndedAt,
       totalMs: nodeTotalMs,
@@ -614,12 +675,23 @@ export function buildExecutionTrace(
       toolCallCount: nodeToolCalls,
       longStepCount: nodeLongSteps,
       reviewRounds: maxReviewRound || undefined,
-      summary: runtime?.summary ?? lastMsg,
+      summary: runtime?.summary ? plainSummary(runtime.summary) : lastMsg,
       error: runtime?.error,
       outputs: (runtime?.outputs ?? []).map((ref) => ({ path: ref.path, version: ref.version })),
       attempts,
       bottlenecks: nodeBottlenecks,
     })
+  }
+
+  // 容器节点显示里面的节点真正执行了多久（重叠只算一次）
+  const inside = (id: string, container: string): boolean => {
+    const parent = graph.nodes.find((node) => node.id === id)?.parent
+    return parent !== undefined && (parent === container || inside(parent, container))
+  }
+  for (const node of traceNodes) {
+    if (!isContainer(node.kind)) continue
+    const children = graph.nodes.filter((item) => !isContainer(item.kind) && inside(item.id, node.nodeId))
+    node.activeMs = mergeIntervals(children.flatMap((item) => activeByNode.get(item.id) ?? [])).reduce((sum, [a, b]) => sum + (b - a), 0)
   }
 
   const nodeMap = new Map(traceNodes.map((n) => [n.nodeId, n]))
@@ -655,7 +727,7 @@ export function buildExecutionTrace(
   const activeMs = mergedActive.reduce((sum, [a, b]) => sum + (b - a), 0)
   const mergedWait = mergeIntervals(allWaitIntervals.map((w) => [w.start, w.end]))
   const waitMs = mergedWait.reduce((sum, [a, b]) => sum + (b - a), 0)
-  const idleGaps = computeIdleGaps(state.startedAt, state.endedAt, allActiveIntervals, allWaitIntervals, now)
+  const idleGaps = computeIdleGaps(state.startedAt, state.endedAt, allActiveIntervals, allWaitIntervals, now, allQueueIntervals)
   const idleGapMs = idleGaps.reduce((sum, g) => sum + g.durationMs, 0)
 
   allBottlenecks.sort((a, b) =>

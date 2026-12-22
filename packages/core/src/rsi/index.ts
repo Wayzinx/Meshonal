@@ -16,7 +16,7 @@ import { buildExecutionTrace } from '../insights/execution-trace.js'
 import { loadRunGraph } from '../store/run-graph.js'
 import { createLessonStore, learnFromRun } from '../lessons/index.js'
 import { scorecards } from '../eval/scorecards.js'
-import { listGoalDriveStates, setGoalDriveEnabled } from '../goals/index.js'
+import { listGoalDrives, switchGoalDrive } from '../goals/index.js'
 import { listSkillEvidence } from '../eval/skill-ablation.js'
 import { writeFileAtomic } from '../store/fs-utils.js'
 import { systemWrite } from '../engine/guard.js'
@@ -63,8 +63,8 @@ async function appendRsiHistory(meshonalDir: string, record: RsiEvolutionRecord)
  * 将真实卡点归因到 6 个可进化维度（框架、路由、流程、Skill、知识库、守卫经验）。
  */
 export async function analyzeSpaceRsi(stores: ProjectStores, now = Date.now()): Promise<RsiSnapshot> {
-  const lessonStore = stores.lessons ?? createLessonStore({ dir: join(stores.paths.knowledge, 'lessons') })
-  const [allRuns, attention, harnessHealth, lessons, skillCount, knowledgeDocCount, history, nodeScorecards, requirements, driveStates] = await Promise.all([
+  const lessonStore = stores.lessons ?? createLessonStore({ dir: join(stores.paths.knowledge, 'lessons'), root: stores.projectDir })
+  const [allRuns, attention, harnessHealth, lessons, skillCount, knowledgeDocCount, history, nodeScorecards, requirements, drives] = await Promise.all([
     stores.runs.list(),
     stores.attention.list(),
     listHarnessHealth(stores.meshonalDir, now),
@@ -74,7 +74,7 @@ export async function analyzeSpaceRsi(stores: ProjectStores, now = Date.now()): 
     listRsiHistory(stores.meshonalDir),
     scorecards(stores, { by: 'node' }).catch(() => []),
     stores.workspaces.listRequirements(),
-    listGoalDriveStates(stores.meshonalDir),
+    listGoalDrives(stores),
   ])
 
   const recentRuns = [...allRuns]
@@ -281,7 +281,8 @@ export async function analyzeSpaceRsi(stores: ProjectStores, now = Date.now()): 
 
   // 6. 框架持续推进与遗留中断
   const activeReqs = requirements.filter((r) => r.status === 'active')
-  const undrivenActive = activeReqs.filter((r) => !driveStates.some((d) => d.requirementId === r.id && d.enabled))
+  // 人停过的是有意关掉的，不再劝
+  const undrivenActive = activeReqs.filter((r) => !drives.some((d) => d.requirementId === r.id && (d.enabled || d.pausedBy)))
   const staleDeliveredPending = attention.filter((a) => !a.answeredAt && requirements.some((r) => r.id === a.requirementId && r.status === 'delivered'))
   if (interruptedRuns > 0 || undrivenActive.length > 0 || waitRatio > 0.7 || staleDeliveredPending.length > 0) {
     const parts: string[] = []
@@ -293,12 +294,12 @@ export async function analyzeSpaceRsi(stores: ProjectStores, now = Date.now()): 
       category: 'framework',
       severity: interruptedRuns > 0 || staleDeliveredPending.length > 0 ? 'warn' : 'info',
       title: `持续推进可优化：${parts.join('、')}`,
-      evidence: `活跃需求 ${activeReqs.length} 个，已开启 Goal-Drive ${activeReqs.length - undrivenActive.length} 个；平均有效执行 ${Math.round(avgActiveMs / 60_000)}m vs 平均等待 ${Math.round(avgWaitMs / 60_000)}m。`,
+      evidence: `活跃需求 ${activeReqs.length} 个，已开启持续推进 ${drives.filter((d) => d.enabled && activeReqs.some((r) => r.id === d.requirementId)).length} 个；平均有效执行 ${Math.round(avgActiveMs / 60_000)}m vs 平均等待 ${Math.round(avgWaitMs / 60_000)}m。`,
       metric: waitRatio > 0 ? `等待占比 ${Math.round(waitRatio * 100)}%` : `${interruptedRuns} 中断`,
       affectedRuns: interruptedRunIds.slice(0, 6),
       affectedNodes: [],
-      recommendation: '为活跃需求开启 Goal-Drive 持续推进（人工答复或中断后自动续跑），并为非阻断澄清待办配置合理 timebox/assumption。',
-      stewardPrompt: '帮我检查当前空间所有处于等待或中断状态的需求，说明哪些可以开启 Goal-Drive 自动持续推进，哪些旧待办可以收敛关闭。',
+      recommendation: '为活跃需求开启持续推进：待办答完、运行结束或中断后，Lead 自己接着做，没有新进展不花 Token。不阻断的澄清问题配好时限和默认答案。',
+      stewardPrompt: '帮我检查当前空间所有处于等待或中断状态的需求，说明哪些适合开启持续推进，哪些旧待办可以收敛关闭。',
       ...(undrivenActive.length > 0 ? { action: { kind: 'enable_goal_drive', label: `为 ${undrivenActive.length} 个活跃需求开启持续推进` } } : {}),
     })
   }
@@ -387,7 +388,7 @@ export async function runRsiAction(
   if (kind === 'harvest_lessons') {
     category = 'guardrail'
     title = '从历史运行卡点自动提炼预防性经验'
-    const lessonStore = stores.lessons ?? createLessonStore({ dir: join(stores.paths.knowledge, 'lessons') })
+    const lessonStore = stores.lessons ?? createLessonStore({ dir: join(stores.paths.knowledge, 'lessons'), root: stores.projectDir })
     const enrichedStores = stores.lessons ? stores : { ...stores, lessons: lessonStore }
     const runs = (await stores.runs.list())
       .filter((r) => r.status !== 'running' && r.status !== 'waiting_human')
@@ -455,16 +456,13 @@ export async function runRsiAction(
     summary = '已清空本空间所有 Harness 熔断缓存，下次调用将重新探测可用性。'
   } else if (kind === 'enable_goal_drive') {
     category = 'framework'
-    title = '为活跃需求开启 Goal-Drive 持续推进'
-    const reqs = (await stores.workspaces.listRequirements()).filter((r) => r.status === 'active')
-    const enabledIds: string[] = []
-    for (const r of reqs) {
-      await setGoalDriveEnabled(stores.meshonalDir, r.id, true, actor, 'RSI 一键开启持续推进')
-      enabledIds.push(r.id)
-    }
+    title = '为活跃需求开启持续推进'
+    const decided = new Set((await listGoalDrives(stores)).filter((d) => d.enabled || d.pausedBy).map((d) => d.requirementId))
+    const enabledIds = (await stores.workspaces.listRequirements()).filter((r) => r.status === 'active' && !decided.has(r.id)).map((r) => r.id)
+    for (const id of enabledIds) await switchGoalDrive(stores, id, { action: 'enable', note: '在「自我改进」里一起开启' }, actor)
     summary = enabledIds.length
       ? `已为 ${enabledIds.length} 个活跃需求开启持续推进：${enabledIds.join('、')}。`
-      : '当前没有处于 active 状态的需求。'
+      : '没有可以开启的：进行中的需求都开着，或者被人停过。'
     details = { enabledIds }
   } else if (kind === 'retire_bloat_skill') {
     category = 'skill'

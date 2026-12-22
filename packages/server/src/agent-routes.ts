@@ -1,7 +1,7 @@
 import { spaceLock } from './space-lock.js'
 import { readFile, rm } from 'node:fs/promises'
 import { join, relative } from 'node:path'
-import { explicitRoleHarness, harnessSelectors, listSkills, parseFrontmatter, parseRoleProfile, patchFrontmatter, loadPlugins, roleSources, selectHarness, sha256, systemWrite, validateHarnessSelector,
+import { explicitRoleHarness, findHarness, harnessSelectors, listSkills, missingHarness, roleHarness, parseFrontmatter, parseRoleProfile, patchFrontmatter, loadPlugins, roleSources, sha256, systemWrite, validateHarnessSelector,
   type AgentRoleView, type HarnessSelector, type ProjectStores, type ProviderBridge } from '@meshonal/core'
 import { createHarnesses, createRedactor, collectSecrets, withProviderPresets } from '@meshonal/harness'
 import { actor, authorize, body, HttpError, text } from './http.js'
@@ -17,7 +17,7 @@ const fields = ['title', 'description', 'harness', 'skills', 'knowledge', 'write
 
 type AgentRouteOptions = M3Callbacks & { bridge?: ProviderBridge }
 
-async function roleProblems(stores: ProjectStores, profile: ReturnType<typeof parseRoleProfile>, selector: HarnessSelector, options: AgentRouteOptions, checkLive = false): Promise<string[]> {
+async function roleProblems(stores: ProjectStores, profile: ReturnType<typeof parseRoleProfile>, selector: HarnessSelector | undefined, options: AgentRouteOptions, checkLive = false): Promise<string[]> {
   const errors: string[] = []
   const skills = new Set((await listSkills(stores.paths.skills)).map(s => s.name))
   for (const id of profile.skills) if (!skills.has(id)) errors.push(`skills：技能 ${id} 不存在，请先添加技能`)
@@ -26,6 +26,7 @@ async function roleProblems(stores: ProjectStores, profile: ReturnType<typeof pa
   // 和真正调用同一套判断：provider 补全预设入口（如 deepseek 的 Anthropic 入口），协议对不上时可经协议桥
   const config = withProviderPresets(stores.config)
   const harnesses = { ...createHarnesses({ config, projectDir: stores.projectDir }), ...plugins.harnesses }
+  if (!selector) return [...errors, missingHarness(profile.role)]
   try { validateHarnessSelector(selector, config, harnesses, options.bridge) }
   catch (error) { errors.push(`harness：${createRedactor(collectSecrets(undefined, stores.config.providers))((error as Error).message)}，请修改角色配置`) }
   const catalog = new ModelCatalog(stores.meshonalDir)
@@ -75,9 +76,9 @@ export async function agentRoles(stores: ProjectStores, options: AgentRouteOptio
       }
     }
     for (const workflow of (await loadPlugins(stores.config, stores.projectDir, url => import(url))).workflows) visit(workflow.nodes, workflow.id, workflow.title)
-    const effective: AgentRoleView['effective'] = { harness: selectHarness(role, undefined, { config: stores.config, profiles, harnesses: {} }), source: harness ? 'role' : stores.config.roles?.[role] ? 'space-default' : 'builtin' }
+    const effective = roleHarness(role, { config: stores.config, profiles })
     return { ...profile, instructions: parseFrontmatter(source.markdown).body, harness, role, origin: source.origin, revision: sha256(source.markdown),
-      ...(source.path ? { path: relative(stores.projectDir, source.path) } : {}), effective, usedBy, problems: await roleProblems(stores, profile, effective.harness, options) }
+      ...(source.path ? { path: relative(stores.projectDir, source.path) } : {}), effective, usedBy, problems: await roleProblems(stores, profile, effective?.harness, options) }
   }))
 }
 
@@ -121,8 +122,9 @@ export function agentRoutes(add: (method: string, path: string, handler: Handler
       }
       const content = patchFrontmatter(source?.markdown ?? '', patch, input.instructions as string | undefined)
       const profile = parseRoleProfile(content, role)
-      const selector = selectHarness(role, undefined, { config: stores.config, profiles: { [role]: profile }, harnesses: {} })
-      const problems = await roleProblems(stores, profile, selector, options, true)
+      const selector = findHarness(role, undefined, { config: stores.config, profiles: { [role]: profile } })
+      // 清掉档案里的执行器、又没有空间默认：允许保存，角色页会标出来，跑到它时报错
+      const problems = (await roleProblems(stores, profile, selector, options, true)).filter(problem => selector || problem !== missingHarness(role))
       if (problems.length) throw new HttpError(400, problems.join('；'))
       await systemWrite(stores.projectDir, [checkedFile.path, `${checkedFile.path}.*.tmp`, '.meshonal/space-events.jsonl*'], async () => {
         await auditSpace(stores, actor(request, stores), reason, `更新角色 ${role}`)

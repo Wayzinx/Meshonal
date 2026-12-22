@@ -18,7 +18,7 @@ const EVENT_TYPE_TABLE: Record<EventType, true> = {
   'run.started': true, 'run.finished': true, 'node.ready': true, 'node.started': true, 'node.finished': true, 'node.failed': true, 'node.stale': true,
   'artifact.written': true, 'artifact.edited': true, 'artifact.untracked': true, 'gate.result': true, 'judge.verdict': true,
   'human.requested': true, 'human.answered': true, 'harness.started': true, 'harness.message': true, 'harness.tool_call': true,
-  'harness.usage': true, 'harness.quota_routed': true, 'lead.handover': true, 'context.assembled': true, 'context.compacted': true, 'knowledge.query': true, 'dag.expanded': true,
+  'harness.usage': true, 'harness.quota_routed': true, 'dispatch.waiting': true, 'dispatch.decided': true, 'lead.handover': true, 'context.assembled': true, 'context.compacted': true, 'knowledge.query': true, 'dag.expanded': true,
   'guard.violation': true, log: true, 'review.round': true, 'review.response': true, 'review.exhausted': true,
   'review.arbitrated': true, 'review.disposition': true, 'rework.started': true, 'worktree.created': true, 'worktree.bootstrapped': true,
   'task.dispatched': true, 'node.checks': true, 'retry.suppressed': true, 'budget.warning': true, 'budget.exhausted': true,

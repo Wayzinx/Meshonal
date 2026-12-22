@@ -2,9 +2,10 @@ import { randomUUID } from 'node:crypto'
 import { dirname, join } from 'node:path'
 import { constants } from 'node:fs'
 import { mkdir, open } from 'node:fs/promises'
-import type { AgentQuota, DeviceAgentCapability, DeviceDir, DeviceSetupDirective, Effort, HarnessEvent, ProjectStores, Usage } from '@meshonal/core'
+import { checkHarnessCircuit, coolingNote, formatResetAt, quotaLeft, type AgentQuota, type DeviceAgentCapability, type DeviceDir, type DeviceGrant, type DeviceGrantScope, type DeviceSetupDirective, type Effort, type HarnessEvent, type ProjectStores, type Usage } from '@meshonal/core'
 import { HttpError, safeId } from './http.js'
 import type { LinkBundleMeta } from './link-bundle.js'
+import { canLend, lentHubs } from './team-lending.js'
 import { clearDeviceSetup, takePendingSetupDirective } from './team-setup.js'
 import { checkTeamPath, missingFile, storagePath, teamFileLock, writeTeamJson } from './team-storage.js'
 
@@ -16,6 +17,9 @@ export const TEAM_ARTIFACTS_BYTES = 512 * 1024
 export const TEAM_INPUTS_BYTES = 256 * 1024
 const LOST = 'Worker 租约过期；未自动重试，请检查工作目录后再派发。'
 const RETIRED = 'Worker 登记已撤销或更换；未自动重试，请检查工作目录后再派发。'
+const TAKEN_BACK = '机主收回了借给这个空间的设备，作业已结束。'
+/** 作业没做完是因为设备断开或换了登记，和 Agent 干得好不好无关。 */
+export const deviceDropped = (result: string | undefined): boolean => result === LOST || result === RETIRED || result === TAKEN_BACK
 
 export interface TeamJobFile { path: string; content: string }
 
@@ -30,6 +34,8 @@ export interface NewTeamJob {
   actorId: string
   /** 仅由已授权的人类派发入口设置，不接受请求体声明。 */
   personalActor?: boolean
+  /** 流水线派来的：借来的设备要机主放开了流水线才能用。 */
+  pipeline?: boolean
   model?: string
   effort?: Effort
   sessionId?: string
@@ -56,6 +62,8 @@ export interface TeamJobOutcome {
   artifacts?: TeamJobFile[]
   gitDiff?: string
   changedFiles?: string[]
+  /** 设备不具备条件，Agent 没有启动：换一台设备再派不会重复执行。 */
+  notStarted?: boolean
 }
 
 export interface TeamJobView {
@@ -73,12 +81,16 @@ export interface TeamJobView {
   artifacts?: TeamJobFile[]
   gitDiff?: string
   changedFiles?: string[]
+  notStarted?: boolean
   eventsCount?: number
 }
 
 export interface TeamNodeView {
   id: string
+  displayName?: string
   ownerId?: string
+  /** 机主借给这个空间的；作业一律在独立 worktree 里做。 */
+  lent?: DeviceGrantScope
   harness: string
   online: boolean
   platform?: 'mac' | 'linux'
@@ -118,7 +130,9 @@ interface PendingUpdate {
 
 interface Claim { id: string; session: string; expiresAt: number }
 interface AdmissionIdentity { harness: string; generation?: string }
-interface Job extends TeamJobView, NewTeamJob { claim?: Claim; generation?: string }
+/** 从借用的空间派来的作业：home 是那个空间自己的队列文件，事件和结果也通知那边的订阅者。 */
+interface Lent { spaceId: string; home: string }
+interface Job extends TeamJobView, NewTeamJob { claim?: Claim; generation?: string; lent?: Lent }
 interface Worker extends WorkerIdentity {
   seenAt: number
   poll: number
@@ -139,8 +153,17 @@ interface Worker extends WorkerIdentity {
   updateError?: string
 }
 interface State { version: 1; nodes: Worker[]; jobs: Job[] }
-/** account：账号级设备（docs/design/46 §5），机主自己用，可以直接在目录里做，不强制 worktree。 */
-export interface WorkerIdentity extends AdmissionIdentity { id: string; session: string; ownerId?: string; account?: boolean }
+export interface WorkerIdentity extends AdmissionIdentity {
+  id: string
+  session: string
+  ownerId?: string
+  /** 账号级设备（docs/design/46 §5），机主自己用，可以直接在目录里做，不强制 worktree。 */
+  account?: boolean
+  /** 账号级设备当前有效的借出授权。 */
+  grants?: DeviceGrant[]
+  /** 在 Hub 上登记时填的名字、系统和标签；设备自己也会报系统和标签，两边合起来用。 */
+  configured?: { displayName?: string; platform?: 'mac' | 'linux'; tags?: string[] }
+}
 interface Assignment {
   id: string
   claimId: string
@@ -186,11 +209,13 @@ export function subscribeTeamJobSettled(stores: TeamHubScope, jobId: string, lis
   }
 }
 
-function notifySettled(file: string, job: TeamJobView): void {
-  const set = settledSubscribers.get(subKey(file, job.id))
-  if (!set) return
-  for (const listener of [...set]) {
-    try { listener(job) } catch {}
+/** 借来的设备上的作业在机主的队列里跑，派它的空间按自己的队列订阅：两边都通知。 */
+const audiences = (file: string, job: Pick<Job, 'id' | 'lent'>): string[] => [file, ...(job.lent ? [job.lent.home] : [])].map(path => subKey(path, job.id))
+
+function notifySettled(file: string, job: Job): void {
+  const view = jobView(job)
+  for (const key of audiences(file, job)) for (const listener of [...settledSubscribers.get(key) ?? []]) {
+    try { listener(view) } catch {}
   }
 }
 
@@ -215,6 +240,7 @@ function jobView(job: Job): TeamJobView {
     ...(job.artifacts === undefined ? {} : { artifacts: job.artifacts }),
     ...(job.gitDiff === undefined ? {} : { gitDiff: job.gitDiff }),
     ...(job.changedFiles === undefined ? {} : { changedFiles: job.changedFiles }),
+    ...(job.notStarted ? { notStarted: true } : {}),
     ...(job.eventsCount === undefined ? {} : { eventsCount: job.eventsCount }),
   }
 }
@@ -275,7 +301,7 @@ async function readState(path: string): Promise<State> {
 
 async function access<T>(stores: TeamHubScope, write: boolean, fn: (state: State, now: number) => T, writeIf?: (result: T) => boolean): Promise<T> {
   const file = workFile(stores)
-  const settled: TeamJobView[] = []
+  const settled: Job[] = []
   const output = await teamFileLock(file, async () => {
     const state = await readState(file)
     const save = async () => {
@@ -289,7 +315,7 @@ async function access<T>(stores: TeamHubScope, write: boolean, fn: (state: State
       job.result = LOST
       delete job.claim
       expired = true
-      settled.push(jobView(job))
+      settled.push(job)
     }
     if (expired) await save()
     const result = fn(state, now)
@@ -334,6 +360,18 @@ export async function teamPresence(stores: TeamHubScope) {
   }))
 }
 
+/** 借用作业还在授权范围内。 */
+const lentAllowed = (job: Job, grants: DeviceGrant[] | undefined): boolean =>
+  !!grants?.some(grant => grant.spaceId === job.lent?.spaceId && grant.agents.includes(job.harness) && (!job.pipeline || grant.scope === 'pipeline'))
+
+/** 续租时重查授权（docs/design/43 第二阶段规则 5）：机主收回了，或已不是空间成员，就地结束。 */
+function endIfTakenBack(job: Job, worker: WorkerIdentity): boolean {
+  if (!job.lent || !occupied(job) || lentAllowed(job, worker.grants)) return false
+  job.status = 'failed'
+  job.result = TAKEN_BACK
+  return true
+}
+
 function retireJobs(state: State, nodeId: string, keep?: AdmissionIdentity): boolean {
   let changed = false
   for (const job of state.jobs) {
@@ -369,54 +407,117 @@ export function updateTeamNodeAgents(
   })
 }
 
-export function teamNodes(stores: TeamHubScope, personalActorId?: string): Promise<TeamNodeView[]> {
-  return access(stores, false, (state, now) => {
-    const activeByNode = new Map<string, number>()
-    for (const job of state.jobs) {
-      if (job.status === 'queued' || job.status === 'running') activeByNode.set(job.nodeId, (activeByNode.get(job.nodeId) ?? 0) + 1)
+/** 一台设备此刻的情况；grant 有值表示是机主借来的。 */
+interface Device { node: Worker; meshonalDir: string; online: boolean; active: number; grant?: DeviceGrant }
+
+const occupied = (job: Job) => job.status === 'queued' || job.status === 'running'
+const nameOf = (node: Worker): string => node.configured?.displayName ?? node.id
+const platformOf = (node: Worker) => node.platform ?? node.configured?.platform
+const tagsOf = (node: Worker): string[] => [...new Set([...node.tags ?? [], ...node.configured?.tags ?? []])]
+/** 能不能开独立 worktree：看设备报上来的目录，有一个是 Git 仓库就行；没报目录的旧 Link 看它启动时的判断。 */
+const worktreeReady = ({ node, grant }: Device): boolean => grant ? node.dirs?.some(dir => dir.id === grant.dir && dir.git) === true
+  : node.dirs?.some(dir => dir.git) === true || node.workspaceModes?.includes('worktree') === true
+
+async function devicesOf(stores: TeamHubScope, personalActorId?: string): Promise<Device[]> {
+  const collect = (hub: TeamHubScope, pick: (node: Worker) => { grant?: DeviceGrant } | undefined) => access(hub, false, (state, now) => state.nodes.flatMap(node => {
+    const picked = pick(node)
+    return picked ? [{ node, meshonalDir: hub.meshonalDir, online: online(node, now), active: state.jobs.filter(job => job.nodeId === node.id && occupied(job)).length, ...picked }] : []
+  }))
+  const own = await collect(stores, node => node.ownerId && (node.ownerId !== personalActorId || !node.agents?.length) ? undefined : {})
+  const lent = await Promise.all((await lentHubs(stores)).map(({ spaceId, hub, nodeIds }) => collect(hub, node => {
+    const grant = nodeIds.includes(node.id) && canLend(stores.config.members, node.ownerId!) && node.grants?.find(item => item.spaceId === spaceId)
+    return grant ? { grant } : undefined
+  })))
+  return [...own, ...lent.flat()]
+}
+
+function deviceViews(device: Device): TeamNodeView[] {
+  const { node, active, grant } = device
+  const displayName = node.configured?.displayName
+  const platform = platformOf(node)
+  const tags = tagsOf(node)
+  const modes = grant ? (worktreeReady(device) ? ['worktree' as const] : [])
+    : worktreeReady(device) ? ['shared' as const, 'worktree' as const] : node.workspaceModes
+  const base = {
+    id: node.id,
+    ...(displayName ? { displayName } : {}),
+    ...(node.ownerId ? { ownerId: node.ownerId } : {}),
+    ...(grant ? { lent: grant.scope } : {}),
+  }
+  const meta = {
+    ...(platform ? { platform } : {}),
+    ...(tags.length ? { tags } : {}),
+    ...(node.maxConcurrency !== undefined ? { maxConcurrency: node.maxConcurrency } : {}),
+    activeCount: active,
+    ...(modes?.length ? { workspaceModes: modes } : {}),
+  }
+  if (node.agents?.length) {
+    return node.agents.filter(agent => agent.available && (!grant || grant.agents.includes(agent.harness))).map(agent => ({
+      ...base, harness: agent.harness, online: device.online, ...meta,
+      ...(agent.transport ? { transport: agent.transport } : {}),
+      ...(agent.models?.length ? { models: agent.models } : {}),
+    }))
+  }
+  if (grant) return []
+  // 旧版单 harness 节点保持极简结构，不附加多余字段。
+  const hasMeta = platform || tags.length || node.maxConcurrency !== undefined || modes?.length
+  return [{ ...base, harness: node.harness, online: device.online, ...(hasMeta ? meta : {}) }]
+}
+
+export async function teamNodes(stores: TeamHubScope, personalActorId?: string): Promise<TeamNodeView[]> {
+  return (await devicesOf(stores, personalActorId)).flatMap(deviceViews)
+}
+
+export async function teamJobs(stores: TeamHubScope, personalActorId?: string): Promise<TeamJobView[]> {
+  const home = workFile(stores)
+  const own = access(stores, false, state => state.jobs.filter(job => !job.lent && (!job.personalActor || job.actorId === personalActorId)).map(jobView))
+  const lent = (await lentHubs(stores)).map(({ hub }) => access(hub, false, state => state.jobs.filter(job => job.lent?.home === home).map(jobView)))
+  return (await Promise.all([own, ...lent])).flat()
+}
+
+/** 每台设备上排着和在跑的作业数；借出去的按空间分开记，机主看得到是谁在用。 */
+export function deviceLoad(hub: TeamHubScope): Promise<Map<string, { activeCount: number; lentActive?: Record<string, number> }>> {
+  return access(hub, false, state => {
+    const load = new Map<string, { activeCount: number; lentActive?: Record<string, number> }>()
+    for (const { nodeId, lent } of state.jobs.filter(occupied)) {
+      const { activeCount, lentActive } = load.get(nodeId) ?? { activeCount: 0 }
+      load.set(nodeId, { activeCount: activeCount + 1, ...(lent ? { lentActive: { ...lentActive, [lent.spaceId]: (lentActive?.[lent.spaceId] ?? 0) + 1 } } : lentActive ? { lentActive } : {}) })
     }
-    const list: TeamNodeView[] = []
-    for (const node of state.nodes) {
-      const isOnline = online(node, now)
-      if (node.ownerId && (node.ownerId !== personalActorId || !node.agents?.length)) continue
-      if (node.agents?.length) {
-        const available = node.agents.filter(agent => agent.available)
-        for (const agent of available) {
-          list.push({
-            id: node.id,
-            ...(node.ownerId ? { ownerId: node.ownerId } : {}),
-            harness: agent.harness,
-            online: isOnline,
-            ...(node.platform ? { platform: node.platform } : {}),
-            ...(node.tags?.length ? { tags: node.tags } : {}),
-            ...(agent.transport ? { transport: agent.transport } : {}),
-            ...(agent.models?.length ? { models: agent.models } : {}),
-            ...(node.maxConcurrency !== undefined ? { maxConcurrency: node.maxConcurrency } : {}),
-            activeCount: activeByNode.get(node.id) ?? 0,
-            ...(node.workspaceModes?.length ? { workspaceModes: node.workspaceModes } : {}),
-          })
-        }
-        continue
-      }
-      // 旧版单 harness 节点保持极简结构，不附加多余字段。
-      const hasMeta = !!(node.platform || node.tags?.length || node.maxConcurrency !== undefined || node.workspaceModes?.length)
-      list.push(hasMeta ? {
-        id: node.id,
-        harness: node.harness,
-        online: isOnline,
-        ...(node.platform ? { platform: node.platform } : {}),
-        ...(node.tags?.length ? { tags: node.tags } : {}),
-        ...(node.maxConcurrency !== undefined ? { maxConcurrency: node.maxConcurrency } : {}),
-        activeCount: activeByNode.get(node.id) ?? 0,
-        ...(node.workspaceModes?.length ? { workspaceModes: node.workspaceModes } : {}),
-      } : { id: node.id, harness: node.harness, online: isOnline })
-    }
-    return list
+    return load
   })
 }
 
-export function teamJobs(stores: TeamHubScope, personalActorId?: string): Promise<TeamJobView[]> {
-  return access(stores, false, state => state.jobs.filter(job => !job.personalActor || job.actorId === personalActorId).map(jobView))
+export interface LentDevice {
+  id: string
+  ownerId: string
+  scope: DeviceGrantScope
+  displayName: string
+  online: boolean
+  seenAt: number
+  platform?: 'mac' | 'linux'
+  dir?: DeviceDir
+  agents: DeviceAgentCapability[]
+  quota?: AgentQuota[]
+  activeCount: number
+  maxConcurrency?: number
+  linkVersion?: string
+}
+
+/** 别人借给这个空间的设备，只露出借出的目录和 Agent。 */
+export async function lentDevices(stores: TeamHubScope): Promise<LentDevice[]> {
+  return (await devicesOf(stores)).flatMap(({ node, grant, online: isOnline, active }) => {
+    if (!grant) return []
+    const lentAgent = (item: { harness: string }) => grant.agents.includes(item.harness)
+    const dir = node.dirs?.find(item => item.id === grant.dir)
+    const platform = platformOf(node)
+    return [{
+      id: node.id, ownerId: node.ownerId!, scope: grant.scope, displayName: nameOf(node), online: isOnline, seenAt: node.seenAt,
+      ...(platform ? { platform } : {}), ...(dir ? { dir } : {}),
+      agents: (node.agents ?? []).filter(lentAgent), quota: node.quota?.filter(lentAgent), activeCount: active,
+      ...(node.maxConcurrency !== undefined ? { maxConcurrency: node.maxConcurrency } : {}),
+      ...(node.linkVersion ? { linkVersion: node.linkVersion } : {}),
+    }]
+  })
 }
 
 export interface NodeMatchCriteria {
@@ -426,48 +527,83 @@ export interface NodeMatchCriteria {
   tags?: string[]
   workspace?: 'shared' | 'worktree'
   personalActorId?: string
+  /** 给流水线节点找：借来的设备得放开了流水线。 */
+  pipeline?: boolean
 }
 
-export async function selectBestTeamNode(stores: TeamHubScope, criteria: NodeMatchCriteria, extraTagsByNode?: Map<string, { platform?: 'mac' | 'linux'; tags?: string[] }>): Promise<TeamNodeView | undefined> {
-  const [nodes, jobs, presence] = await Promise.all([teamNodes(stores, criteria.personalActorId), teamJobs(stores, criteria.personalActorId), teamPresence(stores)])
-  const activeCount = new Map<string, number>()
-  for (const job of jobs) {
-    if (job.status === 'queued' || job.status === 'running') activeCount.set(job.nodeId, (activeCount.get(job.nodeId) ?? 0) + 1)
+export interface TeamNodeMatch extends TeamNodeView {
+  /** 为什么排在这个位置，给派活记录用。 */
+  why: string
+  /** 健康记录和额度按设备记在它自己的队列目录里，借给几个空间都看同一份。 */
+  healthDir: string
+}
+export interface TeamNodeRejection { id: string; name: string; reason: string }
+
+const PLATFORM = { mac: 'Mac', linux: 'Linux' } as const
+/** 某台设备上某个 Agent 的健康记录：登录过期、额度用完只冷却这台机器的这个 Agent。 */
+export const deviceAgentTarget = (nodeId: string, harness: string) => ({ harness: `${harness}@${nodeId}` })
+
+function ago(ms: number): string {
+  const minutes = Math.round(ms / 60_000)
+  return minutes < 1 ? '刚刚' : minutes < 60 ? `${minutes} 分钟前` : minutes < 48 * 60 ? `${Math.round(minutes / 60)} 小时前` : `${Math.round(minutes / 1440)} 天前`
+}
+
+const quotaOf = (node: Worker, harness: string) => quotaLeft(node.quota?.find(item => item.harness === harness))
+
+/** 单个 Agent 的状态：旧版 Link 只报自己是哪个 harness。 */
+function agentProblem(node: Worker, harness: string): string | undefined {
+  if (!node.agents?.length) return node.harness === harness ? undefined : node.harness === 'auto' ? '还没报上装了哪些 Agent' : `只接 ${node.harness}`
+  const agent = node.agents.find(item => item.harness === harness)
+  if (!agent) return `没装 ${harness}`
+  return agent.available ? undefined : `${agent.displayName ?? harness} 用不了：${agent.reason ?? '没装或没登录'}`
+}
+
+/** 这台设备为什么不能接这件事；能接时返回 undefined。 */
+async function unfit(device: Device, criteria: NodeMatchCriteria): Promise<string | undefined> {
+  const { node, grant } = device
+  const { harness, workspace } = criteria
+  if (!device.online) return `离线（${ago(Date.now() - node.seenAt)}在线）`
+  if (node.pendingUpdate) return '正在升级 Link，升完再接活'
+  if (grant && criteria.pipeline && grant.scope !== 'pipeline') return '机主只借出了单次任务，没有放开流水线'
+  if (grant && !grant.agents.includes(harness)) return `机主没有借出 ${harness}`
+  const problem = agentProblem(node, harness)
+  if (problem) return problem
+  if (criteria.platform && platformOf(node) !== criteria.platform) return `不是 ${PLATFORM[criteria.platform]}`
+  const missing = criteria.tags?.filter(tag => !tagsOf(node).includes(tag)) ?? []
+  if (missing.length) return `没有标签 ${missing.join('、')}`
+  if ((workspace === 'worktree' || grant) && !worktreeReady(device)) {
+    return grant ? '借出的目录不在了，或不是 Git 仓库' : `没有 Git 仓库目录，不能写代码${node.dirs?.length ? `（现有 ${node.dirs.map(dir => dir.label).join('、')}）` : ''}`
   }
-  const candidates = nodes.filter(node => {
-    if (!node.online || node.harness !== criteria.harness) return false
-    const current = presence.get(node.id)
-    if (current?.ownerId && current.ownerId !== criteria.personalActorId) return false
-    if (current?.pendingUpdate) return false
-    if (criteria.nodeId !== undefined && node.id !== criteria.nodeId) return false
-    const admissionMeta = extraTagsByNode?.get(node.id)
-    const platform = node.platform ?? admissionMeta?.platform
-    if (criteria.platform && platform !== criteria.platform) return false
-    if (criteria.tags?.length) {
-      const merged = new Set([...(node.tags ?? []), ...(admissionMeta?.tags ?? [])])
-      if (criteria.tags.some(tag => !merged.has(tag))) return false
-    }
-    if (criteria.workspace === 'worktree' && !node.workspaceModes?.includes('worktree')) return false
-    return true
-  })
-  const quotaPenalty = (nodeId: string, harness: string): number => {
-    const quotas = presence.get(nodeId)?.quota
-    const matched = quotas?.find(item => item.harness === harness && item.status === 'ok')
-    const mins = matched?.pools?.flatMap(pool => pool.windows.map(win => win.remainingPct)) ?? []
-    if (!mins.length) return 0
-    const lowest = Math.min(...mins)
-    return lowest <= 10 ? 100 - lowest : 0
+  const quota = quotaOf(node, harness)
+  if (quota.exhausted) return `${harness} 额度已用完${quota.resetAt === undefined ? '' : `，预计 ${formatResetAt(quota.resetAt)}`}`
+  const circuit = await checkHarnessCircuit(device.meshonalDir, deviceAgentTarget(node.id, harness))
+  return circuit.open ? `${harness} 冷却中（${coolingNote(circuit)}）` : undefined
+}
+
+/** 给一件事挑设备：能接的排好序，不能接的逐台说明原因。先避开快没额度的，再挑最闲的。 */
+export async function matchTeamNodes(stores: TeamHubScope, criteria: NodeMatchCriteria): Promise<{ matches: TeamNodeMatch[]; rejected: TeamNodeRejection[] }> {
+  const devices = (await devicesOf(stores, criteria.personalActorId)).filter(({ node }) => criteria.nodeId === undefined || node.id === criteria.nodeId)
+  const judged = await Promise.all(devices.map(async device => ({ device, reason: await unfit(device, criteria) })))
+  const load = ({ active, node }: Device) => active / (node.maxConcurrency ?? 1)
+  const short = ({ node }: Device) => { const { remainingPct = 100 } = quotaOf(node, criteria.harness); return remainingPct <= 10 ? 100 - remainingPct : 0 }
+  const fit = judged.flatMap(({ device, reason }) => reason === undefined ? [device] : [])
+    .sort((a, b) => short(a) - short(b) || load(a) - load(b) || a.active - b.active || a.node.id.localeCompare(b.node.id))
+  return {
+    matches: fit.map(device => {
+      const { remainingPct } = quotaOf(device.node, criteria.harness)
+      const why = [`在跑 ${device.active}/${device.node.maxConcurrency ?? 1}`, remainingPct === undefined ? '' : `剩余额度 ${Math.round(remainingPct)}%`, device.grant ? `${device.node.ownerId} 借出` : ''].filter(Boolean).join('，')
+      return { ...deviceViews(device).find(item => item.harness === criteria.harness)!, why, healthDir: device.meshonalDir }
+    }),
+    rejected: judged.flatMap(({ device, reason }) => reason === undefined ? [] : [{ id: device.node.id, name: nameOf(device.node), reason }]),
   }
-  return candidates.sort((left, right) => {
-    const leftPenalty = quotaPenalty(left.id, criteria.harness)
-    const rightPenalty = quotaPenalty(right.id, criteria.harness)
-    if (leftPenalty !== rightPenalty) return leftPenalty - rightPenalty
-    const leftLoad = (activeCount.get(left.id) ?? 0) / (left.maxConcurrency ?? 1)
-    const rightLoad = (activeCount.get(right.id) ?? 0) / (right.maxConcurrency ?? 1)
-    return leftLoad - rightLoad
-      || (activeCount.get(left.id) ?? 0) - (activeCount.get(right.id) ?? 0)
-      || left.id.localeCompare(right.id)
-  })[0]
+}
+
+/** 派不出去时写明每台差在哪；开头这句是 harness-failure 认「远端设备不可用」的依据，改时一起改。 */
+export function noDeviceMessage({ harness, nodeId }: Pick<NodeMatchCriteria, 'harness' | 'nodeId'>, rejected: TeamNodeRejection[]): string {
+  const detail = rejected.length ? rejected.slice(0, 6).map(({ name, reason }) => `${name} ${reason}`).join('；')
+    : nodeId ? `找不到设备 ${nodeId}，可能已移除、还没连上过，或机主收回了借用`
+      : '这个空间还没有连上过设备。到「设备」页添加电脑，或在「我的设备」里把你的电脑借给这个空间'
+  return `没有可用的远端设备能跑 ${harness}：${detail}`
 }
 
 export async function enqueueTeamJob(stores: TeamHubScope, input: NewTeamJob): Promise<{ id: string }> {
@@ -481,7 +617,9 @@ export async function enqueueTeamJob(stores: TeamHubScope, input: NewTeamJob): P
     const total = input.inputs.reduce((sum, item) => sum + Buffer.byteLength(item.content), 0)
     if (total > TEAM_INPUTS_BYTES) throw new HttpError(400, '任务输入文件总大小超过 256 KiB')
   }
-  return access(stores, true, (state, now) => {
+  const from = (await lentHubs(stores)).find(item => item.nodeIds.includes(nodeId))
+  const lent: Lent | undefined = from && { spaceId: from.spaceId, home: workFile(stores) }
+  return access(from?.hub ?? stores, true, (state, now) => {
     const existing = state.jobs.find((job) => job.id === id)
     if (existing) {
       if (existing.nodeId !== nodeId || existing.harness !== harness || existing.prompt !== prompt || existing.actorId !== actorId) {
@@ -491,6 +629,17 @@ export async function enqueueTeamJob(stores: TeamHubScope, input: NewTeamJob): P
     }
     const node = state.nodes.find((node) => node.id === nodeId)
     if (!node || !online(node, now) || !nodeSupportsHarness(node, harness)) throw new HttpError(409, 'Worker 离线或 harness 不匹配')
+    if (lent) {
+      const grant = canLend(stores.config.members, node.ownerId!) ? node.grants?.find(item => item.spaceId === lent.spaceId) : undefined
+      if (!grant) throw new HttpError(403, '机主没有把这台设备借给本空间，或已经收回')
+      const problem = !grant.agents.includes(harness) ? `机主没有借出 ${harness}`
+        : input.pipeline && grant.scope !== 'pipeline' ? '机主只借出了单次任务，没有放开流水线'
+          : !node.dirs?.some(dir => dir.id === grant.dir && dir.git) ? '借出的目录不在了，或不是 Git 仓库；请机主在「我的设备」里重新选' : undefined
+      if (problem) throw new HttpError(409, problem)
+      const { personalActor: _, ...job } = input
+      state.jobs.push({ ...job, status: 'queued', generation: node.generation, workspace: 'worktree', dir: grant.dir, lent })
+      return { id }
+    }
     if (node.ownerId && (!input.personalActor || node.ownerId !== actorId || !stores.config.members?.some(m => m.id === actorId && m.role !== 'viewer'))) {
       throw new HttpError(403, '只能使用本人已获准的个人设备')
     }
@@ -530,17 +679,41 @@ export async function enqueueTeamJob(stores: TeamHubScope, input: NewTeamJob): P
 
 /** 周期内的 heartbeat / events 会通知执行端停止；已完成的回执保持原样。 */
 export async function cancelTeamJob(stores: TeamHubScope, id: string, reason: string, personalActorId?: string): Promise<void> {
-  let cancelled: TeamJobView | undefined
-  await access(stores, true, state => {
-    const job = state.jobs.find(item => item.id === id && (!item.personalActor || item.actorId === personalActorId))
-    if (!job) throw new HttpError(404, '作业不存在')
-    if (job.status === 'queued' || job.status === 'running') {
+  const home = workFile(stores)
+  const cancelIn = async (hub: TeamHubScope, mine: (job: Job) => boolean): Promise<boolean> => {
+    let cancelled: Job | undefined
+    const found = await access(hub, false, state => {
+      const job = state.jobs.find(item => item.id === id && mine(item))
+      if (job && occupied(job)) {
+        job.status = 'failed'
+        job.result = reason
+        cancelled = job
+      }
+      return !!job
+    }, () => !!cancelled)
+    if (cancelled) notifySettled(workFile(hub), cancelled)
+    return found
+  }
+  if (await cancelIn(stores, job => !job.lent && (!job.personalActor || job.actorId === personalActorId))) return
+  for (const { hub } of await lentHubs(stores)) if (await cancelIn(hub, job => job.lent?.home === home)) return
+  throw new HttpError(404, '作业不存在')
+}
+
+/** 机主改了借出范围：立刻生效，不等设备下一次轮询；收回的空间派来的作业随即结束。 */
+export async function updateDeviceGrants(hub: TeamHubScope, nodeId: string, grants: DeviceGrant[]): Promise<void> {
+  const ended: Job[] = []
+  await access(hub, true, state => {
+    const node = state.nodes.find(item => item.id === nodeId)
+    if (node) node.grants = grants
+    for (const job of state.jobs) {
+      if (job.nodeId !== nodeId || !job.lent || !occupied(job) || lentAllowed(job, grants)) continue
       job.status = 'failed'
-      job.result = reason
-      cancelled = jobView(job)
+      job.result = TAKEN_BACK
+      delete job.claim
+      ended.push(job)
     }
   })
-  if (cancelled) notifySettled(workFile(stores), cancelled)
+  for (const job of ended) notifySettled(workFile(hub), job)
 }
 
 export function teamId(value: string): string {
@@ -677,14 +850,14 @@ export function pollTeamJob(
       : undefined
     // 有待执行升级指令时排空节点，不再下发新作业，待在跑任务结束后无缝升级。
     const canTakeMore = !updateDirective && runningOnNode.length < maxSlots
-    const job = canTakeMore
-      ? state.jobs.find((candidate) =>
-        candidate.nodeId === worker.id
-        && sameAdmission(candidate, worker)
-        && candidate.status === 'queued'
-        && (!worker.ownerId || (candidate.personalActor && candidate.actorId === worker.ownerId))
-        && (!availableSet || availableSet.has(candidate.harness)))
-      : undefined
+    const waiting = canTakeMore ? state.jobs.filter((candidate) =>
+      candidate.nodeId === worker.id
+      && sameAdmission(candidate, worker)
+      && candidate.status === 'queued'
+      && (!worker.ownerId || (candidate.lent ? lentAllowed(candidate, worker.grants) : candidate.personalActor && candidate.actorId === worker.ownerId))
+      && (!availableSet || availableSet.has(candidate.harness))) : []
+    // 机主自己在等的对话先走，借出去的活排后面
+    const job = waiting.find(candidate => !candidate.lent) ?? waiting[0]
     updated.jobId = job?.id
     if (job) updated.activeJobIds = [...(updated.activeJobIds ?? []), job.id]
     if (node) Object.assign(node, updated)
@@ -715,36 +888,34 @@ export async function appendTeamJobEvents(
   events: HarnessEvent[],
 ): Promise<{ ok: true; cancelled: boolean }> {
   const file = workFile(stores)
-  const result = await access(stores, true, (state, now) => {
+  let ended: Job | undefined
+  const { cancelled, keys } = await access(stores, true, (state, now) => {
     const job = state.jobs.find((item) => item.id === id && item.nodeId === worker.id && sameAdmission(item, worker))
     if (!job?.claim || job.claim.id !== claimId || job.claim.session !== worker.session) throw new HttpError(409, 'Worker 任务认领不匹配')
     const node = state.nodes.find((item) => item.id === worker.id)
     if (node) node.seenAt = now
-    if (job.status !== 'running') return { ok: true as const, cancelled: true }
+    if (endIfTakenBack(job, worker)) ended = job
+    if (job.status !== 'running') return { cancelled: true, keys: [] }
     job.claim.expiresAt = now + TEAM_LEASE_MS
     job.eventsCount = (job.eventsCount ?? 0) + events.length
-    return { ok: true as const, cancelled: false }
+    return { cancelled: false, keys: audiences(file, job) }
   })
-  if (!result.cancelled && events.length) {
-    const set = eventSubscribers.get(subKey(file, id))
-    if (set) {
-      for (const event of events) {
-        for (const listener of [...set]) {
-          try { listener(event) } catch {}
-        }
-      }
-    }
+  if (ended) notifySettled(file, ended)
+  const listeners = keys.flatMap(key => [...eventSubscribers.get(key) ?? []])
+  for (const event of events) for (const listener of listeners) {
+    try { listener(event) } catch {}
   }
-  return result
+  return { ok: true, cancelled }
 }
 
 export async function updateTeamClaim(stores: TeamHubScope, worker: WorkerIdentity, id: string, claimId: string, outcome?: TeamJobOutcome): Promise<{ ok: true }> {
-  let settled: TeamJobView | undefined
-  const result = await access(stores, true, (state, now) => {
+  let settled: Job | undefined
+  const takenBack = await access(stores, true, (state, now) => {
     const job = state.jobs.find((job) => job.id === id && job.nodeId === worker.id && sameAdmission(job, worker))
     if (!job?.claim || job.claim.id !== claimId || job.claim.session !== worker.session) throw new HttpError(409, 'Worker 任务认领不匹配')
+    if (endIfTakenBack(job, worker)) { settled = job; return true }
     if (job.status !== 'running') {
-      if (outcome && outcome.status === job.status && outcome.result === job.result) return { ok: true as const }
+      if (outcome && outcome.status === job.status && outcome.result === job.result) return false
       throw new HttpError(409, 'Worker 任务认领已结束')
     }
     const node = state.nodes.find((node) => node.id === worker.id)
@@ -754,12 +925,13 @@ export async function updateTeamClaim(stores: TeamHubScope, worker: WorkerIdenti
     }
     if (outcome) {
       Object.assign(job, outcome)
-      settled = jobView(job)
+      settled = job
     } else {
       job.claim.expiresAt = now + TEAM_LEASE_MS
     }
-    return { ok: true as const }
+    return false
   })
   if (settled) notifySettled(workFile(stores), settled)
-  return result
+  if (takenBack) throw new HttpError(409, 'Worker 任务认领已结束')
+  return { ok: true }
 }

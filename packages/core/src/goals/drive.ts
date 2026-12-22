@@ -1,12 +1,13 @@
-import { mkdir } from 'node:fs/promises'
+import { mkdir, readdir } from 'node:fs/promises'
 import { dirname, join, relative } from 'node:path'
 import type { ProjectStores } from '../interfaces.js'
 import type { Actor, RequirementId, Timestamp } from '../types.js'
-import { readJsonFile, writeFileAtomic } from '../store/fs-utils.js'
+import { isEnoent, readJsonFile, writeFileAtomic } from '../store/fs-utils.js'
 import { withFileLock } from '../store/file-lock.js'
 import { assertRequirementId } from '../store/paths.js'
 import { acquireProcessFile } from '../store/process-file.js'
 import { systemWrite } from '../engine/guard.js'
+import { formatMoment } from '../engine/retry-at.js'
 import { GoalValidationError, GoalVersionConflictError, goalsDir } from './store.js'
 
 /**
@@ -15,7 +16,25 @@ import { GoalValidationError, GoalVersionConflictError, goalsDir } from './store
  *   这样页面上的暂停按钮不会因为后台每秒写状态而 409。
  * - 没有 sidecar 的历史目标默认不开启，避免一次升级把存量需求全部启动。
  */
-export type GoalDrivePhase = 'idle' | 'scheduled' | 'working' | 'waiting' | 'blocked' | 'paused' | 'stopped' | 'error'
+export type GoalDrivePhase =
+  /** 没有新进展，先不叫 Lead；没开启时也是它。 */
+  | 'idle'
+  /** 有新进展，马上叫 Lead。 */
+  | 'scheduled'
+  /** 有运行在跑，或 Lead 正在想。 */
+  | 'working'
+  /** 在等一件具体的事：待办、提案、验收…… */
+  | 'waiting'
+  /** 自己停下来等人：连着几回合没进展，或 Lead 连着没跑成。 */
+  | 'blocked'
+  | 'paused' | 'stopped' | 'error'
+
+/** 上一回合之后发生的、值得再叫一次 Lead 的事（goals/news.ts）。 */
+export interface GoalDriveNews {
+  text: string
+  /** 人做的：算有人参与，重新计回合数，也能让停下的继续。 */
+  byHuman?: boolean
+}
 
 export interface GoalDriveLease {
   pid?: number
@@ -90,6 +109,12 @@ export interface GoalDriveRecord {
   observation?: GoalDriveObservation
   /** 仅 checkEvidence/complete:true 写入的精确证明身份；普通证据登记不产生重新验证。 */
   checkedProofs?: Record<string, string[]>
+  /** 上一回合开始的时刻和当时已经中断的运行：这以后的变化才算新进展。 */
+  seen?: { at: Timestamp; interrupted?: string[] }
+  /** 事后查不出时间的新进展（人点了继续、验收证据失效）先记在这里，叫完一回合清空。 */
+  news?: GoalDriveNews
+  /** 上次有人参与或验收有进展之后，叫了几回合 Lead。 */
+  rounds?: number
   lease?: GoalDriveLease
   createdAt: Timestamp
   updatedAt: Timestamp
@@ -181,12 +206,13 @@ function controlledWrite<T>(stores: ProjectStores, file: string, fn: () => Promi
   return systemWrite(stores.projectDir, [path, `${path}.*.tmp`], fn)
 }
 
-/** 熔断/长期停滞是持续状态：即使本轮 reason 被覆盖，也要在视图里持续可见。 */
+/** 执行器没恢复、长期停滞是持续状态：即使本轮 reason 在说别的，开着时也要一直看得到。 */
 function viewReason(record: GoalDriveRecord): string | undefined {
+  if (!record.enabled) return record.reason
   const extras: string[] = []
   const circuit = record.circuit
-  if (circuit?.openedAt && circuit.retryAt && !record.reason?.includes('熔断')) {
-    extras.push(`环境故障熔断中（${circuit.kind}，连续 ${circuit.count} 次），冷却至 ${circuit.retryAt} 后再做半开探测`)
+  if (circuit?.openedAt && circuit.retryAt && record.phase !== 'error') {
+    extras.push(`执行器还没恢复（${circuit.kind}），${formatMoment(Date.parse(circuit.retryAt))} 再试`)
   }
   const diagnostic = record.observation?.diagnostic
   if (diagnostic && !record.reason?.includes(diagnostic)) extras.push(diagnostic)
@@ -251,6 +277,22 @@ export async function readGoalDrive(stores: ProjectStores, id: string): Promise<
   return { ...record, phase: record.phase }
 }
 
+/** 有控制记录的需求 id；从没开过的没有。 */
+export async function goalDriveIds(stores: ProjectStores): Promise<string[]> {
+  try {
+    const entries = await readdir(goalsDir(stores), { withFileTypes: true })
+    return entries.filter((entry) => entry.isFile() && entry.name.endsWith('.drive.json')).map((entry) => entry.name.slice(0, -'.drive.json'.length)).sort()
+  } catch (error) {
+    if (isEnoent(error)) return []
+    throw error
+  }
+}
+
+export async function listGoalDrives(stores: ProjectStores): Promise<GoalDriveRecord[]> {
+  const records = await Promise.all((await goalDriveIds(stores)).map((id) => readGoalDrive(stores, id)))
+  return records.filter((record) => record !== undefined)
+}
+
 type DriveMutateResult<T> = { record: GoalDriveRecord; value?: T }
 
 /**
@@ -283,47 +325,21 @@ async function mutateGoalDrive<T>(
   })
 }
 
-function freshDrive(id: string, actor: Actor, reason: string, enabled: boolean): GoalDriveRecord {
+/** 从没开关过的需求，第一次操作的起点。 */
+function freshDrive(id: string): GoalDriveRecord {
   const now = new Date().toISOString()
-  return {
-    requirementId: id,
-    version: 0,
-    enabled,
-    phase: enabled ? 'scheduled' : 'paused',
-    reason,
-    failures: 0,
-    stagnant: 0,
-    createdAt: now,
-    updatedAt: now,
-    ...(enabled ? { enabledBy: actor, enabledAt: now, nextWakeAt: now } : { pausedBy: actor, pausedAt: now }),
-  }
+  return { requirementId: id, version: 0, enabled: false, phase: 'idle', failures: 0, stagnant: 0, createdAt: now, updatedAt: now }
 }
 
-/** 需求创建时建立控制记录；已存在时原样返回，不覆盖人的暂停。 */
-export async function createGoalDrive(
-  stores: ProjectStores,
-  id: string,
-  input: { enabled: boolean; actor: Actor; reason: string },
-): Promise<GoalDriveRecord> {
-  const file = driveFile(stores, id)
-  return withFileLock(file, async () => {
-    const current = await readGoalDrive(stores, id)
-    if (current) return current
-    const record: GoalDriveRecord = { ...freshDrive(id, input.actor, input.reason, input.enabled), requirementId: assertRequirementId(id), version: 1 }
-    await controlledWrite(stores, file, () => writeFileAtomic(file, `${JSON.stringify(record, null, 2)}\n`))
-    return record
-  })
-}
-
-function assertHuman(actor: Actor, operation: string): void {
+export function assertHuman(actor: Actor, operation: string): void {
   if (actor.type !== 'human') throw new GoalValidationError(`${operation}只能由人操作；Agent 不能开启、暂停或恢复持续推进`)
 }
 
 async function enableDrive(stores: ProjectStores, id: string, input: GoalDriveControlInput, actor: Actor): Promise<GoalDriveRecord> {
-  const reason = input.note?.trim() || (input.action === 'resume' ? '人恢复持续推进' : '人开启持续推进')
+  const reason = input.note?.trim() || undefined
   const { record } = await mutateGoalDrive(stores, id, input.expectedVersion, (current) => {
     const now = new Date().toISOString()
-    const base = current ?? freshDrive(id, actor, reason, true)
+    const base = current ?? freshDrive(id)
     if (base.enabled && base.phase !== 'paused' && base.phase !== 'stopped' && input.action !== 'resume') return { record: base }
     return {
       record: {
@@ -341,6 +357,8 @@ async function enableDrive(stores: ProjectStores, id: string, input: GoalDriveCo
         autoResumeOnReopen: false,
         failures: 0,
         stagnant: 0,
+        rounds: 0,
+        news: { text: reason ?? (input.action === 'resume' ? '有人让你接着推进' : '有人开启了持续推进'), byHuman: true },
         // 人明确恢复/重新开启就是一次授权重置；心跳和进程重启不走这里。
         circuit: undefined,
       },
@@ -361,17 +379,16 @@ export async function resumeGoalDrive(stores: ProjectStores, id: string, input: 
 
 export async function pauseGoalDrive(stores: ProjectStores, id: string, input: Omit<GoalDriveControlInput, 'action'>, actor: Actor): Promise<GoalDriveRecord> {
   assertHuman(actor, '暂停持续推进')
-  const reason = input.note?.trim() || '人暂停持续推进'
   const { record } = await mutateGoalDrive(stores, id, input.expectedVersion, (current) => {
     const now = new Date().toISOString()
-    const base = current ?? freshDrive(id, actor, reason, false)
+    const base = current ?? freshDrive(id)
     if (!base.enabled && base.phase === 'paused') return { record: base }
     return {
       record: {
         ...base,
         enabled: false,
         phase: 'paused',
-        reason,
+        reason: input.note?.trim() || undefined,
         nextWakeAt: undefined,
         pausedBy: actor,
         pausedAt: now,
@@ -423,14 +440,14 @@ export async function resumeGoalDriveOnReopen(stores: ProjectStores, id: string)
     const now = new Date().toISOString()
     const record: GoalDriveRecord = { ...current, enabled: true, phase: 'scheduled', reason: '目标重新打开，恢复之前授权的持续推进',
       nextWakeAt: now, enabledAt: now, stoppedBy: undefined, stoppedAt: undefined, autoResumeOnReopen: false, failures: 0, stagnant: 0,
-      circuit: undefined, updatedAt: now }
+      rounds: 0, news: { text: '目标重新打开', byHuman: true }, circuit: undefined, updatedAt: now }
     await controlledWrite(stores, file, () => writeFileAtomic(file, `${JSON.stringify(record, null, 2)}\n`))
   })
 }
 
 export type GoalDrivePatch = Partial<Pick<GoalDriveRecord,
   'enabled' | 'phase' | 'reason' | 'nextWakeAt' | 'failures' | 'stagnant' | 'lastAction' | 'lastActionAt' | 'lastRunId' |
-  'circuit' | 'observation' | 'lease' | 'stoppedBy' | 'stoppedAt' | 'autoResumeOnReopen'>>
+  'circuit' | 'observation' | 'seen' | 'news' | 'rounds' | 'lease' | 'stoppedBy' | 'stoppedAt' | 'autoResumeOnReopen'>>
 
 /**
  * driver 的运行时状态更新：不递增控制版本，且带 controlVersion/enabled 守卫。

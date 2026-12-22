@@ -9,6 +9,7 @@ import { workerDirectories } from './worker-harness.js'
 import { isGitRepo } from './worker-workspace.js'
 
 const exec = promisify(execFile)
+const FETCH_MS = 60_000
 const MAX_DIRS = 16 // 旧 Hub 也只接收 16 项
 const MAX_ROOTS = 8
 const MAX_ROOT_ENTRIES = 512
@@ -120,6 +121,27 @@ export async function discoverWorkspaceDirs(
     }
   }
   return dirs
+}
+
+const hasCommit = (path: string, commit: string) => exec('git', ['-C', path, 'cat-file', '-e', `${commit}^{commit}`], { timeout: 5000 }).then(() => true, () => false)
+/** 不弹窗、不问密码：机主平时能拉的仓库才拉得动，拉不动就当没有。不改 GIT_SSH_COMMAND，那会盖掉仓库自己的 core.sshCommand。 */
+const fetchLatest = (path: string) => exec('git', ['-C', path, 'fetch', '--quiet'], {
+  timeout: FETCH_MS,
+  env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never', SSH_ASKPASS: 'false', SSH_ASKPASS_REQUIRE: 'force' },
+}).catch(() => {})
+
+/**
+ * 写代码的作业没指定目录时，由设备自己找：带基线提交的，挑含有这个提交的仓库（主目录优先），
+ * 都没有就先拉一次最新代码再找；不带基线的挑第一个 Git 仓库。
+ */
+export async function pickRepoDir(project: string, dirs: WorkerDir[] = [], dirId?: string, baseCommit?: string): Promise<string | undefined> {
+  const repos = dirs.filter(dir => dir.git && (dirId === undefined || dir.id === dirId)).sort((a, b) => Number(b.path === project) - Number(a.path === project))
+  if (!baseCommit) return repos[0]?.id
+  const find = async () => { for (const repo of repos) if (await hasCommit(repo.path, baseCommit)) return repo.id }
+  const found = await find() ?? (await Promise.all(repos.map(repo => fetchLatest(repo.path))), await find())
+  if (found) return found
+  throw new Error(repos.length ? `设备上没有基线提交 ${baseCommit.slice(0, 8)}（拉取后看过 ${repos.map(repo => repo.label).join('、')}）。把这个提交推送到远端仓库，或给 Link 用 --dir 加上对应的仓库`
+    : '设备上没有 Git 仓库目录。给 Link 用 --dir 加上要改代码的仓库')
 }
 
 /** 上报之后目录可能被移走或换成链接，启动作业前再核一次真实路径。 */

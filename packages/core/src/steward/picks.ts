@@ -1,4 +1,5 @@
 import type { StewardPick, StewardPrefs } from '../api.js'
+import type { RequirementPhase } from '../insights/outcome.js'
 import { computeRisks } from '../insights/risks.js'
 import { type StewardDeps, timestamp } from './contracts.js'
 import { requirementSnapshot, requirementState } from './entity.js'
@@ -6,6 +7,7 @@ import { findLimit, requirementActivityAt } from './find.js'
 
 const rank: Record<StewardPick['reason'], number> = { waiting: 0, failed: 1, risk: 2, changed: 3, running: 4 }
 const why: Record<StewardPick['reason'], string> = { waiting: '有事情等你决定', failed: '运行失败，需要处理', risk: '存在高风险', changed: '24 小时内有变化', running: '正在推进' }
+const phaseWhy: Partial<Record<RequirementPhase, string>> = { review: '流程跑完了，等你验收', interrupted: '运行中断了，可以继续' }
 export async function stewardPicks(deps: StewardDeps, prefs: StewardPrefs, requestedLimit?: number): Promise<StewardPick[]> {
   const limit = findLimit(requestedLimit, 6), now = deps.now?.() ?? new Date()
   const candidates: Array<StewardPick & { updatedAt: string }> = []
@@ -20,13 +22,13 @@ export async function stewardPicks(deps: StewardDeps, prefs: StewardPrefs, reque
       // 已交付的资格以交付时间为准，后续编辑不能让旧交付重新占据首页。
       const deliveredAt = state.detail?.run.endedAt ?? req.updatedAt
       if (state.status === 'delivered' && now.getTime() - Date.parse(deliveredAt) > 86400000) continue
-      const reason: StewardPick['reason'] | undefined = state.attention.length || state.detail?.graph.nodes.some(node => node.status === 'waiting_human') ? 'waiting'
-        : state.status === 'blocked' ? 'failed'
+      const reason: StewardPick['reason'] | undefined = state.attention.length || ['waiting', 'review'].includes(state.phase) || state.detail?.graph.nodes.some(node => node.status === 'waiting_human') ? 'waiting'
+        : state.phase === 'blocked' || state.phase === 'interrupted' ? 'failed'
           : risks.some(risk => risk.level === 'high' && risk.requirementId === req.id && (!('state' in risk) || risk.state === 'open')) ? 'risk'
             : changed ? 'changed' : state.status === 'active' ? 'running' : undefined
       if (!reason) continue
       const ref = { type: 'requirement' as const, spaceId: space.id, id: req.id }
-      candidates.push({ ref, snapshot: requirementSnapshot(state, timestamp(deps)), reason, why: why[reason], updatedAt })
+      candidates.push({ ref, snapshot: requirementSnapshot(state, timestamp(deps)), reason, why: phaseWhy[state.phase] ?? why[reason], updatedAt })
     }
   }
   candidates.sort((a, b) => rank[a.reason] - rank[b.reason] || b.updatedAt.localeCompare(a.updatedAt) || `${a.ref.spaceId}/${a.ref.id}`.localeCompare(`${b.ref.spaceId}/${b.ref.id}`))

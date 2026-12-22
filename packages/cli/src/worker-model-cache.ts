@@ -1,5 +1,5 @@
 // 首次 poll 不等慢 CLI；同一设备最多同时开两个目录探测。手动刷新/换账号后，旧请求的结果不能盖回去。
-export interface DeviceModelReader { identity: string; read: () => Promise<string[]> }
+export interface DeviceModelReader { identity: string; read: (stop: AbortSignal) => Promise<string[]> }
 interface Entry { identity: string; expires: number; lastSuccess?: number }
 export class WorkerModelCache {
   readonly models = new Map<string, string[]>()
@@ -32,7 +32,7 @@ export class WorkerModelCache {
       while (!stop.aborted && this.queue.size) {
         const [id, { reader, entry }] = this.queue.entries().next().value!
         this.queue.delete(id)
-        const models = await reader.read().catch(() => undefined)
+        const models = await reader.read(stop).catch(() => undefined)
         if (this.entries.get(id) !== entry || stop.aborted) continue
         const now = Date.now()
         if (models?.length) {

@@ -1,4 +1,6 @@
-import { explicitRoleHarness } from '../store/role-profile.js'
+import type { SettingSource } from '../api.js'
+import { explicitRoleHarness, suggestedRoleHarness } from '../store/role-profile.js'
+import { canonicalJson } from '../util/hash.js'
 import type { AgentProfile, HarnessAdapter, HarnessCapabilities, HarnessRequest, HarnessSelector, ModelConfig, Pairing, ProviderBridge, NodeDef, ProviderConfig, ProviderProtocol, RemoteTarget, MeshonalConfig, WorkflowDefinition } from '../types.js'
 
 
@@ -43,11 +45,50 @@ export function harnessSelectors(selector: HarnessSelector): HarnessSelector[] {
   return [selector, ...(selector.fallback ?? []).flatMap(harnessSelectors)]
 }
 
+/** 自己没写备用时，把空间默认执行器连同它的备用接在后面；写了 fallback（哪怕是空数组）就照写的来。 */
+function withSpaceFallback(selector: HarnessSelector, space: HarnessSelector | undefined): HarnessSelector {
+  if (selector.fallback || !space) return selector
+  const fallback = harnessSelectors(space).filter((other) => other.harness !== selector.harness || other.model !== selector.model || other.provider !== selector.provider)
+    .map(({ fallback: _, ...other }) => other)
+  return fallback.length ? { ...selector, fallback } : selector
+}
+
+type RoleContext = Pick<SelectionContext, 'config' | 'profiles'>
+
+/** 老版本新建空间时，会把这一段原样拷进 lead.md / steward.md：不是人选的，设置页里给系统角色配过就以配的为准。 */
+const LEGACY_TEMPLATE_HARNESS = canonicalJson({ harness: 'claude-code', fallback: [{ harness: 'codex' }] })
+const systemHarness = (role: string, config: MeshonalConfig): HarnessSelector | undefined =>
+  role === 'lead' ? config.lead?.harness : role === 'steward' ? config.steward?.harness : undefined
+
+/** 角色自己的执行器来自哪一层：角色档案 > 角色默认（系统角色、roles）> 空间默认（scheduling.harness）> 内置模板；都没有时为空。 */
+export function roleHarness(role: string, { config, profiles }: RoleContext): { harness: HarnessSelector; source: SettingSource } | undefined {
+  const profile = profiles[role]
+  const explicit = profile && explicitRoleHarness(profile)
+  const system = systemHarness(role, config)
+  const layers: Array<[SettingSource, HarnessSelector | undefined]> = [
+    ['role', system && explicit && canonicalJson(explicit) === LEGACY_TEMPLATE_HARNESS ? undefined : explicit],
+    ['role-default', system ?? config.roles?.[role]],
+    ['space-default', config.scheduling?.harness],
+    ['builtin', profile && suggestedRoleHarness(profile)],
+  ]
+  for (const [source, harness] of layers) if (harness) return { harness: withSpaceFallback(harness, config.scheduling?.harness), source }
+  return undefined
+}
+
+/** 节点上写了就用节点的，否则按角色取。 */
+export function findHarness(role: string, selector: HarnessSelector | undefined, context: RoleContext): HarnessSelector | undefined {
+  return selector ? withSpaceFallback(selector, context.config.scheduling?.harness) : roleHarness(role, context)?.harness
+}
+
+export const missingHarness = (role: string): string =>
+  `角色 ${role} 没有指定执行器。到「空间设置 › 调度」选一个空间默认执行器，或在「角色」里给它单独指定`
+
 export function selectHarness(role: string, selector: HarnessSelector | undefined, context: SelectionContext, override?: string): HarnessSelector {
-  const profile = context.profiles[role]
-  if (!profile) throw new Error(`角色不存在：${role}`)
-  const base = selector ?? explicitRoleHarness(profile) ?? context.config.roles?.[role] ?? { harness: 'mock' }
-  return override ? { ...base, harness: override, fallback: undefined } : base
+  if (!context.profiles[role]) throw new Error(`角色不存在：${role}`)
+  const base = findHarness(role, selector, context)
+  if (override) return { ...base, harness: override, fallback: undefined }
+  if (!base) throw new Error(missingHarness(role))
+  return base
 }
 
 export function resolveHarnessSelector(

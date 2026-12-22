@@ -62,6 +62,7 @@ export { collectSecrets, createRedactor } from './redact.js'
 export { acpHttpMcpServer, acpStdioMcpServer, openMcpCli, openMcpRelay, type McpCli, type McpRelay, type McpServer } from './mcp-bridge.js'
 
 export { createAcpHarness } from './acp/index.js'
+export { agentNotice } from './acp/events.js'
 export type { AcpOptions } from './acp/index.js'
 export { deviceCatalogCommand, parseDeviceModels } from './device-models.js'
 export { deviceStreamCommand, deviceLinkHarnesses, dshAppBin, antigravityCommands, optionalDeviceAcp, optionalAcp, type StreamCliId } from './device-command.js'

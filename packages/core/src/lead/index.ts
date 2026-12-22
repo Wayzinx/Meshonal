@@ -23,7 +23,8 @@ import { join } from 'node:path'
 import { createLeadEngine } from './engine.js'
 import { explicitlyAsksSteward, leadContext } from './context.js'
 import { requireRole } from '../commands/permissions.js'
-import { explicitRoleHarness, parseRoleProfile } from '../store/role-profile.js'
+import { parseRoleProfile } from '../store/role-profile.js'
+import { findHarness, missingHarness } from '../engine/selection.js'
 import { roleSources } from '../store/role-sources.js'
 import { LEAD_TURN_SCHEMA, validateAction } from './schema.js'
 import { taskWorkflow } from './task.js'
@@ -53,11 +54,12 @@ const ACTION_LABEL: Partial<Record<LeadActionResult['action'], string>> = { star
 
 export function createLeadRuntime(options: LeadRuntimeOptions) {
   const { stores } = options
-  const leadSelector = () => stores.config.lead?.harness ?? (options.profiles.lead && explicitRoleHarness(options.profiles.lead)) ?? stores.config.roles?.lead ?? { harness: 'mock' }
+  const leadSelector = () => findHarness('lead', undefined, { config: stores.config, profiles: options.profiles })
   const selector = leadSelector()
-  const author: Actor = { type: 'agent', role: 'lead', harness: selector.harness, model: selector.model }
+  const author: Actor = { type: 'agent', role: 'lead', harness: selector?.harness ?? '未指定', model: selector?.model }
   const profiles: Record<string, AgentProfile> = { ...options.profiles, lead: { ...options.profiles.lead, role: 'lead', title: 'Lead', description: options.profiles.lead?.description ?? '需求协调与任务派发',
-    harness: selector, skills: [], instructions: options.instructions ?? options.profiles.lead?.instructions ?? '你是需求群的 Lead，负责回答状态和派发任务。只输出 LeadTurn，不直接写文件、不替人审批。',
+    // 占位：真正用哪个每回合现取，见 turn
+    harness: selector ?? { harness: 'mock' }, skills: [], instructions: options.instructions ?? options.profiles.lead?.instructions ?? '你是需求群的 Lead，负责回答状态和派发任务。只输出 LeadTurn，不直接写文件、不替人审批。',
     writeScope: [], allowBash: false } satisfies AgentProfile }
   const currentProfiles = async (): Promise<Record<string, AgentProfile>> => {
     const latest = { ...profiles }
@@ -379,6 +381,12 @@ export function createLeadRuntime(options: LeadRuntimeOptions) {
 
   async function turn(requirementId: string, message: RoomMessage, driveInput?: GoalDriverTickInput): Promise<LeadTurnResult> {
     const selector = leadSelector()
+    if (!selector) {
+      const text = `Lead 回合失败：${missingHarness('lead')}`
+      failures.set(requirementId, '上一回合失败：没有指定执行器')
+      await post(requirementId, { author: system, kind: 'system', replyTo: message.id, text })
+      throw new LeadTurnError(text)
+    }
     const turnActor: Actor = { type: 'agent', role: 'lead', harness: selector.harness, model: selector.model }
     if (!driveInput) await post(requirementId, { author: turnActor, kind: 'system', text: 'Lead 已接手', replyTo: message.id, receipt: { status: 'taken' } })
     const goal = await goalContext(stores, requirementId)
@@ -392,7 +400,7 @@ export function createLeadRuntime(options: LeadRuntimeOptions) {
     const engine = instrument(message, 'Lead 回合', profiles, async (state) => { engines.set(state.runId, engine) })
     const state = await engine.start({ workflow, requirementId, args: { __goal: goal, ...(drive ? { __goalDrive: drive } : {}) } }) as TaskRunState
     engines.delete(state.runId)
-    if (drive) await recordRunFinished(stores, state, { autoContinue: false })
+    if (drive) await recordRunFinished(stores, state)
     if (state.status !== 'succeeded') {
       const error = state.nodes.lead?.error ?? state.status
       const env = envFailureOf(error)

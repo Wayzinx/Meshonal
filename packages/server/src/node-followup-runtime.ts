@@ -7,12 +7,14 @@ import {
   buildRunGraph,
   collectSecrets,
   createRedactor,
+  dispatchQueue,
   listNodeFollowups,
   loadRunGraph,
   nodeFollowupAttachmentsDir,
   nodeFollowupStore,
   nodeSession,
   normalizeHarnessMessage,
+  recordConversation,
   ReplayRecorder,
   saveInvocationContext,
   redactValue,
@@ -47,7 +49,8 @@ const CONTEXT_BYTES = 24 * 1024
 const THINKING_LIMIT = 8000
 const READONLY_TURN_TIMEOUT_MS = 20 * 60_000
 const WORKSPACE_TURN_TIMEOUT_MS = 45 * 60_000
-const SESSION_KINDS = new Set(['agent', 'review', 'judge'])
+/** 有执行者可以对话的节点。 */
+export const SESSION_KINDS = new Set<string>(['agent', 'review', 'judge'])
 export const MAX_FOLLOWUP_IMAGES = 4
 export const MAX_FOLLOWUP_IMAGE_BYTES = 6 * 1024 * 1024
 
@@ -173,6 +176,16 @@ function addUsage(a: Usage | undefined, b: Usage): Usage {
   }
 }
 
+function subscribeNode(key: string, listener: (event: NodeFollowupStreamEvent) => void): () => void {
+  let set = subscribers.get(key)
+  if (!set) { set = new Set(); subscribers.set(key, set) }
+  set.add(listener)
+  return () => {
+    set.delete(listener)
+    if (!set.size && subscribers.get(key) === set) subscribers.delete(key)
+  }
+}
+
 function broadcast(key: string, event: NodeFollowupStreamEvent): void {
   for (const fn of subscribers.get(key) ?? []) {
     try { fn(event) } catch { /* 单个订阅者异常不影响其他监听者 */ }
@@ -288,6 +301,19 @@ function overlayActive(turns: NodeFollowupTurn[], active?: ActiveTurn): NodeFoll
   return result
 }
 
+/** 一轮续聊现在的样子；不是这个节点的回合返回 undefined。 */
+export async function nodeFollowupTurn(stores: ProjectStores, runId: string, nodeId: string, turnId: string): Promise<NodeFollowupTurn | undefined> {
+  const active = activeTurns.get(keyOf(stores, runId, nodeId))
+  if (active?.turnId === turnId) return structuredClone(active.turn)
+  const record = await nodeFollowupStore(stores, runId, nodeId).read()
+  return overlayActive(record?.turns ?? [], active).find((turn) => turn.id === turnId)
+}
+
+/** 续聊回合结束时叫一声。 */
+export function onNodeFollowupDone(stores: ProjectStores, runId: string, nodeId: string, listener: () => void): () => void {
+  return subscribeNode(keyOf(stores, runId, nodeId), (event) => { if (event.type === 'done') listener() })
+}
+
 export async function getNodeSessionThread(
   stores: ProjectStores,
   runId: string,
@@ -400,6 +426,7 @@ export async function listRunAgentSessions(stores: ProjectStores, runId: string)
       deviceId: ref?.deviceId,
       liveTurn: Boolean(live),
       ...(live?.waitingUntil ? { waitingUntil: live.waitingUntil } : {}),
+      ...(gn.waiting ? { waiting: gn.waiting } : {}),
       activeFollowup: Boolean(active),
       messageCount: count,
       followupCount: record?.turns.length ?? 0,
@@ -576,7 +603,12 @@ export async function startNodeFollowup(
       }
       recorder = new ReplayRecorder({ invocationId: turnId, role: '节点追问', harness: harness.id, model: turn.model },
         collectSecrets(request, stores.config.providers))
-      const result = redactEvent(await recorder.observe(() => harness.run(request, onEvent)))
+      const observed = recorder
+      // 有人在等回话：不排队，但占一个名额，后面的节点让路
+      const result = redactEvent(await dispatchQueue(stores.meshonalDir).interactive(
+        { title: `${graphNode?.title ?? nodeId} · 续聊`, role: graphNode?.role, runId: state.runId, nodeId }, harness.id,
+        () => observed.observe(() => harness.run(request, onEvent))))
+      if (!abort.signal.aborted && !remote) await recordConversation(stores.meshonalDir, { selector: { harness: harness.id, model: turn.model }, ms: Date.now() - Date.parse(now), error: result.ok ? undefined : result.error ?? '执行器未能完成本轮回复' })
       if (abort.signal.aborted) {
         status = 'stopped'
         active.turn.error = '已停止本轮回复'
@@ -684,6 +716,7 @@ export async function streamNodeSession(
   const key = keyOf(stores, runId, nodeId)
   let closed = false
   let timer: ReturnType<typeof setInterval> | undefined
+  let unsubscribe = () => {}
   const send = (event: NodeFollowupStreamEvent) => {
     if (closed || response.destroyed) return
     response.write(`data: ${JSON.stringify(event, sanitizeJsonReplacer)}\n\n`)
@@ -692,20 +725,14 @@ export async function streamNodeSession(
     if (closed) return
     closed = true
     clearInterval(timer)
-    const set = subscribers.get(key)
-    if (set) {
-      set.delete(send)
-      if (!set.size) subscribers.delete(key)
-    }
+    unsubscribe()
     connections.delete(close)
   }
   const close = () => { cleanup(); response.end() }
   response.once('close', cleanup)
   response.once('error', cleanup)
   connections.add(close)
-  let set = subscribers.get(key)
-  if (!set) { set = new Set(); subscribers.set(key, set) }
-  set.add(send)
+  unsubscribe = subscribeNode(key, send)
   response.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-cache', connection: 'keep-alive', 'x-accel-buffering': 'no' })
   response.flushHeaders()
   send({ type: 'snapshot', thread })

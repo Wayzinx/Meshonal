@@ -5,6 +5,7 @@ import type { CommandRegistry } from '../commands/contracts.js'
 import { requireRole } from '../commands/permissions.js'
 import { validateSchema } from '../engine/schema.js'
 import { withFileLock } from '../store/file-lock.js'
+import { systemWrite } from '../engine/guard.js'
 import { readFileIfExists, writeFileAtomic } from '../store/fs-utils.js'
 import { sha256 } from '../util/hash.js'
 import { stewardFile } from './files.js'
@@ -71,8 +72,9 @@ export function stewardUndoCommands(
         else {
           if (input.content !== null && typeof input.content !== 'string')
             throw new Error('原文件内容不合法，请核对撤销记录')
-          const file = await stewardFile(stores.projectDir, String(input.path), true)
-          await withFileLock(file, async () => {
+          const path = String(input.path), file = await stewardFile(stores.projectDir, path, true)
+          // 和写入时一样登记为平台写入，流程运行期间撤销不会算成节点越界改文件
+          await systemWrite(stores.projectDir, [path, `${path}.*.tmp`, `${path}.lock`], () => withFileLock(file, async () => {
             await stewardFile(stores.projectDir, String(input.path), true)
             if (sha256((await readFileIfExists(file)) ?? '') !== input.baseHash)
               throw new Error('文件已变化，请重新生成提案')
@@ -83,7 +85,7 @@ export function stewardUndoCommands(
             )
             if (input.content === null) await rm(file, { force: true })
             else await writeFileAtomic(file, input.content as string)
-          })
+          }))
         }
         await audit(
           context.actor,

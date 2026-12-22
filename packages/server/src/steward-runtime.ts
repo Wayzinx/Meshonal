@@ -1,8 +1,11 @@
 import { AsyncResource } from 'node:async_hooks'
 import { harnessAvailability } from './harness-availability.js'
-import { providerProtocols, resolvePairing, resolveHarnessSelector, resolveSecret, StewardError, type BridgeRoute, type HarnessAdapter, type HarnessEvent, type ProviderBridge, type StewardDeps, type StewardPrefs, type StewardRuntimeChoice, type ToolSpec } from '@meshonal/core'
+import { dispatchQueue, explainDecision, findHarness, harnessEnvFailure, harnessSelectors, loadRoleSources, profilesFromSources, providerProtocols, rankCandidates, recordConversation, resolvePairing, resolveHarnessSelector, resolveSecret, StewardError, stewardName, surveyOptions,
+  type BridgeRoute, type HarnessAdapter, type HarnessEvent, type HarnessRequest, type HarnessSelector, type MeshonalConfig, type ProjectStores, type ProviderBridge, type StewardDeps, type StewardPrefs, type StewardRuntimeChoice, type ToolSpec } from '@meshonal/core'
 import { createHarnesses, createProvider, providerConfig, createRedactor, openMcpCli, type McpCli } from '@meshonal/harness'
 import type { StewardMcp } from './steward-mcp.js'
+
+type Run = NonNullable<Awaited<ReturnType<NonNullable<StewardDeps['resolveRuntime']>>>['run']>
 
 export function stewardRuntime(deps: StewardDeps, userId: string, mcp: StewardMcp, url: () => string,
   harnesses = createHarnesses, bridge?: ProviderBridge): Pick<StewardDeps, 'runtimeChoices' | 'resolveRuntime'> {
@@ -16,9 +19,8 @@ export function stewardRuntime(deps: StewardDeps, userId: string, mcp: StewardMc
       if (!stores) { preferred = space; stores = opened }
       if (Object.keys(opened.config.models ?? {}).length) { preferred = space; stores = opened; break }
     }
-    const config = stores?.config
-    const selection = prefs.harness ?? config?.steward?.harness ?? { harness: 'native' }
-    return { stores, config, selection, preferred }
+    const selection: HarnessSelector = (stores ? await defaultSelector(stores, prefs.harness) : prefs.harness) ?? { harness: 'native' }
+    return { stores, config: stores?.config, selection, preferred }
   }
   const catalog = async (prefs: StewardPrefs) => {
     const { stores, config, selection, preferred } = await prepare(prefs)
@@ -56,79 +58,132 @@ export function stewardRuntime(deps: StewardDeps, userId: string, mcp: StewardMc
     }
     return choices
   }
+  /** 按选中的执行器准备好这一轮：装没装、登没登录、模型配没配全，缺什么就报什么。 */
+  const open = async (stores: ProjectStores, adapters: Record<string, HarnessAdapter>, config: MeshonalConfig, selected: HarnessSelector) => {
+    let resolved: ReturnType<typeof resolveHarnessSelector>
+    try { resolved = resolveHarnessSelector(selected, config, adapters, bridge) }
+    catch (error) { throw new StewardError(400, (error as Error).message) }
+    const { harness: adapter, model: modelId, modelConfig, provider, pairing } = resolved
+    const availability = adapter.id === 'native' ? { ok: true } : await harnessAvailability(config, stores.projectDir, adapter)
+    if (!availability.ok) throw new StewardError(400, `${adapter.displayName} 未安装或不可用，请安装后重新选择`)
+    if (!provider && 'ownReady' in availability && availability.ownReady === false) throw new StewardError(400, availability.ownReason ?? '自带账号未就绪')
+    if (modelConfig?.kind === 'embedding') throw new StewardError(400, '嵌入模型不能用于对话')
+    if (provider?.apiKeyEnv && !resolveSecret(provider.apiKeyEnv)) throw new StewardError(400, `缺少密钥环境变量 ${provider.apiKeyEnv}`)
+    if (provider && (!provider.baseURL || !modelId?.trim())) throw new StewardError(400, '模型地址或模型未配置')
+    if (adapter.id === 'native') {
+      if (!provider || !modelId) throw new StewardError(400, '直连 API 需要 provider 与模型')
+      const chat: NonNullable<StewardDeps['chat']> = async (request, onToken) => {
+        const route = pairing?.mode === 'bridge' ? await bridge!.open(provider, pairing.protocol!, { model: modelId, privacy: config.bridge?.privacy, signal: request.signal }) : undefined
+        try {
+          const result = await createProvider(provider.id, route?.provider ?? provider, { resolveSecret: name => route?.env[name] ?? resolveSecret(name) }).chat({ ...request, model: modelId })
+          if (result.message.content) onToken?.(result.message.content)
+          return result
+        } finally { await route?.close() }
+      }
+      return { chat, model: selected.model, harness: adapter.id }
+    }
+    const run: Run = async turn => {
+      const grant = mcp.issue({ userId: deps.actingUser?.() ?? userId, threadId: turn.threadId, specs: turn.specs, call: AsyncResource.bind(turn.call) })
+      const server = { name: 'meshonal', url: url(), headers: { Authorization: `Bearer ${grant.token}` } }
+      let route: BridgeRoute | undefined
+      let cli: McpCli | undefined
+      // 还在出事件（想、调工具、写字）就一直等；连续 STEWARD_IDLE_MS 没动静才算卡住
+      const idle = new AbortController()
+      let quiet: ReturnType<typeof setTimeout> | undefined
+      const touch = () => { clearTimeout(quiet); quiet = setTimeout(() => idle.abort(), STEWARD_IDLE_MS) }
+      touch()
+      const startedAt = Date.now()
+      const settle = (error?: string) => turn.signal?.aborted ? undefined : recordConversation(stores.meshonalDir, { selector: selected, role: 'steward', ms: Date.now() - startedAt, error })
+      try {
+        const history = turn.messages.filter(message => message.role !== 'system').slice(-40)
+          .map(message => `${message.role}: ${message.content}`).join('\n\n').slice(-100000)
+        let connection = provider
+        // 协议对不上：每轮开一条本机协议桥路由，harness 连桥、拿一次性令牌，本轮结束就关
+        if (pairing?.mode === 'bridge') {
+          if (!bridge) throw new Error('协议桥没有启动')
+          route = await bridge.open(connection!, pairing.protocol!, { model: modelId, ...(selected.effort ? { effort: selected.effort } : {}), ...(config.bridge?.privacy ? { privacy: config.bridge.privacy } : {}) })
+          connection = route.provider
+        }
+        // 接不了 MCP 的 harness：同一套工具包成一条本轮有效的命令，用法写进系统提示
+        if (!adapter.capabilities?.mcp) cli = await openMcpCli(server)
+        const system = turn.messages.filter(message => message.role === 'system').map(message => message.content)
+        const request: HarnessRequest = { prompt: history, systemAppend: [...system, ...(cli ? [cliGuide(cli.command, turn.specs)] : [])].join('\n\n'),
+          cwd: stores.projectDir, model: modelId, modelConfig, effort: selected.effort, provider: connection, ...(route ? { env: route.env } : {}),
+          readOnly: true, timeoutMs: STEWARD_TIMEOUT_MS, signal: turn.signal ? AbortSignal.any([turn.signal, idle.signal]) : idle.signal,
+          ...(cli ? {} : { mcpServers: [server] }) }
+        // 有人在等回话：不排队，但占一个名额，后面的节点让路
+        const result = await dispatchQueue(stores.meshonalDir).interactive({ title: `${stewardName(deps)}对话`, role: 'steward' }, adapter.id,
+          () => adapter.run(request, event => { touch(); if (!cli || !viaCli(event, cli.command)) turn.onEvent(event) }))
+        const stalled = idle.signal.aborted && !turn.signal?.aborted
+        await settle(result.ok ? undefined : stalled ? 'timed out' : result.error ?? '未完成回复')
+        if (result.ok) return result.finalText
+        // 回复已经写出来、进程却没按时退出（CLI 收尾卡住）：把写好的内容交给人，说明可能不完整，不整条判失败
+        if ((stalled || isTimeout(result.error)) && result.finalText.trim()) return `${result.finalText}\n\n（${adapter.displayName} ${stalled ? `连续 ${STEWARD_IDLE_MS / 60_000} 分钟没有动静` : `在 ${STEWARD_TIMEOUT_MS / 60_000} 分钟内没有正常结束`}，以上是停止前写出的内容，可能不完整。）`
+        if (stalled) throw new StewardError(502, `${adapter.displayName} 连续 ${STEWARD_IDLE_MS / 60_000} 分钟没有任何输出，像是卡住了，已停止。等一会儿点「重试」，或换一个模型`)
+        throw new Error(result.error ?? '未完成回复')
+      } catch (error) {
+        if (error instanceof StewardError) throw error
+        const reason = createRedactor([grant.token, ...Object.values(route?.env ?? {})])(error instanceof Error ? error.message : String(error))
+        throw new StewardError(502, failureText(adapter.displayName, reason))
+      } finally { clearTimeout(quiet); grant.revoke(); await route?.close().catch(() => undefined); await cli?.close().catch(() => undefined) }
+    }
+    return { run, model: modelId, harness: adapter.id }
+  }
   return {
     runtimeChoices: catalog,
     resolveRuntime: async (prefs, runtime) => {
       const { stores, config: storedConfig, selection } = await prepare(prefs)
-      const selected = runtime ?? selection
-      if (!runtime && (selected.harness ?? 'native') === 'native' && !selected.model && !selected.provider) return {}
+      if (!runtime && selection.harness === 'native' && !selection.model && !selection.provider) return {}
       if (!stores) throw new StewardError(400, '请先创建空间并配置运行时')
       const adapters = harnesses({ config: storedConfig, projectDir: stores.projectDir })
       const config = { ...stores.config, providers: Object.fromEntries(Object.entries(stores.config.providers ?? {}).map(([id, value]) => [id, providerConfig(id, value)])) }
-      let resolved: ReturnType<typeof resolveHarnessSelector>
-      try { resolved = resolveHarnessSelector({ ...selected, harness: selected.harness ?? 'native' }, config, adapters, bridge) }
-      catch (error) { throw new StewardError(400, (error as Error).message) }
-      const { harness: adapter, model: modelId, modelConfig, provider, pairing } = resolved
-      const availability = adapter.id === 'native' ? { ok: true } : await harnessAvailability(config, stores.projectDir, adapter)
-      if (!availability.ok) throw new StewardError(400, `${adapter.displayName} 未安装或不可用，请安装后重新选择`)
-      if (!provider && 'ownReady' in availability && availability.ownReady === false) throw new StewardError(400, availability.ownReason ?? '自带账号未就绪')
-      if (modelConfig?.kind === 'embedding') throw new StewardError(400, '嵌入模型不能用于对话')
-      if (provider?.apiKeyEnv && !resolveSecret(provider.apiKeyEnv)) throw new StewardError(400, `缺少密钥环境变量 ${provider.apiKeyEnv}`)
-      if (provider && (!provider.baseURL || !modelId?.trim())) throw new StewardError(400, '模型地址或模型未配置')
-      if (adapter.id === 'native') {
-        if (!provider || !modelId) throw new StewardError(400, '直连 API 需要 provider 与模型')
-        const chat: NonNullable<StewardDeps['chat']> = async (request, onToken) => {
-          const route = pairing?.mode === 'bridge' ? await bridge!.open(provider, pairing.protocol!, { model: modelId, privacy: config.bridge?.privacy, signal: request.signal }) : undefined
-          try {
-            const result = await createProvider(provider.id, route?.provider ?? provider, { resolveSecret: name => route?.env[name] ?? resolveSecret(name) }).chat({ ...request, model: modelId })
-            if (result.message.content) onToken?.(result.message.content)
-            return result
-          } finally { await route?.close() }
-        }
-        return { chat, model: selected.model }
-      }
-      return { run: async turn => {
-        const grant = mcp.issue({ userId: deps.actingUser?.() ?? userId, threadId: turn.threadId, specs: turn.specs, call: AsyncResource.bind(turn.call) })
-        const server = { name: 'meshonal', url: url(), headers: { Authorization: `Bearer ${grant.token}` } }
-        let route: BridgeRoute | undefined
-        let cli: McpCli | undefined
-        // 还在出事件（想、调工具、写字）就一直等；连续 STEWARD_IDLE_MS 没动静才算卡住
-        const idle = new AbortController()
-        let quiet: ReturnType<typeof setTimeout> | undefined
-        const touch = () => { clearTimeout(quiet); quiet = setTimeout(() => idle.abort(), STEWARD_IDLE_MS) }
-        touch()
-        try {
-          const history = turn.messages.filter(message => message.role !== 'system').slice(-40)
-            .map(message => `${message.role}: ${message.content}`).join('\n\n').slice(-100000)
-          let connection = provider
-          // 协议对不上：每轮开一条本机协议桥路由，harness 连桥、拿一次性令牌，本轮结束就关
-          if (pairing?.mode === 'bridge') {
-            if (!bridge) throw new Error('协议桥没有启动')
-            route = await bridge.open(connection!, pairing.protocol!, { model: modelId, ...(selected.effort ? { effort: selected.effort } : {}), ...(config.bridge?.privacy ? { privacy: config.bridge.privacy } : {}) })
-            connection = route.provider
+      // 会话里点名了就只用那一个；用默认的按派活规则挑，接不了就看下一个
+      if (runtime) return open(stores, adapters, config, { ...runtime, harness: runtime.harness ?? 'native' })
+      const options = await surveyOptions(harnessSelectors(selection), { meshonalDir: stores.meshonalDir, role: 'steward',
+        resolve: selector => resolveHarnessSelector(selector, config, adapters, bridge) })
+      const ranked = rankCandidates(options.map(option => option.facts), dispatchQueue(stores.meshonalDir).load, config.scheduling?.strategy ?? 'auto')
+      let failure: unknown
+      const openFrom = async (rank: number) => {
+        for (const candidate of ranked.slice(rank)) {
+          try { return { candidate, opened: await open(stores, adapters, config, options[candidate.position]!.selector) } }
+          catch (error) {
+            failure ??= error
+            candidate.excluded ??= error instanceof Error ? error.message : String(error)
           }
-          // 接不了 MCP 的 harness：同一套工具包成一条本轮有效的命令，用法写进系统提示
-          if (!adapter.capabilities?.mcp) cli = await openMcpCli(server)
-          const system = turn.messages.filter(message => message.role === 'system').map(message => message.content)
-          const result = await adapter.run({ prompt: history, systemAppend: [...system, ...(cli ? [cliGuide(cli.command, turn.specs)] : [])].join('\n\n'),
-            cwd: stores.projectDir, model: modelId, modelConfig, effort: selected.effort, provider: connection, ...(route ? { env: route.env } : {}),
-            readOnly: true, timeoutMs: STEWARD_TIMEOUT_MS, signal: turn.signal ? AbortSignal.any([turn.signal, idle.signal]) : idle.signal,
-            ...(cli ? {} : { mcpServers: [server] }),
-          }, event => { touch(); if (!cli || !viaCli(event, cli.command)) turn.onEvent(event) })
-          if (result.ok) return result.finalText
-          const stalled = idle.signal.aborted && !turn.signal?.aborted
-          // 回复已经写出来、进程却没按时退出（CLI 收尾卡住）：把写好的内容交给人，说明可能不完整，不整条判失败
-          if ((stalled || isTimeout(result.error)) && result.finalText.trim()) return `${result.finalText}\n\n（${adapter.displayName} ${stalled ? `连续 ${STEWARD_IDLE_MS / 60_000} 分钟没有动静` : `在 ${STEWARD_TIMEOUT_MS / 60_000} 分钟内没有正常结束`}，以上是停止前写出的内容，可能不完整。）`
-          if (stalled) throw new StewardError(502, `${adapter.displayName} 连续 ${STEWARD_IDLE_MS / 60_000} 分钟没有任何输出，像是卡住了，已停止。等一会儿点「重试」，或换一个模型`)
-          throw new Error(result.error ?? '未完成回复')
+        }
+        return undefined
+      }
+      const first = await openFrom(0)
+      if (!first) throw failure
+      if (!first.opened.run) return first.opened
+      const answer = async (turn: Parameters<Run>[0], { candidate, opened }: typeof first): Promise<string> => {
+        let started = false
+        try {
+          const text = await opened.run!({ ...turn,
+            call: (name, input) => { started = true; return turn.call(name, input) },
+            onEvent: event => { started ||= event.type === 'tool_call' || (event.type === 'message' && event.role === 'assistant'); turn.onEvent(event) } })
+          // 换了人就在回复末尾说一声，免得以为还是原来那个在答
+          return candidate.position === 0 ? text : `${text}\n\n（${explainDecision({ position: candidate.position, candidates: ranked })}；这一轮由 ${opened.harness} 回答。）`
         } catch (error) {
-          if (error instanceof StewardError) throw error
-          const reason = createRedactor([grant.token, ...Object.values(route?.env ?? {})])(error instanceof Error ? error.message : String(error))
-          throw new StewardError(502, failureText(adapter.displayName, reason))
-        } finally { clearTimeout(quiet); grant.revoke(); await route?.close().catch(() => undefined); await cli?.close().catch(() => undefined) }
-      } }
+          // 话没说、手没动就失败（没登录、没许可、额度用完、起不来）：当场换下一个，不让人先看一次报错
+          const kind = started || turn.signal.aborted ? undefined : harnessEnvFailure((error as Error).message)
+          const next = kind ? await openFrom(ranked.indexOf(candidate) + 1) : undefined
+          if (!next?.opened.run) throw error
+          candidate.excluded ??= kind
+          Object.assign(answering, { harness: next.opened.harness, model: next.opened.model })
+          return answer(turn, next)
+        }
+      }
+      const answering = { ...first.opened, run: (turn: Parameters<Run>[0]) => answer(turn, first) }
+      return answering
     },
   }
+}
+
+/** 默认用哪个：和节点同一套取法（docs/design/49 §1）。内置模板只是建议，不算数，免得没配过的人一开口就花掉本机订阅的额度。 */
+async function defaultSelector(stores: ProjectStores, preferred?: HarnessSelector): Promise<HarnessSelector | undefined> {
+  const { steward } = await loadRoleSources(stores.paths.agents, {}, () => undefined)
+  return findHarness('steward', preferred, { config: stores.config, profiles: steward?.origin === 'space' ? profilesFromSources({ steward }) : {} })
 }
 
 /** 命令行版工具的用法：工具清单只列名字和第一句说明，参数让 agent 用 list 自己查，免得系统提示太长。 */

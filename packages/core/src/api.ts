@@ -6,8 +6,9 @@
  * | GET  | /api/project                                   | ProjectOverview |
  * | GET  | /api/requirements                              | RequirementSummary[] |
  * | GET  | /api/requirements/:id                          | RequirementDetail |
- * | GET  | /api/requirements/:id/artifacts                | ArtifactRecord[] |
- * | GET  | /api/requirements/:id/artifact?path=&version=  | ArtifactContent |
+ * | GET  | /api/requirements/:id/runs                     | RequirementRuns（摘要 + 全部运行，不带产物；运行页、个人页卡片用） |
+ * | GET  | /api/requirements/:id/artifacts                | ArtifactListItem[] |
+ * | GET  | /api/requirements/:id/artifact?path=&version=  | ArtifactContent（带这个版本的溯源） |
  * | PUT  | /api/requirements/:id/artifact?path=           | 请求体 ArtifactEditRequest → ArtifactEditResponse |
  * | PUT  | /api/requirements/:id/artifact/final?path=     | 请求体 ArtifactFinalRequest → ArtifactFinalResponse（设为/取消最终版，同槽位互斥） |
  * | GET  | /api/requirements/:id/comments?path=           | ArtifactComment[] |
@@ -30,6 +31,7 @@
  * | --- 模型与 Harness 配置（docs/design/27 §4） | | |
  * | GET  | /api/space/runtime                             | RuntimeConfig |
  * | PATCH| /api/space/runtime                             | 请求体 RuntimeConfigPatch → RuntimeConfig（owner；baseRevision 不一致 409；校验失败 400 并指出字段；不重启 serve 即生效） |
+ * | GET  | /api/space/scheduling                          | SchedulingView（此刻的名额、在跑和排队的、各执行器健康、同角色成绩；docs/design/49） |
  * | POST | /api/space/runtime/test                        | 请求体 RuntimeTestRequest → RuntimeTestResult（provider 只列模型不计费；model 只有 allowBilled 才发 1 token 请求；harness 跑探测 / ACP 握手） |
  * | PUT  | /api/secrets/:name                             | 请求体 { value, reason } → SecretStatus（owner；存本机密钥库，不进空间目录与 git；任何接口都不回传值） |
  * | DELETE| /api/secrets/:name                            | 请求体 { reason } → SecretStatus |
@@ -185,6 +187,10 @@
  * | POST | /api/me/devices/:id/pair                       | 无请求体 → UserDevicePairing（重新领配对码；已连上的设备换新凭据后旧 Link 失效） |
  * | POST | /api/me/devices/:id/reconnect                  | 无请求体 → UserDeviceReconnectResponse（重连 SSH 或本机托管设备） |
  * | PATCH| /api/me/devices/:id                            | 改名或更新本机/SSH 目录配置 → UserDevice |
+ * | PUT  | /api/me/devices/:id/grants/:spaceId            | 请求体 UserDeviceGrantRequest → UserDevice（借给空间或改授权范围；机主须是该空间有执行权限的成员，docs/design/43） |
+ * | DELETE | /api/me/devices/:id/grants/:spaceId          | UserDevice（收回；这个空间派来的作业随即结束） |
+ * | POST | /api/me/devices/:id/agents/:harness/:action     | action：install / login / probe → { task: DeviceSetupTaskView }（在自己的设备上装、登录、重新检测或查模型） |
+ * | PUT / DELETE | /api/me/devices/:id/agents/:harness/keys/:env | 请求体 { value? } → { task: DeviceSetupTaskView }（Key 经 Link 下发一次，Hub 不留存） |
  * | DELETE| /api/me/devices/:id                           | → 204（撤销凭据，断开隧道/本机 Worker，结束排队和在跑的作业） |
  *
  * —— 项目空间管家；显式空间在 /api 后加 /s/:spaceId，省略时使用默认空间 ——
@@ -255,6 +261,7 @@
  *
  * 多空间时所有路由都可加前缀 /api/s/:spaceId（例如 /api/s/shop/requirements），不加前缀即默认空间。
  */
+import type { DeviceSetupTaskView } from './agent-setup-spec.js'
 import type { AttentionItem, KnowledgeCaller } from './interfaces.js'
 import type {
   AcpHarnessConfig,
@@ -330,8 +337,11 @@ import type {
   ProviderProtocol,
   ArtifactRecord,
   ArtifactRef,
+  ArtifactVersion,
   CompactionRecord,
   ContextSnapshot,
+  DispatchDecision,
+  DispatchWait,
   EventEnvelope,
   JudgeVerdict,
   NodeKind,
@@ -345,6 +355,7 @@ import type {
   StageDef,
   Tier,
   Usage,
+  SchedulingConfig,
 } from './types.js'
 
 export interface ApiError {
@@ -373,12 +384,14 @@ export interface RequirementSummary extends Requirement {
   pendingAttention: number
   usage: Usage
   /** 主流程运行的当前节点（运行中或等人的那个）。 */
-  current?: { runId: string; nodeId: string; title: string; status: NodeStatus }
+  current?: { runId: string; nodeId: string; title: string; status: NodeStatus; waiting?: DispatchWait }
   /** 主流程运行的档位。 */
   tier?: Tier
   quality?: QualityMetrics
   /** 最近 12 次运行（含 Lead 派发的任务），按开始时间升序；需求行的迷你柱用（docs/design/25 §3）。 */
   recentRuns?: RunSpark[]
+  /** 流程、验收、准出三个独立结论（docs/design/48 §1）；界面上的需求状态从这里取，不从 status 猜。 */
+  outcome?: RequirementOutcome
 }
 
 export interface RunSpark {
@@ -387,6 +400,75 @@ export interface RunSpark {
   startedAt: string
   tokens: number
   kind?: RunState['kind']
+  /** 同 RunSummary.interrupted：状态还是 running，但没有进程在执行，不能算"在跑"。 */
+  interrupted?: true
+}
+
+/** 主流程走到哪了：none 还没启动；blocked 失败、取消或有阻塞节点；finished 正常跑到头（不等于通过）。 */
+export type RequirementFlow = 'none' | 'running' | 'waiting' | 'interrupted' | 'blocked' | 'finished'
+
+/** 准出结论：来自流程产出的判定文件，或最终阶段的人工签字。 */
+export interface ReleaseDecision {
+  verdict: 'pass' | 'conditional' | 'blocked'
+  /** 判定原文，如「有限条件准出」；人工签字时是节点标题加结果。 */
+  label: string
+  reason?: string
+  blockers?: string[]
+  source: 'artifact' | 'signoff'
+  /** source = artifact 时的判定文件与版本。 */
+  path?: string
+  version?: number
+  runId?: string
+  nodeId?: string
+  at: string
+}
+
+/** 三个结论互相独立：流程跑完不等于通过验收，也不等于可以准出。 */
+export interface RequirementOutcome {
+  flow: RequirementFlow
+  /** flow 为 blocked / interrupted 时：停在哪个节点、为什么。人主动取消的运行不算卡住，不给。 */
+  stuck?: { runId: RunId; nodeId?: NodeId; title?: string; reason?: string }
+  acceptance: {
+    /** none 没写验收标准；pending 还有必选项没证据；ready 必选项齐了等人验收；accepted 已由人验收。 */
+    status: 'none' | 'pending' | 'ready' | 'accepted'
+    met: number
+    total: number
+    /** 没有证据、由验收人担保通过的项数。 */
+    waived?: number
+    by?: string
+    at?: string
+  }
+  release?: ReleaseDecision
+}
+
+/** 等人处理的一件事是什么：节点在等回答、流程跑不下去、总管等批准、流程跑完等验收、放着会变糟的风险。 */
+export type NeedKind = 'attention' | 'failure' | 'proposal' | 'acceptance' | 'risk'
+
+/**
+ * 「需要我处理」里的一条（docs/design/48 §4）。空间里等人的事只有这一份清单：
+ * 待办页、首页、侧栏角标、空间列表、管家都读它，不各自统计。
+ */
+export interface NeedItem {
+  /** `<kind>:<主体>`；同一件事的键不变。 */
+  key: string
+  kind: NeedKind
+  level: 'high' | 'medium'
+  title: string
+  detail?: string
+  /** 处理按钮上的字。 */
+  action: string
+  /** 去处理的地址，空间内路径（不带 /s/<空间>）。 */
+  href: string
+  /** 从什么时候开始等的。 */
+  at: string
+  /** 取详情用的原始编号：待办 requestId、提案 id、风险 key。 */
+  ref?: string
+  requirementId?: RequirementId
+  requirementTitle?: string
+  runId?: RunId
+  nodeId?: NodeId
+  /** 该谁处理（成员 id）；空数组表示没有指定人。 */
+  assignees: string[]
 }
 
 /** 一天的活动量，按运行开始日（服务端本地时区）计。 */
@@ -402,11 +484,15 @@ export interface ProjectOverview {
   description?: string
   requirements: RequirementSummary[]
   attention: AttentionItem[]
+  /** 「需要我处理」的完整清单，已排好序。 */
+  needs?: NeedItem[]
   totals: {
     requirements: number
     active: number
     delivered: number
     blocked: number
+    /** 流程已跑完、还没验收的需求数；和 active、blocked、delivered 互不重叠。 */
+    review?: number
     runs: number
     usage: Usage
     /** 全部需求的"已校验 / 已拦截"合计。 */
@@ -418,9 +504,15 @@ export interface ProjectOverview {
   }
 }
 
-export interface RequirementDetail extends RequirementSummary {
-  artifacts: ArtifactRecord[]
+export interface RequirementRuns extends RequirementSummary {
   runs: RunSummary[]
+}
+
+/** 列表里的产物不带溯源：一个大需求的溯源能有 1 MB 以上，看哪个版本就随它的内容一起取（ArtifactContent.derivedFrom）。 */
+export type ArtifactListItem = Omit<ArtifactRecord, 'versions'> & { versions: Array<Omit<ArtifactVersion, 'derivedFrom'>> }
+
+export interface RequirementDetail extends RequirementRuns {
+  artifacts: ArtifactListItem[]
 }
 
 export interface ArtifactContent {
@@ -430,6 +522,8 @@ export interface ArtifactContent {
   /** 文本内容；二进制产物为 base64 并置 encoding。 */
   content: string
   encoding?: 'utf8' | 'base64'
+  /** 溯源：这个版本是基于哪些产物版本做出来的；快照里的文件没有。 */
+  derivedFrom?: ArtifactRef[]
 }
 
 export interface ArtifactEditRequest {
@@ -506,6 +600,8 @@ export interface GraphNode {
   summary?: string
   /** 运行中在干什么（docs/design/26 §1）：server 从最近的 harness 事件推导；web 按 since 计时、按工具名归动词。 */
   activity?: NodeActivity
+  /** 在排队等名额，或等额度、服务恢复（docs/design/49 §3）；开始干活后为空。 */
+  waiting?: DispatchWait
   /** 执行耗时与卡点摘要（由事件读模型聚合，供 DAG 画布直出瓶颈）。 */
   startedAt?: string
   endedAt?: string
@@ -520,6 +616,7 @@ export interface GraphNode {
 
 export type BottleneckKind =
   | 'human_wait'
+  | 'dispatch_wait'
   | 'repeated_failure'
   | 'harness_fallback'
   | 'guard_violation'
@@ -590,6 +687,8 @@ export interface TraceInvocation {
   promptPreview?: string
   promptSeq?: number
   toolSpans: TraceToolSpan[]
+  /** 为什么派给它：候选的名次与理由（docs/design/49 §2）；早于智能调度的运行没有。 */
+  dispatch?: DispatchDecision
   assistantSummary?: string
   messages: Array<{ seq: number; ts: string; role: 'assistant' | 'system'; text: string; kind?: 'reply' | 'thought' | 'plan' | 'system' }>
   signals: TraceSignal[]
@@ -627,6 +726,8 @@ export interface TraceNode {
   stage?: string
   role?: string
   status: NodeStatus
+  /** 还没派出去：在等名额或等额度恢复。 */
+  waiting?: DispatchWait
   startedAt?: string
   endedAt?: string
   totalMs: number
@@ -648,7 +749,8 @@ export interface TimelineIdleGap {
   start: string
   end: string
   durationMs: number
-  reason: 'human_wait' | 'idle'
+  /** dispatch_wait：等名额，或等额度、服务恢复。 */
+  reason: 'human_wait' | 'dispatch_wait' | 'idle'
   nodeId?: string
 }
 
@@ -975,6 +1077,8 @@ export interface SpaceSummary {
   /** 未处理风险数（管家风险引擎）。 */
   risks?: number
   pendingAttention?: number
+  /** 「需要我处理」的条数，与总览 needs 同一份清单。 */
+  needs?: number
   lastActivityAt?: string
 }
 
@@ -982,15 +1086,16 @@ export interface SpaceDetail extends SpaceSummary {
   members: SpaceMember[]
   repos: Array<RepoBinding & { status: 'ready' | 'missing' | 'syncing' | 'error'; head?: string; message?: string }>
   skills: SkillRecord[]
-  agents: Array<Pick<AgentProfile, 'role' | 'title' | 'description' | 'harness' | 'writeScope'>>
+  /** harness 是实际生效的执行器（docs/design/49 §1）；哪一层都没配时为空。 */
+  agents: Array<Pick<AgentProfile, 'role' | 'title' | 'description' | 'writeScope'> & { harness?: HarnessSelector }>
   workflows: WorkflowSummary[]
   knowledge: Array<{ id: string; kind: string; description: string }>
 }
 
 // ------------------------------------------------------------ 角色（docs/design/30 §3）
 
-/** 生效值来自哪一层：节点 > 角色 > 空间默认（config.roles）> 内置默认。 */
-export type SettingSource = 'role' | 'space-default' | 'builtin'
+/** 角色的执行器来自哪一层（docs/design/49 §1）：role 角色档案 > role-default 角色默认（config.roles、系统角色）> space-default 空间默认 > builtin 内置模板。 */
+export type SettingSource = 'role' | 'role-default' | 'space-default' | 'builtin'
 
 export interface AgentRoleView {
   role: string
@@ -1003,8 +1108,8 @@ export interface AgentRoleView {
   revision: string
   /** 档案里写的 harness；没写为空。 */
   harness?: HarnessSelector
-  /** 实际生效的 harness 及来源。 */
-  effective: { harness: HarnessSelector; source: SettingSource }
+  /** 实际生效的执行器（含接在后面的空间默认备用）及来源；哪一层都没配时为空，跑到这个角色会报错。 */
+  effective?: { harness: HarnessSelector; source: SettingSource }
   skills: string[]
   /** 能读的知识库（KnowledgeBase.id）；不写即空间绑定的全部。 */
   knowledge?: string[]
@@ -1471,6 +1576,8 @@ export interface RuntimeConfig {
   roles: Record<string, HarnessSelector>
   /** 系统角色：lead（需求群）、route（路由判档）、steward（管家）、learner（经验提炼）。 */
   system: Partial<Record<RuntimeSystemRole, HarnessSelector>>
+  /** 调度（docs/design/49）：没写的键用默认值。 */
+  scheduling: RuntimeScheduling
   /** 本空间自己加的 harness（声明式 CLI / ACP）。 */
   harnesses: Array<CliHarnessConfig | AcpHarnessConfig>
   harnessOverrides: Record<string, HarnessOverride>
@@ -1480,6 +1587,11 @@ export interface RuntimeConfig {
 }
 
 export type RuntimeSystemRole = 'lead' | 'route' | 'steward' | 'learner'
+/** 设置页「调度」一段；后两项存在 MeshonalConfig.retry，放在一起改。 */
+export interface RuntimeScheduling extends SchedulingConfig {
+  transientBackoffMs?: number[]
+  maxSameFailure?: number
+}
 /** env：serve 进程的环境变量；local：本机密钥库；missing：都没有。环境变量优先。 */
 export type SecretSource = 'env' | 'local' | 'missing'
 
@@ -1491,10 +1603,26 @@ export interface RuntimeConfigPatch {
   models?: Record<string, ModelConfig | null>
   roles?: Record<string, HarnessSelector | null>
   system?: Partial<Record<RuntimeSystemRole, HarnessSelector | null>>
+  /** 按键替换，null 恢复默认值。 */
+  scheduling?: { [K in keyof RuntimeScheduling]?: RuntimeScheduling[K] | null }
   /** 键为 harness id。 */
   harnesses?: Record<string, CliHarnessConfig | AcpHarnessConfig | null>
   harnessOverrides?: Record<string, HarnessOverride | null>
 }
+
+/** GET /api/space/scheduling：调度此刻的样子。只含这个 serve 进程里的调用，命令行单独起的运行不在内。 */
+export interface SchedulingView {
+  space: { active: number; limit: number }
+  /** 正在跑的 Agent，先开始的在前。 */
+  active: Array<SchedulingEntry & { harness: string }>
+  /** 在排队的，下一个轮到的在前。 */
+  waiting: Array<SchedulingEntry & { reason: string }>
+  /** 有在跑的、设了上限的、或最近出过问题的执行器。 */
+  harnesses: Array<{ harness: string; active: number; limit?: number; cooling?: { model?: string; kind: string; until: string; vendorReset?: boolean } }>
+  /** 每个角色交给各执行器的成绩（最近 20 次）。 */
+  records: Array<{ role: string; harness: string; model?: string; ok: number; total: number }>
+}
+export interface SchedulingEntry { title: string; role?: string; runId?: string; nodeId?: string; since: string }
 
 export interface RuntimeTestRequest {
   /**
@@ -1845,7 +1973,23 @@ export interface UserDeviceLocalConfig {
   concurrency?: number
 }
 
-/** 账号级设备（docs/design/46 §5）：机主在 Hub 登记一次，自己用不需要任何空间批准；其他成员和总管都看不到。 */
+/** 设备借给空间的范围：tasks = 总管、Lead 和成员可以派单次任务；pipeline = 还能跑流水线节点。 */
+export type DeviceGrantScope = 'tasks' | 'pipeline'
+
+/** 机主把设备借给一个空间（docs/design/43 第二阶段）。别人的任务一律在 dir 的独立 worktree 里做，用机主的账号和额度。 */
+export interface DeviceGrant {
+  spaceId: string
+  scope: DeviceGrantScope
+  /** 在哪个目录做（DeviceDir.id），必须是 Git 仓库。 */
+  dir: string
+  /** 借出哪些 Agent（harness id），没列的空间看不到也派不了。 */
+  agents: string[]
+  grantedAt: string
+}
+
+export type UserDeviceGrantRequest = Pick<DeviceGrant, 'scope' | 'dir' | 'agents'>
+
+/** 账号级设备（docs/design/46 §5）：机主在 Hub 登记一次，自己用不需要任何空间批准；没借出时其他成员和总管都看不到。 */
 export interface UserDevice {
   id: string
   displayName: string
@@ -1866,8 +2010,14 @@ export interface UserDevice {
   lastSeenAt?: string
   agents?: DeviceAgentCapability[]
   dirs?: DeviceDir[]
-  /** 排队和在跑的作业数。 */
+  /** 借给了哪些空间；没有就是仅自己用。 */
+  grants?: DeviceGrant[]
+  /** 排队和在跑的作业数，含借用它的空间派来的。 */
   activeCount?: number
+  /** 其中空间派来的：空间 ID → 作业数。 */
+  lentActive?: Record<string, number>
+  /** 正在这台设备上安装、登录或探测 Agent 的任务。 */
+  setupTasks?: DeviceSetupTaskView[]
   maxConcurrency?: number
   linkVersion?: string
 }
@@ -1970,7 +2120,9 @@ export interface StewardCitation {
 export interface StewardDelegation {
   spaceId: string
   requirementId: RequirementId
-  /** 群聊里管家发出的那条消息。 */
+  /** 转给了这个节点的执行者（docs/design/46 §10）；没有就是转给需求 Lead。 */
+  node?: { runId: RunId; nodeId: NodeId; title: string }
+  /** 管家发出的那条消息：群聊消息，或节点会话里的那一条。 */
   messageId: string
   /** M5 起用 DelegationStatus（docs/design/26 §4）；answered / failed 为旧数据，读时分别按 replied / uncertain 显示。 */
   status: DelegationStatus | 'answered' | 'failed'
@@ -2142,6 +2294,8 @@ export interface Proposal {
   undoUntil?: string
   /** 预览：workflow 步骤的统一 diff、文件 diff、命令的人话摘要（与 steps 一一对应）。 */
   previews?: Array<{ kind: 'diff' | 'form' | 'text'; title: string; body: string }>
+  /** 从差异里不容易看出来的后果，批准前显示（例如一次清空了很多角色的备用执行器）。 */
+  warnings?: string[]
   error?: string
 }
 

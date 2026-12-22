@@ -2,7 +2,7 @@
 role: verifier
 title: 交付校验员
 description: 独立核对验收标准、用例执行结果与证据
-harness: { harness: codex, effort: high, fallback: [{ harness: claude-code }] }
+suggestedHarness: { harness: codex, effort: high, fallback: [{ harness: claude-code }] }
 skills: []
 writeScope: []
 ---

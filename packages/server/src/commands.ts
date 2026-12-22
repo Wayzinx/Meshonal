@@ -6,7 +6,7 @@ import { serialize } from './stale.js'
 
 export function attachLessons(stores: ProjectStores): void {
   if (stores.config.lessons?.enabled === false || stores.lessons) return
-  stores.lessons = createLessonStore({ dir: join(stores.projectDir, 'knowledge/lessons'),
+  stores.lessons = createLessonStore({ dir: join(stores.projectDir, 'knowledge/lessons'), root: stores.projectDir,
     audit: (entry) => auditSpace(stores, entry.by, entry.reason, JSON.stringify(entry)) })
 }
 

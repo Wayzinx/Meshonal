@@ -1,4 +1,4 @@
-import { expireTaskReceipts, recoverTaskReceipts, syncQuality, tickAttention, type AttentionItem, type ProjectStores } from '@meshonal/core'
+import { expireTaskReceipts, recoverTaskReceipts, syncQuality, syncRequirementStatus, tickAttention, type AttentionItem, type ProjectStores } from '@meshonal/core'
 
 /** 同步、回执和限时交还分别按空间串行；恢复长运行时，事件入账和回执过期仍可推进。关闭时等待落盘。 */
 export function startMaintenance(spaces: () => ProjectStores[], onAnswer?: (stores: ProjectStores, item: AttentionItem) => Promise<void> | void,
@@ -40,10 +40,14 @@ export function startMaintenance(spaces: () => ProjectStores[], onAnswer?: (stor
       }
     })
   }
+  /** 截止风险、每日简报、目标推进直接读需求上存的 status：每个空间载入后按当前口径对一次账，之后由运行结束和目标变更维护。 */
+  const alignStatuses = async (stores: ProjectStores) => {
+    for (const { id } of await stores.workspaces.listRequirements()) if (!closed) await syncRequirementStatus(stores, id).catch(onError)
+  }
   const recover = (stores: ProjectStores) => {
     let pending = recovered.get(stores.projectDir)
     if (!pending) {
-      pending = recoverTaskReceipts(stores).then(() => {}).catch(error => { recovered.delete(stores.projectDir); throw error })
+      pending = recoverTaskReceipts(stores).then(() => alignStatuses(stores)).catch(error => { recovered.delete(stores.projectDir); throw error })
       recovered.set(stores.projectDir, pending)
     }
     return pending

@@ -1,6 +1,6 @@
 import { latestRun, requirementState } from '../requirement-state.js'
-import type { Requirement, ProjectStores, RunState, StageProgress } from '@meshonal/core'
-import { createInsights, loadRunGraph, stageProgress } from '@meshonal/core'
+import type { Requirement, RequirementOutcome, ProjectStores, RunState, StageProgress } from '@meshonal/core'
+import { FLOW_LABEL, PHASE_LABEL, acceptanceLabel, createInsights, loadRunGraph, releaseLabel, requirementPhase, stageProgress } from '@meshonal/core'
 import { createPrinter } from '../output.js'
 import { openStores } from '../project.js'
 
@@ -16,14 +16,15 @@ export async function runStatus(project: string | undefined, req: string | undef
   const stores = await openStores(project)
   const printer = createPrinter(json)
   const requirements = await stores.workspaces.listRequirements()
-  let selected = req === undefined ? requirements : requirements.filter((item) => item.id === req)
-  if (req !== undefined && selected.length === 0) throw new Error(`需求不存在：${req}`)
+  const matched = req === undefined ? requirements : requirements.filter((item) => item.id === req)
+  if (req !== undefined && matched.length === 0) throw new Error(`需求不存在：${req}`)
   const attention = await stores.attention.list({ pending: true })
   const runs = await stores.runs.list(req === undefined ? undefined : { requirementId: req })
-  selected = await Promise.all(selected.map((item) => requirementState(stores, item, latestRun(runs, item.id))))
-  const stages = await Promise.all(selected.map(async (requirement) => {
-    const latest = latestRun(runs, requirement.id)
-    return latest === undefined ? [] : await stageBar(stores, latest)
+  const states = await Promise.all(matched.map((item) => requirementState(stores, item)))
+  const selected = states.map((item) => item.requirement)
+  const stages = await Promise.all(states.map(async ({ requirement, primaryRun }) => {
+    const shown = primaryRun ?? latestRun(runs, requirement.id)
+    return shown === undefined ? [] : await stageBar(stores, shown)
   }))
   if (json) {
     printer.data(selected.map((requirement, index) => ({
@@ -46,16 +47,21 @@ export async function runStatus(project: string | undefined, req: string | undef
             : printer.colors.dim
       return `${color(stage.title)} ${color(STATUS_ICON[stage.status])}`
     }).join(printer.colors.dim(' → '))
-    printer.text(`${printer.colors.cyan(requirement.id)}  ${requirement.title}  ${printer.colors.dim(requirement.status)}`)
+    const waiting = attention.filter((item) => item.requirementId === requirement.id)
+    printer.text(`${printer.colors.cyan(requirement.id)}  ${requirement.title}  ${printer.colors.dim(PHASE_LABEL[requirementPhase({ ...requirement, pendingAttention: waiting.length })])}`)
     if (stageText !== '') printer.text(`  ${stageText}`)
+    if (requirement.outcome.flow !== 'none') printer.text(`  ${outcomeLine(requirement.outcome)}`)
     const own = runs.filter((run) => run.requirementId === requirement.id)
     const latest = latestRun(own, requirement.id)
     if (latest) printer.text(`  最近运行：${latest.runId}  ${latest.status}  ${printer.colors.dim(latest.startedAt)}`)
-    for (const item of attention.filter((item) => item.requirementId === requirement.id)) {
+    for (const item of waiting) {
       printer.text(`  ${printer.colors.yellow('待办')} ${printer.colors.cyan(item.requestId)} ${item.ask}`)
     }
   }
 }
+
+const outcomeLine = ({ flow, acceptance, release }: RequirementOutcome): string =>
+  `流程 ${FLOW_LABEL[flow]} · 验收 ${acceptanceLabel(acceptance)} · 准出 ${releaseLabel(release)}`
 
 async function stageBar(stores: ProjectStores, run: RunState): Promise<StageProgress[]> {
   const snapshot = await stores.runs.getWorkflow(run.runId)

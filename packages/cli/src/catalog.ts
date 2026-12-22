@@ -1,4 +1,4 @@
-import { providerProtocols, resolveSecret, selectHarness } from '@meshonal/core'
+import { findHarness, providerProtocols, resolveSecret } from '@meshonal/core'
 import { createHarnesses, harnessCommand, harnessCatalogInfo, collectSecrets, createRedactor, RETIRED_HARNESSES } from '@meshonal/harness'
 import { stat } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -26,7 +26,10 @@ function catalogHarnesses(context: ProjectContext) {
 export async function runtimeHarnesses(context: ProjectContext, onProbeError?: () => void, includeTest = false): Promise<HarnessInfo[]> {
   const { config } = context.stores
   const roles = { ...config.roles }
-  for (const role of Object.keys(context.profiles)) roles[role] = selectHarness(role, undefined, { ...context, config })
+  for (const role of Object.keys(context.profiles)) {
+    const selector = findHarness(role, undefined, { config, profiles: context.profiles })
+    if (selector) roles[role] = selector
+  }
   const registry = catalogHarnesses(context)
   const harnesses = await Promise.all(Object.entries(registry).map(async ([id, harness]): Promise<HarnessInfo> => {
     let availability: Awaited<ReturnType<HarnessAdapter['available']>>

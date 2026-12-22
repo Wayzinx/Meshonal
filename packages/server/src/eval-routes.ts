@@ -60,7 +60,7 @@ import {
   suitesRoot,
   type RunSuiteJobInput,
 } from './eval-suite-runner.js'
-import { contextSettings } from './space.js'
+import { patchedSettings } from './space.js'
 
 export type EvalRuntimeResolver = (stores: ProjectStores) => EngineDeps | Promise<EngineDeps>
 
@@ -70,7 +70,7 @@ function benchOverride(value: unknown): RunSuiteJobInput['config'] {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new HttpError(400, 'config 必须是对象')
   const config = value as Record<string, unknown>
   if (Object.keys(config).some((key) => key !== 'contextInline' && key !== 'contextBudgetTokens')) throw new HttpError(400, '评测只能临时覆盖 contextInline、contextBudgetTokens')
-  contextSettings(config, config)
+  patchedSettings(config, config)
   return config
 }
 export function registerEvalRoutes(register: (method: string, path: string, handler: Handler) => void, resolveRuntime: EvalRuntimeResolver, options: M3Callbacks = {}, connections?: Set<() => void>): void {

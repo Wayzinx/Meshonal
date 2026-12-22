@@ -2,7 +2,7 @@
 role: auditor
 title: 缺陷归因审计员
 description: 独立核对逃逸缺陷的引入环节与漏检环节
-harness:
+suggestedHarness:
   harness: claude-code
   effort: high
 skills: []

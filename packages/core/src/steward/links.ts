@@ -8,6 +8,8 @@ export const stewardLinks = {
     `/s/${e(space)}/req/${e(id)}${tab ? `?tab=${e(tab)}` : ''}`,
   run: (space: string, id: string, node?: string) =>
     `/s/${e(space)}/run/${e(id)}${node ? `?node=${e(node)}` : ''}`,
+  /** 节点抽屉里的会话页签。 */
+  nodeSession: (space: string, id: string, node: string) => `/s/${e(space)}/run/${e(id)}?node=${e(node)}&dtab=session`,
   workflow: (space: string, id: string) => `/s/${e(space)}/workflows/${e(id)}`,
   knowledge: (space: string, id: string) => `/s/${e(space)}/knowledge/${e(id)}`,
   /** 需求公共存放区里的一个产物（path 相对需求目录）。 */

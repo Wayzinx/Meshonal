@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { WriteGuard } from '../engine/guard.js'
 import { createLessonStore } from './store.js'
 import type { Lesson } from '../types.js'
 
@@ -34,6 +35,15 @@ it('人明确写下的经验直接启用，仍可显式退役', async () => {
   expect((await store.upsert({ ...input, userStated: true }, by, '人工经验')).status).toBe('active')
   expect((await store.setStatus(input.id, 'retired', by, '过时')).status).toBe('retired')
   expect(await readFile(join(dir, `${input.id}.md`), 'utf8')).toContain('status: retired')
+})
+
+it('节点执行期间平台自己写经验不算节点越界；没登记空间目录的写入照旧报告', async () => {
+  const guard = new WriteGuard(dir)
+  const lessons = join(dir, '.meshonal/lessons')
+  const finish = await guard.begin({ profile: [] })
+  await createLessonStore({ dir: lessons, root: dir }).upsert(input, by, '运行复盘')
+  await createLessonStore({ dir: lessons }).upsert({ ...input, id: 'lesson-two' }, by, '来路不明')
+  expect((await finish()).paths).toEqual(['.meshonal/lessons/lesson-two.md'])
 })
 
 it('空目录与缺失经验可读，非法 ID、空原因、坏元数据和符号链接拒绝', async () => {

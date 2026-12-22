@@ -36,3 +36,10 @@ it('连续的思考片段不重置开始时间；工具结束后的思考从结�
   events.push(event('harness.message', { role: 'assistant', text: '继续' }, 8))
   expect(nodeActivity(events, 9_000)).toEqual({ state: 'thinking', since: at(7) })
 })
+
+it('排队等名额、等恢复时不算在思考；轮到之后从那一刻算起', () => {
+  const events = [event('node.started', { attempt: 1 }, 0), event('dispatch.waiting', { kind: 'slot', reason: '名额已满', since: at(1) }, 1)]
+  expect(nodeActivity(events, 60_000)).toBeUndefined()
+  events.push(event('dispatch.decided', { position: 0, strategy: 'auto', candidates: [{ harness: 'codex', position: 0 }] }, 60))
+  expect(nodeActivity(events, 61_000)).toEqual({ state: 'thinking', since: at(60) })
+})

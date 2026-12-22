@@ -9,6 +9,10 @@
     "./glob": { "types": "./dist/util/glob.d.ts", "import": "./dist/util/glob.js" },
     "./agent-setup": { "types": "./dist/agent-setup-spec.d.ts", "import": "./dist/agent-setup-spec.js" },
     "./harness-message": { "types": "./dist/insights/harness-message.d.ts", "import": "./dist/insights/harness-message.js" },
+    "./outcome": { "types": "./dist/insights/outcome.d.ts", "import": "./dist/insights/outcome.js" },
+    "./dispatch": { "types": "./dist/engine/dispatch-explain.d.ts", "import": "./dist/engine/dispatch-explain.js" },
+    "./session-receipts": { "types": "./dist/insights/session-receipts.d.ts", "import": "./dist/insights/session-receipts.js" },
+    "./needs": { "types": "./dist/insights/needs.d.ts", "import": "./dist/insights/needs.js" },
     "./ai-trace": { "types": "./dist/insights/ai-trace.d.ts", "import": "./dist/insights/ai-trace.js" },
     ".": {
       "types": "./dist/index.d.ts",

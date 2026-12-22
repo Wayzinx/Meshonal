@@ -165,21 +165,23 @@ function redactLines(text: string, secrets: string[]): string {
   return out
 }
 
-function runQuick(bin: string, args: string[], env: NodeJS.ProcessEnv, timeoutMs = 4_000, maxBuffer = 256 * 1024, cwd?: string): Promise<{ ok: boolean; stdout: string; stderr: string; code: number | null }> {
+function runQuick(bin: string, args: string[], env: NodeJS.ProcessEnv,
+  { timeoutMs = 4_000, maxBuffer = 256 * 1024, cwd, signal }: { timeoutMs?: number; maxBuffer?: number; cwd?: string; signal?: AbortSignal } = {},
+): Promise<{ ok: boolean; stdout: string; stderr: string; code: number | null }> {
   return new Promise((resolveRun) => {
-    execFile(bin, args, { env, cwd, timeout: timeoutMs, maxBuffer }, (error, stdout, stderr) => {
+    execFile(bin, args, { env, cwd, timeout: timeoutMs, maxBuffer, signal }, (error, stdout, stderr) => {
       const code = error && 'code' in error && typeof error.code === 'number' ? error.code : error ? 1 : 0
       resolveRun({ ok: !error, stdout: String(stdout ?? ''), stderr: String(stderr ?? ''), code })
     }).stdin?.end()
   })
 }
 
-export async function probeAgentVersion(bin: string, env: NodeJS.ProcessEnv): Promise<VersionProbe> {
+export async function probeAgentVersion(bin: string, env: NodeJS.ProcessEnv, signal?: AbortSignal): Promise<VersionProbe> {
   const info = await stat(bin).catch(() => undefined)
   const stamp = info ? `${info.size}:${Math.floor(info.mtimeMs)}` : ''
   const cached = VERSION_CACHE.get(bin)
   if (cached && cached.stamp === stamp) return cached.result
-  const res = await runQuick(bin, ['--version'], env, 3_000)
+  const res = await runQuick(bin, ['--version'], env, { timeoutMs: 3_000, signal })
   const first = (res.stdout || res.stderr).trim().split(/\r?\n/)[0]?.trim()
   const version = res.ok && first && first.length <= 80 && !first.startsWith('{') ? first.slice(0, 64) : undefined
   const result = { ok: res.ok, version }
@@ -191,9 +193,9 @@ export async function probeAgentVersion(bin: string, env: NodeJS.ProcessEnv): Pr
  * 探测设备端已安装 agent 的登录态（借鉴 persona 与 docs/design/42 §2）：
  * 仅在明确确认未登录时标 needs_login，无法确认时标 auth_unknown（避免误伤模拟脚本与自定义包装）。
  */
-export async function probeAgentAuth(harness: string, bin: string, env: NodeJS.ProcessEnv, home: string, prefix: string[] = []): Promise<{ state: AgentSetupState; reason?: string }> {
+export async function probeAgentAuth(harness: string, bin: string, env: NodeJS.ProcessEnv, home: string, prefix: string[] = [], signal?: AbortSignal): Promise<{ state: AgentSetupState; reason?: string }> {
   if (harness === 'antigravity') {
-    const res = await runQuick(bin, ['login', '--status'], env, 6_000, undefined, home)
+    const res = await runQuick(bin, ['login', '--status'], env, { timeoutMs: 6_000, cwd: home, signal })
     const status = `${res.stdout}\n${res.stderr}`
     if (/unknown (flag|option|command)|unrecognized|usage:\s*agy/i.test(status)) return { state: 'auth_unknown' }
     if (/\b(?:not (?:signed in|logged in|authenticated)|unauthenticated|signed out|logged out|login required)\b/i.test(status)) {
@@ -203,7 +205,7 @@ export async function probeAgentAuth(harness: string, bin: string, env: NodeJS.P
   }
   if (harness === 'claude-code' || prefix.length) {
     if (!prefix.length && (env.CLAUDE_CODE_OAUTH_TOKEN?.trim() || env.ANTHROPIC_API_KEY?.trim() || env.ANTHROPIC_AUTH_TOKEN?.trim())) return { state: 'ready' }
-    const res = await runQuick(bin, [...prefix, 'auth', 'status', '--json'], env, prefix.length ? 10_000 : 4_000, undefined, home)
+    const res = await runQuick(bin, [...prefix, 'auth', 'status', '--json'], env, { timeoutMs: prefix.length ? 10_000 : 4_000, cwd: home, signal })
     const raw = res.stdout.slice(res.stdout.indexOf('{'), res.stdout.lastIndexOf('}') + 1)
     if (raw.startsWith('{')) {
       try {
@@ -220,7 +222,7 @@ export async function probeAgentAuth(harness: string, bin: string, env: NodeJS.P
   }
   if (harness === 'codex') {
     if (env.OPENAI_API_KEY?.trim()) return { state: 'ready' }
-    const res = await runQuick(bin, ['login', 'status'], env, 4_000)
+    const res = await runQuick(bin, ['login', 'status'], env, { signal })
     const combined = `${res.stdout}\n${res.stderr}`
     if (/not logged in|not authenticated|unauthenticated|login required|no credentials|api key (?:is )?not configured/i.test(combined)) return { state: 'needs_login', reason: 'Codex 尚未登录' }
     // 新版 CLI 只确认本机配置了密钥，实际鉴权仍取决于所选服务。
@@ -266,31 +268,30 @@ export async function listDeviceAgentModels(
   bin: string,
   cwd: string,
   env: NodeJS.ProcessEnv,
-  acpCommand?: string[],
-  claudePrefix?: string[],
+  { acpCommand, claudePrefix, signal }: { acpCommand?: string[]; claudePrefix?: string[]; signal?: AbortSignal } = {},
 ): Promise<{ models: string[]; log: string[] }> {
   const log: string[] = []
   const catalog = deviceCatalogCommand(harness)
   if (acpCommand || harness === 'antigravity' || catalog?.acp) {
     const cmd = acpCommand ?? [bin, ...catalog?.args ?? ['acp']]
     const probeDir = await mkdtemp(join(tmpdir(), 'meshonal-link-models-'))
-    const models = await listAcpModels(cmd, probeDir, env, 15_000).finally(() => rm(probeDir, { recursive: true, force: true }))
+    const models = await listAcpModels(cmd, probeDir, env, signal).finally(() => rm(probeDir, { recursive: true, force: true }))
     return { models, log: [models.length ? `ACP 返回 ${models.length} 个模型` : 'ACP 会话未报告可选模型，可用设备默认模型'] }
   }
   const list = async (args: string[]) => {
-    const res = await runQuick(bin, args, env, 20_000, 32 * 1024 * 1024, cwd)
+    const res = await runQuick(bin, args, env, { timeoutMs: 20_000, maxBuffer: 32 * 1024 * 1024, cwd, signal })
     if (!res.ok) throw new Error(`${harness} ${args.join(' ')} 执行失败，请检查设备上的 CLI 版本和登录状态`)
     return res.stdout
   }
   if (harness === 'codex' || harness === 'trae' || catalog) {
     const rows = harness === 'codex' ? await listCodexFamilyModels(harness, list).catch(() => [])
       : harness === 'trae' ? await listCodexFamilyModels(harness, list) : parseDeviceModels(harness, await list(catalog!.args))
-    const models = harness === 'codex' && !rows.length ? await codexAppServerModels(bin, env)
+    const models = harness === 'codex' && !rows.length ? await codexAppServerModels(bin, env, signal)
       : [...new Set(rows.map(m => m.id).filter(id => id.length <= 128))].slice(0, 64)
     return { models, log: [`设备返回 ${models.length} 个可见模型`] }
   }
   if (claudePrefix) {
-    const models = await claudeLauncherModels(bin, claudePrefix, env)
+    const models = await claudeLauncherModels(bin, claudePrefix, env, signal)
     return { models, log: [`当前 CCA 账号返回 ${models.length} 个可选模型`] }
   }
   if (harness === 'claude-code') {
@@ -388,7 +389,7 @@ export async function executeDeviceSetupDirective(options: {
       const env = deviceAgentEnv(found.customTransport ? undefined : directive.agent, trustedPath, home)
       pushLog(`正在查询 ${directive.agent} 可用模型…`)
       await onReport({ id: directive.id, status: 'running', log: [...log] })
-      const { models, log: lines } = await listDeviceAgentModels(directive.agent, found.bin ?? found.acpCommand![0]!, cwd, env, found.acpCommand, found.claudePrefix)
+      const { models, log: lines } = await listDeviceAgentModels(directive.agent, found.bin ?? found.acpCommand![0]!, cwd, env, { ...found, signal })
       for (const line of lines) pushLog(line)
       onModelsDiscovered(directive.agent, models)
       const agents = await onRefreshAgents()
@@ -448,7 +449,7 @@ export async function executeDeviceSetupDirective(options: {
       }
 
       const installed = (await locateAgentBin(directive.agent)).bin ?? (recipe.kind === 'npm' ? join(managedAgentsDir(), 'bin', spec.bin) : spec.bin)
-      const verified = await runQuick(installed, ['--version'], baseEnv, 15_000)
+      const verified = await runQuick(installed, ['--version'], baseEnv, { timeoutMs: 15_000, signal })
       const version = verified.ok ? (verified.stdout || verified.stderr).trim().split(/\r?\n/)[0]?.slice(0, 64) : undefined
       if (version) pushLog(`已安装：${version}`)
       else pushLog(`安装完成，正在刷新本机探测…`)

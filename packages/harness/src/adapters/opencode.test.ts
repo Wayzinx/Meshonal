@@ -17,7 +17,7 @@ describe('OpenCode 合成协议', () => {
     send({ type: 'step_start', sessionID: 'o1' })
     send({ type: 'text', part: { text: '完成' } })
     send({ type: 'step_finish', part: { id: 'p2', reason: 'stop', cost: 0.02, tokens: { input: 12, output: 3, cache: { read: 5 } } } })
-    expect(parser.result()).toEqual({ ok: true, sessionId: 'o1', finalText: '完成', usage: { inputTokens: 22, outputTokens: 5, cachedTokens: 9, costUsd: 0.03 } })
+    expect(parser.result()).toEqual({ ok: true, sessionId: 'o1', finalText: '完成', usage: { inputTokens: 32, outputTokens: 5, cachedTokens: 9, costUsd: 0.03 } })
     expect(events.filter(e => e.type === 'started')).toHaveLength(1)
     expect(events).toContainEqual({ type: 'message', role: 'assistant', text: '完成' })
     expect(events).toContainEqual({ type: 'tool_call', tool: 'read', input: '{"path":"a"}', output: 'body', ok: true })

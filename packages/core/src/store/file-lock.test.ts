@@ -1,12 +1,12 @@
 import { execFile } from 'node:child_process'
-import { mkdtemp, readFile, readdir, realpath, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, readdir, realpath, rm, stat, utimes, writeFile } from 'node:fs/promises'
 import { hostname, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { afterEach, expect, it, vi } from 'vitest'
 import { sha256 } from '../util/hash.js'
 import { withFileLock } from './file-lock.js'
-import { ownerIsDead } from './process-file.js'
+import { liveProcessOwner, ownerIsDead } from './process-file.js'
 
 const roots: string[] = []
 const execute = (script: string, ...args: string[]) => promisify(execFile)(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', script, ...args])
@@ -28,9 +28,21 @@ it.each([true, false])('回收死进程锁，兼容旧格式（host=%s）', asyn
   await expect(readFile(`${key}.lock`)).rejects.toMatchObject({ code: 'ENOENT' })
 })
 
-it.each(['live', 'foreign', 'invalid', 'eperm'])('%s 锁不能被回收，仍超时报错', async kind => {
+it('还没写进持有者就退出留下的空锁，过一分钟就回收', async () => {
+  const { root, key } = await fixture()
+  await writeFile(`${key}.lock`, '')
+  const before = new Date(Date.now() - 61_000)
+  await utimes(`${key}.lock`, before, before)
+  expect(await liveProcessOwner(`${key}.lock`)).toBeUndefined()
+  const work = vi.fn(async () => {})
+  await withFileLock(key, work)
+  expect(work).toHaveBeenCalledOnce()
+  expect(await readdir(root)).toEqual([])
+})
+
+it.each(['live', 'foreign', 'invalid', 'eperm', 'empty'])('%s 锁不能被回收，仍超时报错', async kind => {
   const { key, pid } = await fixture()
-  const content = kind === 'invalid' ? '{' : JSON.stringify({ pid: kind === 'live' ? process.pid : pid, host: kind === 'foreign' ? `${hostname()}-other` : hostname() })
+  const content = kind === 'invalid' ? '{' : kind === 'empty' ? '' : JSON.stringify({ pid: kind === 'live' ? process.pid : pid, host: kind === 'foreign' ? `${hostname()}-other` : hostname() })
   await writeFile(`${key}.lock`, content)
   if (kind === 'eperm') vi.spyOn(process, 'kill').mockImplementation(() => { throw Object.assign(new Error('无权限'), { code: 'EPERM' }) })
   vi.spyOn(Date, 'now').mockReturnValueOnce(0).mockReturnValue(10_001)

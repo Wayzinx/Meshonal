@@ -1,5 +1,5 @@
-import type { RequirementSummary, RunSummary, StageProgress } from '../api.js'
-import type { Actor, ArtifactRecord, RequirementId, Timestamp } from '../types.js'
+import type { ArtifactListItem, RequirementOutcome, RequirementSummary, RunSummary, StageProgress } from '../api.js'
+import type { Actor, RequirementId, Timestamp } from '../types.js'
 import type { GoalDriveView } from './drive.js'
 
 /**
@@ -46,6 +46,8 @@ export interface GoalAcceptance {
   /** 接受时的目标版本；任何目标变更都会让旧接受失效。 */
   version: number
   criteriaHash: string
+  /** 没有有效证据、由验收人担保通过的必选项 id；原因写在 note。 */
+  waived?: string[]
 }
 
 export interface RequirementGoal {
@@ -61,6 +63,10 @@ export interface RequirementGoal {
   source: 'initialized' | 'human' | 'legacy'
   createdAt: Timestamp
   updatedAt: Timestamp
+  /** 目标文案或验收项最近一次改动的时间；登记证据、更新下一步不算。旧文件没有时用 updatedAt。 */
+  definedAt?: Timestamp
+  /** 人最近一次动这份目标的时间（改内容、登记证据）；Lead 自己记的进展不算。持续推进靠它判断要不要再叫 Lead。 */
+  humanAt?: Timestamp
 }
 
 export interface GoalCompletion {
@@ -72,6 +78,8 @@ export interface GoalCompletion {
 /** 读模型：legacy 表示还没有目标文件，只能展示目标与未确认的验收，不伪造进度。 */
 export interface RequirementGoalView extends RequirementGoal {
   legacy: boolean
+  /** legacy 时从需求描述里解析出的验收项草稿；还没有人确认过，不计入完成度。 */
+  draft?: Array<Pick<GoalCriterion, 'id' | 'text' | 'required'>>
   completion: GoalCompletion
   awaitingAcceptance: boolean
   evidenceIssues: string[]
@@ -82,12 +90,13 @@ export interface RequirementGoalView extends RequirementGoal {
 
 export interface RequirementSummaryWithGoal extends RequirementSummary {
   goal: RequirementGoalView
+  outcome: RequirementOutcome
   /** stages 仍是最近一次流水线运行的阶段；要展示"整体进度"时必须用 goal，不能拿它当需求完成度。 */
   recentWorkflowStages: StageProgress[]
 }
 
 export interface RequirementDetailWithGoal extends RequirementSummaryWithGoal {
-  artifacts: ArtifactRecord[]
+  artifacts: ArtifactListItem[]
   runs: RunSummary[]
 }
 
@@ -112,8 +121,11 @@ export interface GoalEvidenceInput {
 
 export interface GoalAcceptInput {
   note?: string
+  /** 0 表示目标还没建立：按需求描述建立并验收。 */
   expectedVersion?: number
   criteriaHash?: string
+  /** 没有证据也由本人担保通过的必选项 id，必须逐项列出，并在 note 里写原因。 */
+  waive?: string[]
 }
 
 /**
@@ -147,8 +159,6 @@ export interface GoalCheckpoint {
   unmet: string[]
   nextAction?: string
   blocker?: string
-  /** 这份检查点是否触发了自动续跑；续跑次数从检查点推导，进程重启也不会重置。 */
-  autoContinue?: boolean
 }
 
 /** 注入 Lead 提示词和运行参数的紧凑目标上下文。 */

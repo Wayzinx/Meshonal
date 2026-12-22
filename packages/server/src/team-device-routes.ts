@@ -1,4 +1,4 @@
-import { AGENT_SETUP, openProject } from '@meshonal/core'
+import { openProject } from '@meshonal/core'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { actor, authorize, body, HttpError, requestUser, requireExplicitMembership, requires, roleDenied, text, viewer } from './http.js'
@@ -14,8 +14,10 @@ import {
   type TeamAdmissions,
 } from './team-admissions.js'
 import type { LinkBundleProvider } from './link-bundle.js'
-import { enqueueTeamJob, forgetTeamDevice, requestAllTeamNodeUpdates, requestTeamNodeUpdate, teamId, teamJobs, teamPresence } from './team-hub.js'
-import { enqueueDeviceSetup, getDeviceSetupTask, listDeviceSetupTasks } from './team-setup.js'
+import type { AccountDevices } from './account-devices.js'
+import { enqueueTeamJob, forgetTeamDevice, lentDevices, requestAllTeamNodeUpdates, requestTeamNodeUpdate, teamId, teamJobs, teamPresence } from './team-hub.js'
+import { deviceSetupRoutes } from './device-setup-routes.js'
+import { listDeviceSetupTasks } from './team-setup.js'
 import type { SshDeviceManager } from './team-ssh.js'
 import { storagePath, teamFileLock } from './team-storage.js'
 
@@ -46,10 +48,11 @@ export async function listSpaceDevices(
   personalViewer?: { id: string; admin: boolean },
 ) {
   const space = spaceId(stores)
-  const [presence, links, hubAsset] = await Promise.all([
+  const [presence, links, hubAsset, lent] = await Promise.all([
     teamPresence(stores),
     admissions.read(space),
     linkBundle?.(),
+    lentDevices(stores),
   ])
   const env = admissions.env.get(space)
   const devices = []
@@ -83,6 +86,7 @@ export async function listSpaceDevices(
       ...(seen?.maxConcurrency !== undefined ? { maxConcurrency: seen.maxConcurrency } : {}),
       ...(seen?.online && seen.activeJobs?.length ? { activeJobs: seen.activeJobs } : {}),
       ...(seen?.workspaceModes?.length ? { workspaceModes: seen.workspaceModes } : {}),
+      ...(seen?.dirs?.length ? { dirs: seen.dirs } : {}),
       ...(seen?.linkVersion ? { linkVersion: seen.linkVersion } : {}),
       ...(seen?.canSelfUpdate !== undefined ? { canSelfUpdate: seen.canSelfUpdate } : {}),
       ...(updateAvailable ? { updateAvailable } : {}),
@@ -114,6 +118,19 @@ export async function listSpaceDevices(
       devices.push({ ...details, nodeId: entry.nodeId, harness: entry.harness, source: 'link' as const, status: 'pending' as const, expiresAt: new Date(entry.expiresAt).toISOString() })
     }
   }
+  // 借来的设备：登录、安装、升级都归机主管，这里只给能不能用
+  for (const item of lent) {
+    devices.push({
+      nodeId: item.id, displayName: item.displayName, harness: 'auto', source: 'link' as const, status: (item.online ? 'online' : 'offline') as 'online' | 'offline',
+      ...(item.platform ? { platform: item.platform } : {}),
+      lastSeenAt: new Date(item.seenAt).toISOString(),
+      agents: item.agents.map(({ harness, displayName, available, reason, version, models, state }) => ({ harness, displayName, available, reason, version, models, state })),
+      ...(item.quota?.length ? { quota: item.quota } : {}),
+      ...(item.maxConcurrency !== undefined ? { maxConcurrency: item.maxConcurrency } : {}),
+      workspaceModes: item.dir?.git ? ['worktree' as const] : [],
+      lent: { by: item.ownerId, scope: item.scope, ...(item.dir ? { dir: item.dir.label } : {}), activeCount: item.activeCount },
+    })
+  }
   return {
     spaceId: space,
     ...(hubAsset ? { hubLinkBuildId: hubAsset.buildId } : {}),
@@ -126,6 +143,7 @@ export function teamDeviceRoutes(
   admissions: TeamAdmissions,
   sshManager?: SshDeviceManager,
   linkBundle?: LinkBundleProvider,
+  accountDevices?: AccountDevices,
 ): void {
   const path = '/api/space/devices'
   const trusted = ({ request, stores }: RequestContext, role: 'member' | 'owner') => {
@@ -195,6 +213,15 @@ export function teamDeviceRoutes(
       if (!ownerId || (ownerId !== me.id && me.member?.role !== 'owner')) throw new HttpError(404, '个人设备不存在')
     })
   })
+  add('DELETE', `${path}/lent/:nodeId`, requires('owner', what, async context => {
+    member(context, true)
+    const nodeId = teamId(context.params.nodeId!)
+    const device = (await lentDevices(context.stores)).find(item => item.id === nodeId)
+    if (!device || !accountDevices) throw new HttpError(404, '没有借来这台设备')
+    await audit(context, '把借来的设备移出空间', nodeId)
+    await accountDevices.takeBack(device.ownerId, nodeId, spaceId(context.stores))
+    return { ok: true }
+  }))
   add('POST', `${path}/link`, requires('owner', what, async (context: RequestContext) => {
     context.response.setHeader('cache-control', 'no-store')
     member(context, true)
@@ -247,7 +274,6 @@ export function teamDeviceRoutes(
     member(context, true)
     if (!sshManager) throw new HttpError(503, 'Hub 未启用 SSH 托管直连')
     const nodeId = teamId(context.params.nodeId!)
-    const space = teamId(spaceId(context.stores))
     const sshStatus = await edit(context, sp => sshManager.reconnect(teamId(sp), nodeId))
     return { ok: true, nodeId, sshState: sshStatus.state, ...(sshStatus.lastError ? { sshError: sshStatus.lastError } : {}) }
   }))
@@ -275,108 +301,22 @@ export function teamDeviceRoutes(
     const by = requestUser(context.request) ?? 'owner'
     return requestTeamNodeUpdate(context.stores, nodeId, asset.buildId, by)
   }))
-  // 远端设备上的 Agent 安装、密钥下发、设备码登录与实时探测/列模型（docs/design/42 §6）
-  async function assertDeviceSetupAccess(context: RequestContext, nodeId: string, requireOnline = true) {
-    const space = spaceId(context.stores)
-    const links = await admissions.read(space)
-    const entry = links?.get(nodeId)
-    if (entry?.personal) {
-      const me = trusted(context, 'member')
-      if (entry.personal.ownerId !== me.id) throw new HttpError(403, '只能管理本人名下的个人设备')
-    } else {
-      member(context, true)
-      const env = admissions.env.get(space)
-      if (!entry && !env?.has(nodeId)) throw new HttpError(404, '设备不存在')
-    }
-    if (requireOnline) {
-      const presence = await teamPresence(context.stores)
-      const seen = presence.get(nodeId)
-      if (!seen?.online) throw new HttpError(409, '设备当前离线，请待设备上线后再操作')
-    }
-    return { space, entry }
-  }
-
-  add('POST', `${path}/:nodeId/agents/:harness/install`, async context => {
-    context.response.setHeader('cache-control', 'no-store')
-    const nodeId = teamId(context.params.nodeId!)
-    const harness = teamId(context.params.harness!)
-    const { entry } = await assertDeviceSetupAccess(context, nodeId)
-    if (!Object.hasOwn(AGENT_SETUP, harness)) throw new HttpError(404, `${harness} 没有内置安装配方`)
-    if (entry?.personal && !entry.personal.allowedAgents.includes(harness)) throw new HttpError(403, '个人设备仅可操作已授权的 Agent')
-    const input = await body(context.request, true, 4096)
-    const reason = text(input.reason, 'reason（安装原因）')
-    await auditSpace(context.stores, actor(context.request, context.stores), reason, JSON.stringify({ action: 'device-install-agent', nodeId, harness }))
-    return enqueueDeviceSetup(context.stores, { nodeId, kind: 'install', agent: harness })
-  })
-
-  for (const method of ['PUT', 'DELETE'] as const) {
-    add(method, `${path}/:nodeId/agents/:harness/keys/:env`, async context => {
-      context.response.setHeader('cache-control', 'no-store')
-      const nodeId = teamId(context.params.nodeId!)
-      const harness = teamId(context.params.harness!)
-      const envName = context.params.env!
-      const { entry } = await assertDeviceSetupAccess(context, nodeId)
-      const spec = Object.hasOwn(AGENT_SETUP, harness) ? AGENT_SETUP[harness] : undefined
-      if (!spec?.keys?.some(key => key.env === envName)) throw new HttpError(404, `${harness} 不接受密钥 ${envName}`)
-      if (entry?.personal && !entry.personal.allowedAgents.includes(harness)) throw new HttpError(403, '个人设备仅可操作已授权的 Agent')
-      const input = await body(context.request, true, 8192)
-      const reason = text(input.reason, 'reason（修改原因）')
-      const value = method === 'PUT' ? text(input.value, 'value') : undefined
-      // 审计只记操作和变量名，绝不记密钥明文
-      await auditSpace(context.stores, actor(context.request, context.stores), reason, JSON.stringify({ action: method === 'PUT' ? 'device-set-key' : 'device-delete-key', nodeId, harness, env: envName }))
-      return enqueueDeviceSetup(context.stores, {
-        nodeId,
-        kind: method === 'PUT' ? 'set-key' : 'delete-key',
-        agent: harness,
-        env: envName,
-        ...(value !== undefined ? { value } : {}),
-      })
-    })
-  }
-
-  add('POST', `${path}/:nodeId/agents/:harness/login`, async context => {
-    context.response.setHeader('cache-control', 'no-store')
-    const nodeId = teamId(context.params.nodeId!)
-    const harness = teamId(context.params.harness!)
-    const { entry } = await assertDeviceSetupAccess(context, nodeId)
-    const spec = Object.hasOwn(AGENT_SETUP, harness) ? AGENT_SETUP[harness] : undefined
-    if (!spec?.login) throw new HttpError(404, `${harness} 没有内置登录流程`)
-    if (entry?.personal && !entry.personal.allowedAgents.includes(harness)) throw new HttpError(403, '个人设备仅可操作已授权的 Agent')
-    const input = await body(context.request, true, 4096)
-    const reason = text(input.reason, 'reason（登录原因）')
-    await auditSpace(context.stores, actor(context.request, context.stores), reason, JSON.stringify({ action: 'device-login-agent', nodeId, harness }))
-    return enqueueDeviceSetup(context.stores, { nodeId, kind: 'login', agent: harness })
-  })
-
-  add('POST', `${path}/:nodeId/agents/:harness/probe`, async context => {
-    context.response.setHeader('cache-control', 'no-store')
-    const nodeId = teamId(context.params.nodeId!)
-    const harness = teamId(context.params.harness!)
-    await assertDeviceSetupAccess(context, nodeId)
-    const input = await body(context.request, false, 4096)
-    const listModels = input.listModels === true
-    return enqueueDeviceSetup(context.stores, {
-      nodeId,
-      kind: listModels ? 'list-models' : 'probe',
-      agent: harness,
-    })
-  })
-
-  add('GET', `${path}/:nodeId/setup-tasks/:taskId`, async context => {
-    context.response.setHeader('cache-control', 'private, no-store')
-    const nodeId = teamId(context.params.nodeId!)
-    const taskId = teamId(context.params.taskId!)
+  // 共享设备由空间 Owner 管；第一阶段的个人设备只有本人能动，且限于获准的 Agent；借来的设备归机主管，这里查不到登记就是 404
+  deviceSetupRoutes(add, path, async (context, nodeId, { harness, view }) => {
     const space = spaceId(context.stores)
     const entry = (await admissions.read(space))?.get(nodeId)
     if (entry?.personal) {
       const me = trusted(context, 'member')
-      if (entry.personal.ownerId !== me.id) throw new HttpError(404, '任务不存在')
+      if (entry.personal.ownerId !== me.id) throw new HttpError(view ? 404 : 403, view ? '任务不存在' : '只能管理本人名下的个人设备')
+      if (harness && !entry.personal.allowedAgents.includes(harness)) throw new HttpError(403, '个人设备仅可操作已授权的 Agent')
     } else {
-      member(context)
+      member(context, !view)
+      if (!view && !entry && !admissions.env.get(space)?.has(nodeId)) throw new HttpError(404, '设备不存在')
     }
-    const task = getDeviceSetupTask(context.stores, nodeId, taskId)
-    if (!task) throw new HttpError(404, '配置任务不存在（Hub 重启后记录会清空）')
-    return task
+    return {
+      hub: context.stores,
+      audit: (reason, detail) => auditSpace(context.stores, actor(context.request, context.stores), reason, JSON.stringify(detail)),
+    }
   })
 
   add('DELETE', `${path}/:nodeId`, requires('owner', what, async (context: RequestContext) => {

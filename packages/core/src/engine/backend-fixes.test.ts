@@ -133,7 +133,7 @@ it('遗留回答没有 actor 时才使用 system', async () => {
   expect((await stores.events.read(state.runId, { types: ['human.answered'] }))[0]?.actor).toEqual({ type: 'system', id: 'engine' })
 })
 
-it('新运行覆盖已交付状态，旧运行晚完成不覆盖最新等待状态，cancel 更新需求', async () => {
+it('新运行覆盖已交付状态，旧运行晚完成不覆盖最新等待状态，cancel 更新需求，重跑成功解除阻塞', async () => {
   const { stores, requirementId, deps } = await fixture()
   await stores.workspaces.updateRequirement(requirementId, { status: 'delivered' })
   let entered!: () => void
@@ -153,7 +153,7 @@ it('新运行覆盖已交付状态，旧运行晚完成不覆盖最新等待状�
   await engine.cancel(newer.runId)
   expect((await stores.workspaces.getRequirement(requirementId))?.status).toBe('blocked')
   await createEngine(deps, { now: () => new Date('2026-11-04T03:00:00Z') }).start({ requirementId, workflow: workflow([script({ id: 'done', title: '', stage: 'delivery', run: async () => undefined })]) })
-  expect((await stores.workspaces.getRequirement(requirementId))?.status).toBe('delivered')
+  expect((await stores.workspaces.getRequirement(requirementId))?.status).toBe('active')
 })
 
 it.each([['返回失败结果', 'result'], ['抛出异常', 'throw']] as const)('带阶段脚本%s时运行与节点失败，需求持久化为 blocked 并停在失败阶段', async (_mode, kind) => {

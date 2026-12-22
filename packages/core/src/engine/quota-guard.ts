@@ -59,13 +59,9 @@ async function cachedAgentQuota(meshonalDir: string, harnessId: string): Promise
 /** 剩余不超过这个百分比就当窗口已用尽：快照是取整的，0.4% 和 0% 一样打不通。 */
 const EXHAUSTED_PCT = 0.5
 
-/**
- * 自带订阅撞上额度时，从配额快照里找已用尽窗口的恢复时间。
- * 几个窗口同时用尽要等最晚的那个；没有用尽的窗口（可能只是并发限流）返回 undefined。
- */
-export async function quotaResetAt(meshonalDir: string, harnessId: string, now = Date.now()): Promise<number | undefined> {
-  const agent = await cachedAgentQuota(meshonalDir, harnessId)
-  if (agent?.status !== 'ok') return undefined
+/** 几个窗口同时用尽要等最晚的那个；没有用尽的窗口（可能只是并发限流）返回 undefined。 */
+function exhaustedUntil(agent: AgentQuota, now: number): number | undefined {
+  if (agent.status !== 'ok') return undefined
   let latest: number | undefined
   for (const win of agent.pools?.flatMap(pool => pool.windows) ?? []) {
     const resetMs = win.resetsAt ? Date.parse(win.resetsAt) : NaN
@@ -73,6 +69,18 @@ export async function quotaResetAt(meshonalDir: string, harnessId: string, now =
     latest = Math.max(latest ?? 0, resetMs)
   }
   return latest
+}
+
+/** 一份额度快照此刻还剩多少；有窗口用尽时带上恢复时间。 */
+export function quotaLeft(agent: AgentQuota | undefined, now = Date.now()): { remainingPct?: number; exhausted: boolean; resetAt?: number } {
+  const remainingPct = agent && lowestWindow(agent, now)?.remainingPct
+  return { remainingPct, exhausted: remainingPct !== undefined && remainingPct <= EXHAUSTED_PCT, resetAt: agent && exhaustedUntil(agent, now) }
+}
+
+/** 自带订阅撞上额度时，从配额快照里找已用尽窗口的恢复时间。 */
+export async function quotaResetAt(meshonalDir: string, harnessId: string, now = Date.now()): Promise<number | undefined> {
+  const agent = await cachedAgentQuota(meshonalDir, harnessId)
+  return agent && exhaustedUntil(agent, now)
 }
 
 /**

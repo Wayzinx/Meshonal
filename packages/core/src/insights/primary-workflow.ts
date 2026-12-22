@@ -1,6 +1,4 @@
-import type { Requirement, RequirementStatus, RunState } from '../types.js'
-import type { RequirementGoalView } from '../goals/types.js'
-import { requirementStatus } from '../goals/service.js'
+import type { Requirement, RunState } from '../types.js'
 
 export type RunRole = 'primary' | 'subflow' | 'btw'
 
@@ -70,28 +68,4 @@ export function resolvePrimaryWorkflow(
     .at(-1)
 
   return { primaryWorkflowId, primaryRun, latestSubflowRun, pipelineRuns }
-}
-
-/**
- * 需求生命周期终态：
- * - 归档保持 archived；
- * - 主流程正常跑完终态（derivedStatus === 'delivered'）且并非早于当前目标修改前的历史运行，即代表需求结束（除非目标被显式阻塞）；
- * - 若人在历史主运行结束后新设/修改了目标，旧运行不自动覆盖新目标，保持现有 goal / legacy 语义。
- */
-export function resolvePrimaryLifecycleStatus(
-  itemStatus: RequirementStatus,
-  derivedStatus: RequirementStatus,
-  goal: RequirementGoalView,
-  primaryRun?: Pick<RunState, 'startedAt' | 'endedAt'>,
-): RequirementStatus {
-  if (itemStatus === 'archived') return 'archived'
-  if (derivedStatus === 'delivered' && goal.status !== 'blocked') {
-    if (goal.legacy) return 'delivered'
-    const runAt = Date.parse(primaryRun?.endedAt ?? primaryRun?.startedAt ?? '')
-    const goalAt = Date.parse(goal.updatedAt ?? goal.createdAt ?? '')
-    if (!Number.isFinite(goalAt) || (Number.isFinite(runAt) && runAt >= goalAt)) {
-      return 'delivered'
-    }
-  }
-  return goal.legacy ? derivedStatus : requirementStatus(goal, derivedStatus)
 }

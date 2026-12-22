@@ -30,7 +30,25 @@ it('系统角色精确映射，未提交键与同段其他键保留；null 只�
   expect(next.config.steward).toEqual({ harness: { harness: 'codex' } })
   expect(next.reason).toBe('  原样原因  ')
 })
+it('调度段逐键改，重试两项落在 retry；null 恢复默认，读视图放在一起', () => {
+  const scheduling = { harness: { harness: 'codex', fallback: [{ harness: 'mock' }] }, strategy: 'ordered', limits: { space: 4, harness: { codex: 2 } }, resetWaitMinutes: 60, transientBackoffMs: [1000], maxSameFailure: 3 }
+  const { config: saved, keys } = applyRuntimePatch(config, patch({ scheduling }), options)
+  expect(saved.scheduling).toEqual({ harness: scheduling.harness, strategy: 'ordered', limits: scheduling.limits, resetWaitMinutes: 60 })
+  expect(saved.retry).toEqual({ transientBackoffMs: [1000], maxSameFailure: 3 })
+  expect(keys).toContain('scheduling.limits')
+  expect(readRuntimeConfig(saved, { providers: [], acp: [] }).scheduling).toEqual(scheduling)
+  const cleared = applyRuntimePatch(saved, patch({ scheduling: { harness: null, transientBackoffMs: null } }, saved), options).config
+  expect(cleared.scheduling).toEqual({ strategy: 'ordered', limits: scheduling.limits, resetWaitMinutes: 60 })
+  expect(cleared.retry).toEqual({ maxSameFailure: 3 })
+})
 it.each([
+  [{ scheduling: { harness: { harness: 'absent' } } }, 'scheduling.harness.harness'],
+  [{ scheduling: { strategy: 'smart' } }, 'scheduling.strategy'],
+  [{ scheduling: { limits: { space: 0 } } }, 'scheduling.limits.space'],
+  [{ scheduling: { limits: { harness: { codex: 1.5 } } } }, 'scheduling.limits.harness.codex'],
+  [{ scheduling: { resetWaitMinutes: -1 } }, 'scheduling.resetWaitMinutes'],
+  [{ scheduling: { transientBackoffMs: [7_200_000] } }, 'scheduling.transientBackoffMs'],
+  [{ scheduling: { priority: 1 } }, 'scheduling.priority'],
   [{ models: { bad: { provider: 'absent', id: 'x' } } }, 'models.bad.provider'],
   [{ providers: { bad: { protocol: 'typo' } } }, 'providers.bad.protocol'],
   [{ providers: { bad: { protocol: 'openai-chat', endpoints: { typo: 'https://x.invalid' } } } }, 'providers.bad.endpoints.typo'],

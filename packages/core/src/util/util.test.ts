@@ -10,7 +10,7 @@ describe('frontmatter', () => {
     const text = await readFile(new URL('../../../../templates/agents/dev.md', import.meta.url), 'utf8')
     const { data, body } = parseFrontmatter(text)
     expect(data.role).toBe('dev')
-    expect(data.harness).toEqual({ harness: 'codex', effort: 'high', fallback: [{ harness: 'claude-code' }] })
+    expect(data.suggestedHarness).toEqual({ harness: 'codex', effort: 'high', fallback: [{ harness: 'claude-code' }] })
     expect(data.writeScope).toEqual(['src/**', 'package.json', '.meshonal/workspaces/**/tasks/**', 'requirements/**/tasks/**'])
     expect(body).toBe(text.slice(text.indexOf('\n---\n') + 5))
   })

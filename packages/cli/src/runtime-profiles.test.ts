@@ -27,7 +27,7 @@ it('共用角色来源：缺 harness 的空间和插件档案继承默认值，k
   expect(selectHarness('local', undefined, context).harness).toBe('local-default')
   expect(selectHarness('plugin', undefined, context).harness).toBe('plugin-default')
   expect(selectHarness('same', undefined, context).harness).toBe('mock')
-  expect(selectHarness('local', undefined, { ...context, config: { ...context.config, roles: {} } }).harness).toBe('mock')
+  expect(() => selectHarness('local', undefined, { ...context, config: { ...context.config, roles: {} } })).toThrow('角色 local 没有指定执行器')
   await writeFile(join(dir, 'duplicate.md'), '---\nrole: local\n---\n重复')
   await expect(loadRuntimeProfiles(dir, {})).rejects.toThrow('重复')
 })

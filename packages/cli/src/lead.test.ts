@@ -103,7 +103,10 @@ it('serve --spaces 的默认 onLeadMention 为每个空间启动独立 Lead，�
   await new Promise<void>((resolve) => reservation.listen(0, '127.0.0.1', resolve))
   const port = (reservation.address() as AddressInfo).port
   await new Promise<void>((resolve) => reservation.close(() => resolve()))
-  const child = spawn(process.execPath, ['--import', 'tsx', resolve('packages/cli/src/index.ts'), 'serve', '--spaces', parent, '--port', String(port), '--json'], { stdio: ['ignore', 'pipe', 'pipe'] }); children.push(child)
+  const child = spawn(process.execPath, ['--import', 'tsx', resolve('packages/cli/src/index.ts'), 'serve', '--spaces', parent, '--port', String(port), '--json'], {
+    // 服务会把本机接成设备：别去探测开发者自己装的 CLI 和账号
+    stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, HOME: parent, PATH: '/usr/bin:/bin' },
+  }); children.push(child)
   let output = ''; let errors = ''
   child.stdout!.on('data', (chunk) => { output += String(chunk) })
   child.stderr!.on('data', (chunk) => { errors += String(chunk) })
@@ -133,14 +136,15 @@ it('CLI answer 接上 Lead 提案审批；主流水线阶段不会被群聊回�
   ] } }, { match: { role: 'pm' }, writes: { '{{workspace}}/spec/note.md': '说明' }, finalText: '完成' }])
   await writeFile(join(stores.paths.workflows, 'sample.workflow.ts'), source)
   const pipeline = await createEngine({ stores, profiles: {}, harnesses: {}, knowledge: [] }).start({ requirementId: req.id, workflow: { id: 'delivery', title: '主流水线', version: '1', stages: [{ id: 'done', title: '交付' }], nodes: [{ id: 'done', title: '交付', kind: 'script', stage: 'done', run: async () => {} }] } })
-  expect((await stores.workspaces.getRequirement(req.id))!.status).toBe('delivered')
+  // 流程跑完但没人签字：停在待验收，后面的群聊回合不能改动它
+  expect((await stores.workspaces.getRequirement(req.id))!).toMatchObject({ status: 'active', stage: 'done' })
   expect((await cli(stores.projectDir, ['chat', 'post', req.id, '@lead 改工作流并补产品备注'])).code).toBe(0)
   const pending = (await stores.attention.list({ pending: true }))[0]!
   expect((await cli(stores.projectDir, ['answer', pending.requestId, '--approve'])).code).toBe(0)
   expect(await readFile(join(stores.paths.workflows, 'sample.workflow.ts'), 'utf8')).toContain('新标题')
-  expect((await stores.workspaces.getRequirement(req.id))!.status).toBe('delivered')
+  expect((await stores.workspaces.getRequirement(req.id))!).toMatchObject({ status: 'active', stage: 'done' })
   const server = await createServer({ projectDir: stores.projectDir, port: 0 }); servers.push(server)
   const summary = await (await fetch(`${server.url}/api/requirements/${req.id}`)).json() as { status: string; latestRunId: string; stages: Array<{ id: string }> }
-  expect(summary).toMatchObject({ status: 'delivered', latestRunId: pipeline.runId })
+  expect(summary).toMatchObject({ status: 'active', latestRunId: pipeline.runId, outcome: { flow: 'finished' } })
   expect(summary.stages.map((stage) => stage.id)).toEqual(['done'])
 }, 15000)

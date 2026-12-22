@@ -1,11 +1,15 @@
 import type { ArtifactRecord, ArtifactVersion } from '../types.js'
-import type { Actor, Requirement, RequirementStatus, RunState } from '../types.js'
+import type { Actor, Requirement, RunState } from '../types.js'
 import type { ProjectStores } from '../interfaces.js'
 import { canonicalJson, sha256 } from '../util/hash.js'
 import { assertArtifactPath } from '../store/paths.js'
 import { createGoalIfAbsent, GoalValidationError, GoalVersionConflictError, mutateGoal, readGoal } from './store.js'
-import { createGoalDrive, driveView, fulfilledDriveView, readGoalDrive, recordCheckedGoalProof, resumeGoalDriveOnReopen, stopGoalDriveOnAccept, type GoalDriveView } from './drive.js'
-import { deriveRequirementState } from '../insights/requirement.js'
+import {
+  assertHuman, controlGoalDrive, driveView, fulfilledDriveView, readGoalDrive, recordCheckedGoalProof, resumeGoalDriveOnReopen, stopGoalDriveOnAccept,
+  type GoalDriveControlInput, type GoalDriveRecord, type GoalDriveView,
+} from './drive.js'
+import { requirementLifecycle } from '../insights/lifecycle.js'
+import { hasExplicitCriteria, PLACEHOLDER_CRITERION } from '../insights/outcome.js'
 import type {
   GoalAcceptInput,
   GoalContext,
@@ -22,7 +26,6 @@ import type {
 
 const MAX_CRITERIA = 20
 const MAX_TEXT = 500
-const REQUIRED = '完成目标：'
 const CHECKLIST = /^(?:[-*+]|\d+[.)])\s+\[( |x|X)\]\s+(.+)$/
 const BULLET = /^(?:[-*+]|\d+[.)])\s+(.+)$/
 const ACCEPTANCE_HEADING = /^(?:#{1,6}\s*)?(?:验收标准|验收清单|验收条件|acceptance(?:\s+criteria)?|definition\s+of\s+done)\s*[:：]?\s*$/i
@@ -100,7 +103,7 @@ export function buildGoal(requirement: Requirement, options: BuildGoalOptions = 
   const objective = (options.objective ?? objectiveOf(requirement)).trim().slice(0, MAX_TEXT)
   const parsed = options.criteria?.length ? options.criteria : parseCriteria(requirement.description)
   const taken = new Set<string>()
-  const criteria: GoalCriterion[] = (parsed.length ? parsed : [{ text: `${REQUIRED}${objective}`, required: true }]).slice(0, MAX_CRITERIA).map((item, index) => ({
+  const criteria: GoalCriterion[] = (parsed.length ? parsed : [{ text: `${PLACEHOLDER_CRITERION}${objective}`, required: true }]).slice(0, MAX_CRITERIA).map((item, index) => ({
     id: criterionId(index, taken),
     text: item.text.trim().slice(0, MAX_TEXT),
     required: item.required !== false,
@@ -127,6 +130,7 @@ export function buildGoal(requirement: Requirement, options: BuildGoalOptions = 
     source: options.source ?? 'initialized',
     createdAt: now,
     updatedAt: now,
+    definedAt: now,
   }
   goal.status = reconcileGoalStatus(goal)
   return goal
@@ -143,9 +147,11 @@ export function reconcileGoalStatus(goal: Pick<RequirementGoal, 'criteria' | 'bl
   return 'active'
 }
 
-function requiredMet(criteria: GoalCriterion[]): boolean {
-  return criteria.filter((item) => item.required).every((item) => item.status === 'met' && item.evidence.length > 0)
-}
+/** 还缺有效证据的必选项。 */
+const unproven = (criteria: GoalCriterion[]): GoalCriterion[] =>
+  criteria.filter((item) => item.required && !(item.status === 'met' && item.evidence.length > 0))
+
+const requiredMet = (criteria: GoalCriterion[]): boolean => unproven(criteria).length === 0
 
 export function completionOf(criteria: GoalCriterion[]): { met: number; total: number; percent: number } {
   const required = criteria.filter((item) => item.required)
@@ -154,6 +160,7 @@ export function completionOf(criteria: GoalCriterion[]): { met: number; total: n
 }
 
 export function legacyView(requirement: Requirement, drive?: GoalDriveView): RequirementGoalView {
+  const draft = parseCriteria(requirement.description).map((item, index) => ({ id: `AC-${index + 1}`, ...item }))
   return {
     requirementId: requirement.id,
     version: 0,
@@ -170,13 +177,12 @@ export function legacyView(requirement: Requirement, drive?: GoalDriveView): Req
     evidenceIssues: [],
     humanConfirmedPrimary: false,
     drive: drive ?? driveView(),
+    ...(draft.length ? { draft } : {}),
   }
 }
 
-export interface EvidenceInspection {
-  issues: string[]
-  invalid: Set<string>
-}
+/** 证据已经失效的验收项 → 第一条失效原因。 */
+export type EvidenceInspection = Map<string, string>
 
 /**
  * 有效视图：证据指向的产物版本/运行一旦失效，对应验收项就不算完成，已接受的交付也不能继续显示为已交付。
@@ -184,10 +190,11 @@ export interface EvidenceInspection {
  */
 export function goalView(goal: RequirementGoal, requirement?: Requirement, inspection?: EvidenceInspection, drive?: GoalDriveView): RequirementGoalView {
   if (!goal) return legacyView(requirement!, drive)
-  const invalid = inspection?.invalid ?? new Set<string>()
-  const issues = inspection?.issues ?? []
+  const invalid: EvidenceInspection = inspection ?? new Map()
   const criteria = goal.criteria.map((criterion) => invalid.has(criterion.id) ? { ...criterion, status: 'unmet' as GoalCriterionStatus } : criterion)
-  const acceptanceValid = Boolean(goal.acceptance && goal.acceptance.criteriaHash === criteriaHash(goal.criteria) && !issues.length)
+  // 由人担保通过的项本来就没有有效证据，它的证据失效不影响已经做出的验收
+  const broken = [...invalid.keys()].filter((id) => !goal.acceptance?.waived?.includes(id))
+  const acceptanceValid = Boolean(goal.acceptance && goal.acceptance.criteriaHash === criteriaHash(goal.criteria) && !broken.length)
   const status: GoalStatus = acceptanceValid
     ? 'accepted'
     : reconcileGoalStatus({ ...goal, criteria, acceptance: undefined })
@@ -199,7 +206,7 @@ export function goalView(goal: RequirementGoal, requirement?: Requirement, inspe
     legacy: false,
     completion,
     awaitingAcceptance: status === 'awaiting_acceptance',
-    evidenceIssues: issues,
+    evidenceIssues: [...invalid.values()],
     humanConfirmedPrimary: goal.primaryWorkflow?.source === 'human' && goal.primaryWorkflow.confirmed === true,
     drive: completion.total > 0 && completion.met === completion.total ? fulfilledDriveView(drive ?? driveView()) : drive ?? driveView(),
   }
@@ -215,14 +222,10 @@ export async function readGoalView(stores: ProjectStores, requirement: Requireme
 async function inspectEvidence(stores: ProjectStores, requirementId: string, goal: RequirementGoal): Promise<EvidenceInspection> {
   const artifacts = await stores.workspaces.listArtifacts(requirementId)
   const runs = new Map<string, Awaited<ReturnType<ProjectStores['runs']['get']>> | undefined>()
-  const issues: string[] = []
-  const invalid = new Set<string>()
+  const invalid: EvidenceInspection = new Map()
   for (const criterion of goal.criteria) {
     for (const evidence of criterion.evidence) {
-      const fail = (message: string) => {
-        if (!invalid.has(criterion.id)) issues.push(message)
-        invalid.add(criterion.id)
-      }
+      const fail = (message: string) => { if (!invalid.has(criterion.id)) invalid.set(criterion.id, message) }
       const record = artifacts.find((item) => item.path === evidence.path)
       // 撤回版本是当前版本时，产物已经没有可用内容；旧版本不能再当作现在的证据。
       if (!record || record.versions.at(-1)?.sha256 === '') {
@@ -272,7 +275,7 @@ async function inspectEvidence(stores: ProjectStores, requirementId: string, goa
       }
     }
   }
-  return { issues, invalid }
+  return invalid
 }
 
 export async function updateGoal(stores: ProjectStores, id: string, input: GoalUpdateInput, actor: Actor): Promise<RequirementGoal> {
@@ -281,7 +284,7 @@ export async function updateGoal(stores: ProjectStores, id: string, input: GoalU
   if (!requirement) throw new GoalValidationError(`需求不存在：${id}`)
   // 首次建立时不在锁外预写默认目标：expectedVersion=0 表示"期望不存在"，默认值只在同一把锁里补，
   // 否则先写 v1 再拿 v0 校验必然 409，人第一次保存目标永远失败。
-  const { goal, value: createdFromAbsent } = await mutateGoal(stores, id, input.expectedVersion, (current) => {
+  const { goal } = await mutateGoal(stores, id, input.expectedVersion, (current) => {
     const base = current ?? buildGoal(requirement)
     const objective = input.objective === undefined ? base.objective : input.objective.trim()
     if (!objective) throw new GoalValidationError('目标不能为空')
@@ -328,18 +331,15 @@ export async function updateGoal(stores: ProjectStores, id: string, input: GoalU
     }
     const changedCriteria = criteriaHash(criteria) !== criteriaHash(base.criteria) || objectiveChanged
     const acceptance = changedCriteria ? undefined : base.acceptance
-    const next: RequirementGoal = { ...base, objective, criteria, blocker, nextAction, primaryWorkflow, acceptance }
+    const next: RequirementGoal = { ...base, objective, criteria, blocker, nextAction, primaryWorkflow, acceptance,
+      definedAt: changedCriteria ? new Date().toISOString() : base.definedAt ?? base.updatedAt, humanAt: new Date().toISOString() }
     next.status = reconcileGoalStatus(next)
-    return { goal: next, value: current === undefined }
+    return { goal: next }
   })
   await syncRequirementStatus(stores, id)
-  // 人首次建立目标时开启持续推进；历史目标或已经存在（可能已被人暂停）的控制记录不因普通编辑改变。
-  if (createdFromAbsent === true && actor.type === 'human') {
-    await createGoalDrive(stores, id, { enabled: true, actor, reason: '人建立目标后开启持续推进' })
-  } else {
-    // 接受后目标又被改回未完成：只恢复接受前明确开启过的推进；人主动暂停的保持暂停。
-    await resumeGoalDriveIfIncomplete(stores, id)
-  }
+  // 建立目标不顺手开启持续推进：它会自己唤醒 Lead 花 Token，必须由人单独打开。
+  // 接受后目标又被改回未完成时，只恢复接受前明确开启过的推进；人主动暂停的保持暂停。
+  await resumeGoalDriveIfIncomplete(stores, id)
   return goal
 }
 
@@ -429,7 +429,7 @@ export async function checkEvidence(stores: ProjectStores, id: string, input: Go
     if (!duplicate) criterion.evidence.push(evidence)
     criterion.status = 'met'
     criterion.updatedAt = evidence.at
-    const next: RequirementGoal = { ...current, criteria, acceptance: undefined }
+    const next: RequirementGoal = { ...current, criteria, acceptance: undefined, ...(actor.type === 'human' ? { humanAt: evidence.at } : {}) }
     next.status = reconcileGoalStatus(next)
     return { goal: next }
   })
@@ -519,15 +519,28 @@ export async function recordGoalProgress(stores: ProjectStores, id: string, inpu
 export async function acceptGoal(stores: ProjectStores, id: string, input: GoalAcceptInput, actor: Actor): Promise<RequirementGoal> {
   if (actor.type !== 'human') throw new GoalValidationError('交付验收必须由人确认；Agent 不能替人接受')
   if (!Number.isInteger(input.expectedVersion)) throw new GoalValidationError('接受交付必须带上当前目标版本（expectedVersion），避免接受旧视图')
-  const { goal: accepted } = await mutateGoal(stores, id, input.expectedVersion, async (current) => {
-    if (!current) throw new GoalVersionConflictError('目标还没有建立，请刷新后重试')
+  const requirement = await stores.workspaces.getRequirement(id)
+  if (!requirement) throw new GoalValidationError(`需求不存在：${id}`)
+  const waive = new Set(input.waive ?? []), note = input.note?.trim() || undefined
+  if (waive.size && !note) throw new GoalValidationError('没有证据也要通过的验收项，必须写明原因')
+  const { outcome: { release } } = await requirementLifecycle(stores, requirement)
+  if (release?.verdict === 'blocked' && !note) throw new GoalValidationError(`准出结论是「${release.label}」，仍要接受交付必须写明原因`)
+  const { goal: accepted } = await mutateGoal(stores, id, input.expectedVersion, async (existing) => {
+    // 走到这里还没有目标，只可能是 expectedVersion = 0：按需求描述建立，和验收在同一把锁里完成
+    const current = existing ?? buildGoal(requirement)
     if (current.status === 'blocked' || current.blocker?.trim()) throw new GoalValidationError('目标处于阻塞状态，不能接受交付；先解除阻塞或重新确认目标')
     const hash = criteriaHash(current.criteria)
     if (input.criteriaHash && input.criteriaHash !== hash) throw new GoalVersionConflictError('验收清单已变化，请刷新后重新确认')
-    if (!requiredMet(current.criteria)) throw new GoalValidationError('还有必选验收项没有有效证据，不能接受交付')
     const inspection = await inspectEvidence(stores, id, current)
-    if (inspection.issues.length) throw new GoalValidationError(`验收证据已失效：${inspection.issues.join('；')}`)
-    const next: RequirementGoal = { ...current, acceptance: { by: actor, at: new Date().toISOString(), note: input.note?.trim() || undefined, version: current.version, criteriaHash: hash } }
+    const missing = new Set([...unproven(current.criteria).map((item) => item.id), ...inspection.keys()])
+    const extra = [...waive].filter((item) => !missing.has(item))
+    if (extra.length) throw new GoalValidationError(`这些验收项不存在或已有有效证据，不需要担保：${extra.join('、')}`)
+    const broken = [...inspection].filter(([item]) => !waive.has(item)).map(([, reason]) => reason)
+    if (broken.length) throw new GoalValidationError(`验收证据已失效：${broken.join('；')}`)
+    // 没写验收标准时只有一条自动补的占位项，没有证据可登记：人接受就是全部依据
+    const uncovered = hasExplicitCriteria(current) ? [...missing].filter((item) => !waive.has(item)) : []
+    if (uncovered.length) throw new GoalValidationError(`还有必选验收项没有有效证据，不能接受交付：${uncovered.join('、')}`)
+    const next: RequirementGoal = { ...current, acceptance: { by: actor, at: new Date().toISOString(), note, version: current.version, criteriaHash: hash, ...(waive.size ? { waived: [...waive] } : {}) } }
     next.status = 'accepted'
     return { goal: next }
   })
@@ -570,62 +583,21 @@ export async function resumeGoalDriveIfIncomplete(stores: ProjectStores, id: str
   return true
 }
 
-/**
- * 工作流成功、任务完成都不能把需求变成 delivered；只有目标被人工接受才算交付。
- * 持久目标（非 legacy）以目标状态和持续推进控制为准：可自主修复的运行失败不再把需求永久钉在 blocked。
- * legacy 目标（没有目标文件）保持原口径，draft 也只在明确未启动/暂停时保留。
- */
-export function requirementStatus(goal: RequirementGoal | RequirementGoalView | undefined, base: RequirementStatus, drive?: GoalDriveView): RequirementStatus {
-  if (base === 'archived') return 'archived'
-  if (goal?.status === 'accepted') return 'delivered'
-  const persistent = goal !== undefined && !('legacy' in goal && goal.legacy)
-  const driveView_ = drive ?? (goal && 'drive' in goal ? goal.drive : undefined)
-  if (goal?.status === 'blocked') return 'blocked'
-  if (!persistent && base === 'blocked') return 'blocked'
-  // 旧版本按"最后一次运行成功"写下的 delivered 没有目标验收，不再静默保留。
-  if (base === 'delivered') return 'active'
-  if (base === 'draft') {
-    if (!persistent) return 'draft'
-    // 人明确 start:false / 暂停的持续推进保持 draft；已开启或首次建立的目标不长期显示 draft。
-    if (driveView_ && !driveView_.enabled) return 'draft'
-    return 'active'
-  }
-  return 'active'
-}
-
-export async function syncRequirementStatus(stores: ProjectStores, id: string, base?: RequirementStatus): Promise<Requirement | undefined> {
+/** 人控制持续推进。打开时没建目标就先按需求描述建好，不然会一直停在“等待人工确认目标”。 */
+export async function switchGoalDrive(stores: ProjectStores, id: string, input: GoalDriveControlInput, actor: Actor): Promise<GoalDriveRecord> {
+  assertHuman(actor, '控制持续推进')
   const requirement = await stores.workspaces.getRequirement(id)
-  if (!requirement) return undefined
-  if (requirement.status === 'archived') return requirement
-  // 用有效视图：证据失效时 accepted 目标不能再把需求算成 delivered。
-  const goal = await readGoalView(stores, requirement)
-  const effectiveBase = base ?? (requirement.status === 'blocked' ? await baseFromLatestRun(stores, id) : requirement.status)
-  const status = requirementStatus(goal, effectiveBase)
-  if (status === requirement.status) return requirement
-  return stores.workspaces.updateRequirement(id, { status })
+  if (!requirement) throw new GoalValidationError(`需求不存在：${id}`)
+  if (input.action !== 'pause') await initializeGoal(stores, requirement)
+  return controlGoalDrive(stores, id, input, actor)
 }
 
-/**
- * 解除目标阻塞后，需求上遗留的 raw blocked 不能永久保留：
- * 只有最近一次非 Lead / 非任务运行仍然失败/取消/有阻塞节点时才算真实阻塞。
- */
-async function baseFromLatestRun(stores: ProjectStores, id: string): Promise<RequirementStatus> {
-  const latest = (await stores.runs.list({ requirementId: id }))
-    .filter((run) => run.workflowId !== 'lead' && run.kind !== 'task' && !run.workflowId.startsWith('task:'))
-    .sort((a, b) => Date.parse(a.startedAt) - Date.parse(b.startedAt) || a.runId.localeCompare(b.runId)).at(-1)
-  if (!latest) return 'active'
-  const snapshot = await stores.runs.getWorkflow(latest.runId)
-  return snapshot ? deriveRequirementState(snapshot, latest).status : 'active'
-}
-
-/** 运行结束时调用：只按目标状态收敛需求状态，不把运行成功当成交付。 */
-export async function applyGoalStatus(stores: ProjectStores, id: string, base: RequirementStatus): Promise<RequirementStatus> {
+/** 目标变化后把需求上存的状态对齐到统一口径（insights/lifecycle.ts）。 */
+export async function syncRequirementStatus(stores: ProjectStores, id: string): Promise<Requirement | undefined> {
   const requirement = await stores.workspaces.getRequirement(id)
-  if (!requirement) return base
-  const goal = await readGoalView(stores, requirement)
-  const status = requirementStatus(goal, base)
-  if (status !== base) await syncRequirementStatus(stores, id, base)
-  return status
+  if (!requirement || requirement.status === 'archived') return requirement
+  const { status } = await requirementLifecycle(stores, requirement)
+  return status === requirement.status ? requirement : stores.workspaces.updateRequirement(id, { status })
 }
 
 export async function goalContext(stores: ProjectStores, requirementId: string): Promise<GoalContext> {

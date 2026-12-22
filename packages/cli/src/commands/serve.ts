@@ -62,6 +62,7 @@ export function liveRuntime(initial: ProjectContext) {
       providers: old.providers, models: old.models, roles: old.roles, harnesses: old.harnesses, harnessOverrides: old.harnessOverrides,
       lead: { ...config.lead, harness: old.lead?.harness }, route: { ...config.route, harness: old.route?.harness },
       steward: { ...config.steward, harness: old.steward?.harness }, lessons: { ...config.lessons, learner: old.lessons?.learner },
+      scheduling: { ...config.scheduling, harness: old.scheduling?.harness },
     } } }
   }
   function prepare(config: MeshonalConfig) {
@@ -74,7 +75,7 @@ export function liveRuntime(initial: ProjectContext) {
     }
     const next = { ...current, stores: { ...current.stores, config: normalized }, providers, harnesses }
     const resolveRemote = createRemoteHarnessResolver(next.stores)
-    for (const selector of [...Object.values(normalized.roles ?? {}), normalized.lead?.harness, normalized.route?.harness, normalized.steward?.harness, normalized.lessons?.learner]) {
+    for (const selector of [...Object.values(normalized.roles ?? {}), normalized.lead?.harness, normalized.route?.harness, normalized.steward?.harness, normalized.lessons?.learner, normalized.scheduling?.harness]) {
       if (selector) validateHarnessSelector(selector, normalized, harnesses, processBridge, resolveRemote)
     }
     let activated = false
@@ -97,11 +98,13 @@ export async function createLiveProject(initial: ProjectContext,
   const driver = createGoalDriver({ stores: context.stores, getLead: () => lead,
     requirementIds: allowlist && (allowlist.get(spaceId(context.stores)) ?? new Set<string>()),
     onError: (id, error) => console.warn(`目标持续推进失败 (${id})：${redactConfigError(context.stores.config, error)}`) })
+  const learning = new Set<Promise<unknown>>()
   const onAttentionHandled = (item: AttentionItem) => driver.wake(item.requirementId)
   const onRunSettled = (state: import('@meshonal/core').RunState) => {
     driver.wake(state.requirementId)
     if (state.workflowId !== 'lead' && state.status !== 'running' && state.status !== 'waiting_human') {
-      void learnFromRun({ stores: context.stores, runId: state.runId }).catch(() => undefined)
+      const job = learnFromRun({ stores: context.stores, runId: state.runId }).catch(() => undefined).finally(() => { learning.delete(job) })
+      learning.add(job)
     }
   }
   lead = await createProjectLead(context, onPresence, { onAttentionHandled, onRunSettled, requestStewardReview })
@@ -157,7 +160,7 @@ export async function createLiveProject(initial: ProjectContext,
     },
     async stop() {
       try { await driver.stop(); await stop() }
-      finally { await Promise.all(retired) }
+      finally { await Promise.all([...retired, ...learning]) }
     },
   }
 }

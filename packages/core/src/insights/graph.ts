@@ -1,5 +1,6 @@
 import type { GraphEdge, GraphNode, RunDetail, StageProgress } from '../api.js'
 import type { EventEnvelope, RunState, SnapshotNode, WorkflowSnapshot } from '../types.js'
+import { plainSummary } from '../engine/completion.js'
 import { nodeUsage } from './usage.js'
 import type { RunGraphNode } from '../store/run-graph.js'
 import { buildExecutionTrace } from './execution-trace.js'
@@ -118,10 +119,11 @@ export function buildRunGraph(snapshot: WorkflowSnapshot, state: RunState, recor
       round: runtime?.round,
       reworks: runtime?.reworks,
       goal: definitions.get(node.id)?.goal,
-      summary: runtime?.summary,
+      summary: runtime?.summary && plainSummary(runtime.summary),
       ...(runtime?.startedAt ? { startedAt: runtime.startedAt } : {}),
       ...(runtime?.endedAt ? { endedAt: runtime.endedAt } : {}),
       ...(runtime?.error ? { error: runtime.error } : {}),
+      ...(runtime?.status === 'running' && runtime.waiting ? { waiting: runtime.waiting } : {}),
     })
   }
   if (events !== undefined) {

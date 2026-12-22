@@ -2,8 +2,8 @@ import { readFile } from 'node:fs/promises'
 import type { CliOptions, ParsedCli } from '../args.js'
 import { expectPositionals, UsageError } from '../args.js'
 import { projectCommands, deleteRequirement } from '@meshonal/server'
-import type { ProjectStores, RequirementCreateResponse } from '@meshonal/core'
-import { latestRun, requirementState } from '../requirement-state.js'
+import { PHASE_LABEL, requirementPhase, type ProjectStores, type RequirementCreateResponse } from '@meshonal/core'
+import { requirementState } from '../requirement-state.js'
 import { createPrinter } from '../output.js'
 import { loadRuntime, openStores } from '../project.js'
 import { cliActor } from '../actor.js'
@@ -62,14 +62,13 @@ export async function runReqEdit(cli: ParsedCli): Promise<number> {
 }
 export async function runReqList(project: string | undefined, json: boolean): Promise<void> {
   const stores = await openStores(project)
-  const runs = await stores.runs.list()
-  const requirements = await Promise.all((await stores.workspaces.listRequirements()).filter((item) => item.status !== 'archived').map((item) => requirementState(stores, item, latestRun(runs, item.id))))
+  const requirements = await Promise.all((await stores.workspaces.listRequirements()).filter((item) => item.status !== 'archived').map(async (item) => (await requirementState(stores, item)).requirement))
   const printer = createPrinter(json)
   if (json) { printer.data(requirements); return }
   if (!requirements.length) { printer.text(printer.colors.dim('还没有需求。用 meshonal req new "<title>" 创建。')); return }
   for (const requirement of requirements) {
     const stage = requirement.stage === undefined ? '' : printer.colors.dim(` [${requirement.stage}]`)
-    printer.text(`${printer.colors.cyan(requirement.id)}  ${requirement.status.padEnd(9)} ${requirement.title}${stage}`)
+    printer.text(`${printer.colors.cyan(requirement.id)}  ${PHASE_LABEL[requirementPhase(requirement)]}  ${requirement.title}${stage}`)
   }
 }
 function linkType(url: string): string {

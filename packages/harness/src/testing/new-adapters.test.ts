@@ -42,7 +42,7 @@ const opencodeFixtures = streamFixtures(text => jsonl(
   started: { type: 'started', sessionId: 'opencode-s' },
   message: { type: 'message', role: 'assistant', text: '完成' },
   toolCall: { type: 'tool_call', tool: 'read', input: '{"path":"a"}', output: 'source', ok: true },
-  usage: { inputTokens: 100, outputTokens: 20, cachedTokens: 30, costUsd: 0.01 }, finalText: '完成',
+  usage: { inputTokens: 130, outputTokens: 20, cachedTokens: 30, costUsd: 0.01 }, finalText: '完成',
 })
 
 for (const [name, parser, factory, fixtures] of [

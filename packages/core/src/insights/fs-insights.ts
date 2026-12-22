@@ -14,11 +14,11 @@ import { resolvePrimaryWorkflow } from './primary-workflow.js'
 const QUALITY_TYPES = new Set<EventType>(['gate.result', 'review.round', 'judge.verdict', 'node.checks', 'retry.suppressed'])
 
 /**
- * 准出时间：最近一次流水线运行按 deriveRequirementState 判为已交付时，最终阶段人工签字的时间；
+ * 准出时间：最近一次流水线运行按 deriveRequirementState 判为跑到头时，最终阶段人工签字的时间；
  * 最终阶段没有人工节点时取该阶段最后完成的节点（交付校验）。updatedAt、运行结束时间都不是准出。
  */
 function deliveredAt(snapshot: WorkflowSnapshot, run: RunState): string | undefined {
-  if (deriveRequirementState(snapshot, run).status !== 'delivered') return undefined
+  if (!deriveRequirementState(snapshot, run).finished) return undefined
   const last = stageProgress(snapshot, run).at(-1)
   const nodes = buildRunGraph(snapshot, run).nodes.filter((node) => node.stage === last?.id && node.status === 'succeeded')
   const humans = nodes.filter((node) => node.kind === 'human')

@@ -22,6 +22,6 @@ it('Cursor 合成样例与复用的 Claude parser 结果和事件完全一致', 
   lines.forEach(line => { cursor.onLine(JSON.stringify(line)); claude.onLine(JSON.stringify(line)) })
   expect(cursor.result()).toEqual(claude.result())
   expect(actual).toEqual(expected)
-  expect(cursor.result()).toMatchObject({ ok: true, sessionId: 'c1', finalText: '完成', usage: { inputTokens: 8, outputTokens: 2, costUsd: 0.01 } })
+  expect(cursor.result()).toMatchObject({ ok: true, sessionId: 'c1', finalText: '完成', usage: { inputTokens: 9, outputTokens: 2, cachedTokens: 1, costUsd: 0.01 } })
   expect(new Set(actual.map(e => e.type))).toEqual(new Set(['started', 'message', 'tool_call', 'usage']))
 })

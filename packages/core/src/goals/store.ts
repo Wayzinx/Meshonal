@@ -1,6 +1,5 @@
 import { join, relative } from 'node:path'
 import type { ProjectStores } from '../interfaces.js'
-import type { RequirementId } from '../types.js'
 import { appendLine, readJsonFile, readJsonLines, writeFileAtomic } from '../store/fs-utils.js'
 import { withFileLock } from '../store/file-lock.js'
 import { assertRequirementId } from '../store/paths.js'
@@ -95,23 +94,15 @@ export async function mutateGoal<T>(
 export const checkpointKey = (checkpoint: Pick<GoalCheckpoint, 'runId' | 'runStatus' | 'runEndedAt'>): string =>
   `${checkpoint.runId}|${checkpoint.runStatus}|${checkpoint.runEndedAt ?? ''}`
 
-/**
- * 检查点按终态去重：同一终态事件重放不会重复记账，也不会触发第二轮自动续跑。
- * decideAutoContinue 在锁内基于已有检查点判断，避免两个并发终态同时越过每小时上限。
- */
-export async function appendCheckpoint(
-  stores: ProjectStores,
-  checkpoint: GoalCheckpoint,
-  decideAutoContinue?: (rows: GoalCheckpoint[]) => boolean,
-): Promise<{ recorded: boolean; autoContinue: boolean }> {
+/** 检查点按终态去重：同一终态事件重放不会重复记账。返回这次有没有记。 */
+export async function appendCheckpoint(stores: ProjectStores, checkpoint: GoalCheckpoint): Promise<boolean> {
   const file = checkpointFile(stores, checkpoint.requirementId)
   return withFileLock(file, async () => {
     const rows = await readJsonLines<GoalCheckpoint>(file)
     const key = checkpointKey(checkpoint)
-    if (rows.some((row) => checkpointKey(row) === key)) return { recorded: false, autoContinue: false }
-    const autoContinue = decideAutoContinue?.(rows) === true
-    await controlledWrite(stores, file, () => appendLine(file, JSON.stringify({ ...checkpoint, autoContinue })))
-    return { recorded: true, autoContinue }
+    if (rows.some((row) => checkpointKey(row) === key)) return false
+    await controlledWrite(stores, file, () => appendLine(file, JSON.stringify(checkpoint)))
+    return true
   })
 }
 

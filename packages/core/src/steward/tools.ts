@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto'
-import { DEFAULT_RECEIPT_TIMEOUT_MINUTES } from '../lead/receipts.js'
 import type { Risk, StewardBlock, StewardCitation, StewardContextRef, StewardDelegation, ProposalStep, WorkflowDocument } from '../api.js'
-import type { ToolSpec, RoomMessage, NodeKind, SnapshotNode, RunState, Usage, EventEnvelope } from '../types.js'
+import type { ToolSpec, NodeKind, SnapshotNode, RunState, Usage, EventEnvelope } from '../types.js'
 import { buildRunGraph, stageProgress } from '../insights/graph.js'
 import { isObject, readArtifactData } from '../insights/artifacts.js'
 import { createInsights } from '../insights/fs-insights.js'
@@ -13,7 +12,6 @@ import { buildExecutionTrace } from '../insights/execution-trace.js'
 import { loadRunGraph } from '../store/run-graph.js'
 import { analyzeSpaceRsi } from '../rsi/index.js'
 import { scorecards } from '../eval/scorecards.js'
-import { sha256 } from '../util/hash.js'
 import { validateSchema } from '../engine/schema.js'
 import {
   type StewardDeps,
@@ -23,13 +21,15 @@ import {
   StewardError,
 } from './contracts.js'
 import { StewardStore } from './store.js'
+import { StewardDelegations, delegationStatus, delegationSummary, type DelegationContext, type DelegationRecord } from './delegations.js'
 import { stewardLinks as links } from './links.js'
 import { readStewardFile, readStewardPath, redactSecrets, requirementFile, sliceTextLines } from './files.js'
 import { StewardProposals } from './proposals.js'
 import { refreshRisks } from './risks.js'
 import { productMetrics } from './metrics.js'
 import { describeBlocks, normalizeBlocks } from './blocks.js'
-import { entityRun, entitySnapshot, requirementState, resolveEntityRef, stageStatus, stateTone } from './entity.js'
+import { FLOW_LABEL, PHASE_LABEL, acceptanceLabel, releaseLabel, type RequirementPhase } from '../insights/outcome.js'
+import { entityRun, entitySnapshot, phaseTone, requirementState, resolveEntityRef, stageStatus } from './entity.js'
 import { FIND_TYPES, findEntities, findInput } from './find.js'
 
 
@@ -53,6 +53,7 @@ const TOOL_LABELS: Record<string, string> = {
   read_file: '读取文件',
   propose: '生成提案',
   ask_lead: '转达 Lead',
+  ask_node: '转给节点',
   list_delegations: '查询转达状态',
   knowledge_search: '检索知识库',
   list_devices: '设备与 Agent 池',
@@ -64,7 +65,7 @@ const TOOL_LABELS: Record<string, string> = {
 const RISK_LEVEL: Record<string, string> = { high: '高', medium: '中' }
 const FORM_LABEL: Record<string, string> = { approve: '审批', answer: '回答', choice: '选择' }
 const compactTokens = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : String(n))
-const laneRank = (lane: { status: string; waiting: number }) => (lane.waiting ? 0 : lane.status === 'blocked' ? 1 : lane.status === 'active' ? 2 : lane.status === 'delivered' ? 4 : 3)
+const LANE_ORDER: RequirementPhase[] = ['waiting', 'blocked', 'interrupted', 'review', 'running', 'draft', 'delivered', 'archived']
 /** 时间线只留人关心的事件，节点用标题而不是 id。 */
 function timelineItem(event: EventEnvelope, titles: Map<string, string>): { title: string; detail?: string; tone?: 'success' | 'failed' | 'waiting' | 'running' | 'stale' } | undefined {
   const node = event.nodeId ? titles.get(event.nodeId) ?? event.nodeId : undefined
@@ -134,111 +135,31 @@ export function nodeResultDigest(result: unknown, caseTitles: Map<string, string
   const trimmedRaw = JSON.stringify(trimmed)
   return trimmedRaw.length > maxChars ? `${trimmedRaw.slice(0, maxChars)}…` : trimmed
 }
-/** 同步等待 Lead 回复的默认上限（远低于 Claude Code / Codex 默认 60s MCP 超时，避免客户端抢先掐断）。 */
-const DEFAULT_LEAD_WAIT_MS = 15_000
-/** 收到 Lead 已接手（taken）回执后的短暂宽限：快回复直接在本轮返回，长任务立刻返回 confirmed taken，后续异步唤醒。 */
-const TAKEN_GRACE_MS = 3_000
-/** ask_lead 单次同步等待的硬上限（避免与 60s MCP 客户端默认超时撞车）。 */
-const MAX_LEAD_WAIT_MS = 45_000
-/** Lead 接手后无回复时的监听器最长保留时间，防止 Lead 异常退出导致订阅长期滞留。 */
-const TAKEN_WATCHDOG_MS = 60 * 60_000
-const DELEGATION_SUMMARY: Record<string, string> = {
-  sent: '已发出，等待 Lead 接手',
-  taken: 'Lead 已接手，等待异步回复',
-  replied: 'Lead 已回复',
-  refused: 'Lead 未能处理',
-  expired: '已过期，无人接手',
-  uncertain: '发送结果不确定',
-}
-
-export function delegationStatus(status: StewardDelegation['status']): import('../types.js').DelegationStatus {
-  return status === 'answered' ? 'replied' : status === 'failed' ? 'uncertain' : status
-}
-export function resendDelegation(tools: StewardTools, messageId: string, reason: string): Promise<StewardDelegation> {
-  return tools.resendDelegation(messageId, reason)
-}
-export interface DelegationRecord {
-  delegation: StewardDelegation
-  threadId: string
-  text: string
-  sentAt: string
-  /** 发起转达的成员 ID：空间总管异步回填与自动续说时用于恢复操作者身份。 */
-  actorId?: string
-  /** 已同步消化或已触发异步续说的时间戳：防止重复唤醒。 */
-  resumedAt?: string
-}
 
 export interface StewardToolResult {
   data: unknown
   citations: StewardCitation[]
   summary: string
 }
-export interface ToolContext {
+export interface ToolContext extends DelegationContext {
   refs?: StewardContextRef[]
-  threadId: string
   messageId: string
   proposals: string[]
-  delegations: StewardDelegation[]
-  onDelegation?: (delegation: StewardDelegation) => Promise<void>
   onBlocks?: (blocks: StewardBlock[]) => Promise<void>
 }
 export class StewardTools {
-  private readonly cleanups = new Set<() => void>()
-  private readonly pendingSync = new Set<string>()
+  readonly delegations: StewardDelegations
   constructor(
     readonly deps: StewardDeps,
     readonly store: StewardStore,
     readonly userId: string,
     readonly proposals: StewardProposals,
-    private readonly onDelegationSettled?: (record: DelegationRecord) => void | Promise<void>,
-  ) {}
+    onDelegationSettled?: (record: DelegationRecord) => void | Promise<void>,
+  ) {
+    this.delegations = new StewardDelegations(deps, store, userId, onDelegationSettled)
+  }
   close(): void {
-    for (const cleanup of this.cleanups) cleanup()
-    this.cleanups.clear()
-    this.pendingSync.clear()
-  }
-  private async resolveActorId(record: Pick<DelegationRecord, 'actorId' | 'threadId'>): Promise<string | undefined> {
-    if (record.actorId) return record.actorId
-    const messages = await this.store.messages(record.threadId).catch(() => [])
-    const human = [...messages].reverse().find((m) => m.author?.type === 'human')?.author
-    return human?.type === 'human' ? human.id : undefined
-  }
-  private async runWithActor<T>(record: Pick<DelegationRecord, 'actorId' | 'threadId'>, fn: () => Promise<T>): Promise<T> {
-    if (!this.deps.runAs) return fn()
-    const actorId = await this.resolveActorId(record)
-    return actorId ? this.deps.runAs(actorId, fn) : fn()
-  }
-  private async delegationSpace(spaceId: string) {
-    try { return await this.deps.open(spaceId) } catch (error) {
-      // 已归档、移除或不可读的空间可能还有旧回执。不删除历史，也不阻塞其他会话。
-      if (error instanceof StewardError && (error.status === 403 || error.status === 404)) return undefined
-      throw error
-    }
-  }
-
-  async restoreDelegations(): Promise<void> {
-    await this.refreshDelegations()
-    for (const record of await this.store.list<DelegationRecord>('delegations')) {
-      const delegation = record.delegation
-      if (!['sent', 'taken', 'uncertain'].includes(delegationStatus(delegation.status))) continue
-      const space = await this.runWithActor(record, () => this.delegationSpace(delegation.spaceId))
-      if (!space) continue
-      let updates = Promise.resolve()
-      const off = space.onChat(delegation.requirementId, message => {
-        if (message.replyTo !== delegation.messageId) return
-        updates = updates.then(async () => {
-          const current = (await this.refreshDelegations()).find(item => item.messageId === delegation.messageId)
-          if (current && ['replied', 'refused', 'expired'].includes(current.status)) cleanup()
-        }).catch(() => cleanup())
-      })
-      const timeoutMs = delegationStatus(delegation.status) === 'taken'
-        ? TAKEN_WATCHDOG_MS
-        : Math.max(1, DEFAULT_RECEIPT_TIMEOUT_MINUTES * 60_000 - (Date.parse(timestamp(this.deps)) - Date.parse(delegation.at)))
-      const timer = setTimeout(() => { void this.refreshDelegations().finally(cleanup).catch(() => {}) }, timeoutMs)
-      timer.unref()
-      const cleanup = () => { off(); clearTimeout(timer); this.cleanups.delete(cleanup) }
-      this.cleanups.add(cleanup)
-    }
+    this.delegations.close()
   }
   private specCache?: { until: number; specs: ToolSpec[] }
   async specs(useCache = false): Promise<ToolSpec[]> {
@@ -424,13 +345,13 @@ export class StewardTools {
       ],
       [
         'ask_lead',
-        '将需求内部任务转达给该需求的 Lead（异步通信）。返回 status="replied" 时 reply 即完整回复；status="taken" 表示 Lead 已确认收到并正在处理，回复到达后会自动回填并唤醒本会话继续汇报，切勿重复发送；status="sent" 表示消息已写入群聊等待接手；仅 status="uncertain" 表示发送过程出错、不确定是否送达。',
+        '将需求内部任务转达给该需求的 Lead（异步通信）：重新派活、改范围、改计划、做决定都找 Lead。返回 status="replied" 时 reply 即完整回复；status="taken" 表示 Lead 已确认收到并正在处理，回复到达后会自动回填并唤醒本会话继续汇报，切勿重复发送；status="sent" 表示消息已写入群聊等待接手；仅 status="uncertain" 表示发送过程出错、不确定是否送达。',
         { spaceId: str, requirementId: str, message: str },
         ['spaceId', 'requirementId', 'message'],
       ],
       [
         'list_delegations',
-        '查询当前会话或指定需求的 Lead 转达回执与回复全文（自动从群聊刷新最新状态，不重复发送）',
+        '查询当前会话或指定需求的转达回执与回复全文（转给 Lead 和转给节点的都在内；自动刷新最新状态，不重复发送）',
         { spaceId: str, requirementId: str, messageId: str },
         [],
       ],
@@ -443,11 +364,21 @@ export class StewardTools {
     ]
     let hasKnowledge = false
     let hasDevices = false
+    let hasNodes = false
     for (const space of await this.deps.spaces()) {
       const opened = await this.deps.open(space.id)
       if (opened.stores.kb) hasKnowledge = true
       if (opened.devices) hasDevices = true
-      if (hasKnowledge && hasDevices) break
+      if (opened.nodes) hasNodes = true
+      if (hasKnowledge && hasDevices && hasNodes) break
+    }
+    if (hasNodes) {
+      definitions.push([
+        'ask_node',
+        '把一句话转给某次运行里一个 Agent 节点的执行者，并带回它的回复。用在两种情况：问它当时为什么这么做、看了什么、怎么判断的；给正在跑的节点补一句要求。节点在跑时，消息排在它手头这一轮后面，interrupt=true 才会立刻打断（只在用户明确说现在就停下改时用）；节点已结束时只读追问，不改文件，也不改变运行结果。要重新派活、改范围或改计划，用 ask_lead。返回的 status 含义同 ask_lead：taken / sent 表示已经转到，回复到达后会自动唤醒本会话，切勿重复发送。',
+        { spaceId: str, runId: str, nodeId: str, message: str, interrupt: bool },
+        ['spaceId', 'runId', 'nodeId', 'message'],
+      ])
     }
     if (hasKnowledge) {
       definitions.push([
@@ -611,7 +542,7 @@ export class StewardTools {
         cite('需求列表', links.requirements(spaceId!), 'requirement')
         break
       case 'requirement_status': {
-        const { requirement: req, runs, primaryRun, latestSubflowRun, detail } = await requirementState(space!, reqId!)
+        const { requirement: req, runs, primaryRun, latestSubflowRun, detail, status, stage, phase, outcome } = await requirementState(space!, reqId!)
         const run = primaryRun ?? runs[0]
         const snapshot = detail?.workflow ?? (run ? await space!.stores.runs.getWorkflow(run.runId) : undefined)
         let delivery
@@ -623,7 +554,9 @@ export class StewardTools {
           for (const c of (await readArtifactData(space!.stores.workspaces, reqId!)).cases) if (c.title) caseTitles.set(c.id, c.title)
         } catch { /* 用例读不出来时只少了标题 */ }
         data = {
-          requirement: req,
+          requirement: { ...req, status, stage },
+          // 三个结论分开给，并附人话：流程跑完不等于验收通过，也不等于可以准出
+          outcome: { state: PHASE_LABEL[phase], flow: FLOW_LABEL[outcome.flow], acceptance: acceptanceLabel(outcome.acceptance), release: releaseLabel(outcome.release), releaseReason: outcome.release?.reason, blockers: outcome.release?.blockers },
           stages: detail?.stages ?? (run && snapshot ? stageProgress(snapshot, run) : []),
           // 只给状态、次数、错误和结果摘要：完整节点状态（输入输出版本、证据路径）对回答没用，还会把要点淹没
           currentNodes: run
@@ -914,14 +847,21 @@ export class StewardTools {
         break
       }
       case 'ask_lead':
-        data = await this.askLead(spaceId!, reqId!, String(input.message), context)
+        data = await this.delegations.askLead(spaceId!, reqId!, String(input.message), context)
         cite('需求群聊', links.requirement(spaceId!, reqId!, 'chat'), 'requirement')
         break
+      case 'ask_node': {
+        const runId = stewardId(String(input.runId)), nodeId = String(input.nodeId)
+        const delegation = await this.delegations.askNode(spaceId!, { runId, nodeId }, String(input.message), context, input.interrupt === true)
+        data = delegation
+        cite(`「${delegation.node!.title}」的会话`, links.nodeSession(spaceId!, runId, nodeId), 'node')
+        break
+      }
       case 'list_delegations': {
-        await this.refreshDelegations()
+        await this.delegations.refresh()
         const visible = new Set((await this.deps.spaces()).map((item) => item.id))
         const msgId = typeof input.messageId === 'string' && input.messageId.trim() ? input.messageId.trim() : undefined
-        const records = (await this.store.list<DelegationRecord>('delegations'))
+        const records = (await this.delegations.list())
           .filter((record) => visible.has(record.delegation.spaceId))
           .filter((record) => (!spaceId || record.delegation.spaceId === spaceId))
           .filter((record) => (!reqId || record.delegation.requirementId === reqId))
@@ -930,6 +870,7 @@ export class StewardTools {
         data = records.map((record) => ({
           spaceId: record.delegation.spaceId,
           requirementId: record.delegation.requirementId,
+          ...(record.delegation.node ? { node: record.delegation.node } : {}),
           messageId: record.delegation.messageId,
           status: delegationStatus(record.delegation.status),
           sentAt: record.sentAt,
@@ -1013,8 +954,8 @@ export class StewardTools {
       summary:
         name === 'show'
           ? `${TOOL_LABELS.show}：${(data as { shown: number }).shown} 个块`
-          : name === 'ask_lead'
-            ? `${TOOL_LABELS.ask_lead}：${DELEGATION_SUMMARY[delegationStatus((data as StewardDelegation).status)] ?? '已发送'}`
+          : name === 'ask_lead' || name === 'ask_node'
+            ? `${TOOL_LABELS[name]}：${delegationSummary(data as StewardDelegation)}`
             : `${TOOL_LABELS[name] ?? name}：返回 ${Array.isArray(data) ? data.length : data === undefined ? 0 : 1} 条`,
     }
   }
@@ -1072,32 +1013,33 @@ export class StewardTools {
     const space = await this.deps.open(spaceId),
       requirements = (await space.stores.workspaces.listRequirements()).filter((req) => req.status !== 'archived'),
       attention = await space.stores.attention.list({ pending: true }),
-      lanes = await Promise.all(requirements.map((req) => this.requirementLane(space, req.id, req.title, req.status)))
+      lanes = await Promise.all(requirements.map((req) => this.requirementLane(space, req.id, req.title)))
     let usage: Usage = { inputTokens: 0, outputTokens: 0 }
     for (const lane of lanes) usage = addUsage(usage, lane.usage)
-    const count = (status: string) => lanes.filter((lane) => lane.status === status).length
-    const blocked = count('blocked')
+    const count = (...phases: RequirementPhase[]) => lanes.filter((lane) => phases.includes(lane.phase)).length
+    const active = count('running', 'interrupted'), blocked = count('blocked'), review = count('review'), delivered = count('delivered')
     return [
       {
         type: 'stats',
         title: '空间进度',
         items: [
-          { label: '进行中', value: count('active'), tone: count('active') ? 'running' : 'neutral' },
+          { label: '进行中', value: active, tone: active ? 'running' : 'neutral' },
           { label: '等你', value: attention.length, tone: attention.length ? 'waiting' : 'neutral' },
           { label: '阻塞', value: blocked, tone: blocked ? 'failed' : 'neutral' },
-          { label: '已交付', value: count('delivered'), tone: count('delivered') ? 'success' : 'neutral' },
+          { label: '待验收', value: review, tone: review ? 'waiting' : 'neutral' },
+          { label: '已交付', value: delivered, tone: delivered ? 'success' : 'neutral' },
           { label: '累计 Token', value: compactTokens(usage.inputTokens + usage.outputTokens) },
         ],
       },
-      // 先看要处理的：等人 / 阻塞 / 进行中在前，已交付在后
-      { type: 'lanes', title: '交付泳道', rows: lanes.sort((a, b) => laneRank(a) - laneRank(b)).map((lane) => lane.row) },
+      // 先看要处理的：等人、阻塞、中断、待验收在前，已交付在后
+      { type: 'lanes', title: '交付泳道', rows: lanes.sort((a, b) => LANE_ORDER.indexOf(a.phase) - LANE_ORDER.indexOf(b.phase)).map((lane) => lane.row) },
     ]
   }
   private async requirementProgressBlocks(spaceId: string, requirementId: string): Promise<StewardBlock[]> {
     const space = await this.deps.open(spaceId),
       req = await space.stores.workspaces.getRequirement(requirementId)
     if (!req) return []
-    const lane = await this.requirementLane(space, req.id, req.title, req.status)
+    const lane = await this.requirementLane(space, req.id, req.title)
     const blocks: StewardBlock[] = [{ type: 'lanes', title: '需求进度', rows: [lane.row] }]
     const metrics = await createInsights(space.stores).metrics(req.id).catch(() => undefined)
     if (metrics?.acCoverage?.length)
@@ -1136,13 +1078,13 @@ export class StewardTools {
       ...(spaces[0] ? [{ type: 'actions' as const, items: [{ kind: 'open' as const, label: '去处理', ref: { type: 'space' as const, id: spaceId ?? spaces[0].id, label: '待办' }, primary: true }] }] : []),
     ]
   }
-  /** 与总览同一套推导：只看流水线运行（排除 Lead 任务），需求状态用 deriveRequirementState。 */
-  private async requirementLane(space: StewardSpace, requirementId: string, title: string, stored: string): Promise<{ row: Extract<StewardBlock, { type: 'lanes' }>['rows'][number]; status: string; waiting: number; usage: Usage }> {
-    const { runs, attention, detail, status } = await requirementState(space, requirementId)
+  /** 与总览同一套推导：只看流水线运行（排除 Lead 任务），需求状态走 requirementLifecycle。 */
+  private async requirementLane(space: StewardSpace, requirementId: string, title: string): Promise<{ row: Extract<StewardBlock, { type: 'lanes' }>['rows'][number]; phase: RequirementPhase; usage: Usage }> {
+    const { runs, attention, detail, phase, outcome } = await requirementState(space, requirementId)
     const ref = { type: 'requirement' as const, spaceId: space.id, id: requirementId, label: title }
     let usage: Usage = { inputTokens: 0, outputTokens: 0 }
     for (const run of runs) usage = addUsage(usage, await this.runUsage(space, run))
-    return { row: { title, ref, stages: detail?.stages.map(stage => ({ label: stage.title, status: stageStatus(stage.status) })) ?? [], note: attention[0] ? `等你：${attention[0].ask}` : detail ? undefined : '尚未运行', tone: attention.length ? 'waiting' : detail ? stateTone(detail.run.status) : stateTone(stored) }, status, waiting: attention.length, usage }
+    return { row: { title, ref, stages: detail?.stages.map(stage => ({ label: stage.title, status: stageStatus(stage.status) })) ?? [], note: attention[0] ? `等你：${attention[0].ask}` : !detail ? '尚未运行' : phase === 'review' ? `待验收 ${acceptanceLabel(outcome.acceptance)}${outcome.release ? ` · ${outcome.release.label}` : ''}` : phase === 'running' ? undefined : PHASE_LABEL[phase], tone: phaseTone[phase] }, phase, usage }
   }
   /** 失败 / 卡住 / 等人 / 在跑的节点各给一条引用：「失败在哪、为什么」这句能直接定位到那个节点。 */
   private citeNodes(spaceId: string, run: RunState, titles: Map<string, string>, cite: (label: string, href: string, kind?: StewardCitation['kind']) => void): void {
@@ -1287,197 +1229,5 @@ export class StewardTools {
       source,
       ...sourceRange,
     }
-  }
-  private delegationFile(messageId: string): string { return `delegations/${sha256(messageId)}.json` }
-
-  delegationRecord(messageId: string): Promise<DelegationRecord | undefined> {
-    return this.store.read<DelegationRecord>(this.delegationFile(messageId))
-  }
-
-  /** 原子占位异步续说标记，确保同一条转达回执最多唤醒管家一次。 */
-  claimDelegationResume(messageId: string, at: string): Promise<boolean> {
-    return this.store.serial(async () => {
-      const record = await this.store.read<DelegationRecord>(this.delegationFile(messageId))
-      if (!record || record.resumedAt) return false
-      record.resumedAt = at
-      await this.store.write(this.delegationFile(messageId), record)
-      return true
-    })
-  }
-
-  private async saveDelegation(record: DelegationRecord, context?: ToolContext): Promise<void> {
-    await this.store.write(this.delegationFile(record.delegation.messageId), record)
-    await this.store.serial(async () => {
-      if (!(await this.store.read(`threads/${stewardId(record.threadId)}.json`))) return
-      if (context) await context.onDelegation?.({ ...record.delegation })
-      for (const message of await this.store.messages(record.threadId)) {
-        if (!message.delegations?.some(item => item.messageId === record.delegation.messageId)) continue
-        message.delegations = message.delegations.map(item => item.messageId === record.delegation.messageId ? { ...record.delegation } : item)
-        await this.store.saveMessage(message)
-        this.store.emit(record.threadId, { type: 'delegation', messageId: message.id, delegation: { ...record.delegation } })
-      }
-    })
-    await this.store.feed({ type: 'delegation', at: timestamp(this.deps), threadId: record.threadId, delegation: { ...record.delegation } })
-  }
-
-  async refreshDelegations(): Promise<StewardDelegation[]> {
-    // 把旧消息里的 answered / failed 归一化；旧消息仍可用于显式重发。
-    for (const thread of await this.store.threads('', null)) for (const message of await this.store.messages(thread.id)) {
-      for (const delegation of message.delegations ?? []) if (!(await this.store.read(this.delegationFile(delegation.messageId)))) {
-        const actorId = await this.resolveActorId({ threadId: thread.id })
-        const space = await this.runWithActor({ threadId: thread.id, actorId }, () => this.delegationSpace(delegation.spaceId))
-        if (!space) continue
-        const original = (await space.stores.chat.list(delegation.requirementId)).find(item => item.id === delegation.messageId)
-        await this.store.write(this.delegationFile(delegation.messageId), { delegation: { ...delegation }, threadId: thread.id, text: original?.text ?? '', sentAt: delegation.at, ...(actorId ? { actorId } : {}) } satisfies DelegationRecord)
-      }
-    }
-    const results: StewardDelegation[] = []
-    const settled: DelegationRecord[] = []
-    for (const record of await this.store.list<DelegationRecord>('delegations')) {
-      const before = JSON.stringify(record.delegation)
-      const delegation = record.delegation
-      const priorStatus = delegationStatus(delegation.status)
-      delegation.status = priorStatus
-      const space = await this.runWithActor(record, () => this.delegationSpace(delegation.spaceId))
-      if (!space) { results.push({ ...delegation }); continue }
-      for (const message of await space.stores.chat.list(delegation.requirementId)) {
-        if (message.replyTo !== delegation.messageId || message.author.type !== 'agent' || message.author.role !== 'lead') continue
-        if (message.receipt?.status === 'taken' && ['sent', 'uncertain', 'expired'].includes(delegation.status)) {
-          delegation.status = 'taken'; delegation.at = message.at
-        } else if (message.receipt?.status === 'replied' || !message.receipt && message.kind === 'text') {
-          delegation.status = 'replied'; delegation.reply = message.text; delegation.at = message.at
-        } else if (message.receipt?.status === 'refused') {
-          delegation.status = 'refused'; delegation.reply = message.text; delegation.at = message.at
-        }
-      }
-      if (delegation.status === 'sent' && Date.parse(timestamp(this.deps)) - Date.parse(record.sentAt) >= DEFAULT_RECEIPT_TIMEOUT_MINUTES * 60_000) {
-        delegation.status = 'expired'; delegation.at = timestamp(this.deps)
-      }
-      if (before !== JSON.stringify(delegation)) await this.saveDelegation(record)
-      if (!['replied', 'refused'].includes(priorStatus) && ['replied', 'refused'].includes(delegation.status)
-        && !record.resumedAt && !this.pendingSync.has(delegation.messageId)) {
-        settled.push({ ...record, delegation: { ...delegation } })
-      }
-      results.push({ ...delegation })
-    }
-    for (const record of settled) {
-      void Promise.resolve(this.onDelegationSettled?.(record)).catch(() => {})
-    }
-    return results
-  }
-
-  async resendDelegation(messageId: string, reason: string): Promise<StewardDelegation> {
-    if (!reason.trim()) throw new StewardError(400, '重发必须填写原因，请补充后重试')
-    await this.refreshDelegations()
-    const record = await this.store.read<DelegationRecord>(this.delegationFile(messageId))
-    if (!record || !['uncertain', 'expired'].includes(delegationStatus(record.delegation.status))) throw new StewardError(409, '仅不确定或已过期的转达可重发，请刷新回执')
-    await this.store.thread(record.threadId)
-    if (!record.text) throw new StewardError(409, '旧转达缺少原文，请人工重新发起')
-    const result = await this.askLead(record.delegation.spaceId, record.delegation.requirementId, record.text,
-      { threadId: record.threadId, messageId: randomUUID(), proposals: [], delegations: [] })
-    await this.store.append('delegation-audit.jsonl', { action: 'resend', messageId, newMessageId: result.messageId, reason, at: timestamp(this.deps) })
-    return result
-  }
-
-  private async askLead(spaceId: string, requirementId: string, text: string, context: ToolContext): Promise<StewardDelegation> {
-    const startedAt = Date.now()
-    const space = await this.deps.open(spaceId)
-    if (!(await space.stores.workspaces.getRequirement(requirementId))) throw new StewardError(404, '需求不存在，请检查引用')
-    let actorId: string | undefined
-    try { actorId = this.deps.actingUser?.() ?? this.userId } catch { actorId = await this.resolveActorId({ threadId: context.threadId }) }
-    const delegation: StewardDelegation = { spaceId, requirementId, messageId: `uncertain-${randomUUID()}`, status: 'sent', at: timestamp(this.deps) }
-    const record: DelegationRecord = { delegation, threadId: context.threadId, text, sentAt: delegation.at, ...(actorId ? { actorId } : {}) }
-    context.delegations.push(delegation)
-    const waitMs = Math.min(MAX_LEAD_WAIT_MS, this.deps.leadTimeoutMs ?? DEFAULT_LEAD_WAIT_MS)
-    const remainingWait = () => Math.max(1, waitMs - (Date.now() - startedAt))
-    let resolveWait!: (delegation: StewardDelegation) => void
-    const wait = new Promise<StewardDelegation>(resolve => { resolveWait = resolve })
-    let sent = false, finished = false, waitResolved = false, returnedAsync = false
-    let waitTimer: ReturnType<typeof setTimeout> | undefined
-    let graceTimer: ReturnType<typeof setTimeout> | undefined
-    let expiryTimer: ReturnType<typeof setTimeout> | undefined
-    let watchdogTimer: ReturnType<typeof setTimeout> | undefined
-    const pending: RoomMessage[] = []
-    let updates = Promise.resolve()
-    const finishWait = (asyncReturn: boolean) => {
-      if (waitResolved) return
-      waitResolved = true
-      if (asyncReturn) returnedAsync = true
-      clearTimeout(waitTimer)
-      clearTimeout(graceTimer)
-      this.pendingSync.delete(delegation.messageId)
-      resolveWait(delegation)
-    }
-    const receive = (message: RoomMessage) => {
-      if (!sent) { pending.push(message); return }
-      if (message.replyTo !== delegation.messageId || message.author.type !== 'agent' || message.author.role !== 'lead') return
-      updates = updates.then(async () => {
-        if (finished) return
-        if (message.receipt?.status === 'taken') {
-          delegation.status = 'taken'
-          clearTimeout(expiryTimer)
-          clearTimeout(watchdogTimer)
-          watchdogTimer = setTimeout(() => { void this.refreshDelegations().finally(cleanup).catch(() => {}) }, TAKEN_WATCHDOG_MS)
-          watchdogTimer.unref()
-          delegation.at = message.at
-          await this.saveDelegation(record, context)
-          // Lead 已确认接手：仅留短暂宽限给快任务，长任务立刻返回 taken，避免死等撞上 MCP 客户端超时
-          if (!waitResolved && !finished) {
-            clearTimeout(graceTimer)
-            graceTimer = setTimeout(() => { if (!finished) finishWait(true) }, Math.min(TAKEN_GRACE_MS, remainingWait()))
-          }
-          return
-        } else if (message.receipt?.status === 'replied' || !message.receipt && message.kind === 'text') {
-          delegation.status = 'replied'; delegation.reply = message.text; finished = true
-        } else if (message.receipt?.status === 'refused') {
-          delegation.status = 'refused'; delegation.reply = message.text; finished = true
-        } else return
-        clearTimeout(waitTimer)
-        clearTimeout(graceTimer)
-        delegation.at = message.at
-        if (!returnedAsync) record.resumedAt = message.at
-        await this.saveDelegation(record, context)
-        cleanup()
-        if (!returnedAsync) finishWait(false)
-        else void Promise.resolve(this.onDelegationSettled?.({ ...record, delegation: { ...delegation } })).catch(() => {})
-      }).catch(error => {
-        delegation.status = 'uncertain'; delegation.reply = `回执保存失败：${String(error)}`
-        cleanup(); finishWait(false)
-      })
-    }
-    const unsubscribe = space.onChat(requirementId, receive)
-    const cleanup = () => {
-      unsubscribe()
-      clearTimeout(waitTimer)
-      clearTimeout(graceTimer)
-      clearTimeout(expiryTimer)
-      clearTimeout(watchdogTimer)
-      this.pendingSync.delete(delegation.messageId)
-      this.cleanups.delete(cleanup)
-    }
-    this.cleanups.add(cleanup)
-    try {
-      delegation.messageId = await space.postToLead(requirementId, `${text}\n\n来源：/solo?thread=${context.threadId}`)
-      this.pendingSync.add(delegation.messageId)
-      sent = true
-    } catch (error) {
-      delegation.status = 'uncertain'; delegation.reply = `发送结果不确定：${String(error)}；请检查群聊后决定是否重发`
-      await this.saveDelegation(record, context)
-      cleanup()
-      return delegation
-    }
-    await this.saveDelegation(record, context)
-    waitTimer = setTimeout(() => { if (!finished) finishWait(true) }, remainingWait())
-    expiryTimer = setTimeout(() => {
-      updates = updates.then(async () => {
-        if (delegation.status !== 'sent') return
-        delegation.status = 'expired'; delegation.at = timestamp(this.deps)
-        await this.saveDelegation(record, context)
-        cleanup(); finishWait(true)
-      }).catch(() => { cleanup(); finishWait(true) })
-    }, DEFAULT_RECEIPT_TIMEOUT_MINUTES * 60_000)
-    expiryTimer.unref()
-    for (const message of pending) receive(message)
-    return wait
   }
 }

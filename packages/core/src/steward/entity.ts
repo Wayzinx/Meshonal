@@ -1,10 +1,12 @@
 import type { GraphNode, StewardContextRef, StewardEntitySnapshot, StewardStageStatus, StewardTone } from '../api.js'
+import { PHASE_LABEL, requirementPhase, type RequirementPhase } from '../insights/outcome.js'
 import type { RunState } from '../types.js'
+import { waitWord } from '../engine/dispatch-explain.js'
 import { buildRunGraph, stageProgress } from '../insights/graph.js'
 import { currentNode } from '../insights/current-node.js'
-import { deriveRequirementState } from '../insights/requirement.js'
+import { requirementLifecycle } from '../insights/lifecycle.js'
 import { nodeActivity } from '../insights/activity.js'
-import { isBtwRun, resolvePrimaryWorkflow } from '../insights/primary-workflow.js'
+import { isBtwRun } from '../insights/primary-workflow.js'
 import { loadRunGraph } from '../store/run-graph.js'
 import { type StewardDeps, type StewardSpace, StewardError } from './contracts.js'
 
@@ -14,6 +16,7 @@ export const stateTone = (status: string): StewardTone =>
   ['succeeded', 'delivered'].includes(status) ? 'success' : ['failed', 'blocked', 'cancelled'].includes(status) ? 'failed' : status === 'waiting_human' ? 'waiting' : ['running', 'active'].includes(status) ? 'running' : status === 'stale' ? 'stale' : 'neutral'
 const stateWords: Record<string, string> = { pending: '还没开始', ready: '准备运行', running: '在跑', waiting_human: '等你确认', succeeded: '已完成', failed: '失败', blocked: '已阻塞', cancelled: '已取消', skipped: '已跳过', stale: '需要重跑', draft: '还没开始', active: '进行中', delivered: '已交付', archived: '已归档' }
 const stateWord = (status: string) => stateWords[status] ?? status
+export const phaseTone: Record<RequirementPhase, StewardTone> = { draft: 'neutral', running: 'running', waiting: 'waiting', interrupted: 'stale', blocked: 'failed', review: 'waiting', delivered: 'success', archived: 'neutral' }
 
 export async function pipelineRuns(space: StewardSpace, requirementId: string): Promise<RunState[]> {
   return (await space.stores.runs.list({ requirementId }))
@@ -34,27 +37,28 @@ export async function requirementState(space: StewardSpace, id: string) {
   const requirement = await space.stores.workspaces.getRequirement(id)
   if (!requirement) throw new StewardError(404, '需求不存在，请刷新后重新选择需求')
   const runs = await pipelineRuns(space, id)
-  const { primaryRun, latestSubflowRun } = resolvePrimaryWorkflow(requirement, runs)
+  const { primary: { primaryRun, latestSubflowRun }, status, stage, outcome } = await requirementLifecycle(space.stores, requirement)
   const activeRun = primaryRun ?? runs[0]
   const attention = await space.stores.attention.list({ requirementId: id, pending: true })
   const detail = activeRun ? await entityRun(space, activeRun.runId) : undefined
-  const derived = detail && requirement.status !== 'archived' ? deriveRequirementState(detail.workflow, detail.run) : undefined
-  return { requirement, runs, primaryRun: activeRun, latestSubflowRun, attention, detail, status: derived?.status ?? requirement.status, stage: derived?.stage ?? requirement.stage }
+  return { requirement, runs, primaryRun: activeRun, latestSubflowRun, attention, detail, status, stage, outcome, phase: requirementPhase({ status, outcome, pendingAttention: attention.length }) }
 }
 
 function runStatus(detail: Awaited<ReturnType<typeof entityRun>>): string {
   const current = currentNode(detail.run, detail.graph)
     ?? detail.graph.nodes.find(node => ['failed', 'blocked', 'cancelled'].includes(node.status))
-  return current ? `${current.title}${stateWord(current.status)}` : stateWord(detail.run.status)
+  if (!current) return stateWord(detail.run.status)
+  return `${current.title}${current.waiting ? waitWord(current.waiting) : stateWord(current.status)}`
 }
 
 /** 需求快照：已经取过 requirementState 的调用方（如 picks）直接传进来，不用再推导一遍。 */
-export function requirementSnapshot({ requirement, attention, detail, status, stage }: Awaited<ReturnType<typeof requirementState>>, at: string): StewardEntitySnapshot {
+export function requirementSnapshot({ requirement, attention, detail, outcome, phase, stage }: Awaited<ReturnType<typeof requirementState>>, at: string): StewardEntitySnapshot {
   const label = detail?.stages.find(item => item.id === stage)?.title
-  const waiting = attention.length > 0 || detail?.graph.nodes.some(node => node.status === 'waiting_human')
-  const description = status === 'archived' || status === 'delivered' ? stateWord(status)
-    : detail ? [label, attention.length ? '等你确认' : status === 'active' && detail.run.status === 'succeeded' ? '流程已结束，尚未交付' : runStatus(detail)].filter(Boolean).join(' · ') : stateWord(status)
-  return { title: requirement.title, status: description, tone: waiting ? 'waiting' : stateTone(status),
+  // 跑完之后要说的是结论，不是"在哪个阶段"；准出没过必须跟着状态一起说，不能只写"待验收"
+  const description = ['archived', 'delivered', 'draft', 'review', 'interrupted'].includes(phase) || !detail ? PHASE_LABEL[phase]
+    : [label, attention.length ? '等你确认' : runStatus(detail)].filter(Boolean).join(' · ')
+  const verdict = outcome.release && outcome.release.verdict !== 'pass' ? outcome.release.label : undefined
+  return { title: requirement.title, status: [description, verdict].filter(Boolean).join(' · '), tone: attention.length ? 'waiting' : phaseTone[phase],
     ...(attention.length ? { summary: `${attention.length} 件等你决定` } : {}),
     stages: detail?.stages.map(stage => ({ label: stage.title, status: stageStatus(stage.status) })) ?? [], at }
 }
@@ -92,6 +96,7 @@ export async function entitySnapshot(space: StewardSpace, ref: StewardContextRef
 }
 
 async function nodeStatus(space: StewardSpace, run: RunState, node: GraphNode, at: string): Promise<string> {
+  if (node.waiting) return `${waitWord(node.waiting)} · ${node.waiting.reason}`
   const activity = node.status === 'running' ? nodeActivity((await space.stores.events.read(run.runId)).filter(event => event.nodeId === node.id), Date.parse(at)) : undefined
   const action = activity ? { thinking: '正在思考', tool: `正在执行 ${activity.tool ?? '工具'}`, compacting: '正在整理上下文', waiting_tool: `等待 ${activity.tool ?? '工具'}` }[activity.state] : undefined
   return [stateWord(node.status), node.harness, action].filter(Boolean).join(' · ')

@@ -186,12 +186,14 @@ export function createAcpHarness(config: AcpHarnessConfig, options: AcpOptions =
           return typeof value === 'string' ? value : undefined
         }
         events.finalText = ''
+        events.notice = undefined
         prompting = true
         onEvent(redactValue({ type: 'started', sessionId, model: req.provider ? req.model : reported('model'), effort: reported('thought_level') }, redact))
         if (interrupted) throw new Error(interrupted)
         const response = await client.request('session/prompt', { sessionId, prompt: [{ type: 'text', text: promptWithInstructions(req) }] }, 0)
         const reason = string(response.stopReason)
         if (interrupted) throw new Error(interrupted)
+        if (events.notice) throw new Error(events.notice)
         if (reason !== 'end_turn') {
           const reasons: Record<string, string> = { max_tokens: '达到 token 上限，请缩小任务或调整模型配置', max_turn_requests: '达到轮次上限，请缩小任务', refusal: 'agent 拒绝执行，请检查任务内容', cancelled: '运行已取消' }
           throw new Error(`ACP ${reason}：${reasons[reason] ?? '未知结束原因，请检查 agent 版本'}`)

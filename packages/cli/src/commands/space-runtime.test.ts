@@ -41,7 +41,8 @@ async function serve(spacesDir: string) {
   const port = (reservation.address() as AddressInfo).port
   await new Promise<void>(resolve => reservation.close(() => resolve()))
   const child = spawn(process.execPath, ['--import', 'tsx', resolve('packages/cli/src/index.ts'), 'serve', '--spaces', spacesDir, '--port', String(port), '--json'], {
-    stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, MESHONAL_SECRETS_FILE: join(spacesDir, 'private/secrets.json') },
+    // 服务会把本机接成设备：别去探测开发者自己装的 CLI 和账号
+    stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, HOME: spacesDir, PATH: '/usr/bin:/bin', MESHONAL_SECRETS_FILE: join(spacesDir, 'private/secrets.json') },
   })
   let output = '', errors = '', url = ''
   child.stdout.on('data', chunk => { output += String(chunk) })

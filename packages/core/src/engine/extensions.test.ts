@@ -102,7 +102,7 @@ it.each([undefined, true])('allowBash 读取角色实现字段 %s，默认 false
   expect(state.status).toBe('succeeded')
 })
 
-it('插件收到角色与节点写范围交集及所选别名的价格窗口，start/resume 只做一次整链校验', async () => {
+it('插件收到角色与节点写范围交集及所选别名的价格窗口，start/resume 只做一次整链校验和一次派活摸底', async () => {
   const { stores, requirementId, deps, profile, harness } = await fixture()
   const requests: HarnessRequest[] = []
   harness.capabilities = { customProvider: true }
@@ -119,9 +119,9 @@ it('插件收到角色与节点写范围交集及所选别名的价格窗口，s
   const definition = workflow([agent({ id: 'a', title: '', role: 'dev', prompt: '', writeScope: ['**/*.ts'] })])
   const first = await createEngine(deps).start({ requirementId, workflow: definition })
   expect(first.status).toBe('succeeded')
-  // 一次入口校验和一次调用解析，不能在 prepare/CLI/callHarness 再遍历整链。
-  expect(resolutions).toBe(2)
-  expect(fallbackResolutions).toBe(2)
+  // 整链只走两遍：入口校验、派活前看各候选的情况；真正调用时只解析选中的那个。
+  expect(resolutions).toBe(3)
+  expect(fallbackResolutions).toBe(4)
   expect(requests[0]).toMatchObject({ model: 'raw', modelConfig: { price: cheap.price, contextWindow: 1000 }, tools: { writeScope: ['src/**/*.ts'] } })
   const firstUsage = first.nodes.a!.usage!
   expect(firstUsage.costUsd).toBe((firstUsage.inputTokens + firstUsage.outputTokens * 2) / 1_000_000)
@@ -132,8 +132,8 @@ it('插件收到角色与节点写范围交集及所选别名的价格窗口，s
   fallbackResolutions = 0
   const resumed = await createEngine(deps).resume(first.runId, definition)
   expect(resumed.status).toBe('succeeded')
-  expect(resolutions).toBe(2)
-  expect(fallbackResolutions).toBe(2)
+  expect(resolutions).toBe(3)
+  expect(fallbackResolutions).toBe(4)
   expect(requests[1]?.modelConfig).toEqual({ price: { input: 10, output: 20 }, contextWindow: 9000 })
   const resumedUsage = resumed.nodes.a!.usage!
   expect(resumedUsage.costUsd).toBe((resumedUsage.inputTokens * 10 + resumedUsage.outputTokens * 20) / 1_000_000)

@@ -1,15 +1,14 @@
-import { createLegacyGoalDriver, readGoalDriveState, setLegacyGoalDriveEnabled } from './index.js'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, expect, it } from 'vitest'
 import { initProject, openProject } from '../store/project.js'
 import { withdrawArtifact } from '../store/fs-workspace.js'
 import type { ProjectStores } from '../interfaces.js'
 import type { Actor, RunState, WorkflowSnapshot } from '../types.js'
-import { goalContext, initializeGoal, readGoalView, requirementStatus, resumeGoalDriveIfIncomplete, syncRequirementStatus, updateGoal } from './service.js'
+import { goalContext, initializeGoal, readGoalView, resumeGoalDriveIfIncomplete, syncRequirementStatus, updateGoal } from './service.js'
 import { checkEvidence, acceptGoal, recordGoalProgress } from './service.js'
-import { createGoalDrive, enableGoalDrive, pauseGoalDrive, readGoalDrive } from './drive.js'
+import { enableGoalDrive, pauseGoalDrive, readGoalDrive } from './drive.js'
 import { GoalValidationError, GoalVersionConflictError } from './store.js'
 import { listCheckpoints, readGoal } from './store.js'
 import { recordRunFinished } from './follow-up.js'
@@ -184,66 +183,19 @@ it('目标上下文带版本和证据定位，运行参数与提示词才能做�
   expect(context.criteria[0]).toMatchObject({ id: 'AC-1', status: 'met', evidence: [{ path: output.path, version: output.version, runId: created.runId }] })
 })
 
-it('Lead 形态运行（kind=task + workflowId=lead）不自动续跑；任务/流程运行才按检查点限流', async () => {
-  const { stores, requirementId } = await setup()
-  stores.config.lead = { ...(stores.config.lead ?? {}), autoContinue: true } as typeof stores.config.lead
+it('每个 Lead 回合记一份检查点，同一终态重放不重复记；重启后目标和检查点都还在', async () => {
+  const { root, stores, requirementId } = await setup()
   await initializeGoal(stores, (await stores.workspaces.getRequirement(requirementId))!)
-
   const leadRun: RunState = {
     runId: 'run-lead', requirementId, workflowId: 'lead', workflowVersion: '1', status: 'succeeded', kind: 'task',
     startedAt: '2026-11-14T00:00:00.000Z', endedAt: '2026-11-14T00:01:00.000Z', args: {}, expansions: [], nodes: {},
   }
   await stores.runs.create(leadRun, snapshot)
-  const lead = await recordRunFinished(stores, leadRun)
-  expect(lead).toMatchObject({ checkpoint: { runKind: 'lead' }, recorded: true, autoContinue: false })
-  const replay = await recordRunFinished(stores, leadRun)
-  expect(replay.recorded).toBe(false)
-
-  const task = await run(stores, requirementId, 'run-task-1', 'succeeded', 'task')
-  expect((await recordRunFinished(stores, task)).autoContinue).toBe(true)
-  for (const id of ['run-task-2', 'run-task-3']) {
-    expect((await recordRunFinished(stores, await run(stores, requirementId, id, 'succeeded', 'task'))).autoContinue).toBe(true)
-  }
-  // 同一需求每小时最多 3 次自动续跑，第 4 次必须停下等人。
-  expect((await recordRunFinished(stores, await run(stores, requirementId, 'run-task-4', 'succeeded', 'task'))).autoContinue).toBe(false)
-  expect((await listCheckpoints(stores, requirementId)).filter((row) => row.autoContinue)).toHaveLength(3)
-})
-
-it('预算耗尽、待批准流程和待办会阻止自动续跑；目标状态不是 active 也不续跑', async () => {
-  const { stores, requirementId } = await setup()
-  stores.config.lead = { ...(stores.config.lead ?? {}), autoContinue: true } as typeof stores.config.lead
-  await initializeGoal(stores, (await stores.workspaces.getRequirement(requirementId))!)
-
-  const exhausted = await run(stores, requirementId, 'run-exhausted')
-  await stores.events.append(exhausted.runId, { type: 'budget.exhausted', actor: { type: 'system', id: 'engine' }, data: { budget: { tokens: 1 }, used: { tokens: 1, minutes: 0 }, ratio: 1 } })
-  expect((await recordRunFinished(stores, exhausted)).autoContinue).toBe(false)
-
-  expect((await recordRunFinished(stores, await run(stores, requirementId, 'run-pending'), { pendingProposal: async () => true })).autoContinue).toBe(false)
-
-  const attention = await stores.attention.create({ requestId: 'ask-1', runId: 'run-pending', nodeId: 'dev', requirementId, ask: '需要人确认', form: 'approve' })
-  expect(attention.answeredAt).toBeUndefined()
-  expect((await recordRunFinished(stores, await run(stores, requirementId, 'run-attention'))).autoContinue).toBe(false)
-
-  // 目标进入待验收后不再自动续跑：两项必选都登记有效证据即可。
-  const created = await runForGoal(stores, requirementId, 'run-evidence')
-  const output = await artifact(stores, requirementId, 'dist/proof.txt', 'proof', { runId: created.runId, nodeId: 'dev' })
-  await checkEvidence(stores, requirementId, { criterionId: 'AC-1', path: output.path, version: output.version }, agent)
-  await checkEvidence(stores, requirementId, { criterionId: 'AC-2', path: output.path, version: output.version }, agent)
-  expect((await readGoalView(stores, (await stores.workspaces.getRequirement(requirementId))!)).status).toBe('awaiting_acceptance')
-  expect((await recordRunFinished(stores, await run(stores, requirementId, 'run-awaiting'))).autoContinue).toBe(false)
-})
-
-it('重启后目标、检查点和证据仍然存在，自动续跑计数不会重置', async () => {
-  const { root, stores, requirementId } = await setup()
-  stores.config.lead = { ...(stores.config.lead ?? {}), autoContinue: true } as typeof stores.config.lead
-  await initializeGoal(stores, (await stores.workspaces.getRequirement(requirementId))!)
-  for (const id of ['run-1', 'run-2', 'run-3']) {
-    expect((await recordRunFinished(stores, await run(stores, requirementId, id, 'succeeded', 'task'))).autoContinue).toBe(true)
-  }
+  expect(await recordRunFinished(stores, leadRun)).toMatchObject({ checkpoint: { runKind: 'lead', met: [], unmet: ['AC-1', 'AC-2'] }, recorded: true })
+  expect((await recordRunFinished(stores, leadRun)).recorded).toBe(false)
   const reopened = await openProject(root)
   expect(await readGoal(reopened, requirementId)).toMatchObject({ version: 1, objective: '交付离线可玩战斗' })
-  expect((await listCheckpoints(reopened, requirementId)).filter((row) => row.autoContinue)).toHaveLength(3)
-  expect((await recordRunFinished(reopened, await run(reopened, requirementId, 'run-4', 'succeeded', 'task'))).autoContinue).toBe(false)
+  expect(await listCheckpoints(reopened, requirementId)).toMatchObject([{ runId: 'run-lead' }])
 })
 
 it('受控进展登记默认只补证据/下一步，不能改目标、验收项、阻塞或接受交付', async () => {
@@ -345,7 +297,7 @@ it('读取时把没有当前目标溯源的旧 Agent 证据降级，人工证据
 it('持久目标解除阻塞后需求回到 active；可修复的终态失败不永久 blocked；legacy 保留原口径；start:false 保持 draft', async () => {
   const { stores, requirementId } = await setup()
   await initializeGoal(stores, (await stores.workspaces.getRequirement(requirementId))!)
-  await createGoalDrive(stores, requirementId, { enabled: true, actor: human, reason: '测试开启' })
+  await enableGoalDrive(stores, requirementId, { note: '测试开启' }, human)
   const blockedGoal = await updateGoal(stores, requirementId, { blocker: '等待外部账号' }, human)
   expect((await stores.workspaces.getRequirement(requirementId))!.status).toBe('blocked')
   const cleared = await updateGoal(stores, requirementId, { blocker: null, expectedVersion: blockedGoal.version }, human)
@@ -364,12 +316,11 @@ it('持久目标解除阻塞后需求回到 active；可修复的终态失败不
   await stores.workspaces.updateRequirement(legacy.id, { status: 'blocked' })
   await syncRequirementStatus(stores, legacy.id)
   expect((await stores.workspaces.getRequirement(legacy.id))!.status).toBe('blocked')
-  expect(requirementStatus(undefined, 'blocked')).toBe('blocked')
 
   // 人明确 start:false：目标已建立但持续推进暂停时保持 draft；开启后不再长期显示 draft。
   const paused = await setup('暂不启动', '目标：暂不启动\n\n- [ ] 稍后启动')
   await initializeGoal(paused.stores, (await paused.stores.workspaces.getRequirement(paused.requirementId))!)
-  await createGoalDrive(paused.stores, paused.requirementId, { enabled: false, actor: human, reason: '创建时选择暂不启动' })
+  await pauseGoalDrive(paused.stores, paused.requirementId, { note: '创建时选择暂不启动' }, human)
   await syncRequirementStatus(paused.stores, paused.requirementId)
   expect((await paused.stores.workspaces.getRequirement(paused.requirementId))!.status).toBe('draft')
   await enableGoalDrive(paused.stores, paused.requirementId, {}, human)
@@ -390,7 +341,7 @@ async function acceptReady(stores: ProjectStores, requirementId: string, tag: st
 it('接受后修改目标或证据失效只恢复此前明确开启的推进，不自动接受交付', async () => {
   const changed = await setup()
   await initializeGoal(changed.stores, (await changed.stores.workspaces.getRequirement(changed.requirementId))!)
-  await createGoalDrive(changed.stores, changed.requirementId, { enabled: true, actor: human, reason: '测试开启' })
+  await enableGoalDrive(changed.stores, changed.requirementId, { note: '测试开启' }, human)
   await acceptReady(changed.stores, changed.requirementId, 'changed')
   expect(await readGoalDrive(changed.stores, changed.requirementId)).toMatchObject({ enabled: false, phase: 'stopped', autoResumeOnReopen: true })
 
@@ -401,7 +352,7 @@ it('接受后修改目标或证据失效只恢复此前明确开启的推进，�
 
   const invalid = await setup()
   await initializeGoal(invalid.stores, (await invalid.stores.workspaces.getRequirement(invalid.requirementId))!)
-  await createGoalDrive(invalid.stores, invalid.requirementId, { enabled: true, actor: human, reason: '测试开启' })
+  await enableGoalDrive(invalid.stores, invalid.requirementId, { note: '测试开启' }, human)
   const accepted = await acceptReady(invalid.stores, invalid.requirementId, 'invalid')
   await withdrawArtifact(invalid.stores, { ref: { workspace: invalid.requirementId, path: accepted.path }, author: human, reason: '证据产物被撤回' })
   expect((await readGoalView(invalid.stores, (await invalid.stores.workspaces.getRequirement(invalid.requirementId))!)).status).not.toBe('accepted')
@@ -410,82 +361,11 @@ it('接受后修改目标或证据失效只恢复此前明确开启的推进，�
 
   const paused = await setup()
   await initializeGoal(paused.stores, (await paused.stores.workspaces.getRequirement(paused.requirementId))!)
-  await createGoalDrive(paused.stores, paused.requirementId, { enabled: true, actor: human, reason: '测试开启' })
+  await enableGoalDrive(paused.stores, paused.requirementId, { note: '测试开启' }, human)
   await acceptReady(paused.stores, paused.requirementId, 'paused')
   await pauseGoalDrive(paused.stores, paused.requirementId, {}, human)
   await updateGoal(paused.stores, paused.requirementId, { objective: '人工暂停后的新目标' }, human)
   expect(await readGoalDrive(paused.stores, paused.requirementId)).toMatchObject({ enabled: false, phase: 'paused' })
   expect(await resumeGoalDriveIfIncomplete(paused.stores, paused.requirementId)).toBe(false)
   expect(await readGoalDrive(paused.stores, paused.requirementId)).toMatchObject({ enabled: false, phase: 'paused' })
-})
-
-it('GoalDriver：有待办时等待、人工答完后自动推进、连续环境失败触发熔断、无进展连续停滞自动暂停', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'meshonal-goal-drive-'))
-  roots.push(root)
-  const stores = await initProject(root)
-  const req = await stores.workspaces.createRequirement({ title: '持续推进测试' })
-  await setLegacyGoalDriveEnabled(stores.meshonalDir, req.id, true, { type: 'human', id: 'owner' })
-
-  // 1. 有 pending 待办时进入 waiting
-  await stores.attention.create({
-    requestId: 'r1:ask', runId: 'run-1', nodeId: 'ask', requirementId: req.id, ask: '确认环境？', form: 'approve',
-  })
-  const dispatch = vi.fn(async () => ({ actions: ['start_run'] }))
-  const resumeRun = vi.fn(async () => {})
-  let clock = Date.parse('2026-11-23T06:00:00.000Z')
-  const driver = createLegacyGoalDriver({ stores, resumeRun, dispatchDriveTurn: dispatch, cooldownMs: 1000, now: () => clock })
-
-  expect((await driver.tick(req.id)).action).toBe('waiting')
-  expect(dispatch).not.toHaveBeenCalled()
-
-  // 2. 人工回答后立即唤醒推进
-  await stores.attention.answer('r1:ask', { decision: 'approve', by: { type: 'human', id: 'owner' } })
-  clock += 5000
-  expect((await driver.tick(req.id)).action).toBe('dispatched')
-  expect(dispatch).toHaveBeenCalledTimes(1)
-
-  // 3. 连续 3 次环境 502 失败触发熔断
-  dispatch.mockRejectedValue(new Error('502 Bad Gateway'))
-  for (let i = 0; i < 3; i++) {
-    clock += 5000
-    await driver.tick(req.id)
-  }
-  const tripped = await readGoalDriveState(stores.meshonalDir, req.id)
-  expect(tripped?.phase).toBe('circuit_open')
-  expect((await driver.tick(req.id)).action).toBe('circuit_open')
-
-  // 4. 冷却后无实质动作连续停滞 6 次自动暂停
-  clock += 20 * 60_000
-  dispatch.mockResolvedValue({ actions: [] })
-  for (let i = 0; i < 6; i++) {
-    clock += 5000
-    await driver.tick(req.id)
-  }
-  clock += 5000
-  expect((await driver.tick(req.id)).action).toBe('paused')
-  expect((await readGoalDriveState(stores.meshonalDir, req.id))?.enabled).toBe(false)
-})
-
-it('GoalDriver 自动续跑因重启中断的 running 运行', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'meshonal-goal-resume-'))
-  roots.push(root)
-  const stores = await initProject(root)
-  const req = await stores.workspaces.createRequirement({ title: '中断恢复' })
-  await setLegacyGoalDriveEnabled(stores.meshonalDir, req.id, true, { type: 'human', id: 'owner' })
-  await stores.runs.save({
-    runId: 'run-interrupted-1',
-    requirementId: req.id,
-    workflowId: 'demo',
-    workflowVersion: '1',
-    status: 'running',
-    startedAt: '2026-11-23T05:00:00.000Z',
-    args: {},
-    expansions: [],
-    nodes: {},
-  })
-  const resumeRun = vi.fn(async () => {})
-  const driver = createLegacyGoalDriver({ stores, resumeRun, dispatchDriveTurn: async () => ({ actions: [] }) })
-  const res = await driver.tick(req.id)
-  expect(res).toEqual({ requirementId: req.id, action: 'resumed_interrupted', reason: 'run-interrupted-1' })
-  expect(resumeRun).toHaveBeenCalledWith(req.id, 'run-interrupted-1')
 })

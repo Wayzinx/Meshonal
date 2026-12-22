@@ -12,7 +12,7 @@ import { writeFileAtomic } from '../store/fs-utils.js'
 import { mkdir } from 'node:fs/promises'
 import { dirname, join, relative } from 'node:path'
 import type { EngineDeps } from '../interfaces.js'
-import type { Actor, AgentNodeDef, ContextItem, EventPayloads, EventType, FailureRecord, HarnessEvent, HarnessRequest, HarnessResult, NodeContext, NodeDef, NodeState, RunState, InvocationEnd, ModelConfig, Usage } from '../types.js'
+import type { Actor, AgentNodeDef, ContextItem, DispatchCandidate, DispatchWait, EventPayloads, EventType, FailureRecord, HarnessEvent, HarnessRequest, HarnessResult, NodeContext, NodeDef, NodeState, RunState, InvocationEnd, ModelConfig, Usage } from '../types.js'
 import { estimateTokens } from '../util/tokens.js'
 import { addUsage } from '../insights/usage.js'
 import { assertNoSymlinks } from '../store/fs-utils.js'
@@ -23,14 +23,18 @@ import { inlineLimits, manifestLine } from './context-inputs.js'
 import { collectSecrets, createRedactor, redactValue } from '../util/redact.js'
 import { Semaphore } from './process.js'
 import { WriteGuard } from './guard.js'
-import { harnessSelectors, resolveHarnessSelector, selectHarness } from './selection.js'
+import { harnessSelectors, isRemoteTarget, resolveHarnessSelector, selectHarness } from './selection.js'
 import { intersectWriteScopes, unwritableMessage, unwritableOutputs } from './scope.js'
 import { completionPrompt, completionSchema, checkCompletion, completionErrors, resultSummary } from './completion.js'
 import { FailureError } from './fingerprint.js'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { harnessEnvFailure, isTransientEnvFailure, withEnvHint } from './harness-failure.js'
+import { AGENT_EXITED, DEVICE_UNAVAILABLE, harnessEnvFailure, isTransientEnvFailure, withEnvHint, worthBlaming } from './harness-failure.js'
 import { checkHarnessCircuit, recordHarnessFailure, recordHarnessSuccess, type HarnessHealthEntry } from './harness-circuit.js'
-import { checkHarnessQuota, quotaResetAt } from './quota-guard.js'
+import { quotaResetAt } from './quota-guard.js'
+import { blockedSteps, coolingNote, DEFAULT_RESET_WAIT_MINUTES, surveyOptions, worthLastTry, type DispatchOption } from './dispatch.js'
+import { dispatchQueue, INTERACTIVE, type DispatchSlot } from './dispatch-queue.js'
+import { rankCandidates } from './dispatch-rank.js'
+import { recordDispatch } from './dispatch-record.js'
 import { policyMatchesScope, reserveScopedBudget, settleScopedBudget } from './scoped-budget.js'
 import { formatResetAt, MAX_RESET_WAIT_MS, parseRetryAt, type RetryAtHint } from './retry-at.js'
 import { extractJsonBlock } from '../util/json-block.js'
@@ -60,6 +64,7 @@ export interface HarnessHost {
 }
 
 export async function callHarness(host: HarnessHost, node: AgentNodeDef, ctx: NodeContext, ns: NodeState, acquireSlot = true, directories: string[] = [], capture?: CaptureContext, validateOutput?: (data: unknown) => string[]): Promise<{ data: unknown; actor: Actor }> {
+  let slot: DispatchSlot | undefined
   const invoke = async (): Promise<{ data: unknown; actor: Actor }> => {
     host.signal.throwIfAborted()
     const identity = capture ?? captureContext(host, node.id) ?? { role: 'producer' }
@@ -157,20 +162,40 @@ export async function callHarness(host: HarnessHost, node: AgentNodeDef, ctx: No
     await host.emit('context.assembled', context, node.id)
     const priorOutputs = ns.outputs.length || node.session !== 'resume' ? ns.outputs
       : ((await stores.events.read(host.state.runId, { nodeId: node.id, types: ['node.finished'] })).at(-1)?.data as EventPayloads['node.finished'] | undefined)?.outputs ?? []
-    const chain = harnessSelectors(base)
+    // 远端要改代码就得有独立工作区：挑设备时就按这个找，不等派过去才发现开不了
+    const chain = harnessSelectors(base).map((selector) => node.repo && !identity.snapshot && isRemoteTarget(selector.target)
+      ? { ...selector, target: { ...selector.target, workspace: 'worktree' as const } } : selector)
+    // Lead 回合有人在等：不排队，额度用完直接回话，不在后台干等
+    const interactive = host.state.workflowId === 'lead'
+    const strategy = host.override ? 'ordered' : stores.config.scheduling?.strategy ?? 'auto'
+    const queue = dispatchQueue(stores.meshonalDir)
+    queue.configure(stores.config.scheduling?.limits)
+    const startWaiting = async (waiting: DispatchWait) => {
+      ns.waiting = waiting
+      await host.emit('dispatch.waiting', waiting, node.id)
+    }
     let previous = ''
     // 整条链都没接住时把每一环的原因都报出来：只报最后一个"不可用"会盖住真正的根因（例如首选登录过期）。
     const skipped: string[] = []
     delete ns.usage
-    const checkCircuits = () => Promise.all(chain.map((selector) =>
-      checkHarnessCircuit(stores.meshonalDir, { harness: selector.harness, provider: selector.provider, model: selector.model })))
-    let circuitChecks = await checkCircuits()
-    let hasHealthyCandidate = circuitChecks.some((check) => !check.open)
+    let carryOn = false
+    const survey = () => surveyOptions(chain, {
+      meshonalDir: stores.meshonalDir, role: node.role, quotaFloorPct: stores.config.route?.quotaGuard?.fallbackBelowPct,
+      session: carryOn || node.session === 'resume' || resumeAfter !== undefined ? ns.sessionRef?.harness : undefined,
+      resolve: selector => resolveHarnessSelector(selector, stores.config, harnesses, host.deps.bridge, host.deps.resolveRemoteHarness),
+    })
+    let remaining = await survey()
+    let hasHealthyOption = remaining.some((option) => !option.cooling)
+    // 这一轮已经试过或跳过的候选，写进派活记录
+    let passed: DispatchCandidate[] = []
     // 限流、服务暂不可用、连接中断过一会儿自己会好：整条链都没接住时按配置的间隔等一等再从头试，
-    // 不把这类失败直接变成节点失败交给人点"再试一次"。等待期间占着并发名额，正好给被限流的账号降压。
+    // 不把这类失败直接变成节点失败交给人点"再试一次"。
     const backoff = stores.config.retry?.transientBackoffMs ?? []
+    const resetWaitMs = interactive ? 0 : (stores.config.scheduling?.resetWaitMinutes ?? DEFAULT_RESET_WAIT_MINUTES) * 60_000
     let waits = 0
+    let resetWaits = 0
     let transient: string | undefined
+    let lastKind: string | undefined
     // 本轮每个可等待的失败各记一项：厂商给了恢复时间就是熔断解除的时刻（已含宽限），没给是 undefined。
     const resets: Array<number | undefined> = []
     const soonestReset = (): number | undefined => {
@@ -185,64 +210,99 @@ export async function callHarness(host: HarnessHost, node: AgentNodeDef, ctx: No
       const at = await quotaResetAt(stores.meshonalDir, harnessId)
       return at !== undefined && at - Date.now() <= MAX_RESET_WAIT_MS ? { at, source: 'quota' } : undefined
     }
-    const noteTransient = (kind: string, reopenAt?: number) => {
-      if (!isTransientEnvFailure(kind)) return
-      transient ??= kind
-      resets.push(reopenAt)
-    }
     const reopenAt = (entry: HarnessHealthEntry) => entry.resetAt && entry.openUntil ? Date.parse(entry.openUntil) : undefined
     const resetNote = (reset?: RetryAtHint) => reset ? `（预计 ${formatResetAt(reset.at)}）` : ''
-    const nextWait = (): { ms: number; resetAt?: number } | undefined => {
-      if (!transient || waits >= backoff.length || host.signal.aborted) return undefined
-      const fixed = backoff[waits]!
+    /** 这个候选这一轮不用了：记下原因，接着看下一个。 */
+    const giveUp = (option: DispatchOption, reason: string, kind?: string, reopen?: number) => {
+      previous = reason
+      skipped.push(reason)
+      passed.push({ harness: option.facts.harness, model: option.facts.model, provider: option.facts.provider, position: option.position, excluded: reason.slice(0, 300) })
+      lastKind = kind
+      if (!kind || !isTransientEnvFailure(kind)) return
+      transient ??= kind
+      resets.push(reopen)
+    }
+    const nextWait = (): { ms: number; resetAt?: number; note: string } | undefined => {
+      if (!transient || host.signal.aborted) return undefined
+      const fixed = backoff[waits]
       const resetAt = soonestReset()
-      if (resetAt === undefined) return { ms: fixed }
       // 等到熔断解除之后再从头试；多留 100ms，免得计时器提前一点点醒来时熔断还没过期
-      const ms = Math.max(0, resetAt - Date.now()) + 100
-      // 每一环都报了恢复时间：等到最早那个；超过配置里最长的一档就不在节点里干等，交给熔断和 Goal-Drive 到点续跑。
-      if (resets.every((at) => at !== undefined)) return ms <= Math.max(...backoff) ? { ms, resetAt } : undefined
-      return ms < fixed ? { ms, resetAt } : { ms: fixed }
+      const ms = resetAt === undefined ? undefined : Math.max(0, resetAt - Date.now()) + 100
+      const turn = () => `（第 ${++waits}/${backoff.length} 次）`
+      // 每一环都报了恢复时间：等到最早那个，等不起就停下写明几点恢复；报错里的时间可能一再往后挪，最多等三回。
+      if (ms !== undefined && resets.every((at) => at !== undefined)) {
+        if (fixed !== undefined && ms <= Math.max(...backoff)) return { ms, resetAt, note: turn() }
+        return ms <= resetWaitMs && resetWaits < 3 ? { ms, resetAt, note: `（到点自动继续，第 ${++resetWaits}/3 次）` } : undefined
+      }
+      if (fixed === undefined) return undefined
+      return ms !== undefined && ms < fixed ? { ms, resetAt, note: turn() } : { ms: fixed, note: turn() }
     }
     const waitAndRestart = async (): Promise<boolean> => {
       const wait = nextWait()
       if (!wait) return false
-      waits++
       const when = wait.resetAt === undefined ? '' : `预计 ${formatResetAt(wait.resetAt)}，`
-      await host.emit('log', { level: 'warn', message: `${transient}，${when}${Math.ceil(wait.ms / 1000)} 秒后重试（第 ${waits}/${backoff.length} 次）：${skipped.join('；')}` }, node.id)
-      await sleep(wait.ms, undefined, { signal: host.signal })
+      await host.emit('log', { level: 'warn', message: `${transient}，${when}${Math.ceil(wait.ms / 1000)} 秒后重试${wait.note}：${skipped.join('；')}` }, node.id)
+      const now = Date.now()
+      await startWaiting({ kind: 'recovery', reason: transient!, since: new Date(now).toISOString(), until: new Date(now + wait.ms).toISOString() })
+      await host.semaphore.yield(() => sleep(wait.ms, undefined, { signal: host.signal }), blockedSteps(host.graph, node.id))
+      delete ns.waiting
       previous = ''
       skipped.length = 0
-      transient = undefined
+      transient = lastKind = undefined
       resets.length = 0
-      circuitChecks = await checkCircuits()
-      hasHealthyCandidate = circuitChecks.some((check) => !check.open)
+      passed = []
+      remaining = await survey()
+      hasHealthyOption = remaining.some((option) => !option.cooling)
       return true
     }
-    for (let index = 0; index < chain.length; index++) {
-      const selector = chain[index]!
+    /** 在还没试过的候选里排名次、等名额；排队期间每次有空位都按那一刻的负载重新排。 */
+    const nextOption = async (): Promise<{ option: DispatchOption; ranked: DispatchCandidate[] }> => {
+      let ranked: DispatchCandidate[] = []
+      const ticket = queue.enter({
+        entry: { title: node.title || node.id, role: node.role, runId: ctx.runId, nodeId: node.id },
+        priority: interactive ? INTERACTIVE : blockedSteps(host.graph, node.id), signal: host.signal,
+        pick: (load) => {
+          ranked = rankCandidates(remaining.map((option) => option.facts), load, strategy)
+          const { harness } = ranked[0]!
+          return load(harness).full ? undefined : harness
+        },
+      })
+      // 写事件失败也要先接住名额，再由最外层还回去
+      try { if ('reason' in ticket) await startWaiting({ kind: 'slot', reason: ticket.reason, since: new Date().toISOString() }) }
+      finally { slot = await ticket.slot }
+      delete ns.waiting
+      const option = remaining.find((item) => item.position === ranked[0]!.position)!
+      remaining = remaining.filter((item) => item !== option)
+      return { option, ranked }
+    }
+    // 进程中途退出时先在原执行器上重启一次；已经干了一半的接着原会话，不从头再来
+    const relaunched = new Set<number>()
+    let relaunch: Awaited<ReturnType<typeof nextOption>> | undefined
+    for (;;) {
       host.signal.throwIfAborted()
-      const circuit = circuitChecks[index]!
-      const circuitTarget = { harness: selector.harness, provider: selector.provider, model: selector.model }
-      if (circuit.open && circuit.resetAt !== undefined) {
-        // 厂商明说了几点恢复：期间排在链尾也不打，免得被风控；整条链都这样时按恢复时间等，等不了就报出恢复时间。
-        const kind = circuit.entry?.lastKind ?? '额度用完或被限流'
-        const reset: RetryAtHint = { at: circuit.resetAt, source: circuit.entry?.resetSource ?? 'message' }
-        previous = `${selector.harness} 处于熔断冷却（${kind}，预计 ${formatResetAt(reset.at)}）`
-        skipped.push(previous)
-        noteTransient(kind, reset.at)
-        await host.emit('log', { level: 'warn', message: `熔断跳过 ${selector.harness}：${previous}` }, node.id)
-        if (index < chain.length - 1) continue
-        if (await waitAndRestart()) { index = -1; continue }
-        throw new Error(withEnvHint(skipped.join('；'), kind, soonestReset()))
+      if (!relaunch) {
+        slot?.release()
+        if (!remaining.length) {
+          if (await waitAndRestart()) continue
+          const message = skipped.join('；')
+          const kind = lastKind ?? harnessEnvFailure(message)
+          throw new Error(kind ? withEnvHint(message, kind, soonestReset()) : message)
+        }
       }
-      if (circuit.open && hasHealthyCandidate && index < chain.length - 1) {
-        const mins = Math.max(1, Math.ceil(circuit.remainingMs / 60_000))
-        previous = `${selector.harness} 处于熔断冷却（${circuit.entry?.lastKind ?? '环境不可用'}，剩余约 ${mins} 分钟）`
-        skipped.push(previous)
-        await host.emit('log', { level: 'warn', message: `熔断跳过 ${selector.harness}：${previous}` }, node.id)
+      const { option, ranked } = relaunch ?? await nextOption()
+      relaunch = undefined
+      const { selector, position: index } = option
+      const circuitTarget = option.target
+      const assignee = { role: node.role, harness: option.facts.harness, model: selector.model }
+      const circuit = await checkHarnessCircuit(stores.meshonalDir, circuitTarget)
+      // 厂商明说了几点恢复：期间一律不打，免得被风控。其余熔断有健康候选时先不碰；都试过了，可能已经自己好了的再试一次。
+      if (circuit.open && (circuit.resetAt !== undefined || (hasHealthyOption && !worthLastTry(circuit.entry?.lastKind)))) {
+        const reason = `${selector.harness} 处于熔断冷却（${coolingNote(circuit)}）`
+        giveUp(option, reason, circuit.entry?.lastKind, circuit.resetAt)
+        await host.emit('log', { level: 'warn', message: `熔断跳过 ${selector.harness}：${reason}` }, node.id)
         continue
       }
-      if (index && previous) await host.emit('log', { level: 'warn', message: `切换 harness → ${selector.harness}：${previous}` }, node.id)
+      if (previous) await host.emit('log', { level: 'warn', message: `切换 harness → ${selector.harness}：${previous}` }, node.id)
       let resolved: ReturnType<typeof resolveHarnessSelector>
       try {
         resolved = resolveHarnessSelector(selector, stores.config, harnesses, host.deps.bridge, host.deps.resolveRemoteHarness)
@@ -251,48 +311,24 @@ export async function callHarness(host: HarnessHost, node: AgentNodeDef, ctx: No
         const kind = harnessEnvFailure(message)
         if (!kind) throw error
         const reset = await resetHint(kind, message, selector.harness, false)
-        noteTransient(kind, reopenAt(await recordHarnessFailure(stores.meshonalDir, circuitTarget, kind, message, undefined, reset)))
-        previous = `${selector.harness} ${kind}${resetNote(reset)}：${message}`
-        skipped.push(previous)
-        if (index < chain.length - 1) continue
-        if (await waitAndRestart()) { index = -1; continue }
-        throw new Error(withEnvHint(skipped.join('；'), kind, soonestReset()))
+        const health = await recordHarnessFailure(stores.meshonalDir, circuitTarget, kind, message, undefined, reset)
+        giveUp(option, `${selector.harness} ${kind}${resetNote(reset)}：${message}`, kind, reopenAt(health))
+        continue
       }
       const { harness, model, provider, modelConfig, pairing } = resolved
-      const quotaThreshold = stores.config.route?.quotaGuard?.fallbackBelowPct
-      if (pairing?.mode === 'builtin' && quotaThreshold !== undefined && index < chain.length - 1) {
-        const quota = await checkHarnessQuota(stores.meshonalDir, harness.id, quotaThreshold)
-        if (quota.low && quota.windowId !== undefined && quota.remainingPct !== undefined) {
-          // 仅当后续存在非低配额候选时才跳过，防止全部耗尽时死锁。
-          const restChecks = await Promise.all(chain.slice(index + 1).map(next =>
-            next.provider ? Promise.resolve({ low: false }) : checkHarnessQuota(stores.meshonalDir, next.harness, quotaThreshold)))
-          if (restChecks.some(check => !check.low)) {
-            const nextHarness = chain[index + 1]!.harness
-            previous = `${harness.id} 订阅窗口 ${quota.windowId} 剩余 ${quota.remainingPct}%（≤ ${quotaThreshold}%），按配额守卫切换`
-            skipped.push(previous)
-            await host.emit('harness.quota_routed', {
-              from: harness.id,
-              to: nextHarness,
-              windowId: quota.windowId,
-              remainingPct: quota.remainingPct,
-              thresholdPct: quotaThreshold,
-            }, node.id)
-            continue
-          }
-        }
-      }
-      const resolvedTarget = { harness: harness.id, provider: provider?.id ?? selector.provider, model: model ?? selector.model }
+      const resolvedTarget = { harness: isRemoteTarget(selector.target) ? circuitTarget.harness : harness.id, provider: provider?.id ?? selector.provider, model: model ?? selector.model }
       // 内置适配器没有本机进程；桥接上游不在其直连 provider 列表中。
       const available = harness.id === 'native' && pairing?.mode === 'bridge'
         ? { ok: true, reason: undefined }
         : await harness.available().catch((error: unknown) => ({ ok: false, reason: String(error) }))
       if (!available.ok) {
-        previous = available.reason ?? `${selector.harness} unavailable`
-        skipped.push(previous)
-        if (index === chain.length - 1 && await waitAndRestart()) index = -1
+        const reason = available.reason ?? `${selector.harness} unavailable`
+        giveUp(option, reason, harnessEnvFailure(reason) === DEVICE_UNAVAILABLE ? DEVICE_UNAVAILABLE : undefined)
         continue
       }
-      const continuing = node.session === 'resume' || resumeAfter !== undefined
+      await host.emit('dispatch.decided', { position: index, strategy, candidates: [...ranked, ...passed], ...(slot!.waitedMs > 1000 ? { waitedMs: slot!.waitedMs } : {}) }, node.id)
+      const continuing = carryOn || node.session === 'resume' || resumeAfter !== undefined
+      carryOn = false
       const sessionId = continuing && harness.capabilities?.resume && ns.sessionRef?.harness === harness.id ? ns.sessionRef.sessionId : undefined
       // 产物清单只对自己交产出的 agent 节点有意义；评审作者的提示词里已经有评审对象和意见
       const history = producesOutputs && node.session === 'resume' && !harness.capabilities?.resume
@@ -373,7 +409,7 @@ export async function callHarness(host: HarnessHost, node: AgentNodeDef, ctx: No
             : inputs.files.length ? { MESHONAL_INPUTS: JSON.stringify(remote ? inputs.files : inputs.files.map(file => file.path)) } : {}),
           ...(node.outputs?.length ? { MESHONAL_EXPECTED_OUTPUTS: JSON.stringify(node.outputs.map((output) => output.path)) } : {}),
           ...(node.repo && !identity.snapshot ? { MESHONAL_REMOTE_REPO: '1' } : {}),
-          ...(ns.sessionRef?.deviceId ? { MESHONAL_SESSION_DEVICE: ns.sessionRef.deviceId } : {}),
+          ...(request.sessionId && ns.sessionRef?.deviceId ? { MESHONAL_SESSION_DEVICE: ns.sessionRef.deviceId } : {}),
         }
         const apiKey = pairing?.mode !== 'bridge' && provider?.apiKeyEnv ? resolveSecret(provider.apiKeyEnv) : undefined
         if (provider?.apiKeyEnv && apiKey) env[provider.apiKeyEnv] = apiKey
@@ -627,8 +663,8 @@ export async function callHarness(host: HarnessHost, node: AgentNodeDef, ctx: No
           const sessionId = result.sessionId
           if (!delivery && !wait) return result
           if (!sessionId) throw new BlockedError('执行器没有返回原会话，不能投递纠偏消息。')
-          const next = delivery ?? await mailbox.wait({ sessionId, attempt: ns.attempts, harness: harness.id, ...(ns.sessionRef?.deviceId ? { deviceId: ns.sessionRef.deviceId } : {}) }, request.signal!, phase =>
-            host.emit('log', { level: 'info', message: sessionWaitLog[phase] }, node.id, sessionClock))
+          const next = delivery ?? await slot!.yield(() => mailbox.wait({ sessionId, attempt: ns.attempts, harness: harness.id, ...(ns.sessionRef?.deviceId ? { deviceId: ns.sessionRef.deviceId } : {}) }, request.signal!, phase =>
+            host.emit('log', { level: 'info', message: sessionWaitLog[phase] }, node.id, sessionClock)))
           delivery = undefined
           if (!next || 'release' in next.input) return result
           const current = await stores.runs.get(ctx.runId)
@@ -661,12 +697,13 @@ export async function callHarness(host: HarnessHost, node: AgentNodeDef, ctx: No
             sessionId: resumable ? ns.sessionRef!.sessionId : undefined })
         }
       }
-      // 原会话续不上（过期、换了机器或目录）时改用新会话重发完整上下文，不因续接失败判节点失败
+      // 原会话续不上（过期、换了目录、原来那台设备离线）时改用新会话重发完整上下文，不因续接失败判节点失败
       const invokeFirst = async (request: HarnessRequest, repair = 0): Promise<HarnessResult> => {
         if (!request.sessionId || repair) return invokeWithDialogue(request, repair)
         try { return await invokeWithDialogue(request, repair) } catch (error) {
           const message = error instanceof Error ? error.message : String(error)
-          if (progressed || correcting || error !== callFailure || request.signal?.aborted || harnessEnvFailure(message)) throw error
+          const kind = harnessEnvFailure(message)
+          if (progressed || correcting || error !== callFailure || request.signal?.aborted || (kind && kind !== DEVICE_UNAVAILABLE)) throw error
           await host.emit('log', { level: 'warn', message: `续接原会话 ${request.sessionId} 失败，改用新会话重发完整上下文：${message.slice(0, 300)}` }, node.id)
           const resent = { ...context, at: host.timestamp() }
           sentItems = resent.items
@@ -698,11 +735,16 @@ export async function callHarness(host: HarnessHost, node: AgentNodeDef, ctx: No
           await host.emit('node.checks', checked, node.id, actor)
           if (checked.unmet.length) throw new FailureError(`完成标准未满足：${checked.unmet.join('、')}`, 'completion.unmet', checked.unmet.join(','))
         }
+        await recordDispatch(stores.meshonalDir, assignee, true)
         return { data, actor }
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error)
         // 只有调用期的环境类失败（登录、额度、服务、进程）才换 harness；完成标准、越界、修正后的结构失败照常算节点失败。
         const kind = error === callFailure && !host.signal.aborted && !repairStarted && !(error instanceof FailureError) && !(error instanceof BlockedError) ? harnessEnvFailure(message) : undefined
+        // 登录、额度、断线是一时的，由熔断和额度那几项管；平台自己的报错也不赖它；活没干好才算它的成绩
+        const outage = error === callFailure ? harnessEnvFailure(message) : undefined
+        const blame = !host.signal.aborted && (error instanceof FailureError || (error === callFailure && (!outage || worthBlaming(outage))))
+        if (blame) await recordDispatch(stores.meshonalDir, assignee, false)
         if (correcting && error === callFailure) throw new BlockedError(`原会话纠偏未完成，不切换执行器：${message}`)
         if (!kind) throw error
         const reset = await resetHint(kind, message, harness.id, pairing?.mode === 'builtin')
@@ -710,19 +752,20 @@ export async function callHarness(host: HarnessHost, node: AgentNodeDef, ctx: No
         if (resolvedTarget.provider !== circuitTarget.provider || resolvedTarget.model !== circuitTarget.model) {
           await recordHarnessFailure(stores.meshonalDir, resolvedTarget, kind, message, undefined, reset)
         }
-        noteTransient(kind, reopenAt(health))
-        previous = `${harness.id} ${kind}${resetNote(reset)}：${message}`
-        skipped.push(previous)
-        if (index < chain.length - 1) continue
-        if (await waitAndRestart()) { index = -1; continue }
-        throw new Error(withEnvHint(skipped.join('；'), kind, soonestReset()))
+        if (kind === AGENT_EXITED && !relaunched.has(index)) {
+          relaunched.add(index)
+          carryOn = progressed
+          await host.emit('log', { level: 'warn', message: `${harness.id} 的进程退出了，重启后${carryOn ? '接着原会话' : ''}再试一次：${message}` }, node.id)
+          previous = ''
+          relaunch = { option, ranked }
+          continue
+        }
+        giveUp(option, `${harness.id} ${kind}${resetNote(reset)}：${message}`, kind, reopenAt(health))
       }
     }
-    const message = skipped.join('；') || '没有可用 harness'
-    const kind = harnessEnvFailure(message)
-    throw new Error(kind ? withEnvHint(message, kind, soonestReset()) : message)
   }
-  return acquireSlot ? host.semaphore.use(invoke) : invoke()
+  try { return await (acquireSlot ? host.semaphore.use(invoke, blockedSteps(host.graph, node.id)) : invoke()) }
+  finally { slot?.release(); delete ns.waiting }
 }
 
 const RESUMABLE_FAILURES = new Set(['completion.unmet', 'output.missing', 'output.invalid'])

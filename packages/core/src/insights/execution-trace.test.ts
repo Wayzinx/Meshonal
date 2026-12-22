@@ -145,3 +145,71 @@ it('groupBoundArtifacts 按优先级目录聚合大量产物', () => {
   expect(grouped.total).toBe(4)
   expect(grouped.groups.map((g) => g.dir)).toEqual(['reports', 'test-plan', 'inputs'])
 })
+
+it('循环节点里等人和中断的时间不算执行；时间线与轨迹同一口径', () => {
+  const at = (seconds: number) => new Date(Date.parse('2026-11-18T00:00:00.000Z') + seconds * 1000).toISOString()
+  const flow = { id: 'loop-flow', title: '', version: '1', stages: [], edges: [], nodes: [
+    { id: 'fix', kind: 'loop', title: '修复循环', needs: [], maxIterations: 3, body: [
+      { id: 'repair', kind: 'agent', title: '修复', role: 'dev', needs: [] },
+      { id: 'confirm', kind: 'human', title: '确认', needs: ['repair'] },
+    ] },
+  ] } as unknown as WorkflowSnapshot
+  const state = { runId: 'run-loop', requirementId: 'REQ-1', workflowId: 'loop-flow', workflowVersion: '1', status: 'succeeded', startedAt: at(0), endedAt: at(7300), args: {}, expansions: [],
+    nodes: Object.fromEntries(['fix', 'fix/repair', 'fix/confirm'].map((id) => [id, { id, status: 'succeeded', attempts: 1, outputs: [] }])) } as unknown as RunState
+  let seq = 0
+  const event = (seconds: number, type: string, nodeId: string, data: unknown) =>
+    ({ runId: 'run-loop', seq: ++seq, ts: at(seconds), type, nodeId, data, actor: { type: 'system', id: 'engine' }, prevHash: '', hash: '' }) as unknown as EventEnvelope
+  const events = [
+    event(0, 'node.started', 'fix', { attempt: 1 }),
+    event(0, 'node.started', 'fix/repair', { attempt: 1 }),
+    event(30, 'log', 'fix/repair', { level: 'info', message: '进程在这之后没了' }),
+    event(3600, 'node.started', 'fix/repair', { attempt: 2 }),
+    event(3660, 'node.finished', 'fix/repair', { status: 'succeeded', outputs: [] }),
+    event(3660, 'node.started', 'fix/confirm', { attempt: 1 }),
+    event(3660, 'human.requested', 'fix/confirm', { requestId: 'r', ask: '确认', form: 'approve' }),
+    event(7260, 'human.answered', 'fix/confirm', { requestId: 'r', decision: 'approve' }),
+    event(7260, 'node.finished', 'fix/confirm', { status: 'succeeded', outputs: [] }),
+    event(7300, 'node.finished', 'fix', { status: 'succeeded', outputs: [] }),
+  ]
+  const trace = buildExecutionTrace(state, events, flow)
+  const timeline = runTimeline(state, events, flow)
+  expect(trace.activeMs).toBe(90_000)
+  expect(timeline.activeMs).toBe(90_000)
+  expect(trace.waitMs).toBe(3_600_000)
+  expect(trace.nodes.find((node) => node.nodeId === 'fix')!.activeMs).toBe(90_000)
+})
+
+const flow: WorkflowSnapshot = { id: 'w', title: 'w', version: '1', stages: [], nodes: [{ id: 'dev', title: '编码', kind: 'agent', role: 'dev', needs: [] }] }
+const running = (extra: Partial<RunState['nodes'][string]> = {}): RunState => ({ runId: 'run-trace-1', requirementId: 'REQ-1', workflowId: 'w', workflowVersion: '1', status: 'running',
+  startedAt: '2026-11-18T03:00:00.000Z', args: {}, expansions: [], nodes: { dev: { id: 'dev', status: 'running', attempts: 1, startedAt: '2026-11-18T03:00:00.000Z', outputs: [], ...extra } } })
+const started = (id: string, harness: string, fallbackIndex: number, repair?: number) => ({ id, nodeId: 'dev', attempt: 1, role: 'producer', agentRole: 'dev', fallbackIndex, recipeKey: 'k', harness, model: {}, effort: {}, skills: [], at: '2026-11-18T03:00:00.000Z', ...(repair ? { repair } : {}) })
+const now = Date.parse('2026-11-18T03:20:00.000Z')
+
+it('等名额、等恢复不算执行时长；还在等时写进卡点，空窗说明是在等派活', () => {
+  const waiting = { kind: 'recovery' as const, reason: '额度用完或被限流', since: '2026-11-18T03:01:00.000Z' }
+  const events = [ev(1, 0, 'node.started', { attempt: 1 }, 'dev'), ev(2, 60, 'dispatch.waiting', waiting, 'dev')]
+  const stuck = buildExecutionTrace(running({ waiting }), events, flow, [], now)
+  expect(stuck.nodes[0]).toMatchObject({ activeMs: 60_000, waitMs: 0 })
+  expect(stuck.primaryBottleneck).toMatchObject({ kind: 'dispatch_wait', severity: 'warn', summary: '等恢复：额度用完或被限流（已等 19m）' })
+  expect(stuck.idleGaps).toEqual([expect.objectContaining({ reason: 'dispatch_wait', nodeId: 'dev', durationMs: 19 * 60_000 })])
+  events.push(ev(3, 660, 'dispatch.decided', { position: 0, strategy: 'auto', candidates: [{ harness: 'codex', position: 0 }] }, 'dev'))
+  expect(buildExecutionTrace(running(), events, flow, [], now).nodes[0]).toMatchObject({ activeMs: 60_000 + 9 * 60_000, bottlenecks: [] })
+})
+
+it('按分数选了备用不算故障切换；主选用不了才算，修正追问不重复计数', () => {
+  const pick = (excluded?: string) => ({ position: 1, strategy: 'auto', candidates: [{ harness: 'codex', position: 1 }, { harness: 'trae', position: 0, ...(excluded ? { excluded } : {}) }] })
+  const trace = (excluded?: string) => buildExecutionTrace(running(), [ev(1, 0, 'node.started', { attempt: 1 }, 'dev'), ev(2, 1, 'dispatch.decided', pick(excluded), 'dev'),
+    ev(3, 2, 'invocation.started', started('i1', 'codex', 1), 'dev'), ev(4, 3, 'invocation.started', started('i2', 'codex', 1, 1), 'dev')], flow, [], now).nodes[0]!
+  expect(trace().fallbackCount).toBe(0)
+  expect(trace().attempts[0]!.invocations[0]).toMatchObject({ dispatch: pick(), signals: [] })
+  expect(trace('冷却中').fallbackCount).toBe(1)
+})
+
+it('时间线把等派活画成排队段', () => {
+  const events = [ev(1, 0, 'node.started', { attempt: 1 }, 'dev'), ev(2, 60, 'dispatch.waiting', { kind: 'slot', reason: '名额已满', since: '2026-11-18T03:01:00.000Z' }, 'dev'),
+    ev(3, 660, 'dispatch.decided', { position: 0, strategy: 'auto', candidates: [{ harness: 'codex', position: 0 }] }, 'dev')]
+  const { lanes, activeMs, idleGaps } = runTimeline(running(), events, flow, now)
+  expect(lanes[0]!.segments.map(({ kind }) => kind)).toEqual(['run', 'queue', 'run'])
+  expect(activeMs).toBe(600_000)
+  expect(idleGaps).toEqual([expect.objectContaining({ reason: 'dispatch_wait' })])
+})

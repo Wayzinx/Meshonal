@@ -28,7 +28,12 @@ describe('完成标准契约', () => {
   it('小结按字符截取 80 字，无结构化小结时取最终消息第一行', () => {
     expect(resultSummary({ summary: '测'.repeat(81) }, '')).toHaveLength(80)
     expect([...resultSummary({ summary: '😀'.repeat(81) }, '')]).toHaveLength(80)
-    expect(resultSummary(undefined, '完成\n详情')).toBe('完成')
+    expect(resultSummary(undefined, '\n完成\n详情')).toBe('完成')
+  })
+  it('小结去掉行内的 Markdown 记号，放不下写省略号', () => {
+    expect(resultSummary(undefined, '## 已完成 `retest-cases`，**12/12** 通过，见 [报告](reports/a.md)\n详情')).toBe('已完成 retest-cases，12/12 通过，见 报告')
+    expect(resultSummary({ summary: '测'.repeat(81) }, '')).toBe(`${'测'.repeat(79)}…`)
+    expect(resultSummary({ summary: '测'.repeat(80) }, '')).toBe('测'.repeat(80))
   })
   it('原生结构约束时最终回复就是 JSON：规划写成条目，其余不把原始 JSON 当小结', () => {
     const plan = { items: [{ key: 'a', title: '逻辑骨架' }, { key: 'b', title: '移动碰撞' }] }

@@ -6,8 +6,9 @@ import { initProject } from '../store/project.js'
 import { setArtifactFinal, withdrawArtifact } from '../store/fs-workspace.js'
 import { collectOutputs, resolveInputs } from '../engine/artifacts.js'
 import { updateRequirement } from '../engine/requirement.js'
-import { classifyRunRole, resolvePrimaryLifecycleStatus, resolvePrimaryWorkflow } from './primary-workflow.js'
-import { initializeGoal, readGoalView } from '../goals/service.js'
+import { classifyRunRole, resolvePrimaryWorkflow } from './primary-workflow.js'
+import { requirementLifecycle } from './lifecycle.js'
+import { initializeGoal } from '../goals/service.js'
 import type { Actor, NodeDef, NodeState, RunState, WorkflowSnapshot } from '../types.js'
 
 const roots: string[] = []
@@ -18,7 +19,7 @@ const system: Actor = { type: 'system', id: 'engine' }
 const noopEmit = async () => {}
 
 describe('primary workflow lifecycle & classification', () => {
-  it('子流程与 BTW 会话不顶掉主流程；主流程结束即代表需求结束', async () => {
+  it('子流程与 BTW 会话不顶掉主流程；主流程跑完只是待验收，不等于交付', async () => {
     const root = await mkdtemp(join(tmpdir(), 'meshonal-primary-wf-'))
     roots.push(root)
     const stores = await initProject(root)
@@ -75,10 +76,9 @@ describe('primary workflow lifecycle & classification', () => {
     await updateRequirement(stores, subRun, subSnap)
     expect((await stores.workspaces.getRequirement(req.id))!.stage).toBe('release')
 
-    // 主流程在当前目标之后正常完成后，需求直接进入 delivered
-    const finishedAt = new Date(Date.now() + 1000).toISOString()
+    // 主流程正常跑完：没有人签过字，也没有人验收，需求停在待验收
     const finishedMain: RunState = {
-      ...mainRun, status: 'succeeded', endedAt: finishedAt,
+      ...mainRun, status: 'succeeded', endedAt: new Date(Date.now() + 1000).toISOString(),
       nodes: {
         review: { id: 'review', status: 'succeeded', attempts: 1, outputs: [] },
         report: { id: 'report', status: 'succeeded', attempts: 2, outputs: [] },
@@ -86,11 +86,9 @@ describe('primary workflow lifecycle & classification', () => {
     }
     await stores.runs.save(finishedMain)
     await updateRequirement(stores, finishedMain, mainSnap)
-    const goal = await readGoalView(stores, (await stores.workspaces.getRequirement(req.id))!)
-    expect(resolvePrimaryLifecycleStatus('active', 'delivered', goal, finishedMain)).toBe('delivered')
-    expect((await stores.workspaces.getRequirement(req.id))!.status).toBe('delivered')
-    // 早于目标更新时间之前的历史成功运行不覆盖新目标
-    expect(resolvePrimaryLifecycleStatus('active', 'delivered', goal, { startedAt: '2026-01-01T00:00:00Z', endedAt: '2026-01-01T00:05:00Z' })).toBe('active')
+    const after = (await stores.workspaces.getRequirement(req.id))!
+    expect(after.status).toBe('active')
+    expect((await requirementLifecycle(stores, after)).outcome).toEqual({ flow: 'finished', acceptance: { status: 'none', met: 0, total: 0 } })
   })
 })
 

@@ -2,7 +2,7 @@
 role: automation
 title: 自动化工程师
 description: 用例转脚本、修复脚本的机械问题
-harness: { harness: codex, effort: high, fallback: [{ harness: dsh }, { harness: claude-code }] }
+suggestedHarness: { harness: codex, effort: high, fallback: [{ harness: dsh }, { harness: claude-code }] }
 skills: []
 writeScope: ["requirements/**/scripts/**", ".meshonal/workspaces/**/scripts/**", "tests/**", ".meshonal/workspaces/**/evidence/**", "requirements/**/evidence/**"]
 ---

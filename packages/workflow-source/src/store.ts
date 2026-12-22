@@ -9,7 +9,7 @@ import { assertId, readOptional, writeAtomic } from './files.js'
 import { commitWorkflow, mergeSources, sourceDiff } from './git.js'
 import { pruneWorkflowLayout, readWorkflowLayout, writeWorkflowLayout } from './layout.js'
 import { parseWorkflowSource } from './parse.js'
-import { validateWorkflowSource } from './validate.js'
+import { validateWorkflowSource, type WorkflowValidation } from './validate.js'
 
 export interface WorkflowStoreOptions {
   dir: string; historyDir: string; gitCommit?: boolean
@@ -19,6 +19,33 @@ export interface WorkflowStoreOptions {
 export type WorkflowWriteResult = WorkflowDocument | WorkflowConflict | { error: 'validation'; diagnostics: WorkflowDiagnostic[] }
 type FileState = { file: string; source: string; id: string; rev: string; mtime: number; stamp?: string }
 const external: Actor = { type: 'agent', role: 'unknown', harness: 'external' }
+
+const LOCAL_IMPORT = /(?:\bfrom|\bimport)\s*\(?\s*['"](\.{1,2}\/[^'"]+)['"]/g
+
+/** 源码连同它直接、间接引用的本地文件的指纹；有一个找不到就不给。 */
+async function fingerprint(file: string, source: string, seen = new Map<string, string>()): Promise<string | undefined> {
+  seen.set(file, sha256(source))
+  for (const [, specifier] of source.matchAll(LOCAL_IMPORT)) {
+    const path = resolve(dirname(file), specifier!)
+    const [target] = (await Promise.all([path, path.replace(/js$/, 'ts'), `${path}.ts`].map(async (name) => ({ name, source: await readOptional(name).catch(() => undefined) })))).filter((item) => item.source !== undefined)
+    if (!target) return undefined
+    if (!seen.has(target.name) && !await fingerprint(target.name, target.source!, seen)) return undefined
+  }
+  return sha256(JSON.stringify([...seen]))
+}
+
+const validated = new Map<string, { key: string; result: WorkflowValidation }>()
+
+/** 校验要起一个子进程，每条约四分之一秒。源码和它引用的文件都没变时，读的时候用上次的结果。 */
+async function validation(file: FileState): Promise<WorkflowValidation> {
+  const key = await fingerprint(file.file, file.source)
+  const cached = validated.get(file.file)
+  if (key && cached?.key === key) return structuredClone(cached.result)
+  const result = await validateWorkflowSource(file.file)
+  // 校验期间又被改过的不记
+  if (key && result.snapshot && await fingerprint(file.file, await readFile(file.file, 'utf8')) === key) validated.set(file.file, { key, result: structuredClone(result) })
+  return result
+}
 
 export function createWorkflowStore(options: WorkflowStoreOptions) {
   const dir = resolve(options.dir)
@@ -98,11 +125,11 @@ export function createWorkflowStore(options: WorkflowStoreOptions) {
   }
   async function document(file: FileState): Promise<WorkflowDocument> {
     const parsed = parseWorkflowSource(file.source, file.file)
-    const validation = await validateWorkflowSource(file.file)
+    const { snapshot, diagnostics } = await validation(file)
     return {
       id: file.id, file: relative(dirname(dir), file.file), source: file.source, rev: file.rev, model: parsed.model,
-      layout: await readWorkflowLayout(dir, file.id), snapshot: validation.snapshot,
-      diagnostics: [...parsed.diagnostics, ...validation.diagnostics],
+      layout: await readWorkflowLayout(dir, file.id), snapshot,
+      diagnostics: [...parsed.diagnostics, ...diagnostics],
     }
   }
   async function get(id: string, options: { record?: boolean } = {}): Promise<WorkflowDocument> {

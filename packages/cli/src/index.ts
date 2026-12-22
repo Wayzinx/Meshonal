@@ -203,6 +203,8 @@ async function dispatch(cli: ParsedCli): Promise<number> {
       const port = options.port === undefined ? undefined : parsePositiveInt(options.port, '--port')
       if (port !== undefined && port > 65535) throw new UsageError('--port 必须在 1–65535 之间')
       await (options.spaces ? runSpaceServer : runServe)({ project: options.project, spaces: options.spaces, port, host: options.host, json: options.json })
+      // 到这里该收尾的都收完了。剩下的只会是还没连上外网的请求：取消以后，底层的连接尝试还要挂到超时，不陪它等
+      if (isEntry) setTimeout(() => process.exit(), 500).unref()
       return 0
     }
     default:

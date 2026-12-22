@@ -1,6 +1,6 @@
 import { setTimeout as sleep } from 'node:timers/promises'
 import { openProject, sha256, type NodeContext, type NodeResult, type ProjectStores } from '@meshonal/core'
-import { cancelTeamJob, enqueueTeamJob, teamJobs, teamNodes } from './team-hub.js'
+import { cancelTeamJob, enqueueTeamJob, matchTeamNodes, noDeviceMessage, teamJobs } from './team-hub.js'
 
 interface TeamWorkerOptions {
   prompt: string
@@ -35,21 +35,6 @@ function outcome(ctx: NodeContext, ref: JobRef, job?: Job, reason?: string): Nod
       ...(reason ? { reason } : {}),
     },
   }
-}
-
-async function selectNode(stores: ProjectStores, options: TeamWorkerOptions, jobs: Job[]) {
-  const load = new Map<string, number>()
-  for (const job of jobs) if (active(job)) load.set(job.nodeId, (load.get(job.nodeId) ?? 0) + 1)
-  const nodes = (await teamNodes(stores)).filter(node => node.online && node.harness === options.harness
-    && (options.nodeId === undefined || node.id === options.nodeId)
-    && (!options.platform || node.platform === options.platform)
-    && (!options.tags?.length || options.tags.every(tag => node.tags?.includes(tag)))
-    && (options.workspace !== 'worktree' || !node.workspaceModes?.length || node.workspaceModes.includes('worktree')))
-  return nodes.sort((left, right) => {
-    const leftRatio = (load.get(left.id) ?? 0) / (left.maxConcurrency ?? 1)
-    const rightRatio = (load.get(right.id) ?? 0) / (right.maxConcurrency ?? 1)
-    return leftRatio - rightRatio || (load.get(left.id) ?? 0) - (load.get(right.id) ?? 0) || left.id.localeCompare(right.id)
-  })[0]
 }
 
 async function findJob(stores: ProjectStores, ref: JobRef): Promise<Job> {
@@ -106,8 +91,7 @@ export async function runTeamWorker(ctx: NodeContext, options: TeamWorkerOptions
   if (!run || run.requirementId !== ctx.requirementId) throw new Error(`Team Hub 无法确认运行归属：${ctx.runId}`)
   // workflow- 与聊天派发的 team- 不共用命名空间；重试不把 attempt、prompt 或机器写进键。
   const id = `workflow-${sha256(JSON.stringify([run.runId, ctx.nodeId, ctx.iteration ?? null]))}`
-  const jobs = await teamJobs(stores)
-  const existing = jobs.find(job => job.id === id)
+  const existing = (await teamJobs(stores)).find(job => job.id === id)
   if (existing) {
     if (existing.harness !== harness || (nodeId !== undefined && existing.nodeId !== nodeId)) {
       const message = `Team Hub jobId=${id} 与已存在的作业目标冲突；未接管、取消或重新派发。`
@@ -119,10 +103,11 @@ export async function runTeamWorker(ctx: NodeContext, options: TeamWorkerOptions
   }
 
   ctx.signal?.throwIfAborted()
-  const node = await selectNode(stores, options, jobs)
+  const { platform, tags, workspace } = options
+  const { matches: [node], rejected } = await matchTeamNodes(stores, { harness, nodeId, platform, tags, workspace, pipeline: true })
   ctx.signal?.throwIfAborted()
   if (!node) {
-    const message = nodeId === undefined ? `没有在线且支持 ${harness} 的 Worker` : `Worker ${nodeId} 不在线或不支持 ${harness}`
+    const message = noDeviceMessage({ harness, nodeId }, rejected)
     ctx.log(message)
     return { status: 'blocked', message }
   }
@@ -130,7 +115,7 @@ export async function runTeamWorker(ctx: NodeContext, options: TeamWorkerOptions
   const actorId = run.origin?.by.type === 'human' ? run.origin.by.id : `workflow:${run.workflowId}`
   try {
     const enqueued = await enqueueTeamJob(stores, {
-      ...ref, prompt, actorId,
+      ...ref, prompt, actorId, pipeline: true,
       ...(options.model ? { model: options.model } : {}),
       ...(options.workspace ? { workspace: options.workspace } : {}),
     })
@@ -141,6 +126,6 @@ export async function runTeamWorker(ctx: NodeContext, options: TeamWorkerOptions
     ctx.log(message)
     return { status: 'failed', message }
   }
-  ctx.log(`${describe(ref)}: 已提交；等待远端结果，不同步文件。`)
+  ctx.log(`${describe(ref)}: 已提交（${node.why}）；等待远端结果，不同步文件。`)
   return waitForJob(ctx, stores, ref, undefined, timeoutMs, pollMs)
 }

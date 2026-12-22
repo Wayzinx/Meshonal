@@ -79,6 +79,17 @@ it.each([{ crash: true }, { crashInit: true }, { badJson: true }, { version: 2 }
   expect(result.ok).toBe(false); expect(result.error).toMatch(/ACP/); expect(result.error).toMatch(/[\u4e00-\u9fff]/)
 })
 
+it('进程提前退出时从 stderr 的报错行判断原因，但不转发原文；普通日志不算报错', async () => {
+  const f = await fixture()
+  const exitWith = (...lines: string[]) => createAcpHarness({ id: 'acp', kind: 'acp',
+    command: [process.execPath, '-e', `${lines.map(line => `console.error(${JSON.stringify(line)});`).join('')}process.exit(71)`] }, { projectDir: f.cwd, handshakeTimeoutMs: 1000 })
+    .run({ prompt: 'task', cwd: f.cwd, timeoutMs: 2000 }, () => {})
+  const failed = await exitWith('info: oauth client ready', 'Error: 401 Unauthorized, token=top-secret')
+  expect(failed.error).toContain('ACP 进程提前退出（71），报错显示登录或认证失败')
+  expect(failed.error).not.toContain('top-secret')
+  expect((await exitWith('info: oauth client ready')).error).toContain('ACP 进程提前退出（71），请检查')
+})
+
 it('诊断分开"不是 JSON"和"处理不了"，空行跳过', async () => {
   expect((await (await fixture({ badJson: true })).run()).error).toContain('收到「not-json」')
   expect((await (await fixture({ wrongSession: true })).run()).error).toContain('ACP 消息处理失败：ACP 会话更新不匹配')
@@ -384,4 +395,15 @@ it('只读运行里，本轮给的 MCP 服务的工具放行；别的 MCP 和没
     env: { FAKE_ACP_SCENARIO: JSON.stringify({ requests: [ask('mcp_meshonal_space_status'), ask('mcp_other_drop_table')] }) } })
   expect(JSON.parse(result.finalText).map((reply: { result: { outcome: { optionId: string } } }) => reply.result.outcome.optionId)).toEqual(['yes', 'no'])
   expect(JSON.stringify(f.events)).toContain('meshonal.space_status')
+})
+
+it('agent 把"账号不能用"当回复写出来再正常结束：按失败报出原因；后面又接着答了就只当提醒', async () => {
+  const notice = '\n⚠ You do not have a valid license of this product. (#3501)\n'
+  const refused = await fixture({ text: notice })
+  expect(await refused.run()).toMatchObject({ ok: false, finalText: '', error: 'You do not have a valid license of this product. (#3501)' })
+  expect(refused.events.filter(event => event.type === 'message' && event.role === 'assistant')).toEqual([])
+  const warned = await fixture({ updates: [{ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: notice } }] })
+  expect(await warned.run()).toMatchObject({ ok: true, finalText: '完成' })
+  const answered = await fixture({ text: '⚠ 还有 2 项待办' })
+  expect(await answered.run()).toMatchObject({ ok: true, finalText: '⚠ 还有 2 项待办' })
 })

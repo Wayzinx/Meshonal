@@ -75,6 +75,8 @@ export async function initSpace(
     throw new HttpError(400, '模板不合法，请选择 blank、standard 或 quick')
   const existed = await exists(join(dir, 'meshonal.config.json'))
   const stores = await initProject(dir, options)
+  // 限流、断线过几分钟多半自己会好：新空间默认等 1、3、10 分钟再试，不直接叫人
+  if (!existed) stores.config.retry = { transientBackoffMs: [60_000, 180_000, 600_000] }
   const files =
     template === 'blank'
       ? []
@@ -392,7 +394,7 @@ export async function createSpace(
             await resetCopiedKnowledge(stores.paths.knowledge)
           }
           if (part === 'models')
-            for (const key of ['models', 'providers', 'roles', 'harnesses'] as const)
+            for (const key of ['models', 'providers', 'roles', 'harnesses', 'scheduling'] as const)
               Object.assign(stores.config, { [key]: structuredClone(source.config[key]) })
           if (part === 'members' && input.members === undefined)
             stores.config.members = structuredClone(source.config.members)

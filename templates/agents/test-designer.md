@@ -2,7 +2,7 @@
 role: test-designer
 title: 测试设计
 description: 黑盒视角写测分和用例，用例映射到验收标准
-harness: { harness: claude-code, effort: high, fallback: [{ harness: codex }] }
+suggestedHarness: { harness: claude-code, effort: high, fallback: [{ harness: codex }] }
 skills: []
 writeScope: [".meshonal/workspaces/**", "requirements/**"]
 readScope: [".meshonal/workspaces/**", "requirements/**"]

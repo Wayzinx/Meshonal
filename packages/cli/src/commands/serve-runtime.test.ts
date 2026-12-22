@@ -5,7 +5,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import { afterEach, expect, it, vi } from 'vitest'
-import { driveFile, initProject, parseRoleProfile, selectHarness, updateGoal, type MeshonalConfig, type WorkflowDefinition } from '@meshonal/core'
+import { driveFile, enableGoalDrive, initProject, parseRoleProfile, selectHarness, updateGoal, type MeshonalConfig, type WorkflowDefinition } from '@meshonal/core'
 import { createHarnesses } from '@meshonal/harness'
 import { createLiveProject, liveRuntime } from './serve.js'
 import { goalDriveAllowlist } from '../goal-drive-scope.js'
@@ -33,10 +33,12 @@ it('serve 白名单精确匹配空间及需求；同名需求在另一空间、�
   vi.stubEnv('MESHONAL_GOAL_DRIVE_ALLOWLIST', `demo-space/${id}`)
   allowed.stores.config.space = { id: 'demo-space' }
   excluded.stores.config.space = { id: 'other-space' }
+  for (const context of [allowed, excluded]) context.stores.config.lead = { harness: { harness: 'mock' } }
   const actor = { type: 'human', id: 'owner' } as const
   for (const [context, requirementId] of [[allowed, id], [allowed, other], [excluded, id]] as const) {
     await context.stores.workspaces.createRequirement({ id: requirementId, title: requirementId })
     await updateGoal(context.stores, requirementId, { objective: '只执行离线回归' }, actor)
+    await enableGoalDrive(context.stores, requirementId, {}, actor)
   }
   const denied = [driveFile(allowed.stores, other), driveFile(excluded.stores, id)]
   const before = await Promise.all(denied.map((path) => readFile(path, 'utf8')))
@@ -71,6 +73,7 @@ it('热更新后同一运行的新节点选新 harness，在途节点仍返回�
   const entered = new Promise<void>(resolve => { started = resolve })
   context.harnesses.mock!.run = async () => { started(); await pending; return { ok: true, finalText: 'old-result' } }
   context.profiles.dev = parseRoleProfile('---\ntitle: dev\n---\n', 'dev')
+  context.stores.config.roles = { dev: { harness: 'mock' } }
   const live = liveRuntime(context)
   const req = await context.stores.workspaces.createRequirement({ title: 'hot reload' })
   const workflow: WorkflowDefinition = { id: 'hot', title: 'hot', version: '1', stages: [], nodes: [
@@ -123,7 +126,10 @@ it.each(['project', 'spaces'] as const)('真实 serve --%s 进程 PATCH 后新 L
   reservation.listen(0, '127.0.0.1'); await once(reservation, 'listening')
   const port = (reservation.address() as AddressInfo).port
   await new Promise<void>(resolve => reservation.close(() => resolve()))
-  const child = spawn(process.execPath, ['--import', 'tsx', resolve('packages/cli/src/index.ts'), 'serve', `--${mode}`, mode === 'spaces' ? dir : stores.projectDir, '--port', String(port), '--json'], { stdio: ['ignore', 'pipe', 'pipe'] })
+  const child = spawn(process.execPath, ['--import', 'tsx', resolve('packages/cli/src/index.ts'), 'serve', `--${mode}`, mode === 'spaces' ? dir : stores.projectDir, '--port', String(port), '--json'], {
+    // 服务会把本机接成设备：别去探测开发者自己装的 CLI 和账号
+    stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, HOME: dir, PATH: '/usr/bin:/bin' },
+  })
   let output = '', errors = ''
   child.stdout.on('data', chunk => { output += String(chunk) })
   child.stderr.on('data', chunk => { errors += String(chunk) })

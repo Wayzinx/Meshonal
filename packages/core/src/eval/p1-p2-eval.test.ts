@@ -231,13 +231,14 @@ it('同一批用例换一组配置再跑即可 A/B：默认大输入只进清单
   expect(greedy.run.targetRecipeKey).not.toBe(baseline.run.targetRecipeKey)
 })
 
-it('基准沿用的空间配置只取影响执行的项，不带仓库、成员和 Lead，返回副本', () => {
+it('基准沿用的空间配置只取影响执行的项，不带仓库、成员和 Lead，固定按顺序派，返回副本', () => {
   const space = {
     project: { name: '空间' }, workflows: [], repos: [{ id: 'app', path: 'repos/app', defaultBranch: 'main' }], members: [{ id: 'alice', name: 'Alice', role: 'owner' as const }],
     lead: { maxHops: 3 }, roles: { dev: { harness: 'codex' } }, retry: { transientBackoffMs: [1000] }, contextInline: { maxTokens: 0 },
   }
   const inherited = benchConfig(space)
-  expect(inherited).toEqual({ roles: { dev: { harness: 'codex' } }, retry: { transientBackoffMs: [1000] }, contextInline: { maxTokens: 0 } })
+  expect(inherited).toEqual({ roles: { dev: { harness: 'codex' } }, retry: { transientBackoffMs: [1000] }, contextInline: { maxTokens: 0 }, scheduling: { strategy: 'ordered' } })
+  expect(benchConfig({ ...space, scheduling: { harness: { harness: 'codex' }, limits: { space: 2 } } }).scheduling).toEqual({ harness: { harness: 'codex' }, strategy: 'ordered' })
   inherited.retry!.transientBackoffMs!.push(2000)
   expect(space.retry.transientBackoffMs).toEqual([1000])
 })

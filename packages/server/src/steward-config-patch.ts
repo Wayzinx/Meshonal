@@ -1,5 +1,5 @@
 import { canonicalJson, mergeConfigPatch, patchedConfig, sha256, StewardError, systemWrite, type Actor, type ProjectStores } from '@meshonal/core'
-import { changeConfig, CONFIG_PATCH_KEYS, CONFIG_WRITE_PATHS, contextSettings, members, patchConfig, repoBinding } from './space.js'
+import { changeConfig, CONFIG_PATCH_KEYS, CONFIG_WRITE_PATHS, patchedSettings, members, patchConfig, repoBinding } from './space.js'
 import { text } from './http.js'
 
 /** 管家提案的基线与写入必须在同一把配置锁内核对，避免检查后队友保存成员时被覆盖。 */
@@ -24,7 +24,7 @@ export async function stewardConfigPatch(stores: ProjectStores, input: Record<st
     text(next.project?.name, 'project.name')
     for (const key of ['description', 'color'] as const) if (next.project[key] !== undefined) text(next.project[key], `project.${key}`, true)
     if (next.members !== undefined) next.members = members(next.members)
-    contextSettings(patch, next)
+    patchedSettings(patch, next)
     if (next.repos !== undefined) {
       if (!Array.isArray(next.repos)) throw new StewardError(400, 'repos 必须是数组')
       next.repos = next.repos.map((value) => repoBinding(value as unknown as Record<string, unknown>))

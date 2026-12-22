@@ -17,6 +17,8 @@ const workflow = (nodes: NodeDef[]): WorkflowDefinition => ({ id: 'fallback', ti
 async function fixture(first: () => Promise<HarnessResult>, second: () => Promise<HarnessResult> = async () => ({ ok: true, finalText: '接手完成' })) {
   const root = await mkdtemp(join(tmpdir(), 'meshonal-harness-fallback-')); roots.push(root)
   const stores = await initProject(root)
+  // 这里的用例看的是报错和切换；等额度恢复另有用例
+  stores.config.scheduling = { resetWaitMinutes: 0 }
   const requirementId = (await stores.workspaces.createRequirement({ title: '降级' })).id
   const calls: string[] = []
   const adapter = (id: string, run: () => Promise<HarnessResult>): HarnessAdapter => ({ id, displayName: id, available: async () => ({ ok: true }),
@@ -134,6 +136,9 @@ it('整条链都是环境问题时报出每一环的原因和处理建议', asyn
 
 it.each([
   [expired, '登录或认证失败'], ['HTTP 401 ACCOUNT_SIGN_IN_REQUIRED Sign in', '登录或认证失败'], ['Claude Code provider missing API key environment variable: KEY', '登录或认证失败'],
+  ['You do not have a valid license of this product. Please contact your administrator to request a license. (#3501)', '登录或认证失败'],
+  ['Eligibility check failed: Your current account is not eligible, because it is not currently available in your location.', '登录或认证失败'],
+  ['断言失败：user is not eligible for this coupon', undefined],
   ['HTTP 429 rate_limit', '额度用完或被限流'], ['503 unavailable', '服务暂不可用'],
   ['{"type":"error","message":"Reconnecting... 5/5 (stream disconnected before completion: Concurrency limit exceeded for user, please retry later)"}', '额度用完或被限流'],
   ['stream disconnected before completion: error sending request', '服务连接中断'], ['Process error: spawn codex EACCES', '进程启动失败'], ['Process timeout after 1000ms', '调用超时'],
@@ -141,6 +146,11 @@ it.each([
   ['prompt is too long: 210000 tokens > 200000 maximum', undefined],
   ["This model's maximum context length is 128000 tokens; rate limits apply per request", undefined],
   ['上下文超长，请压缩后重试', undefined],
+  ['ACP 进程提前退出（71），请检查 agent 登录和运行环境', 'Agent 进程退出'], ['ACP 进程提前退出（1），报错显示登录或认证失败，请检查 agent 登录和运行环境', '登录或认证失败'],
+  ['ACP 进程启动失败（ENOENT），请检查可执行文件是否已安装、命令路径是否正确', '进程启动失败'], ['ACP 输入管道关闭，请检查 agent 是否已退出', 'Agent 进程退出'],
+  ['没有在线且支持 claude-code mac 的远端设备', '远端设备不可用'], ['等待远端设备 mac-1 结果超时', '远端设备不可用'],
+  ['原会话所在远端设备 mac-1 离线或不支持 codex，无法继续原会话', '远端设备不可用'],
+  ['远端设备 mac-1 执行失败', '远端设备执行失败'], ['远端设备 mac-1 执行失败\nHTTP 429 rate_limit', '额度用完或被限流'], ['远端设备 mac-1 执行失败\n用例 TC-1 未通过', undefined],
 ])('环境类失败识别：%s', (message, kind) => {
   expect(harnessEnvFailure(message)).toBe(kind)
 })
@@ -208,4 +218,57 @@ it('上下文超长不换 harness，也不记熔断', async () => {
   expect(state.nodes.spec!.status).toBe('failed')
   expect(f.calls).toEqual(['claude-code'])
   expect(await listHarnessHealth(f.stores.meshonalDir)).toEqual([])
+})
+
+const EXITED = 'ACP 进程提前退出（71），请检查 agent 登录和运行环境'
+const spec = () => workflow([agent({ id: 'spec', title: '', role: 'pm', prompt: '写 spec' })])
+
+it('Agent 进程退出先在原执行器上重启一次，好了就不切备用', async () => {
+  let runs = 0
+  const f = await fixture(async () => ++runs === 1 ? { ok: false, finalText: '', error: EXITED } : { ok: true, finalText: '重启后完成' })
+  const state = await createEngine(f.deps).start({ requirementId: f.requirementId, workflow: spec() })
+  expect(state.status).toBe('succeeded')
+  expect(f.calls).toEqual(['claude-code', 'claude-code'])
+  expect(await logsOf(f, state.runId)).toContainEqual(expect.stringMatching(/^claude-code 的进程退出了，重启后再试一次：/))
+})
+
+it('重启后还是退出就切备用；没有备用时报出原因和处理建议', async () => {
+  const f = await fixture(async () => ({ ok: false, finalText: '', error: EXITED }))
+  expect((await createEngine(f.deps).start({ requirementId: f.requirementId, workflow: spec() })).status).toBe('succeeded')
+  expect(f.calls).toEqual(['claude-code', 'claude-code', 'codex'])
+
+  const alone = await fixture(async () => ({ ok: false, finalText: '', error: EXITED }))
+  alone.deps.profiles.pm!.harness.fallback = []
+  const state = await createEngine(alone.deps).start({ requirementId: alone.requirementId, workflow: spec() })
+  expect(alone.calls).toEqual(['claude-code', 'claude-code'])
+  expect(state.nodes.spec!.error).toMatch(/^claude-code Agent 进程退出：ACP 进程提前退出（71）.*\n处理建议：/s)
+})
+
+it('干到一半进程退出，重启后接着原会话，不从头再来', async () => {
+  const seen: Array<string | undefined> = []
+  const f = await fixture(async () => ({ ok: true, finalText: '' }))
+  f.deps.harnesses['claude-code'] = { id: 'claude-code', displayName: 'claude-code', capabilities: { resume: true }, available: async () => ({ ok: true }),
+    async run(request, emit) {
+      seen.push(request.sessionId)
+      emit({ type: 'started', sessionId: 'sess-1' })
+      if (seen.length > 1) return { ok: true, sessionId: 'sess-1', finalText: '接着做完' }
+      emit({ type: 'message', role: 'assistant', text: '先看代码' })
+      return { ok: false, finalText: '', error: EXITED }
+    } }
+  const state = await createEngine(f.deps).start({ requirementId: f.requirementId, workflow: spec() })
+  expect(state.status).toBe('succeeded')
+  expect(seen).toEqual([undefined, 'sess-1'])
+})
+
+it('远端设备离线不会让本机的同名执行器进冷却；整条链都等设备时按间隔等它回来', async () => {
+  const f = await fixture(async () => ({ ok: true, finalText: '本机完成' }))
+  f.deps.profiles.pm!.harness = { harness: 'claude-code', target: { locality: 'remote' }, fallback: [] }
+  f.stores.config.retry = { transientBackoffMs: [1] }
+  let online = false
+  const remote: HarnessAdapter = { id: 'remote:claude-code', displayName: '远端', run: async () => ({ ok: true, finalText: '远端完成' }),
+    available: async () => online ? { ok: true } : (online = true, { ok: false, reason: '没有在线且支持 claude-code 的远端设备' }) }
+  const state = await createEngine({ ...f.deps, resolveRemoteHarness: () => remote }).start({ requirementId: f.requirementId, workflow: spec() })
+  expect(state.status).toBe('succeeded')
+  expect(await logsOf(f, state.runId)).toContainEqual(expect.stringMatching(/^远端设备不可用，1 秒后重试/))
+  expect((await listHarnessHealth(f.stores.meshonalDir)).map((entry) => entry.harness)).toEqual(['remote:claude-code'])
 })

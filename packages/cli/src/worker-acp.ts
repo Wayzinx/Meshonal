@@ -1,10 +1,10 @@
 import { spawn } from 'node:child_process'
 import { constants } from 'node:fs'
-import { mkdir, open, readFile, realpath } from 'node:fs/promises'
+import { mkdir, open, readFile, realpath, stat } from 'node:fs/promises'
 import { dirname, isAbsolute, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { setTimeout as delay } from 'node:timers/promises'
-import { parseAcpSessionModels } from '@meshonal/harness'
+import { agentNotice, parseAcpSessionModels } from '@meshonal/harness'
 import { inside } from './worker-path.js'
 
 export interface WorkerHarnessEvent {
@@ -199,6 +199,8 @@ export async function runAcpAgent(req: AcpRunRequest): Promise<AcpRunOutcome> {
     }
 
     let replaying = false
+    // 没有许可、额度用完时 agent 也报正常结束，只把原因当最后一句话写出来
+    let notice: string | undefined
     const handleUpdate = (params: Record<string, unknown>) => {
       if (replaying || (params.sessionId !== undefined && params.sessionId !== sessionId)) return
       const update = rec(params.update)
@@ -207,10 +209,12 @@ export async function runAcpAgent(req: AcpRunRequest): Promise<AcpRunOutcome> {
         const content = rec(update.content)
         const text = str(content.text) ?? str(update.text)
         if (text) {
-          finalText += text
-          req.onEvent({ type: 'message', role: 'assistant', text })
+          notice = agentNotice(text)
+          if (!notice) finalText += text
+          req.onEvent({ type: 'message', role: notice ? 'system' : 'assistant', text })
         }
       } else if (kind === 'tool_call' || kind === 'tool_call_update') {
+        notice = undefined
         const callId = str(update.toolCallId) ?? str(update.id)
         const title = str(update.title) ?? str(update.name) ?? 'tool'
         const status = str(update.status)
@@ -291,6 +295,10 @@ export async function runAcpAgent(req: AcpRunRequest): Promise<AcpRunOutcome> {
           prompt: [{ type: 'text', text: req.prompt }],
         }, req.timeoutMs))
         const stopReason = str(promptResult.stopReason)
+        if (notice) {
+          done({ status: 'failed', result: notice, finalText, sessionId, usage })
+          return
+        }
         if (stopReason !== 'end_turn') {
           done({ status: 'failed', result: `ACP 未正常结束：${stopReason ?? '缺少 stopReason'}`, finalText, sessionId, usage })
           return
@@ -310,21 +318,30 @@ export async function runAcpAgent(req: AcpRunRequest): Promise<AcpRunOutcome> {
   })
 }
 
+/** 握手要把整个 Agent 启动一遍：同一个程序握成功过，这段时间内不再重来。 */
+const HANDSHAKE_TTL_MS = 5 * 60_000
+const handshakes = new Map<string, number>()
+
 /** 登记只握手；列模型才创建空会话，两者都不发 prompt。 */
-export async function probeAcpAgent(command: string[], cwd: string, env: NodeJS.ProcessEnv) {
+export async function probeAcpAgent(command: string[], cwd: string, env: NodeJS.ProcessEnv, { fresh, signal }: { fresh?: boolean; signal?: AbortSignal } = {}) {
+  const info = await stat(command[0]!).catch(() => undefined)
+  const key = JSON.stringify([command, info?.size, info?.mtimeMs])
+  if (!fresh && (handshakes.get(key) ?? 0) > Date.now()) return { state: 'auth_unknown' as const }
   try {
-    await queryAcp(command, cwd, env, 10_000, true)
+    await queryAcp(command, cwd, env, 10_000, true, signal)
+    handshakes.set(key, Date.now() + HANDSHAKE_TTL_MS)
     return { state: 'auth_unknown' as const }
   } catch (error) { return { state: 'error' as const, reason: error instanceof Error ? error.message : 'ACP 握手失败' } }
 }
 
-export function listAcpModels(command: string[], cwd: string, env: NodeJS.ProcessEnv, timeoutMs = 15_000) {
-  return queryAcp(command, cwd, env, timeoutMs, false)
+export function listAcpModels(command: string[], cwd: string, env: NodeJS.ProcessEnv, signal?: AbortSignal) {
+  return queryAcp(command, cwd, env, 15_000, false, signal)
 }
 
-async function queryAcp(command: string[], cwd: string, env: NodeJS.ProcessEnv, timeoutMs: number, initializeOnly: boolean): Promise<string[]> {
+async function queryAcp(command: string[], cwd: string, env: NodeJS.ProcessEnv, timeoutMs: number, initializeOnly: boolean, signal?: AbortSignal): Promise<string[]> {
   const [bin, ...args] = command
   if (!bin) throw new Error('ACP 列模型缺少启动命令')
+  if (signal?.aborted) throw new Error('Worker 已停止')
   const root = await realpath(cwd).catch(() => cwd)
   return new Promise<string[]>((resolveList, rejectList) => {
     const child = spawn(bin, args, { cwd: root, env, shell: false, detached: true, stdio: ['pipe', 'pipe', 'pipe'] })
@@ -338,6 +355,7 @@ async function queryAcp(command: string[], cwd: string, env: NodeJS.ProcessEnv, 
       if (settled) return
       settled = true
       clearTimeout(timer)
+      signal?.removeEventListener('abort', onAbort)
       for (const item of pending.values()) item.reject(new Error('closed'))
       pending.clear()
       try { child.stdin.end() } catch {}
@@ -349,6 +367,8 @@ async function queryAcp(command: string[], cwd: string, env: NodeJS.ProcessEnv, 
     }
 
     const timer = setTimeout(() => done(listed ?? new Error(`ACP ${phase} 超时，设备未返回模型清单`)), timeoutMs)
+    const onAbort = () => done(new Error('Worker 已停止'))
+    signal?.addEventListener('abort', onAbort, { once: true })
     const send = (payload: object) => {
       if (child.stdin.destroyed || !child.stdin.writable) return
       try { child.stdin.write(`${JSON.stringify(payload)}\n`) } catch {}

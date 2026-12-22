@@ -16,18 +16,21 @@ function validId(value: unknown): value is string {
 }
 
 // 只请求模型目录，不创建推理回合。交互 shell 可能输出启动提示，只处理带本次请求 ID 的响应。
-async function modelProbe(bin: string, args: string[], env: NodeJS.ProcessEnv, initial: object, read: Reader) {
+async function modelProbe(bin: string, args: string[], env: NodeJS.ProcessEnv, initial: object, read: Reader, signal?: AbortSignal) {
+  signal?.throwIfAborted()
   const cwd = await mkdtemp(join(tmpdir(), 'meshonal-catalog-'))
   try {
     return await new Promise<string[]>((resolve, reject) => {
       const child = spawn(bin, args, { cwd, env, detached: true, stdio: ['pipe', 'pipe', 'ignore'] })
       let settled = false
       const timer = setTimeout(() => finish(), 15_000)
+      const onAbort = () => finish()
       const lines = createInterface({ input: child.stdout })
       function finish(models?: string[]) {
         if (settled) return
         settled = true
         clearTimeout(timer)
+        signal?.removeEventListener('abort', onAbort)
         lines.close()
         child.stdin.end()
         if (child.pid && child.exitCode === null) {
@@ -49,12 +52,13 @@ async function modelProbe(bin: string, args: string[], env: NodeJS.ProcessEnv, i
           if (models) finish(models)
         } catch { finish() }
       })
+      signal?.addEventListener('abort', onAbort, { once: true })
       send(initial)
     })
   } finally { await rm(cwd, { recursive: true, force: true }) }
 }
 
-export function claudeLauncherModels(bin: string, prefix: string[], env: NodeJS.ProcessEnv) {
+export function claudeLauncherModels(bin: string, prefix: string[], env: NodeJS.ProcessEnv, signal?: AbortSignal) {
   const id = 'meshonal-models'
   return modelProbe(bin, [...prefix, '-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose',
     '--no-session-persistence', '--setting-sources', env.MESHONAL_CLAUDE_SETTING_SOURCES ?? 'project,local'], env,
@@ -65,10 +69,10 @@ export function claudeLauncherModels(bin: string, prefix: string[], env: NodeJS.
       if (response.subtype !== 'success' || !Array.isArray(models)) throw new Error('Claude Code 没有提供模型清单')
       // default 已由界面提供，选它时不应下发 --model default。
       return models.map(m => object(m).value).filter(validId).filter(value => value !== 'default')
-    })
+    }, signal)
 }
 
-export function codexAppServerModels(bin: string, env: NodeJS.ProcessEnv) {
+export function codexAppServerModels(bin: string, env: NodeJS.ProcessEnv, signal?: AbortSignal) {
   const models = new Set<string>()
   const cursors = new Set<string>()
   let id = 1
@@ -91,5 +95,5 @@ export function codexAppServerModels(bin: string, env: NodeJS.ProcessEnv) {
       cursors.add(result.nextCursor)
     }
     send({ jsonrpc: '2.0', id: ++id, method: 'model/list', params: { limit: 64, cursor: result.nextCursor ?? null, includeHidden: false } })
-  })
+  }, signal)
 }

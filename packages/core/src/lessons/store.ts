@@ -1,12 +1,13 @@
 import { safeLessonText } from './safety.js'
 import { readdir } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
+import { join, relative, resolve } from 'node:path'
 import { stringify } from 'yaml'
 import type { LessonStore } from '../interfaces.js'
 import type { Actor, Lesson } from '../types.js'
 import { parseFrontmatter } from '../util/frontmatter.js'
 import { assertNoSymlinks, isEnoent, readFileIfExists, writeFileAtomic } from '../store/fs-utils.js'
 import { withFileLock } from '../store/file-lock.js'
+import { systemWrite } from '../engine/guard.js'
 
 export interface LessonAudit {
   type: 'lesson.created' | 'lesson.updated'
@@ -15,11 +16,18 @@ export interface LessonAudit {
   reason: string
 }
 
-export function createLessonStore(options: { dir: string; audit?: (entry: LessonAudit) => void | Promise<void> }): LessonStore {
+/** root：空间目录。给了就按平台写入登记，复盘在后台写经验时不会算成正在执行的节点越界写文件。 */
+export function createLessonStore(options: { dir: string; root?: string; audit?: (entry: LessonAudit) => void | Promise<void> }): LessonStore {
   const dir = resolve(options.dir)
   function file(id: string): string {
     if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/.test(id)) throw new Error(`经验 ID 不合法：${id}`)
     return join(dir, `${id}.md`)
+  }
+  function locked<T>(id: string, fn: () => Promise<T>): Promise<T> {
+    const target = file(id)
+    if (!options.root) return withFileLock(target, fn)
+    const path = relative(resolve(options.root), target)
+    return systemWrite(options.root, [path, `${path}.*.tmp`, `${path}.lock`], () => withFileLock(target, fn))
   }
   async function get(id: string): Promise<Lesson | undefined> {
     const path = file(id)
@@ -59,9 +67,9 @@ export function createLessonStore(options: { dir: string; audit?: (entry: Lesson
       const lessons = await Promise.all(entries.filter(name => name.endsWith('.md')).sort().map(name => get(name.slice(0, -3))))
       return lessons.filter((lesson): lesson is Lesson => !!lesson && (!filter?.status || lesson.status === filter.status))
     },
-    upsert(input, by, reason) { return withFileLock(file(input.id), () => save(input, by, reason)) },
+    upsert(input, by, reason) { return locked(input.id, () => save(input, by, reason)) },
     setStatus(id, status, by, reason) {
-      return withFileLock(file(id), async () => {
+      return locked(id, async () => {
         const lesson = await get(id)
         if (!lesson) throw new Error(`经验不存在：${id}`)
         return save({ ...lesson, status }, by, reason)

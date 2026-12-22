@@ -87,7 +87,7 @@ describe('Claude stream parser', () => {
     const parser = createClaudeCodeParser(event => events.push(event))
     fixture.split('\n').forEach(parser.onLine)
     expect(parser.result()).toEqual({ ok: true, finalText: '完成', sessionId: 'claude-final',
-      usage: { inputTokens: 100, outputTokens: 20, cachedTokens: 30, costUsd: 0.12 } })
+      usage: { inputTokens: 130, outputTokens: 20, cachedTokens: 30, costUsd: 0.12 } })
     expect(events).toContainEqual({ type: 'started', sessionId: 'claude-s', model: 'opus' })
     expect(events).toContainEqual({ type: 'message', role: 'assistant', text: '读取文件' })
     expect(events).toContainEqual({ type: 'tool_call', phase: 'end', callId: expect.any(String), durationMs: expect.any(Number), tool: 'Bash', input: '{"command":"false"}', output: 'exit 1', ok: false })

@@ -18,7 +18,7 @@ import { createEngine } from '../engine/index.js'
 import type { AgentProfile, HarnessAdapter, HarnessRequest, LeadAction, LeadTurn, TaskSpec, WorkflowDefinition } from '../types.js'
 import { createLeadRuntime, taskWorkflow, type LeadWorkflowAccess, type TaskRunState } from './index.js'
 import { goalDefinitionHash, updateGoal } from '../goals/service.js'
-import { driveView, pauseGoalDrive, readGoalDrive } from '../goals/drive.js'
+import { driveView, enableGoalDrive, pauseGoalDrive } from '../goals/drive.js'
 import { readGoal } from '../goals/store.js'
 
 const roots: string[] = []
@@ -102,7 +102,7 @@ it('排队的 goalTick 复查控制版本；模型在途时改目标也不派发
   })
   const actor = { type: 'human', id: 'alice' } as const
   const goal = await updateGoal(stores, requirement.id, { objective: '初始目标' }, actor)
-  const drive = driveView(await readGoalDrive(stores, requirement.id))
+  const drive = driveView(await enableGoalDrive(stores, requirement.id, {}, actor))
   const turn = lead.goalTick(requirement.id, { drive })
   await started
   const queued = lead.goalTick(requirement.id, { drive, definitionHash: goalDefinitionHash(goal) })

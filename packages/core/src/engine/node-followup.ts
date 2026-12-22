@@ -1,7 +1,7 @@
 import { readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { ProjectStores } from '../interfaces.js'
-import type { Actor, NodeKind, NodeStatus, Timestamp, Usage } from '../types.js'
+import type { Actor, DispatchWait, NodeKind, NodeStatus, Timestamp, Usage } from '../types.js'
 import { withFileLock } from '../store/file-lock.js'
 import { assertNoSymlinks, readJsonFile, writeFileAtomic } from '../store/fs-utils.js'
 import { assertNodeId, runDir } from '../store/paths.js'
@@ -97,6 +97,8 @@ export interface RunAgentSessionSummary {
   deviceId?: string
   liveTurn: boolean
   waitingUntil?: number
+  /** 还没开始干活：在排队等名额，或等额度、服务恢复。 */
+  waiting?: DispatchWait
   activeFollowup: boolean
   messageCount: number
   followupCount: number

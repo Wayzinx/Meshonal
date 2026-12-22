@@ -1,6 +1,8 @@
-import { runLiveness, nodeQuality, nodeChanges, recipeOf, currentNode, enrichAttentionItems, reviewDetail, addUsage, deriveRequirementState, loadRunGraph, buildRunGraph, createInsights, runDigest, stageProgress, summarizeRun, classifyRunRole, isBtwRun, resolvePrimaryLifecycleStatus, resolvePrimaryWorkflow, type NodeDetail, type DailyActivity, type ProjectOverview, type ProjectStores, type Requirement, type RequirementSummary, type RunSpark, type RunState, type SnapshotNode, type Usage, type EventPayloads, type WorkflowSnapshot } from '@meshonal/core'
+import { runLiveness, nodeQuality, nodeChanges, recipeOf, currentNode, enrichAttentionItems, reviewDetail, addUsage, loadRunGraph, buildRunGraph, createInsights, runDigest, stageProgress, summarizeRun, classifyRunRole, isBtwRun, plainSummary, resolvePrimaryWorkflow, type ArtifactListItem, type NodeDetail, type DailyActivity, type ProjectOverview, type ProjectStores, type Requirement, type RequirementRuns, type RequirementSummary, type RunSpark, type RunState, type SnapshotNode, type Usage, type EventPayloads, type WorkflowSnapshot } from '@meshonal/core'
 import { HttpError, relativePath, runId as validRunId, safeId } from './http.js'
-import { readGoalView, type RequirementSummaryWithGoal } from '@meshonal/core'
+import { readGoalView, requirementGroup, requirementLifecycle, spaceNeeds, type RequirementGroup, type RequirementSummaryWithGoal } from '@meshonal/core'
+import { knowledgeRisks } from '@meshonal/knowledge'
+import { spaceId } from './space.js'
 
 export async function requirement(stores: ProjectStores, id: string): Promise<Requirement> {
   const value = await stores.workspaces.getRequirement(safeId(id))
@@ -26,24 +28,20 @@ export async function summary(stores: ProjectStores, item: Requirement): Promise
 
 /** 需求摘要，外加它全部运行与每次运行的用量（总览算每日活动用，避免再读一遍事件）。 */
 async function summaryWithRuns(stores: ProjectStores, item: Requirement) {
-  const [runs, attention, metrics, goal] = await Promise.all([
-    stores.runs.list({ requirementId: item.id }),
+  const [attention, metrics, { status, stage, outcome, goal, runs, snapshot, primary: { primaryWorkflowId, primaryRun, latestSubflowRun } }] = await Promise.all([
     stores.attention.list({ pending: true, requirementId: item.id }),
     createInsights(stores).metrics(item.id),
-    readGoalView(stores, item),
+    requirementLifecycle(stores, item),
   ])
-  const { primaryWorkflowId, primaryRun, latestSubflowRun } = resolvePrimaryWorkflow(item, runs, goal.primaryWorkflow?.workflowId)
-  const snapshot = primaryRun ? await workflow(stores, primaryRun.runId) : undefined
+  if (primaryRun && !snapshot) throw new Error(`运行 ${primaryRun.runId} 缺少 workflow 快照`)
   const records = primaryRun ? await loadRunGraph(stores, primaryRun.runId) : []
   const graph = primaryRun && snapshot ? buildRunGraph(snapshot, primaryRun, records) : undefined
-  const derived = primaryRun && snapshot && item.status !== 'archived' ? deriveRequirementState(snapshot, primaryRun) : undefined
-  const baseStatus = derived?.status ?? item.status
-  const status = resolvePrimaryLifecycleStatus(item.status, baseStatus, goal, primaryRun)
   const stages = primaryRun && snapshot ? stageProgress(snapshot, primaryRun, records) : []
   const value: RequirementSummaryWithGoal = {
     ...item,
-    ...derived,
     status,
+    stage,
+    outcome,
     goal,
     stages,
     recentWorkflowStages: stages,
@@ -57,7 +55,7 @@ async function summaryWithRuns(stores: ProjectStores, item: Requirement) {
     quality: metrics.quality,
     tier: primaryRun?.route?.tier,
     current: primaryRun && graph ? currentNode(primaryRun, graph) : undefined,
-    recentRuns: recentRuns(runs, metrics.runUsage ?? {}),
+    recentRuns: await recentRuns(stores, runs, metrics.runUsage ?? {}),
   }
   return { summary: value, runs, runUsage: metrics.runUsage ?? {} }
 }
@@ -68,8 +66,11 @@ const tokensOf = (usage?: Usage) => (usage ? usage.inputTokens + usage.outputTok
 const byStart = (a: RunState, b: RunState) => Date.parse(a.startedAt) - Date.parse(b.startedAt) || a.runId.localeCompare(b.runId)
 
 /** 最近 12 次运行（含任务运行），需求行的迷你柱用。 */
-function recentRuns(runs: RunState[], usage: Record<string, Usage>): RunSpark[] {
-  return [...runs].sort(byStart).slice(-12).map((run) => ({ runId: run.runId, status: run.status, startedAt: run.startedAt, tokens: tokensOf(usage[run.runId]), kind: isTaskRun(run) ? 'task' : 'workflow' }))
+function recentRuns(stores: ProjectStores, runs: RunState[], usage: Record<string, Usage>): Promise<RunSpark[]> {
+  return Promise.all([...runs].sort(byStart).slice(-12).map(async (run) => ({
+    runId: run.runId, status: run.status, startedAt: run.startedAt, tokens: tokensOf(usage[run.runId]), kind: isTaskRun(run) ? 'task' as const : 'workflow' as const,
+    ...(await runLiveness(stores, run.runId, run) === 'interrupted' ? { interrupted: true as const } : {}),
+  })))
 }
 
 const localDay = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
@@ -104,7 +105,10 @@ export async function overview(stores: ProjectStores): Promise<ProjectOverview> 
     for (const key of Object.keys(sum.interceptedBy) as Array<keyof typeof sum.interceptedBy>) sum.interceptedBy[key] += item.quality?.interceptedBy[key] ?? 0
     return sum
   }, { verified: 0, intercepted: 0, interceptedBy: { gate: 0, review: 0, judge: 0, completion: 0, fingerprint: 0 } })
-  return { ...stores.config.project, requirements, attention: await enrichAttentionItems(stores, attention.filter((item) => requirements.some((req) => req.id === item.requirementId))), totals: { requirements: requirements.length, active: requirements.filter((r) => r.status === 'active').length, delivered: requirements.filter((r) => r.status === 'delivered').length, blocked: requirements.filter((r) => r.status === 'blocked').length, runs: runs.length, usage, ...quality, daily } }
+  const groups = requirements.map(requirementGroup), count = (group: RequirementGroup) => groups.filter((item) => item === group).length
+  const pending = attention.filter((item) => requirements.some((req) => req.id === item.requirementId))
+  const [enriched, needs] = await Promise.all([enrichAttentionItems(stores, pending), spaceNeeds({ id: spaceId(stores), stores }, { requirements, attention: pending }, new Date(), knowledgeRisks)])
+  return { ...stores.config.project, requirements, attention: enriched, needs, totals: { requirements: requirements.length, active: count('active'), delivered: count('delivered'), blocked: count('blocked'), review: count('review'), runs: runs.length, usage, ...quality, daily } }
 }
 
 function definitions(nodes: SnapshotNode[], prefix = ''): Map<string, SnapshotNode> {
@@ -161,7 +165,18 @@ export async function nodeDetail(stores: ProjectStores, runId: string, nodeId: s
   }
   const quality = await nodeQuality(stores, runId, nodeId)
   const changes = await nodeChanges(stores, runId, nodeId)
-  return { ...quality, changes, state: node, recipe: recipeOf(events, nodeId), goal: snapshots.get(nodeId)?.goal, summary: node.summary, completion: snapshots.get(nodeId)?.completion, completionChecks: node.checks, failures: node.failures, kind: graphNode.kind, title: graphNode.title, stage: graphNode.stage, role: graphNode.role, checks: snapshots.get(nodeId)?.checks, prompt, inputs: (node.inputs ?? []).map(({ path, version }) => ({ path, version })), outputs, context, review: await reviewDetail(stores, runId, nodeId), ...(verdicts.length ? { verdicts } : {}), ...(gate ? { gate } : {}), events }
+  return { ...quality, changes, state: node, recipe: recipeOf(events, nodeId), goal: snapshots.get(nodeId)?.goal, summary: node.summary && plainSummary(node.summary), completion: snapshots.get(nodeId)?.completion, completionChecks: node.checks, failures: node.failures, kind: graphNode.kind, title: graphNode.title, stage: graphNode.stage, role: graphNode.role, checks: snapshots.get(nodeId)?.checks, prompt, inputs: (node.inputs ?? []).map(({ path, version }) => ({ path, version })), outputs, context, review: await reviewDetail(stores, runId, nodeId), ...(verdicts.length ? { verdicts } : {}), ...(gate ? { gate } : {}), events }
+}
+
+export async function requirementRuns(stores: ProjectStores, id: string): Promise<RequirementRuns> {
+  const item = await requirement(stores, id)
+  const [info, runs] = await Promise.all([summary(stores, item), stores.runs.list({ requirementId: item.id })])
+  return { ...info, runs: await runSummaries(stores, runs, { [item.id]: { primaryWorkflowId: info.primaryWorkflowId, primaryRunId: info.primaryRunId } }) }
+}
+
+export async function artifactList(stores: ProjectStores, id: string): Promise<ArtifactListItem[]> {
+  const records = await stores.workspaces.listArtifacts((await requirement(stores, id)).id)
+  return records.map((record) => ({ ...record, versions: record.versions.map(({ derivedFrom: _, ...version }) => version) }))
 }
 
 export async function runSummaries(

@@ -68,6 +68,8 @@ import { deviceJobId, deviceSessions } from './device-sessions.js'
 import type { TeamAdmissions } from './team-admissions.js'
 import type { SshDeviceManager } from './team-ssh.js'
 import { listSpaceDevices } from './team-device-routes.js'
+import { stewardNodes } from './steward-nodes.js'
+import type { RuntimeResolver } from './node-followup-runtime.js'
 import * as teamHub from './team-hub.js'
 
 import type { MobilePushNotification } from './mobile-push.js'
@@ -91,6 +93,8 @@ export interface StewardRouteDeps {
   commands?: (stores: ProjectStores) => CommandRegistry | Promise<CommandRegistry>
   resolveChat?: (prefs: StewardPrefs, userId: string) => Promise<StewardDeps['chat']>
   explicitMembership?(): boolean
+  /** 空间的执行器运行时：把话转给已结束的节点时，用它接着原会话追问（docs/design/46 §10）。 */
+  nodeRuntime?: RuntimeResolver
   prepareStores?: (stores: ProjectStores) => Promise<ProjectStores>
   connections?: Set<() => void>
   mcpUrl?: () => string
@@ -207,21 +211,16 @@ export function createStewardDeps(
                 throw new StewardError(403, '派发远端设备任务需要成员权限，请联系管理员')
               }
               const person = options.explicitMembership?.() && !shared ? by().id : undefined
-              const inventory = await listSpaceDevices(stores, options.teamAdmissions!, undefined, undefined, person ? { id: person, admin: false } : undefined)
-              const meta = new Map(inventory.devices.map(item => [item.nodeId, { platform: item.platform, tags: item.tags }]))
-              const node = await teamHub.selectBestTeamNode(stores, {
+              const criteria = {
                 harness: input.harness,
                 nodeId: input.nodeId,
                 platform: input.platform,
                 tags: input.tags,
                 workspace: input.workspace,
                 personalActorId: person,
-              }, meta)
-              if (!node) {
-                throw new StewardError(409, input.nodeId
-                  ? `远端设备 ${input.nodeId} 离线或不支持 ${input.harness}`
-                  : `没有在线且满足条件的 ${input.harness} 远端设备`)
               }
+              const { matches: [node], rejected } = await teamHub.matchTeamNodes(stores, criteria)
+              if (!node) throw new StewardError(409, teamHub.noDeviceMessage(criteria, rejected))
               const jobId = `steward-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
               await teamHub.enqueueTeamJob(stores, {
                 id: jobId,
@@ -229,11 +228,11 @@ export function createStewardDeps(
                 harness: input.harness,
                 prompt: input.prompt,
                 actorId: by().id,
-                ...(node.ownerId && person ? { personalActor: true } : {}),
+                ...(node.ownerId && !node.lent && person ? { personalActor: true } : {}),
                 ...(input.model ? { model: input.model } : {}),
                 ...(node.ownerId ? { workspace: 'worktree' as const } : input.workspace ? { workspace: input.workspace } : {}),
               })
-              return { jobId, nodeId: node.id, harness: input.harness, status: 'queued' as const }
+              return { jobId, nodeId: node.id, ...(node.displayName ? { displayName: node.displayName } : {}), harness: input.harness, status: 'queued' as const, why: node.why }
             },
             cancel: async (jobId, reason) => {
               try {
@@ -245,6 +244,7 @@ export function createStewardDeps(
             },
           },
         } : {}),
+        nodes: stewardNodes(stores, by, stewardName({ identity: shared ? 'space' : 'personal' }), options.nodeRuntime),
         onChat: (req, listener) => stores.chat.subscribe(stewardId(req), listener),
         postToLead: async (req, message) => {
           try {
@@ -429,7 +429,7 @@ export function registerStewardRoutes(
       return turnActor.run(stewardUserId(by.id), () => invoke({ ...ctx, stores }, true))
     })
   }
-  route('POST', '/delegations/:messageId/resend', async ({ params, request }, { agent }) => agent.tools.resendDelegation(params.messageId!, text((await body(request)).reason, 'reason')))
+  route('POST', '/delegations/:messageId/resend', async ({ params, request }, { agent }) => agent.tools.delegations.resend(params.messageId!, text((await body(request)).reason, 'reason')))
   route('GET', '/find', async ({ url }, { agent, store }) => {
     const params = url.searchParams
     const input = findInput({ q: params.get('q'), types: params.has('types') ? params.get('types')!.split(',') : undefined, spaceId: params.get('spaceId') ?? params.get('space') ?? undefined, limit: params.has('limit') ? Number(params.get('limit')) : undefined })

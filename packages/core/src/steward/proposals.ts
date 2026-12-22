@@ -10,6 +10,7 @@ import { StewardStore } from './store.js'
 import { readStewardFile, stewardFile } from './files.js'
 import { crudServices } from '../commands/crud-commands.js'
 import { configPatchPreview, mergeConfigPatch, patchedConfig } from './config-patch.js'
+import { fallbackLossWarning, roleLosingFallback } from './fallback-loss.js'
 import type { NodeKind } from '../types.js'
 
 interface UndoRecord {
@@ -188,8 +189,9 @@ export class StewardProposals {
       ...(step.baseHash === undefined ? {} : { baseHash: step.baseHash }),
     }
   }
-  async validate(steps: ProposalStep[]): Promise<Pick<Proposal, 'risk' | 'previews'>> {
+  async validate(steps: ProposalStep[]): Promise<Pick<Proposal, 'risk' | 'previews' | 'warnings'>> {
     steps = validateStepShapes(steps)
+    const losing = new Set<string>()
     let risk: Proposal['risk'] = 'low'
     const previews: NonNullable<Proposal['previews']> = []
     for (const [index, step] of steps.entries()) {
@@ -257,15 +259,10 @@ export class StewardProposals {
         if (!step.spaceId) throw new StewardError(400, '请先指定文件所属空间')
         const space = await this.deps.open(step.spaceId)
         await stewardFile(space.dir, step.path, true)
-        previews.push({
-          kind: 'diff',
-          title: step.path,
-          body: await diff(
-            step.path,
-            (await readStewardFile(space.dir, step.path)) ?? '',
-            step.content,
-          ),
-        })
+        const before = (await readStewardFile(space.dir, step.path)) ?? ''
+        const role = roleLosingFallback(space, step.path, before, step.content)
+        if (role) losing.add(role)
+        previews.push({ kind: 'diff', title: step.path, body: await diff(step.path, before, step.content) })
       } else {
         if (step.commandId === 'workflow.create') {
           previews.push(await this.createPreview(index, step))
@@ -273,7 +270,10 @@ export class StewardProposals {
         }
         if (step.commandId === 'file.write') {
           if (!step.spaceId) throw new StewardError(400, '请指定文件所属空间')
-          await stewardFile((await this.deps.open(step.spaceId)).dir, String(step.input.path), true)
+          const space = await this.deps.open(step.spaceId), path = String(step.input.path)
+          await stewardFile(space.dir, path, true)
+          const role = roleLosingFallback(space, path, (await readStewardFile(space.dir, path)) ?? '', String(step.input.content))
+          if (role) losing.add(role)
         }
         if (step.commandId === 'workflow.edit')
           throw new StewardError(400, 'workflow 编辑请使用 workflow 步骤，以便校验基线和预览')
@@ -294,7 +294,7 @@ export class StewardProposals {
         })
       }
     }
-    return { risk, previews }
+    return { risk, previews, warnings: losing.size ? [fallbackLossWarning([...losing])] : undefined }
   }
   async create(
     threadId: string,

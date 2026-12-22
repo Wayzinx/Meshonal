@@ -6,7 +6,7 @@ import { Readable } from 'node:stream'
 import { afterEach, expect, it } from 'vitest'
 import {
   createEngine, initProject, snapshotWorkflow, withdrawArtifact, updateGoal,
-  type Actor, type ApiError, type ArtifactComment, type ArtifactContent, type ArtifactEditResponse,
+  type Actor, type ApiError, type ArtifactComment, type ArtifactContent, type ArtifactEditResponse, type ArtifactListItem,
   type ArtifactRecord, type AttentionItem, type EventEnvelope, type HarnessAdapter, type HarnessInfo,
   type HarnessRequest, type ModelInfo, type NodeContext,
   type NodeDetail, type ProjectOverview, type ProjectStores, type RequirementDetail,
@@ -35,6 +35,7 @@ async function startServer(options: {
   onAnswer?: (item: AttentionItem) => void
   getHarnesses?: ServerOptions['getHarnesses']
   getModels?: ServerOptions['getModels']
+  catalogFetch?: ServerOptions['catalogFetch']
 }): Promise<{ url: string; close: () => Promise<void> }> {
   const server = await createServer({ ...options, port: 0, host: '127.0.0.1' })
   cleanups.push(() => server.close())
@@ -47,7 +48,7 @@ async function getJson<T>(url: string, headers?: Record<string, string>): Promis
   return { status: res.status, body }
 }
 
-it('历史成功运行不覆盖 pending 目标；无目标的旧需求仍显示已交付', async () => {
+it('流程跑完不算交付；历史上已交付、没建目标的需求保持已交付，建了目标就按验收算', async () => {
   const fixture = await makeFixture()
   const wakes: string[] = []
   const router = routes(new Set(), undefined, { onGoalDriveWake: (_, id) => { wakes.push(id) } })
@@ -57,6 +58,8 @@ it('历史成功运行不覆盖 pending 目标；无目标的旧需求仍显示�
     return match.handler({ stores: fixture.stores, request, params: match.params, response: {} as ServerResponse, url: new URL(pathname, 'http://localhost') })
   }
   const path = `/api/requirements/${fixture.requirementId}`
+  expect(await call('GET', path)).toMatchObject({ status: 'active', outcome: { flow: 'finished', acceptance: { status: 'none' } } })
+  await fixture.stores.workspaces.updateRequirement(fixture.requirementId, { status: 'delivered' })
   expect(await call('GET', path)).toMatchObject({ status: 'delivered' })
   await updateGoal(fixture.stores, fixture.requirementId, { objective: '真实验收', criteria: [{ id: 'AC-1', text: '运行非零用例' }] }, { type: 'human', id: 'tester' })
   await fixture.stores.workspaces.updateRequirement(fixture.requirementId, { status: 'delivered' })
@@ -203,8 +206,9 @@ it('GET /api/project、/api/requirements 与需求详情', async () => {
   expect(overview.body.attention.map((a) => a.requestId)).toContain('att-1')
 
   const summary = overview.body.requirements[0]!
-  expect(summary.status).toBe('delivered')
-  expect(overview.body.totals.delivered).toBe(1)
+  // 流程跑完但没有人签字或验收
+  expect(summary).toMatchObject({ status: 'active', outcome: { flow: 'finished' } })
+  expect(overview.body.totals.delivered).toBe(0)
   expect(summary.latestRunId).toBe(fixture.runId)
   expect(summary.pendingAttention).toBe(1)
   expect(summary.stages.map((s) => s.id)).toEqual(['dev', 'test'])
@@ -224,6 +228,11 @@ it('GET /api/project、/api/requirements 与需求详情', async () => {
   expect(detail.body.runs.map((r) => r.runId)).toEqual([fixture.runId])
   expect(detail.body.stages).toHaveLength(2)
 
+  // 只看状态和运行的地方用的精简版：除了没有产物，其余和详情一样
+  const { artifacts: _, ...light } = detail.body
+  expect((await getJson(`${server.url}/api/requirements/${fixture.requirementId}/runs`)).body).toEqual(light)
+  expect((await getJson(`${server.url}/api/requirements/REQ-999/runs`)).status).toBe(404)
+
   const missing = await getJson<ApiError>(`${server.url}/api/requirements/REQ-999`)
   expect(missing.status).toBe(404)
   expect(typeof missing.body.error).toBe('string')
@@ -234,8 +243,11 @@ it('GET 产物列表 / 内容与评论读写', async () => {
   const server = await startServer({ projectDir: fixture.root })
   const base = `${server.url}/api/requirements/${fixture.requirementId}`
 
-  const artifacts = await getJson<ArtifactRecord[]>(`${base}/artifacts`)
+  const artifacts = await getJson<ArtifactListItem[]>(`${base}/artifacts`)
   expect(artifacts.status).toBe(200)
+  // 溯源不进列表，看哪个版本随哪个版本的内容一起给
+  expect(JSON.stringify(artifacts.body)).not.toContain('derivedFrom')
+  expect((await getJson<ArtifactContent>(`${base}/artifact?path=${encodeURIComponent('cases/TC-ONE.json')}`)).body.derivedFrom).toMatchObject([{ path: 'spec/spec.md', version: 1 }])
   const specRecord = artifacts.body.find((a) => a.path === 'spec/spec.md')!
   expect(specRecord.kind).toBe('spec')
   expect(specRecord.versions).toHaveLength(1)
@@ -886,6 +898,22 @@ it('loop 多轮用量按每次调用累计，在列表、运行图、需求详�
   expect(reloaded.body.run).toEqual(state)
   expect(reloaded.body.graph.nodes.some((node) => node.id === 'loop/removed')).toBe(false)
   expect(await readFile(join(stores.meshonalDir, 'runs', runId, 'state.json'), 'utf8')).toBe(before)
+})
+
+it('关服务时取消还没拉完的模型目录，不等它超时', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-server-stop-'))
+  cleanups.push(() => rm(root, { recursive: true, force: true }))
+  await initProject(root)
+  let signal: AbortSignal | null | undefined
+  const server = await startServer({ projectDir: root, getHarnesses: async () => [], catalogFetch: (_url, init) => new Promise((_, reject) => {
+    signal = init?.signal
+    signal?.addEventListener('abort', () => reject(new Error('已取消')))
+  }) })
+  const pending = fetch(`${server.url}/api/space/runtime/catalog`).catch(() => undefined)
+  await expect.poll(() => signal?.aborted).toBe(false)
+  await server.close()
+  expect(signal!.aborted).toBe(true)
+  await pending
 })
 
 it('空日志通过 HTTP 返回零用量，不把持久 state 的最后一轮用量当总量', async () => {

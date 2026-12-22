@@ -15,6 +15,8 @@ afterEach(async () => { for (const fn of cleanup.splice(0).reverse()) await fn()
 async function mcpServer(options: { sse?: boolean; status?: number } = {}) {
   const seen: Array<{ method: string; authorization?: string }> = []
   const server: Server = createServer(async (request: IncomingMessage, response) => {
+    // 本机的端口探测工具会对新开的端口发 GET /，不是 JSON-RPC
+    if (request.method === 'GET') { response.writeHead(404).end(); return }
     let body = ''
     for await (const chunk of request) body += chunk
     const message = JSON.parse(body)

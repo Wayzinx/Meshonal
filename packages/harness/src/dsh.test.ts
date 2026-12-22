@@ -83,14 +83,14 @@ describe('DSH parser', () => {
     const parser = createDshParser(event => events.push(event))
     fixture.split('\n').forEach(parser.onLine)
     expect(parser.result()).toEqual({ ok: true, finalText: '完整最终回答', sessionId: 'dsh-s',
-      usage: { inputTokens: 230, outputTokens: 50, cachedTokens: 100 } })
+      usage: { inputTokens: 330, outputTokens: 50, cachedTokens: 100 } })
     expect(events).toContainEqual({ type: 'started', sessionId: 'dsh-s', model: undefined })
     expect(events).toContainEqual({ type: 'message', role: 'system', text: '内部思考' })
     expect(events).toContainEqual({ type: 'tool_call', phase: 'end', callId: expect.any(String), durationMs: expect.any(Number), tool: 'shell', input: '{"command":"false"}', output: '{"message":"exit 1"}', ok: false })
     expect(events).toContainEqual({ type: 'tool_call', phase: 'end', callId: expect.any(String), durationMs: expect.any(Number), tool: 'read', input: '{"path":"a"}', output: 'source body', ok: true })
     expect(events.filter(event => event.type === 'usage')).toEqual([
-      { type: 'usage', usage: { inputTokens: 100, outputTokens: 20, cachedTokens: 40 } },
-      { type: 'usage', usage: { inputTokens: 130, outputTokens: 30, cachedTokens: 60 } },
+      { type: 'usage', usage: { inputTokens: 140, outputTokens: 20, cachedTokens: 40 } },
+      { type: 'usage', usage: { inputTokens: 190, outputTokens: 30, cachedTokens: 60 } },
     ])
   })
 
@@ -178,15 +178,15 @@ describe('DSH parser', () => {
     { type: 'usage', usage: { inputTokens: 10, outputTokens: 2, cacheReadTokens: 3 } },
     { type: 'usage', inputTokens: 10, outputTokens: 2, cacheReadTokens: 3 },
     { type: 'usage', usage: { input_tokens: 10, output_tokens: 2, cache_read_input_tokens: 3 } },
-    { type: 'usage', input_tokens: 10, output_tokens: 2, cached_input_tokens: 3 },
+    { type: 'usage', input_tokens: 13, output_tokens: 2, cached_input_tokens: 3 },
   ])('独立 camel/snake usage 是快照，不与 step 用量重复累计: %j', data => {
     const events: HarnessEvent[] = []
     const parser = createDshParser(event => events.push(event))
     parser.onLine(JSON.stringify(data))
-    expect(parser.result().usage).toEqual({ inputTokens: 10, outputTokens: 2, cachedTokens: 3 })
+    expect(parser.result().usage).toEqual({ inputTokens: 13, outputTokens: 2, cachedTokens: 3 })
     expect(events).toContainEqual({ type: 'usage', usage: parser.result().usage })
     parser.onLine('{"type":"status","phase":"step_end","turn":1,"step":1,"usage":{"inputTokens":10,"outputTokens":2,"cacheReadTokens":3}}')
-    expect(parser.result().usage).toEqual({ inputTokens: 10, outputTokens: 2, cachedTokens: 3 })
+    expect(parser.result().usage).toEqual({ inputTokens: 13, outputTokens: 2, cachedTokens: 3 })
     parser.onLine('{"type":"status","phase":"step_end","turn":1,"step":2}')
     parser.onLine(JSON.stringify(data))
     expect(parser.result().usage).toBeUndefined()
@@ -233,7 +233,7 @@ describe('DSH parser', () => {
     expect(parser.result().usage).toBeUndefined()
     parser.onLine('{"type":"status","phase":"step_end","turn":1,"step":1,"usage":{"inputTokens":1,"outputTokens":0,"cacheReadTokens":1}}')
     parser.onLine('{"type":"status","phase":"step_end","turn":1,"step":2,"usage":{"inputTokens":2,"outputTokens":0}}')
-    expect(parser.result().usage).toEqual({ inputTokens: 3, outputTokens: 0, cachedTokens: 1 })
+    expect(parser.result().usage).toEqual({ inputTokens: 4, outputTokens: 0, cachedTokens: 1 })
   })
 })
 

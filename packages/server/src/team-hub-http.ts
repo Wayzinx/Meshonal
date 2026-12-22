@@ -21,6 +21,7 @@ import {
   type TeamJobFile,
   type TeamJobOutcome,
 } from './team-hub.js'
+import { canLend } from './team-lending.js'
 import { reportDeviceSetupProgress } from './team-setup.js'
 
 export const TEAM_WORKER_PATH = '/api/team-worker/'
@@ -248,7 +249,17 @@ export function teamWorkerApi(
       if (personal) checkPersonalMember(stores, personal.ownerId)
       if (account) checkPersonalMember(stores, account.ownerId)
       const owner = personal ?? account
-      const worker = { id: node, harness: admission.harness, session: teamId(text(input.session, 'session')), generation, ...(owner ? { ownerId: owner.ownerId } : {}), ...(account ? { account: true } : {}) }
+      // 每次都重查：空间还在、机主还是有执行权限的成员，才算有效的借出
+      const grants = account && (await Promise.all((account.grants ?? []).map(async grant => {
+        const lender = await storesFor(grant.spaceId)
+        return lender && canLend(lender.config.members, account.ownerId) ? [grant] : []
+      }))).flat()
+      const { displayName, platform, tags } = admission
+      const worker = {
+        id: node, harness: admission.harness, session: teamId(text(input.session, 'session')), generation,
+        ...(owner ? { ownerId: owner.ownerId } : {}), ...(account ? { account: true, grants } : {}),
+        configured: { ...(displayName ? { displayName } : {}), ...(platform ? { platform } : {}), ...(tags?.length ? { tags } : {}) },
+      }
       if (action === 'link-bundle') {
         if (owner) throw new HttpError(403, '个人设备请在设备端手动升级 Link')
         const asset = await linkBundle?.()
@@ -342,6 +353,7 @@ export function teamWorkerApi(
       }
       if (input.usage !== undefined) outcome.usage = parseUsage(input.usage)
       if (input.structured !== undefined) outcome.structured = input.structured
+      if (input.notStarted === true && status === 'failed') outcome.notStarted = true
       if (input.artifacts !== undefined) outcome.artifacts = parseArtifacts(input.artifacts)
       if (input.gitDiff !== undefined) {
         if (typeof input.gitDiff !== 'string' || Buffer.byteLength(input.gitDiff) > TEAM_DIFF_BYTES) {

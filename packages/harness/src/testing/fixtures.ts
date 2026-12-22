@@ -35,7 +35,7 @@ export const claudeFixtures = streamFixtures(text => jsonl(
   started: { type: 'started', sessionId: 'claude-s', model: 'opus' },
   message: { type: 'message', role: 'assistant', text: '读取文件' },
   toolCall: { type: 'tool_call', tool: 'Read', input: '{"file_path":"a.ts"}', output: 'source', ok: true },
-  usage: { inputTokens: 100, outputTokens: 20, cachedTokens: 30, costUsd: 0.12 }, finalText: '完成',
+  usage: { inputTokens: 130, outputTokens: 20, cachedTokens: 30, costUsd: 0.12 }, finalText: '完成',
 }, '从 claude-code.test.ts 合成 fixture 精简并保持同一 session；非实录')
 
 export const codexFixtures = streamFixtures(text => jsonl(
@@ -64,8 +64,8 @@ export const dshFixtures = streamFixtures(text => jsonl(
   started: { type: 'started', sessionId: 'dsh-s' },
   message: { type: 'message', role: 'assistant', text: '读取文件' },
   toolCall: { type: 'tool_call', tool: 'read', input: '{"path":"a"}', output: 'source', ok: true },
-  usage: { inputTokens: 230, outputTokens: 50, cachedTokens: 100 },
-  usageEvents: [{ inputTokens: 100, outputTokens: 20, cachedTokens: 40 }, { inputTokens: 130, outputTokens: 30, cachedTokens: 60 }],
+  usage: { inputTokens: 330, outputTokens: 50, cachedTokens: 100 },
+  usageEvents: [{ inputTokens: 140, outputTokens: 20, cachedTokens: 40 }, { inputTokens: 190, outputTokens: 30, cachedTokens: 60 }],
   finalText: '完整最终回答',
 }, '沿用 dsh.test.ts 基于 0.2.1-rc.3 ASAR 形状的合成样例；非实录')
 

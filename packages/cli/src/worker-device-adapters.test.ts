@@ -159,10 +159,35 @@ send({id,result})});`)
   const found = await detectLocalAgents(cwd, [], 'goose')
   expect(found.capabilities[0]).toMatchObject({ harness: 'goose', transport: 'acp', available: true, state: 'auth_unknown' })
   expect(await readFile(record, 'utf8')).toBe('initialize\n')
-  expect(await found.catalogs.get('goose')!.read()).toEqual(['device-one'])
+  expect(await found.catalogs.get('goose')!.read(AbortSignal.timeout(5000))).toEqual(['device-one'])
   expect(await readFile(record, 'utf8')).not.toContain('session/prompt')
   const run = await found.runners.get('goose')!({ prompt: 'ping', model: 'device-one', cwd, signal: AbortSignal.timeout(5000), onEvent() {} })
   expect(run).toMatchObject({ status: 'succeeded', result: 'device-one' })
+})
+
+it('握手成功过的 ACP Agent 一段时间内不再启动；人点重新检测时照样启动', async () => {
+  const starts = join(root, 'starts')
+  await executable('hello-acp', `require('node:fs').appendFileSync(${JSON.stringify(starts)}, 'x')
+require('node:readline').createInterface({ input: process.stdin }).on('line', line => console.log(JSON.stringify({ jsonrpc: '2.0', id: JSON.parse(line).id, result: { protocolVersion: 1 } })))`)
+  const custom: CustomAgentSpec = { id: 'hello', transport: 'acp', command: ['hello-acp'] }
+  for (const fresh of [false, false, true]) {
+    expect((await detectLocalAgents(cwd, [custom], custom.id, { fresh })).capabilities[0]).toMatchObject({ available: true })
+  }
+  expect(await readFile(starts, 'utf8')).toBe('xx')
+})
+
+it('停止时立刻结束还没答话的探测，不留下进程', async () => {
+  const pidFile = join(root, 'pid')
+  await executable('silent-acp', `require('node:fs').writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)); setInterval(() => {}, 1000)`)
+  const custom: CustomAgentSpec = { id: 'silent', transport: 'acp', command: ['silent-acp'] }
+  const stop = new AbortController()
+  const detecting = detectLocalAgents(cwd, [custom], custom.id, { signal: stop.signal })
+  const pid = await vi.waitFor(async () => { const id = Number(await readFile(pidFile, 'utf8')); expect(id).toBeGreaterThan(0); return id }, { timeout: 5000 })
+  const at = performance.now()
+  stop.abort()
+  expect((await detecting).runners.size).toBe(0)
+  expect(performance.now() - at).toBeLessThan(2000)
+  await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow())
 })
 
 it('不把另一授权项目中的可执行文件注册为设备工具，即使设备 PATH 中有符号链接', async () => {

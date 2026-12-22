@@ -54,7 +54,7 @@ export { LocalDeviceManager, type LocalWorkerLaunchOptions, type LocalWorkerRunn
 export { SshDeviceManager, buildRemoteSshScript, buildSshArgs } from './team-ssh.js'
 export { runTeamWorker } from './team-workflow.js'
 export { createRemoteHarnessResolver } from './remote-harness.js'
-export { cancelTeamJob, enqueueTeamJob, selectBestTeamNode, teamJobs, teamNodes, teamPresence } from './team-hub.js'
+export { cancelTeamJob, enqueueTeamJob, matchTeamNodes, teamJobs, teamNodes, teamPresence } from './team-hub.js'
 
 export interface ServerOptions extends CatalogCallbacks, M3Callbacks, RuntimeCallbacks, GoalCallbacks {
   onSpaceLoad?: (stores: import('@meshonal/core').ProjectStores) => Promise<void>
@@ -130,9 +130,20 @@ export async function createServer(options: ServerOptions): Promise<RunningServe
     runner: options.runLocalWorker,
     scriptPath: options.webDir ? join(options.webDir, 'downloads', 'meshonal-link.mjs') : undefined,
   })
-  const accountDevices = new AccountDevices(teamAdmissions, teamRoot, sshDevices, localDevices)
+  const spaceStores = async (id: string) => {
+    if (Date.now() - refreshedAt > 2000) await refresh()
+    const current = byId.get(id)
+    if (!current) return undefined
+    const fresh = await openProject(current.projectDir)
+    return fresh.projectDir === current.projectDir && spaceId(fresh) === id ? fresh : undefined
+  }
+  const accountDevices = new AccountDevices(teamAdmissions, teamRoot, sshDevices, localDevices, id => spaceStores(id))
   const linkBundle = createLinkBundleProvider(options.webDir)
-  const routeOptions = { ...options, bridge, automationRuntime, preview, feishu, teamAdmissions, sshDevices, linkBundle,
+  // 模型目录要出外网：连不上时 10 秒才超时，关服务时直接取消，别让进程陪着等
+  const stopping = new AbortController()
+  const catalogFetch: typeof fetch = (input, init) => (options.catalogFetch ?? fetch)(input,
+    { ...init, signal: init?.signal ? AbortSignal.any([init.signal, stopping.signal]) : stopping.signal })
+  const routeOptions = { ...options, catalogFetch, bridge, automationRuntime, preview, feishu, teamAdmissions, sshDevices, linkBundle, accountDevices,
     labPersonalStore(request: import('node:http').IncomingMessage, id: string) {
       const by = actor(request, spaces[0])
       return by.type === 'human' && by.id === id ? userService(request).store : undefined
@@ -163,14 +174,7 @@ export async function createServer(options: ServerOptions): Promise<RunningServe
     for (const id of routers.keys()) if (!byId.has(id)) routers.delete(id)
   }
   const refresh = () => refreshing ??= refreshSpaces().finally(() => { refreshing = undefined })
-  const workerApi = teamWorkerApi(teamAdmissions, async (id) => {
-    if (isAccountScope(id)) return accountDevices.scopeFor(id)
-    if (Date.now() - refreshedAt > 2000) await refresh()
-    const current = byId.get(id)
-    if (!current) return undefined
-    const fresh = await openProject(current.projectDir)
-    return fresh.projectDir === current.projectDir && spaceId(fresh) === id ? fresh : undefined
-  }, linkBundle)
+  const workerApi = teamWorkerApi(teamAdmissions, async id => isAccountScope(id) ? accountDevices.scopeFor(id) : spaceStores(id), linkBundle)
   const admin = createRouter<Handler>()
   const modelSpaces = async () => (await Promise.all(spaces.map(space =>
     openProject(space.projectDir).catch(() => undefined)))).filter(space => space !== undefined)
@@ -180,6 +184,7 @@ export async function createServer(options: ServerOptions): Promise<RunningServe
     serverCommands: createServerCommandRegistry(adminDeps),
     prepareStores: async (stores: import('@meshonal/core').ProjectStores) => attachKnowledge(stores, options.spacesDir),
     commands: options.getCommands,
+    nodeRuntime: options.resolveRuntime,
     onLeadMention: options.onSpaceLeadMention ?? (options.onLeadMention ? (_dir: string, id: string, message: Parameters<LeadMention>[1]) => options.onLeadMention!(id, message) : undefined),
     steward: { extraRisks: knowledgeRisks },
     explicitMembership: () => Boolean(gatewayToken || identity.enabled),
@@ -319,7 +324,7 @@ export async function createServer(options: ServerOptions): Promise<RunningServe
       canBrowseLocalDirs: localSupported && localDevices.supportsDirectoryPicker,
       sshSupported: allowed,
     }
-  }, localDefaults)
+  }, localDefaults, spaceStores)
   const steward = registerStewardRoutes(admin, {
     ...stewardOptions,
     onMobileNotify: (userId, event) => { void mobilePush.notify(userId, event) },
@@ -565,6 +570,7 @@ export async function createServer(options: ServerOptions): Promise<RunningServe
     close() {
       if (closePromise) return closePromise
       closing = true
+      stopping.abort()
       clearInterval(automationScanner)
       clearInterval(feishuScanner)
       gitForges.close()

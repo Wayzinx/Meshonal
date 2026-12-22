@@ -2,7 +2,7 @@
 role: evaluator
 title: 独立评测员
 description: 核对回放产物与证据并判分
-harness:
+suggestedHarness:
   harness: codex
   effort: high
 skills: []

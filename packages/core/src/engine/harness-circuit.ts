@@ -1,6 +1,4 @@
-import { mkdir } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
-import { readJsonFile, writeFileAtomic } from '../store/fs-utils.js'
+import { spaceCache } from '../store/space-cache.js'
 import { circuitPolicyForKind, isTransientEnvFailure } from './harness-failure.js'
 import { MAX_RESET_WAIT_MS, resetGraceMs, type RetryAtHint } from './retry-at.js'
 
@@ -31,61 +29,11 @@ export interface HarnessHealthEntry {
   resetSource?: RetryAtHint['source']
 }
 
-interface HealthFile {
-  version: 1
-  updatedAt: string
-  entries: Record<string, HarnessHealthEntry>
-}
-
 const MAX_COOLDOWN_MS = 60 * 60_000
-const spaces = new Map<string, Map<string, HarnessHealthEntry>>()
-const loaded = new Set<string>()
+const health = spaceCache<HarnessHealthEntry>('harness-health.json')
 
 function targetKey(target: HarnessCircuitTarget): string {
   return `${target.harness}|${target.provider ?? ''}|${target.model ?? ''}`
-}
-
-function healthFilePath(meshonalDir: string): string {
-  return join(resolve(meshonalDir), 'cache', 'harness-health.json')
-}
-
-async function ensureSpace(meshonalDir: string): Promise<Map<string, HarnessHealthEntry>> {
-  const root = resolve(meshonalDir)
-  let map = spaces.get(root)
-  if (!map) {
-    map = new Map()
-    spaces.set(root, map)
-  }
-  if (!loaded.has(root)) {
-    loaded.add(root)
-    try {
-      const data = await readJsonFile<HealthFile>(healthFilePath(root))
-      if (data?.entries && typeof data.entries === 'object') {
-        for (const [key, entry] of Object.entries(data.entries)) {
-          if (!map.has(key) && entry && typeof entry.harness === 'string') map.set(key, entry)
-        }
-      }
-    } catch {
-      // 缓存损坏或不可读时静默忽略，不影响主运行
-    }
-  }
-  return map
-}
-
-async function persistSpace(meshonalDir: string, map: Map<string, HarnessHealthEntry>): Promise<void> {
-  const root = resolve(meshonalDir)
-  const file = healthFilePath(root)
-  try {
-    await mkdir(join(root, 'cache'), { recursive: true })
-    const payload: HealthFile = {
-      version: 1,
-      updatedAt: new Date().toISOString(),
-      entries: Object.fromEntries(map.entries()),
-    }
-    await writeFileAtomic(file, JSON.stringify(payload, null, 2))
-  } catch {
-    // 持久化健康缓存失败不应阻断执行
-  }
 }
 
 export async function checkHarnessCircuit(
@@ -93,7 +41,7 @@ export async function checkHarnessCircuit(
   target: HarnessCircuitTarget,
   now = Date.now(),
 ): Promise<{ open: boolean; remainingMs: number; entry?: HarnessHealthEntry; resetAt?: number }> {
-  const map = await ensureSpace(meshonalDir)
+  const map = await health.read(meshonalDir)
   const entry = map.get(targetKey(target))
   if (!entry || entry.state !== 'open' || !entry.openUntil) return { open: false, remainingMs: 0, entry }
   const until = Date.parse(entry.openUntil)
@@ -112,7 +60,7 @@ export async function recordHarnessFailure(
   now = Date.now(),
   reset?: RetryAtHint,
 ): Promise<HarnessHealthEntry> {
-  const map = await ensureSpace(meshonalDir)
+  const map = await health.read(meshonalDir)
   const key = targetKey(target)
   const prev = map.get(key)
   const policy = circuitPolicyForKind(kind)
@@ -142,7 +90,7 @@ export async function recordHarnessFailure(
     ...(vendor ? { resetAt: new Date(vendor.at).toISOString(), resetSource: vendor.source } : {}),
   }
   map.set(key, entry)
-  await persistSpace(meshonalDir, map)
+  await health.save(meshonalDir)
   return entry
 }
 
@@ -152,7 +100,7 @@ export async function recordHarnessSuccess(
   durationMs: number,
   now = Date.now(),
 ): Promise<HarnessHealthEntry> {
-  const map = await ensureSpace(meshonalDir)
+  const map = await health.read(meshonalDir)
   const key = targetKey(target)
   const prev = map.get(key)
   const entry: HarnessHealthEntry = {
@@ -172,12 +120,12 @@ export async function recordHarnessSuccess(
     lastSuccessAt: new Date(now).toISOString(),
   }
   map.set(key, entry)
-  await persistSpace(meshonalDir, map)
+  await health.save(meshonalDir)
   return entry
 }
 
 export async function listHarnessHealth(meshonalDir: string, now = Date.now()): Promise<HarnessHealthEntry[]> {
-  const map = await ensureSpace(meshonalDir)
+  const map = await health.read(meshonalDir)
   return [...map.values()].map((entry) => {
     const expired = entry.state === 'open' && (!entry.openUntil || Date.parse(entry.openUntil) <= now)
     return expired ? { ...entry, state: 'closed' as const, openUntil: undefined, resetAt: undefined, resetSource: undefined } : entry
@@ -185,7 +133,7 @@ export async function listHarnessHealth(meshonalDir: string, now = Date.now()): 
 }
 
 export async function resetHarnessCircuit(meshonalDir: string, harness?: string): Promise<void> {
-  const map = await ensureSpace(meshonalDir)
+  const map = await health.read(meshonalDir)
   if (!harness) {
     map.clear()
   } else {
@@ -193,5 +141,5 @@ export async function resetHarnessCircuit(meshonalDir: string, harness?: string)
       if (entry.harness === harness) map.delete(key)
     }
   }
-  await persistSpace(meshonalDir, map)
+  await health.save(meshonalDir)
 }

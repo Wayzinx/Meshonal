@@ -28,15 +28,22 @@ export function checkCompletion(criteria: string[], data: unknown): { checks: Co
   return { checks, unmet: checks.filter((check) => !check.pass).map((check) => check.id) }
 }
 
+const SUMMARY_MAX = 80
+/** 节点小结到处都按一行纯文本显示（画布、抽屉、群消息）：去掉行内的 Markdown 记号，放不下写省略号。旧运行存的是原文，读的时候也过一遍。 */
+export function plainSummary(text: string): string {
+  const plain = [...text.replace(/^\s*(?:#{1,6}|[-*>])\s+/, '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/\*\*|`/g, '').trim()]
+  return plain.length > SUMMARY_MAX ? `${plain.slice(0, SUMMARY_MAX - 1).join('')}…` : plain.join('')
+}
+
 export function resultSummary(data: unknown, finalText: string): string {
   const record = data && typeof data === 'object' ? data as { summary?: unknown; items?: unknown } : {}
-  let summary = typeof record.summary === 'string' ? record.summary : finalText.split(/\r?\n/)[0] ?? ''
+  let summary = typeof record.summary === 'string' ? record.summary : finalText.trimStart().split(/\r?\n/)[0]!
   // 原生结构约束时最终回复本身就是 JSON：规划写成条目，其余不把原始 JSON 当小结
   if (typeof record.summary !== 'string' && Array.isArray(record.items)) {
     const titles = record.items.map(item => item && typeof item === 'object' && typeof (item as { title?: unknown }).title === 'string' ? (item as { title: string }).title : '').filter(Boolean)
     summary = `规划 ${record.items.length} 个条目${titles.length ? `：${titles.join('、')}` : ''}`
   } else if (typeof record.summary !== 'string' && /^\s*[[{]/.test(summary)) summary = ''
-  return [...summary].slice(0, 80).join('')
+  return plainSummary(summary)
 }
 
 export function completionErrors(criteria: string[], data: unknown): string[] {

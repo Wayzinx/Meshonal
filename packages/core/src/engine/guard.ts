@@ -3,7 +3,7 @@ import { dirname, join, relative, resolve } from 'node:path'
 import { listFiles, matchGlob } from '../util/glob.js'
 import { sha256 } from '../util/hash.js'
 import type { ArtifactRecord } from '../types.js'
-import { assertNoSymlinks, isEnoent, readJsonFile } from '../store/fs-utils.js'
+import { assertNoSymlinks, atomicTarget, isEnoent, readJsonFile } from '../store/fs-utils.js'
 import { withLock } from '../store/locks.js'
 
 type Scope = { profile: string[]; node?: string[]; worktrees?: string[] }
@@ -51,17 +51,21 @@ export function systemWrite<T>(root: string, paths: string[], fn: () => Promise<
     try { return await run(0) } finally { finish() }
   })
 }
-const allowed = (scope: Scope, file: string) => scope.profile.some((p) => matchGlob(p, file)) &&
-  (scope.node === undefined || scope.node.some((p) => matchGlob(p, file)))
+// 快照可能正好看到平台登记产物时还没改名的临时文件，按它要写的那个文件判
+const allowed = (scope: Scope, path: string) => {
+  const names = [path, atomicTarget(path)]
+  const covers = (patterns: string[]) => patterns.some((pattern) => names.some((name) => matchGlob(pattern, name)))
+  return covers(scope.profile) && (scope.node === undefined || covers(scope.node))
+}
 
 function metadata(file: string, requirements: string): boolean {
   const relative = file.startsWith(`${requirements}/`) ? file.slice(requirements.length + 1) : ''
   if (/^[^/]+\/(manifest\.json|requirement\.json|comments\.jsonl)(?:\.[\da-f]+\.tmp|\.lock)?$/.test(relative)) return true
   // 质量日志、缓存、渠道投递、目标驱动与 RSI 运行态同属平台元数据；实时同步不归因给正在执行的模型。候选包和快照不豁免。
   return /^\.meshonal\/quality\/(?:log\.jsonl|anchor\.json|cursors\.json|views\/[^/]+\.json|eval-mutations|defect-projections)(?:\.[\da-f]+\.tmp|\.lock)?$/.test(file) ||
-    // space-steward：管家的会话、提案、撤销记录和动态；workflow-revisions：流程源码版本快照。
+    // space-steward：总管的会话、提案、撤销记录和动态；steward：只有一个空间时个人管家的同一套；workflow-revisions：流程源码版本快照。
     // 节点执行期间人、管家或并行 serve 进程同步上述平台元数据属常态，不能算到 agent 头上。
-    /^\.meshonal\/(runs|objects|chat|cache|channels|goals|rsi|space-steward|workflow-revisions)\//.test(file) ||
+    /^\.meshonal\/(runs|objects|chat|cache|channels|goals|rsi|space-steward|steward|workflow-revisions)\//.test(file) ||
     /^\.meshonal\/budgets\/ledger\.json(?:\.[\da-f]+\.tmp)?$/.test(file) ||
     /^\.meshonal\/(?:agent-edit|automations\/start|system-write)\.lock$/.test(file) ||
     /^\.meshonal\/attention\.jsonl(?:\.[\da-f]+\.tmp|\.lock)?$/.test(file) ||
@@ -169,13 +173,15 @@ export class WriteGuard {
 
   async begin(scope: Scope): Promise<() => Promise<{ paths: string[]; action: 'flagged'; ambiguous: boolean }>> {
     const window: Window = { scope, start: 0, end: Infinity }
-    // 初始快照与系统写共用同一把根锁：快照期间不会有受控写入插进来，窗口从快照后的状态开始，
-    // 后续受控窗口的 before/after 才能和这份基线一致。
+    // 初始快照与系统写共用同一把根锁：快照期间不会有受控写入插进来，后续受控窗口的 before/after 才能和这份基线一致。
+    // 不走这把锁的并发窗口可能在快照期间收尾，所以先开窗再拍：否则它写到一半的样子会被当成基线，再算到这个窗口头上。
     const { before, humans } = await withLock(join(this.root, '.meshonal/system-write'), async () => {
-      const [baseline, versions] = await Promise.all([snapshot(this.root, this.requirements, this.worktreeHashes), humanVersions(this.root, this.requirements)])
       window.start = ++this.clock
       this.windows.push(window)
-      return { before: baseline, humans: versions }
+      try {
+        const [baseline, versions] = await Promise.all([snapshot(this.root, this.requirements, this.worktreeHashes), humanVersions(this.root, this.requirements)])
+        return { before: baseline, humans: versions }
+      } catch (error) { this.close(window); throw error }
     })
     return async () => withLock(join(this.root, '.meshonal/system-write'), async () => {
       try {
@@ -213,7 +219,7 @@ async function watchOutputs(workspace: string, outputs: string[], quarantine?: s
     const files = await listFiles(workspace, ['**'], { ignore: [] })
     const contents = new Map<string, { hash: string; bytes?: Buffer }>()
     for (const path of files) {
-      if (/^(manifest\.json|requirement\.json|comments\.jsonl)(?:$|\.)/.test(path) || /\.[a-f0-9]{16}\.tmp$/.test(path)) continue
+      if (/^(manifest\.json|requirement\.json|comments\.jsonl)(?:$|\.)/.test(path) || atomicTarget(path) !== path) continue
       await assertNoSymlinks(workspace, join(workspace, path))
       try {
         const bytes = await readFile(join(workspace, path))

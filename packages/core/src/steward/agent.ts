@@ -29,7 +29,8 @@ import {
 } from './contracts.js'
 import { StewardStore } from './store.js'
 import { StewardProposals } from './proposals.js'
-import { StewardTools, delegationStatus, type DelegationRecord, type ToolContext, type StewardToolResult } from './tools.js'
+import { StewardTools, type ToolContext, type StewardToolResult } from './tools.js'
+import { delegationStatus, delegationTarget, type DelegationRecord } from './delegations.js'
 import { offlineAnswer } from './offline.js'
 import { recordAnswer } from './metrics.js'
 import { stewardSuggestions } from './suggestions.js'
@@ -38,7 +39,7 @@ import { performStewardHandover, shouldTriggerHandover, sliceMessagesAfterHandov
 import { runStewardDream, type DreamOutcome, type RunDreamOptions } from './dream.js'
 
 const fallbackPrompt =
-  '先给结论，然后最多 5 个要点。只根据工具结果陈述事实，每句事实带 [n]。写操作一律 propose，需求内部的事用 ask_lead。一次只问一个澄清问题，最多 3 条后续建议。'
+  '先给结论，然后最多 5 个要点。只根据工具结果陈述事实，每句事实带 [n]。写操作一律 propose，需求内部的事用 ask_lead，问节点怎么想的、给在跑的节点补话用 ask_node。一次只问一个澄清问题，最多 3 条后续建议。'
 const maxToolRounds = 14
 /** 同一套实现，两个身份（docs/design/46 §2）：开头先说清是谁、会话谁看得到。 */
 const identityPrompt = (deps: StewardDeps) =>
@@ -78,7 +79,7 @@ export class StewardAgent {
     })
     this.proposals = new StewardProposals(deps, this.store, userId)
     this.tools = new StewardTools(deps, this.store, userId, this.proposals, (record) => { void this.resumeDelegation(record) })
-    this.ready = this.store.interruptReplies().then(() => this.tools.restoreDelegations())
+    this.ready = this.store.interruptReplies().then(() => this.tools.delegations.restore())
     void this.ready.catch(() => {})
   }
   async drain(): Promise<void> {
@@ -207,7 +208,7 @@ export class StewardAgent {
     return note
   }
   /**
-   * 异步转达给 Lead 的消息收到终态回复（replied / refused）：作为系统消息回到原会话并唤醒管家继续汇报。
+   * 异步转达（给 Lead 或节点）收到终态回复（replied / refused）：作为系统消息回到原会话并唤醒管家继续汇报。
    * 同步回合内已拿到回复的、已唤醒过的、离线无模型或设备直连会话不重复唤醒。
    */
   async resumeDelegation(record: DelegationRecord): Promise<StewardMessage | undefined> {
@@ -236,19 +237,19 @@ export class StewardAgent {
         if (!current) return
         const messages = await this.store.messages(current.id)
         if (messages.some((m) => m.role === 'system' && m.delegations?.some((d) => d.messageId === record.delegation.messageId))) {
-          await this.tools.claimDelegationResume(record.delegation.messageId, at)
+          await this.tools.delegations.claimResume(record.delegation.messageId, at)
           return
         }
-        if (!(await this.tools.claimDelegationResume(record.delegation.messageId, at))) return
+        if (!(await this.tools.delegations.claimResume(record.delegation.messageId, at))) return
         const message: StewardMessage = {
           id: randomUUID(),
           threadId: current.id,
           role: 'system',
-          author: { type: 'agent', role: 'lead', harness: 'lead' },
+          author: record.delegation.node ? { type: 'agent', role: 'node', harness: 'node' } : { type: 'agent', role: 'lead', harness: 'lead' },
           at,
           text: status === 'refused'
-            ? `Lead 未能处理转达（${record.delegation.requirementId}）`
-            : `Lead 已回复（${record.delegation.requirementId}）`,
+            ? delegationTarget(record.delegation, `未能处理转达（${record.delegation.requirementId}）`)
+            : delegationTarget(record.delegation, `已回复（${record.delegation.requirementId}）`),
           context: current.context,
           delegations: [{ ...record.delegation, status }],
           status: 'done',
@@ -258,32 +259,32 @@ export class StewardAgent {
         this.store.emit(current.id, { type: 'message', message })
         return message
       }).catch(async (error: unknown) => {
-        await this.store.setStatus(record.threadId, 'error', `Lead 已回复，${stewardName(this.deps)}没能自动汇报：${error instanceof Error ? error.message : String(error)}`).catch(() => {})
+        await this.store.setStatus(record.threadId, 'error', delegationTarget(record.delegation, `已回复，${stewardName(this.deps)}没能自动汇报：${error instanceof Error ? error.message : String(error)}`)).catch(() => {})
         return undefined
       })
       if (note) void this.queue(note, { text: note.text, context: note.context }, undefined, actorId)
       return note
     })
   }
-  /** 系统消息给模型看的样子：写明不是用户说的，带上提案执行结果或 Lead 异步回复。 */
+  /** 系统消息给模型看的样子：写明不是用户说的，带上提案执行结果或转达的异步回复。 */
   private async note(m: StewardMessage, current: boolean): Promise<string> {
     if (m.delegations?.length && !m.proposalIds?.length) {
       const blocks = await Promise.all(
         m.delegations.map(async (d) => {
-          const record = await this.tools.delegationRecord(d.messageId).catch(() => undefined)
+          const record = await this.tools.delegations.record(d.messageId).catch(() => undefined)
           const reply = d.reply ?? record?.delegation.reply ?? ''
           const clipped = reply.length > 12000 ? `${reply.slice(0, 12000)}…（内容较长已截断，可调用 list_delegations 查看完整回复）` : reply
           return [
-            `需求：${d.spaceId}/${d.requirementId}（消息 ${d.messageId}，状态：${delegationStatus(d.status)}）`,
+            `需求：${d.spaceId}/${d.requirementId}${d.node ? `，运行 ${d.node.runId} 的${delegationTarget(d)}（${d.node.nodeId}）` : ''}（消息 ${d.messageId}，状态：${delegationStatus(d.status)}）`,
             ...(record?.text ? [`原转达：${record.text.length > 1000 ? `${record.text.slice(0, 1000)}…` : record.text}`] : []),
-            `Lead 回复：${clipped || '（无正文）'}`,
+            delegationTarget(d, `回复：${clipped || '（无正文）'}`),
           ].join('\n')
         }),
       )
       return [
         `（系统消息，不是用户说的）${m.text}`,
         ...blocks,
-        ...(current ? ['这是你之前转达给 Lead 的异步回复。请直接结合用户的原始问题给出清晰结论和要点，不要重复调用 ask_lead；若 Lead 拒绝或执行失败，如实说明原因和下一步建议。'] : []),
+        ...(current ? [`这是你之前转达的异步回复。请直接结合用户的原始问题给出清晰结论和要点，不要重复调用 ${m.delegations.some((d) => d.node) ? 'ask_node' : 'ask_lead'}；若对方拒绝或执行失败，如实说明原因和下一步建议。`] : []),
       ].join('\n')
     }
     const outcomes = await Promise.all(
@@ -299,14 +300,14 @@ export class StewardAgent {
       ...(current ? ['批准前你说过接下来要做的事，现在接着做；没说过就用一两句话确认结果，不要复述提案。执行失败就说明原因和下一步怎么处理。'] : []),
     ].join('\n')
   }
-  /** 历史管家消息附带的转达回执（尚未有对应系统消息时补入上下文，避免后续追问看不到 Lead 异步回复）。 */
+  /** 历史管家消息附带的转达回执（尚未有对应系统消息时补入上下文，避免后续追问看不到异步回复）。 */
   private formatStewardHistory(m: StewardMessage, resumedIds: Set<string>): string {
     const extra = (m.delegations ?? []).filter((d) => !resumedIds.has(d.messageId))
     if (!extra.length) return m.text
     const notes = extra.map((d) => {
       const status = delegationStatus(d.status)
       const reply = d.reply ? (d.reply.length > 6000 ? `${d.reply.slice(0, 6000)}…（已截断，可用 list_delegations 读取全文）` : d.reply) : ''
-      return `[转达回执] ${d.spaceId}/${d.requirementId} (${d.messageId}) 状态：${status}${reply ? `\nLead 回复：${reply}` : ''}`
+      return `[转达回执] ${d.spaceId}/${d.requirementId} (${d.messageId}) 状态：${status}${reply ? `\n${delegationTarget(d, `回复：${reply}`)}` : ''}`
     })
     return [m.text, ...notes].filter(Boolean).join('\n\n')
   }
@@ -581,7 +582,7 @@ export class StewardAgent {
       const runtime = this.deps.resolveRuntime ? await this.deps.resolveRuntime(prefs, thread.runtime) : { chat: this.deps.chat, model: thread.runtime?.model ?? prefs.harness?.model }
       const chat = runtime.chat
       resolvedModel = runtime.model
-      resolvedHarness = thread.runtime?.harness ?? prefs.harness?.harness ?? (runtime.run ? 'runtime' : chat ? 'chat' : 'offline')
+      resolvedHarness = runtime.harness ?? thread.runtime?.harness ?? prefs.harness?.harness ?? (runtime.run ? 'runtime' : chat ? 'chat' : 'offline')
       message.offline = !chat && !runtime.run
       if (!chat && !runtime.run) {
         systemPromptHash = sha256('offline')
@@ -692,6 +693,7 @@ export class StewardAgent {
               },
             })
           } finally {
+            resolvedHarness = runtime.harness ?? resolvedHarness
             step.model = resolvedModel
             recording.finish(step, { role: 'assistant', content: message.text }, runtimeHasUsage ? runtimeUsage : undefined, undefined, Date.now() - turnStart)
             llmTurns.push({

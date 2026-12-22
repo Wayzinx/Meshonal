@@ -264,7 +264,52 @@ export interface HarnessSelector {
   effort?: Effort
   /** 可选：将调用路由到远端设备池（docs/design/35）。 */
   target?: RemoteTarget
+  /** 不写时接上空间默认执行器（scheduling.harness）；写成空数组表示只用这一个，不换。 */
   fallback?: HarnessSelector[]
+}
+
+/** 调度（docs/design/49）：选谁做、同时做几个、额度用完等多久。没写的用默认值。 */
+export interface SchedulingConfig {
+  /** 空间默认执行器：角色没指定时用它；指定了但没写备用的，把它连同它的备用接在后面。 */
+  harness?: HarnessSelector
+  /** auto（默认）= 按规则打分；ordered = 只按配置顺序，主选能用就不换。 */
+  strategy?: 'auto' | 'ordered'
+  /** 同时在跑的 Agent 上限：space 为整个空间（默认 8）；harness 为单个执行器，不写不限。 */
+  limits?: { space?: number; harness?: Record<string, number> }
+  /** 候选都在等额度恢复时最多等几分钟（默认 360，0 = 不等，直接停下）。 */
+  resetWaitMinutes?: number
+}
+
+/** 派活时一个候选的名次与理由（docs/design/49 §2）。 */
+export interface DispatchCandidate {
+  harness: string
+  model?: string
+  provider?: string
+  /** 在配置里排第几：0 为主选。 */
+  position: number
+  /** 按配置顺序派（ordered）时没有得分。 */
+  score?: number
+  factors?: Array<{ name: 'session' | 'order' | 'record' | 'quota' | 'load'; points: number; detail: string }>
+  /** 为什么这次不用它；排除的候选没有得分。 */
+  excluded?: string
+}
+
+export interface DispatchDecision {
+  /** 选中的候选在 candidates 里的 position。 */
+  position: number
+  strategy: 'auto' | 'ordered'
+  /** 按名次排：选中的在最前。 */
+  candidates: DispatchCandidate[]
+  /** 排队等名额用了多久；没等过为空。 */
+  waitedMs?: number
+}
+
+/** 节点已经就绪但还没开始干活：slot = 等名额，recovery = 等额度或服务恢复。 */
+export interface DispatchWait {
+  kind: 'slot' | 'recovery'
+  reason: string
+  since: Timestamp
+  until?: Timestamp
 }
 
 /** 节点执行上下文：脚本节点和动态 prompt 拿到的东西。 */
@@ -856,6 +901,8 @@ export interface NodeState {
   checks?: CompletionCheck[]
   /** 失败指纹计数；同一指纹在输入不变时第 2 次出现即停止重试。 */
   failures?: FailureRecord[]
+  /** 正在排队或等恢复；开始干活后清掉。 */
+  waiting?: DispatchWait
 }
 
 export interface FailureRecord {
@@ -949,6 +996,9 @@ export interface EventPayloads {
   'harness.usage': Usage
   /** 订阅配额低余量预警路由：按配置跳过低余量自带订阅候选并切往 fallback。 */
   'harness.quota_routed': { from: string; to: string; windowId: string; remainingPct: number; thresholdPct: number }
+  /** 派活（docs/design/49 §5）：在等什么、最后派给了谁、没选别的是为什么。 */
+  'dispatch.waiting': DispatchWait
+  'dispatch.decided': DispatchDecision
   /** 需求 Lead 备忘压缩与无损交接记录。 */
   'lead.handover': { previousBytes: number; nextBytes: number; messageCount: number }
   'context.assembled': ContextSnapshot
@@ -1770,6 +1820,8 @@ export interface MeshonalConfig {
    * transientBackoffMs：限流 / 服务暂不可用 / 连接中断时，整条 harness 链都没接住后按这些间隔依次等待再重试（缺省不等待，直接失败）。
    */
   retry?: { maxSameFailure?: number; transientBackoffMs?: number[] }
+  /** 调度：空间默认执行器、选择方式、并发上限（docs/design/49）。 */
+  scheduling?: SchedulingConfig
   /** 结构化输出（docs/design/31 §5）：校验不过时追问修正的次数，缺省 2，0 为不追问；跑完缺必需产物时追问补交也用这个次数。 */
   output?: { repairs?: number }
   /** 经验库。 */

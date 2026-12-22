@@ -165,7 +165,8 @@ describe('登录流程与会话', () => {
     const first = await setup()
     const { token } = await first.login('alice')
     expect((await stat(join(root!, 'identity.json'))).mode & 0o777).toBe(0o600)
-    const reloaded = new IdentityService({ root: root!, providers: [fakeProvider('github', 'github', people)], directory: async () => [] })
+    // 时钟要和登录时一致：离登录太久会在后台续期写盘，和清理临时目录撞上
+    const reloaded = new IdentityService({ root: root!, providers: [fakeProvider('github', 'github', people)], directory: async () => [], now: () => Date.parse('2026-12-04T00:00:00Z') })
     await reloaded.load()
     expect(reloaded.authenticate(token)?.user.id).toBe('alice')
     const off = new IdentityService({ root: join(root!, 'off'), providers: [], directory: async () => [] })

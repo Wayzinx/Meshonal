@@ -5,8 +5,15 @@ const toolNames: Record<string, string> = {
   read: 'read', edit: 'edit', delete: 'edit', move: 'edit', search: 'search', execute: 'exec', fetch: 'fetch',
 }
 
+/** agy 没有使用许可、额度用完时照样报"正常结束"，只把原因当回复写出来，固定是「换行 ⚠ 一句话 换行」的一整块。 */
+export function agentNotice(chunk: string): string | undefined {
+  return /^\n⚠ ([^\n]+)\n$/.exec(chunk)?.[1]
+}
+
 export class AcpEvents {
   finalText = ''
+  /** 这一回合停在这句提示上；后面又接着干活或说话就只是提醒，不算失败。 */
+  notice?: string
   configOptions: ObjectValue[] = []
   readonly calls = new Map<string, ObjectValue>()
   private readonly timings = new Map<string, { started: number; ended: boolean; announced: boolean }>()
@@ -39,6 +46,8 @@ export class AcpEvents {
         const content = object(update.content)
         if (content.type !== 'text') { this.audit('content', content); break }
         const text = string(content.text)
+        this.notice = agentNotice(text)
+        if (this.notice) { this.audit('notice', content); break }
         this.finalText += text
         this.emit({ type: 'message', role: 'assistant', text })
         break
@@ -50,7 +59,7 @@ export class AcpEvents {
         if (this.thought.length >= 4000) this.flush()
         break
       }
-      case 'tool_call': case 'tool_call_update': this.tool(update); break
+      case 'tool_call': case 'tool_call_update': this.notice = undefined; this.tool(update); break
       case 'config_option_update': this.configure(update.configOptions); break
       case 'compaction_update': case 'compaction_summary_chunk': this.compaction(update); break
       // 当前 Usage 必填输入/输出 token，不能把 context.used 冒充输入 token。

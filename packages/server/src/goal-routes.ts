@@ -1,8 +1,7 @@
-import { acceptGoal, checkEvidence, controlGoalDrive, GoalValidationError, GoalVersionConflictError, listCheckpoints, readGoalView, reopenGoal, updateGoal, type GoalAcceptInput, type GoalDriveAction, type GoalEvidenceInput, type GoalUpdateInput, type ProjectStores } from '@meshonal/core'
+import { acceptGoal, checkEvidence, driveView, GoalValidationError, GoalVersionConflictError, listCheckpoints, listGoalDrives, readGoal, readGoalDrive, readGoalView, reopenGoal, switchGoalDrive, updateGoal, type GoalAcceptInput, type GoalDriveAction, type GoalEvidenceInput, type GoalUpdateInput, type ProjectStores } from '@meshonal/core'
 import { actor, body, HttpError, requires, text } from './http.js'
 import { requirement } from './read-model.js'
 import type { Handler } from './routes.js'
-import { listGoalDriveStates, readRequirementGoal, setGoalDriveEnabled } from '@meshonal/core'
 
 export interface GoalCallbacks {
   onGoalDriveWake?: (projectDir: string, requirementId: string) => void | Promise<void>
@@ -66,13 +65,15 @@ export function goalRoutes(add: (method: string, path: string, handler: Handler)
   const parseGoalAccept = (input: Record<string, unknown>): GoalAcceptInput => {
     const note = optionalString(input.note, 'note')
     const criteriaHash = optionalString(input.criteriaHash, 'criteriaHash')
-    return { expectedVersion: versionOf(input.expectedVersion, 'expectedVersion', true)!, ...(note === undefined ? {} : { note }), ...(criteriaHash === undefined ? {} : { criteriaHash }) }
+    const waive = input.waive
+    if (waive !== undefined && (!Array.isArray(waive) || waive.some((item) => typeof item !== 'string'))) throw new HttpError(400, 'waive 必须是验收项 id 数组')
+    return { expectedVersion: versionOf(input.expectedVersion, 'expectedVersion', true, true)!, ...(waive === undefined ? {} : { waive: waive as string[] }), ...(note === undefined ? {} : { note }), ...(criteriaHash === undefined ? {} : { criteriaHash }) }
   }
   const goalViewOf = async (stores: ProjectStores, id: string) => readGoalView(stores, await requirement(stores, id))
-  add('GET', '/api/goals/drive', ({ stores }) => listGoalDriveStates(stores.meshonalDir))
+  add('GET', '/api/goals/drive', async ({ stores }) => (await listGoalDrives(stores)).map((record) => ({ requirementId: record.requirementId, ...driveView(record) })))
   add('GET', '/api/requirements/:id/goal', async ({ stores, params }) => {
     const view = await goalViewOf(stores, params.id!)
-    return { ...view, goal: await readRequirementGoal(stores.meshonalDir, params.id!) ?? null }
+    return { ...view, goal: await readGoal(stores, params.id!) ?? null }
   })
   add('POST', '/api/requirements/:id/goal/drive', requires('member', '控制目标持续推进', async ({ stores, params, request }) => {
     const id = (await requirement(stores, params.id!)).id
@@ -80,9 +81,10 @@ export function goalRoutes(add: (method: string, path: string, handler: Handler)
     const enabled = input.enabled
     if (typeof enabled !== 'boolean') throw new HttpError(400, 'enabled 必须是布尔值')
     const reason = optionalString(input.reason, 'reason')
-    const drive = await goalCall(() => setGoalDriveEnabled(stores.meshonalDir, id, enabled, actor(request, stores), reason))
+    const action = !enabled ? 'pause' : (await readGoalDrive(stores, id))?.enabled ? 'resume' : 'enable'
+    const record = await goalCall(() => switchGoalDrive(stores, id, { action, ...(reason === undefined ? {} : { note: reason }) }, actor(request, stores)))
     await catalog.onGoalDriveWake?.(stores.projectDir, id)
-    return drive
+    return driveView(record)
   }))
   add('GET', '/api/requirements/:id/goal/checkpoints', async ({ stores, params }) => {
     await requirement(stores, params.id!)
@@ -125,7 +127,7 @@ export function goalRoutes(add: (method: string, path: string, handler: Handler)
     if (!['enable', 'pause', 'resume'].includes(action)) throw new HttpError(400, 'action 必须是 enable、pause 或 resume')
     const expectedVersion = versionOf(input.expectedVersion, 'expectedVersion', false, true)
     const note = optionalString(input.note, 'note')
-    await goalCall(() => controlGoalDrive(stores, params.id!, {
+    await goalCall(() => switchGoalDrive(stores, params.id!, {
       action: action as GoalDriveAction,
       ...(expectedVersion === undefined ? {} : { expectedVersion }),
       ...(note === undefined ? {} : { note }),

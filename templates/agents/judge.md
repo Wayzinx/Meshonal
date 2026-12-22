@@ -2,7 +2,7 @@
 role: judge
 title: 判决
 description: 用例失败归因：代码、用例、脚本、环境还是需求问题
-harness: { harness: claude-code, effort: high, fallback: [{ harness: codex }] }
+suggestedHarness: { harness: claude-code, effort: high, fallback: [{ harness: codex }] }
 skills: []
 writeScope: [".meshonal/workspaces/**/reports/**", "requirements/**/reports/**"]
 ---

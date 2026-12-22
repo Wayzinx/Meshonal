@@ -11,6 +11,9 @@ export function toJsonText(value: unknown): string {
   return `${JSON.stringify(value, null, 2)}\n`
 }
 
+/** 临时文件是替谁写的：去掉 writeFileAtomic / writeFileIfAbsent 加的后缀；不是临时文件就原样返回。 */
+export const atomicTarget = (file: string) => file.replace(/\.[\da-f]{16}\.tmp$/, '')
+
 /** 先写同目录临时文件再 rename，读者不会看到半写的文件。 */
 export async function writeFileAtomic(file: string, data: Buffer | string): Promise<void> {
   await mkdir(path.dirname(file), { recursive: true })

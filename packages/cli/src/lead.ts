@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { createLeadRuntime, type LeadPresence, type AttentionItem, type RoomMessage } from '@meshonal/core'
+import { createLeadRuntime, findHarness, type LeadPresence, type AttentionItem, type RoomMessage } from '@meshonal/core'
 import { runtimeCommands } from './command-runtime.js'
 import { workflowStore, routingWorkflows } from '@meshonal/server'
 import { createRunEngine, loadRuntime, resolveWorkflow, templatesDir, type ProjectContext } from './project.js'
@@ -22,10 +22,10 @@ export async function createProjectLead(
     executeAction: runtime.executeAction,
     onAttention: async (item) => (await extra?.onBeforeAttention?.(item)) || runtime.onAttention(item),
   }), extra?.onAttentionHandled)
-  const selector = context.stores.config.lead?.harness ?? context.profiles.lead?.harness ?? context.stores.config.roles?.lead ?? { harness: 'mock' }
+  const selector = findHarness('lead', undefined, { config: context.stores.config, profiles: context.profiles })
   const runtime = createLeadRuntime({
     commands, onPresence,
-    autoContinueOnAttention: extra?.autoContinueOnAttention ?? (selector.harness !== 'mock'),
+    autoContinueOnAttention: extra?.autoContinueOnAttention ?? (selector !== undefined && selector.harness !== 'mock'),
     onRunSettled: extra?.onRunSettled,
     requestStewardReview: extra?.requestStewardReview,
     stores: context.stores, harnesses: context.harnesses, profiles: context.profiles, instructions,
