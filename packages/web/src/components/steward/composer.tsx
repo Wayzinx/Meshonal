@@ -61,6 +61,11 @@ export function Composer({ draft, onDraft, context, onContext, onSend, busy, onS
   const ta = useRef<HTMLTextAreaElement>(null)
   const file = useRef<HTMLInputElement>(null)
   const [files, setFiles] = useState<Attachment[]>([])
+  const mounted = useRef(false)
+  useLayoutEffect(() => {
+    mounted.current = true
+    return () => { mounted.current = false }
+  }, [])
   const [drag, setDrag] = useState(false)
   const [caret, setCaret] = useState(0)
   const [sel, setSel] = useState(0)
@@ -106,7 +111,7 @@ export function Composer({ draft, onDraft, context, onContext, onSend, busy, onS
     onDraft('')
     setFiles([])
     const ok = await onSend(text, { context, attachments: sentFiles })
-    if (!ok) {
+    if (!ok && mounted.current) {
       onDraft(text)
       setFiles(sentFiles)
     }

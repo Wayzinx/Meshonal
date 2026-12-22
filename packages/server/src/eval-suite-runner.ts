@@ -27,6 +27,7 @@ import {
   runSkillEval,
   runWorkflowBenchmark,
   saveSuiteManifest,
+  saveSuiteRun,
   StewardAgent,
   updateChangeEventSuite,
   validateWorkflow,
@@ -288,7 +289,6 @@ async function runStewardSuiteInServer(
   suiteId: string,
   suiteTitle: string,
   cases: EvalSuiteCase[],
-  outDir: string,
   input: RunSuiteJobInput,
   onProgress: (completed: number, total: number) => void,
 ): Promise<EvalSuiteRun> {
@@ -299,8 +299,8 @@ async function runStewardSuiteInServer(
   let completed = 0
 
   const modelInfo = input.offline ? undefined : stewardModel([stores], { trust: 'confirm', digestTimes: [] })
-  const useLiveChat = !input.offline && !!modelInfo?.chat
-  const targetLabel = input.targetLabel ?? (useLiveChat ? `steward/${modelInfo!.info.model ?? 'configured'}` : 'steward-offline')
+  if (!input.offline && !modelInfo?.chat) throw new Error('当前空间没有可用的总管对话模型，请检查模型配置或明确选择离线评测')
+  const targetLabel = input.targetLabel ?? (input.offline ? 'steward-offline' : `steward/${modelInfo?.info.model ?? 'configured'}`)
 
   return runEvalSuite(
     { id: suiteId, title: suiteTitle, kind: 'steward', defaultRepeats: repeats, cases },
@@ -313,7 +313,7 @@ async function runStewardSuiteInServer(
       const reqTitle = typeof testCase.input.requirementTitle === 'string' ? testCase.input.requirementTitle : '订单导出报表支持 CSV'
       await sandboxStores.workspaces.createRequirement({ id: 'REQ-001', title: reqTitle })
       const deps = createStewardDeps({ spacesDir: tempRoot }, 'eval-runner')
-      if (useLiveChat) deps.chat = modelInfo!.chat
+      if (modelInfo?.chat) deps.chat = modelInfo.chat
       const agent = new StewardAgent(deps, 'eval-runner')
       try {
         const text = String(testCase.input.text ?? testCase.input.prompt ?? testCase.title)
@@ -322,6 +322,9 @@ async function runStewardSuiteInServer(
         const trace = (await agent.getTrace(message.id)) ?? fromStewardMessage(message, { userText: text })
         return {
           text: message.text,
+          error: message.status !== 'done'
+            ? message.error ?? '总管未完成本次回答'
+            : Boolean(message.offline) !== Boolean(input.offline) ? '实际执行方式与请求的在线或离线模式不符' : undefined,
           structured: {
             status: message.status,
             offline: message.offline,
@@ -342,7 +345,7 @@ async function runStewardSuiteInServer(
       repeats,
       concurrency: input.concurrency ?? 1,
       targetLabel,
-      outDir,
+      executionMode: input.offline ? 'offline' : 'live',
       onTrial: () => {
         completed++
         onProgress(completed, total)
@@ -357,7 +360,6 @@ async function runSkillTriggerOnlySuite(
   suiteTitle: string,
   skillName: string,
   triggerCases: SkillTriggerCase[],
-  outDir: string,
   input: RunSuiteJobInput,
   onProgress: (completed: number, total: number) => void,
 ): Promise<{ run: EvalSuiteRun; triggerReport: SkillTriggerReport }> {
@@ -390,8 +392,8 @@ async function runSkillTriggerOnlySuite(
     },
     {
       repeats,
+      executionMode: 'offline',
       targetLabel: input.targetLabel ?? `skill:${skillName} (Trigger)`,
-      outDir,
       onTrial: () => {
         completed++
         onProgress(completed, total)
@@ -412,10 +414,11 @@ export async function startEvalSuiteJob(
   const [manifest, existingRuns, suiteCases] = await Promise.all([
     loadSuiteManifest(dir),
     listSuiteRuns(dir),
-    loadSuiteCasesJsonl(join(dir, 'cases.jsonl')).catch(() => []),
+    loadSuiteCasesJsonl(join(dir, 'cases.jsonl')),
   ])
-  validateWebSuiteCases(suiteCases)
+  validateWebSuiteCases(suiteCases, { existing: true })
   const kind = inferKind(suiteId, manifest, existingRuns[0])
+  if (kind === 'lead') throw new HttpError(400, '当前没有独立的 Lead 评测执行器，请使用工作流套件验证交付流程')
   if (input.config && kind !== 'workflow') throw new HttpError(400, '只有 workflow 套件能临时覆盖配置')
   const suiteTitle = manifest?.title ?? existingRuns[0]?.suiteTitle ?? suiteId
   const baseline = input.baselineRunId ? existingRuns.find(run => run.id === input.baselineRunId) : existingRuns[0]
@@ -450,11 +453,12 @@ export async function startEvalSuiteJob(
         throw new HttpError(400, '评测重复次数必须为 1–10，并发数必须为 1–4')
       }
       let candidateRun: EvalSuiteRun | undefined
+      let pairedBaseline: EvalSuiteRun | undefined
 
       if (kind === 'steward') {
         if (!suiteCases.length) throw new Error(`管家套件 ${suiteId} 还没有用例，请先在「用例集」添加或从管家对话沉淀用例`)
         setProgress(0, suiteCases.length * repeats, '正在运行管家基准套件')
-        candidateRun = await runStewardSuiteInServer(stores, suiteId, suiteTitle, suiteCases, dir, { ...input, repeats, concurrency, offline: input.offline ?? manifest?.config?.offline }, (c, t) => setProgress(c, t, `已完成 ${c}/${t} 次试跑`))
+        candidateRun = await runStewardSuiteInServer(stores, suiteId, suiteTitle, suiteCases, { ...input, repeats, concurrency, offline: input.offline ?? manifest?.config?.offline }, (c, t) => setProgress(c, t, `已完成 ${c}/${t} 次试跑`))
       } else if (kind === 'skill') {
         const skillName = input.skillName ?? manifest?.config?.skillName ?? suiteId.replace(/^skill-/, '')
         const skillEvalDir = join(stores.paths.skills, safeId(skillName), 'evals')
@@ -462,13 +466,13 @@ export async function startEvalSuiteJob(
           loadSkillTriggersJsonl(join(skillEvalDir, 'triggers.jsonl')).catch(() => []),
           suiteCases.length ? Promise.resolve([]) : loadSuiteCasesJsonl(join(skillEvalDir, 'cases.jsonl')).catch(() => []),
         ])
-        const cases = validateWebSuiteCases(suiteCases.length ? suiteCases : fallbackSkillCases)
+        const cases = validateWebSuiteCases(suiteCases.length ? suiteCases : fallbackSkillCases, { existing: true })
         if (!cases.length && !triggerCases.length) {
           throw new Error(`技能 ${skillName} 还没有测试用例，请先添加用例或创建 skills/${skillName}/evals/triggers.jsonl`)
         }
         if (!cases.length && triggerCases.length) {
           setProgress(0, triggerCases.length * repeats, `正在评测技能 ${skillName} 触发准确率`)
-          const res = await runSkillTriggerOnlySuite(stores, suiteId, suiteTitle, skillName, triggerCases, dir, { ...input, repeats }, (c, t) => setProgress(c, t, `已完成 ${c}/${t} 条触发验证`))
+          const res = await runSkillTriggerOnlySuite(stores, suiteId, suiteTitle, skillName, triggerCases, { ...input, repeats }, (c, t) => setProgress(c, t, `已完成 ${c}/${t} 条触发验证`))
           candidateRun = res.run
           job.triggerReport = res.triggerReport
         } else {
@@ -477,15 +481,15 @@ export async function startEvalSuiteJob(
           const report = await runSkillEval(deps, {
             skillName,
             mode: input.mode ?? manifest?.config?.skillMode ?? 'with_vs_without',
+            baselineRun: baseline,
             cases,
             triggerCases,
             repeats,
             concurrency,
-            outDir: dir,
           })
           candidateRun = report.candidateRun
+          pairedBaseline = report.baselineRun
           job.triggerReport = report.trigger
-          if (report.comparison) job.comparison = report.comparison
         }
       } else if (kind === 'node') {
         if (!suiteCases.length) throw new Error(`写型节点套件 ${suiteId} 还没有用例，请先在「用例集」添加用例`)
@@ -500,14 +504,20 @@ export async function startEvalSuiteJob(
           candidate: { id: 'candidate', label: input.targetLabel ?? `node:${role}` },
           repeats,
           concurrency,
-          outDir: dir,
         })
         candidateRun = report.candidateRun
-        job.comparison = report.comparison
+        pairedBaseline = report.baselineRun
       } else {
         if (!suiteCases.length) throw new Error(`Workflow 套件 ${suiteId} 还没有用例，请先在「用例集」添加或从运行 Trace 沉淀用例`)
-        const firstInputWf = typeof suiteCases[0]?.input?.workflowId === 'string' ? suiteCases[0].input.workflowId : undefined
-        const workflowId = input.workflowId ?? manifest?.config?.workflowId ?? firstInputWf
+        const active = suiteCases.filter(c => !c.disabled)
+        const firstInputWf = active.find(c => typeof c.input.workflowId === 'string')?.input.workflowId
+        const workflowId = input.workflowId ?? manifest?.config?.workflowId ?? (typeof firstInputWf === 'string' ? firstInputWf : undefined)
+        for (const c of active) {
+          if (c.input.workflowId && c.input.workflowId !== workflowId) throw new Error(`用例 ${c.id} 与当前工作流不一致，请分开评测`)
+          if ((c.source?.kind === 'trace' || c.source?.traceId) && (typeof c.input.prd !== 'string' || !c.input.prd.trim())) {
+            throw new Error(`用例 ${c.id} 没有可核对的原始需求，请在 input.prd 补充需求正文后重跑`)
+          }
+        }
         setProgress(0, suiteCases.length * repeats, `正在隔离执行工作流 ${workflowId ?? '(默认)'}`)
         const [deps, workflow] = await Promise.all([resolveRuntime(stores), resolveWorkflowDefinition(stores, workflowId)])
         attachLessons(stores)
@@ -516,6 +526,7 @@ export async function startEvalSuiteJob(
           input: {
             requirementId: typeof c.input.requirementId === 'string' ? c.input.requirementId : undefined,
             title: typeof c.input.title === 'string' ? c.input.title : c.title,
+            outputPath: typeof c.input.outputPath === 'string' ? c.input.outputPath : undefined,
             prd: typeof c.input.prd === 'string' ? c.input.prd : JSON.stringify(c.input),
             args: c.input.args && typeof c.input.args === 'object' ? (c.input.args as Record<string, unknown>) : undefined,
             fixtureFiles: c.input.fixtureFiles && typeof c.input.fixtureFiles === 'object' ? (c.input.fixtureFiles as Record<string, string>) : undefined,
@@ -532,7 +543,6 @@ export async function startEvalSuiteJob(
           repeats,
           concurrency,
           autoApprove: true,
-          outDir: dir,
           config: mergeConfigPatch(benchConfig(stores.config), input.config ?? {}) as Partial<MeshonalConfig>,
           runtime: { sandbox: deps.sandbox, skillsDir: deps.skillsDir, bridge: deps.bridge },
           lessons: stores.lessons && { store: stores.lessons, config: stores.config.lessons },
@@ -542,12 +552,18 @@ export async function startEvalSuiteJob(
       }
 
       if (candidateRun) {
-        job.runId = candidateRun.id
-        if (baseline && !job.comparison) {
-          job.comparison = compareSuiteRuns(baseline, candidateRun)
+        // Web 历史列表、详情及人工抽样只读取套件目录的 runs，不沿用 CLI 的分组子目录。
+        if (pairedBaseline) {
+          if (pairedBaseline !== baseline) await saveSuiteRun(dir, pairedBaseline)
         }
-        const gate = evaluateRegressionGate(baseline, candidateRun, input.policy)
-        job.gate = { passed: gate.passed, warnings: gate.warnings }
+        const gateBaseline = baseline ?? pairedBaseline
+        job.baselineRunId = gateBaseline?.id
+        job.runId = candidateRun.id
+        if (gateBaseline) job.comparison = compareSuiteRuns(gateBaseline, candidateRun)
+        const gate = evaluateRegressionGate(gateBaseline, candidateRun, input.policy)
+        candidateRun.gate = gate
+        await saveSuiteRun(dir, candidateRun)
+        job.gate = gate
 
         if (input.autoEnqueueAnnotations) {
           await enqueueAnnotationsFromSuiteRun(stores.meshonalDir, candidateRun, { limit: 6 }).catch(() => {})
@@ -555,15 +571,15 @@ export async function startEvalSuiteJob(
         if (input.changeEventId) {
           await updateChangeEventSuite(stores.meshonalDir, input.changeEventId, suiteId, {
             jobId: job.id,
-            status: gate.passed ? 'passed' : gate.verdict === 'inconclusive' || !candidateRun.summary.passedTrials && !candidateRun.summary.failedTrials ? 'inconclusive' : gate.verdict === 'worse' || gate.regressionCount > 0 ? 'regressed' : 'below_threshold',
-            baselineRunId: baseline?.id,
+            status: gate.status,
+            baselineRunId: gateBaseline?.id,
             candidateRunId: candidateRun.id,
             verdict: gate.verdict,
             passPowK: gate.passPowK,
             baselinePassPowK: gate.baselinePassPowK,
             regressionCount: gate.regressionCount,
             gatePassed: gate.passed,
-            gateWarnings: gate.warnings,
+            gateWarnings: [...gate.warnings, ...gate.notes],
           }).catch(() => {})
         }
       }

@@ -7,7 +7,9 @@ const AGENT_NAMES: Record<string, string> = {
 }
 
 export function agentName(harness: string, agent?: Pick<DeviceAgentCapability, 'displayName'>): string {
-  return agent?.displayName ?? AGENT_NAMES[harness] ?? harness
+  const name = agent?.displayName ?? AGENT_NAMES[harness]
+  if (harness === 'antigravity' && name === 'Antigravity') return 'Antigravity (agy)'
+  return name ?? harness
 }
 
 export interface TalkTarget {
@@ -26,8 +28,7 @@ export function findTarget(runtime: StewardRuntime | null | undefined, devices: 
 }
 
 /** Link 只能对这两个强制只读。 */
-const READ_ONLY = new Set(['claude-code', 'codex'])
-export const canReadOnly = (harness: string | undefined) => !!harness && READ_ONLY.has(harness)
+export const canReadOnly = (harness: string | undefined) => harness === 'codex' || /^claude-code(?:\.[A-Za-z0-9][A-Za-z0-9_-]{0,31})?$/.test(harness ?? '')
 
 /** 在目录里怎么做：只读、直接改、会话专用 worktree（只有 Git 仓库有）。 */
 export type DirMode = 'read' | 'dir' | 'worktree'
@@ -88,7 +89,12 @@ export function deviceAgents(device: UserDevice): DeviceAgentCapability[] {
 /** 菜单里 Agent 那一行：能不能选，不能选时说明原因。 */
 export function agentState(device: UserDevice, agent: DeviceAgentCapability): { ok: boolean; note?: string } {
   if (device.status !== 'online') return { ok: false, note: device.status === 'pending' ? '设备还没配对' : '设备离线' }
-  if (agent.available) return { ok: true, note: agent.state === 'auth_unknown' ? '登录状态未知' : undefined }
+  if (agent.available) {
+    const count = deviceModelIds(agent).length
+    const status = agent.state === 'auth_unknown' ? '登录状态未知' : undefined
+    const note = [count ? `${count} 个模型` : undefined, status].filter(Boolean).join(' · ')
+    return { ok: true, note: note || undefined }
+  }
   const note = agent.state === 'needs_login' ? '未登录' : agent.state === 'missing' ? '没装' : agent.state === 'installing' ? '正在安装' : agent.reason?.split('\n')[0]
   return { ok: false, note: note || '不可用' }
 }
@@ -120,6 +126,16 @@ export function workspaceOptions(dirs: DeviceDir[], query: string, recent?: stri
     .sort((a, b) => Number(b.id === recent) - Number(a.id === recent))
 }
 
+export function workspacePath(query: string): string | undefined {
+  const path = query.trim()
+  return path === '~' || path.startsWith('~/') || path.startsWith('/') ? path : undefined
+}
+
+/** 输入完整路径时，不让前缀相同的旧目录代替要打开的目录。 */
+export function workspaceSelection(dirs: DeviceDir[], pending: string | undefined, path?: string): DeviceDir | undefined {
+  return dirs.find(dir => dir.id === pending && (!path || path === dir.label))
+}
+
 /** 会话头和悬停卡上的「设备 › Agent › 目录」；设备已移除时写设备 id。 */
 export function devicePath(runtime: StewardRuntime, devices: UserDevice[] | undefined): string {
   const { device, agent, dir } = findTarget(runtime, devices)
@@ -127,15 +143,15 @@ export function devicePath(runtime: StewardRuntime, devices: UserDevice[] | unde
 }
 
 /**
- * 「提交到空间」的预填：标题用会话标题（没有就取回复第一行），正文是这条回复，末尾注明出自哪台设备上的哪个 Agent。
+ * 团队只收到所选回复，不自动附加个人会话标题、设备名或目录。
  * 开头写一行「目标：」：需求的目标取自这一行，不写就会取到回复的第一行（常常是个小标题）。
  */
-export function submitDraft(text: string, title: string | undefined, runtime: StewardRuntime, devices: UserDevice[] | undefined): { title: string; description: string } {
+export function submitDraft(text: string): { title: string; description: string } {
   const first = text.split('\n').find((line) => line.trim())?.replace(/^\s*(#{1,6}|[-*>]|\d+[.)])\s*/, '') ?? ''
-  const name = (title?.trim() || first.trim()).slice(0, 120)
+  const name = first.trim().slice(0, 120)
   return {
     title: name,
-    description: `目标：${name}\n\n${text.trim()}\n\n---\n来自设备会话：${devicePath(runtime, devices)}`,
+    description: `目标：${name}\n\n${text.trim()}`,
   }
 }
 

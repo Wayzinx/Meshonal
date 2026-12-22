@@ -13,6 +13,8 @@ import {
   nodeFollowupStore,
   nodeSession,
   normalizeHarnessMessage,
+  ReplayRecorder,
+  saveInvocationContext,
   redactValue,
   runLiveness,
   sanitizeJsonReplacer,
@@ -547,6 +549,8 @@ export async function startNodeFollowup(
 
   void (async () => {
     let route: Awaited<ReturnType<NonNullable<EngineDeps['bridge']>['open']>> | undefined
+    let recorder: ReplayRecorder | undefined
+    let status: NodeFollowupTurn['status'] = 'error'
     try {
       const request: HarnessRequest = {
         prompt,
@@ -570,32 +574,50 @@ export async function startNodeFollowup(
         request.provider = route.provider
         Object.assign(env, route.env)
       }
-      const result = redactEvent(await harness.run(request, onEvent))
+      recorder = new ReplayRecorder({ invocationId: turnId, role: '节点追问', harness: harness.id, model: turn.model },
+        collectSecrets(request, stores.config.providers))
+      const result = redactEvent(await recorder.observe(() => harness.run(request, onEvent)))
       if (abort.signal.aborted) {
-        active.turn.status = 'stopped'
+        status = 'stopped'
         active.turn.error = '已停止本轮回复'
       } else if (!result.ok) {
-        active.turn.status = 'error'
+        status = 'error'
         active.turn.error = result.error || '执行器未能完成本轮回复'
       } else {
-        active.turn.status = 'done'
+        status = 'done'
       }
       if (result.finalText && !active.turn.reply) active.turn.reply = result.finalText
       if (result.sessionId) active.turn.sessionId = result.sessionId
       if (result.usage && !active.turn.usage) active.turn.usage = result.usage
     } catch (error) {
       if (abort.signal.aborted) {
-        active.turn.status = 'stopped'
+        status = 'stopped'
         active.turn.error = '已停止本轮回复'
       } else {
-        active.turn.status = 'error'
+        status = 'error'
         active.turn.error = store.redact(error instanceof Error ? error.message : String(error))
       }
     } finally {
       try { await route?.close() } catch { /* 清理桥接失败不覆盖主结果 */ }
-      active.turn.endedAt = new Date().toISOString()
-      const finalTurn = structuredClone(active.turn)
-      activeTurns.delete(key)
+      // 仅在快照和追问记录落盘后发布终态，避免此时点回放读到尚未完成的轮次。
+      const finalTurn: NodeFollowupTurn = { ...structuredClone(active.turn), status, endedAt: new Date().toISOString() }
+      if (recorder) {
+        try {
+          if (!recorder.context.steps.length) {
+            const step = recorder.begin({ model: finalTurn.model ?? '', messages: [
+              ...(profile?.instructions && !useResume ? [{ role: 'system' as const, content: profile.instructions }] : []),
+              { role: 'user', content: prompt },
+            ] }, 'agent', now)
+            step.warning = useResume ? '续接的设备会话只记录了增量提问，内部历史不可见' : '只记录了发送至执行器的追问上下文'
+            recorder.finish(step, { role: 'assistant', content: finalTurn.reply }, finalTurn.usage, finalTurn.error, Date.parse(finalTurn.endedAt!) - Date.parse(now))
+          }
+          if (harnessImages.length) for (const step of recorder.context.steps) {
+            step.incomplete = true
+            step.warning = '此轮包含图片，快照只保留文字，不能重放图像输入'
+          }
+          await saveInvocationContext(stores.meshonalDir, state.runId, turnId, recorder.context)
+        } catch { process.stderr.write('节点追问快照未保存，仍可查看追问正文\n') }
+      }
       try {
         await store.mutate((current) => {
           const nextSessionRef = finalTurn.sessionId && !finalTurn.sessionId.includes('[REDACTED]')
@@ -606,6 +628,7 @@ export async function startNodeFollowup(
           return { next: { ...current, updatedAt: finalTurn.endedAt!, sessionRef: nextSessionRef, turns }, result: undefined }
         })
       } catch { /* 落盘失败仍需通知前端结束状态 */ }
+      activeTurns.delete(key)
       broadcast(key, { type: 'turn', turn: finalTurn })
       broadcast(key, { type: 'done', turnId: finalTurn.id, status: finalTurn.status })
     }

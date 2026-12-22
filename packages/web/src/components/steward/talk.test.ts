@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { DeviceAgentCapability, RuntimeCatalog, UserDevice } from '@meshonal/core'
-import { agentState, deviceAgents, deviceModelEfforts, deviceModelIds, devicePath, dirMode, dirModes, dirName, findTarget, pickAgent, pickDeviceModel, pickDir, retitleGoal, submitDraft, talkBlocker, workspaceOptions } from './talk'
+import { agentName, agentState, deviceAgents, deviceModelEfforts, deviceModelIds, devicePath, dirMode, dirModes, dirName, findTarget, pickAgent, pickDeviceModel, pickDir, retitleGoal, submitDraft, talkBlocker, workspaceOptions, workspacePath, workspaceSelection } from './talk'
 
 const mac: UserDevice = {
   id: 'device-1',
@@ -18,6 +18,16 @@ const mac: UserDevice = {
 }
 
 describe('跟谁对话', () => {
+  it('目录搜索不套用已隐藏的原选项，粘贴路径不会误用前缀匹配的其他目录', () => {
+    expect(workspacePath(' ~/开发 目录 ')).toBe('~/开发 目录')
+    expect(workspacePath('/Volumes/data')).toBe('/Volumes/data')
+    expect(workspacePath('app')).toBeUndefined()
+    expect(workspaceSelection(workspaceOptions(mac.dirs!, '其他'), 'dapp')).toBeUndefined()
+    expect(workspaceSelection(workspaceOptions(mac.dirs!, '~/code'), 'dapp', '~/code')).toBeUndefined()
+    expect(workspaceSelection(workspaceOptions(mac.dirs!, '~/code/app'), 'dapp', '~/code/app')).toBe(mac.dirs![0])
+    expect(workspaceSelection(workspaceOptions(mac.dirs!, 'app'), 'dapp')).toBe(mac.dirs![0])
+  })
+
   it('选 Agent：目录缺省第一个；同一台设备上换 Agent 保留目录和 worktree', () => {
     expect(pickAgent(mac, 'claude-code')).toEqual({ device: 'device-1', harness: 'claude-code', dir: 'dapp' })
     const chosen = pickAgent(mac, 'claude-code', { device: 'device-1', harness: 'codex', dir: 'dapp', workspace: 'worktree' })
@@ -95,6 +105,18 @@ describe('跟谁对话', () => {
     expect(deviceAgents({ ...mac, agents }).map((a) => a.harness)).toEqual(['claude-code', 'codex'])
   })
 
+  it('CCA 切换时保留只读并清空上一账号的模型，模型数量和登录状态独立显示', () => {
+    const pro = pickAgent(mac, 'claude-code.pro', { device: mac.id, harness: 'codex', readOnly: true })
+    const max = pickAgent(mac, 'claude-code.max', { ...pro, model: 'pro-only' })
+    expect(max).toMatchObject({ harness: 'claude-code.max', readOnly: true })
+    expect(max.model).toBeUndefined()
+    expect(dirModes(mac.dirs![1]!, 'claude-code.x.y')).not.toContain('read')
+    const agy: DeviceAgentCapability = { harness: 'antigravity', available: true, models: ['a', 'a', 'b'], state: 'ready' }
+    expect(agentName(agy.harness, agy)).toBe('Antigravity (agy)')
+    expect(agentState(mac, agy)).toEqual({ ok: true, note: '2 个模型' })
+    expect(agentState(mac, { ...agy, state: 'auth_unknown' }).note).toBe('2 个模型 · 登录状态未知')
+  })
+
   it('不能选的 Agent 和发不出去的原因', () => {
     expect(agentState(mac, mac.agents![0]!)).toEqual({ ok: true, note: undefined })
     expect(agentState(mac, mac.agents![1]!)).toEqual({ ok: false, note: '未登录' })
@@ -113,13 +135,12 @@ describe('跟谁对话', () => {
     expect(findTarget({ device: 'device-1', harness: 'claude-code' }, [mac]).dir?.id).toBe('dapp')
   })
 
-  it('提交到空间的预填：标题用会话标题，开头写目标，末尾写出自哪台设备', () => {
-    const runtime = { device: 'device-1', harness: 'claude-code', dir: 'dnotes' }
-    expect(submitDraft('## 结论\n两份笔记都过期了', ' 看看笔记 ', runtime, [mac])).toEqual({
-      title: '看看笔记',
-      description: '目标：看看笔记\n\n## 结论\n两份笔记都过期了\n\n---\n来自设备会话：MacBook › Claude Code › ~/notes',
+  it('提交到空间只使用所选回复，不附带私人会话名、设备或目录', () => {
+    expect(submitDraft('## 结论\n两份笔记都过期了')).toEqual({
+      title: '结论',
+      description: '目标：结论\n\n## 结论\n两份笔记都过期了',
     })
-    expect(submitDraft('\n## 结论\n两份', undefined, runtime, [mac]).title).toBe('结论')
+    expect(submitDraft('\n## 结论\n两份').title).toBe('结论')
     // 改标题时目标行跟着改，人改过目标行就不再跟
     expect(retitleGoal('目标：看看笔记\n\n正文', '看看笔记', '清理笔记')).toBe('目标：清理笔记\n\n正文')
     expect(retitleGoal('目标：归档过期纪要\n\n正文', '看看笔记', '清理笔记')).toBe('目标：归档过期纪要\n\n正文')

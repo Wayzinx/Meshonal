@@ -96,7 +96,7 @@ export function TalkPicker({ value, onChange, devices, stewardName, onManage, on
         <ChevronDown className="talk-chev" aria-hidden />
       </button>
       <Menu open={open} onClose={() => setOpen(false)} anchor={btn} placement="top-start" ariaLabel="跟谁对话" minWidth={260} items={items} />
-      {value && device && <WorkspacePicker key={`${device.id}:${value.harness}`} device={device} value={value} onChange={onChange} onRefresh={onOpen} />}
+      {value && device && <WorkspacePicker key={`${device.id}:${value.harness}`} device={device} value={value} onChange={onChange} onRefresh={onOpen} onManage={onManage} />}
       {value && agent && !blocker && <DeviceRuntimePicker runtime={value} agent={agent} onChange={onChange} />}
     </div>
   )

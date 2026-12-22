@@ -1,11 +1,14 @@
+import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { lstat, opendir, realpath, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, dirname, join, relative, sep } from 'node:path'
+import { promisify } from 'node:util'
 import { UsageError } from './args.js'
 import { workerDirectories } from './worker-harness.js'
 import { isGitRepo } from './worker-workspace.js'
 
+const exec = promisify(execFile)
 const MAX_DIRS = 16 // 旧 Hub 也只接收 16 项
 const MAX_ROOTS = 8
 const MAX_ROOT_ENTRIES = 512
@@ -62,6 +65,12 @@ async function hasGitMarker(path: string): Promise<boolean> {
   return marker?.isDirectory() === true || marker?.isFile() === true
 }
 
+// 即使存在空的 .git 目录，Git 也可能继续向上找到父仓库。
+async function isGitRoot(path: string): Promise<boolean> {
+  const result = await exec('git', ['-C', path, 'rev-parse', '--show-toplevel'], { timeout: 5000 }).catch(() => undefined)
+  return result?.stdout.replace(/\r?\n$/, '') === path
+}
+
 async function children(root: string): Promise<string[]> {
   const names: string[] = []
   try {
@@ -75,9 +84,11 @@ async function children(root: string): Promise<string[]> {
   return names.sort()
 }
 
-/** 保留仍存在的目录，避免新项目挤掉用户正在用的旧项目；不递归、不跟随符号链接。 */
-export async function discoverWorkspaceDirs(roots: string[], fixed: WorkerDir[], previous: WorkerDir[] = []): Promise<WorkerDir[]> {
-  if (!roots.length || fixed.length >= MAX_DIRS) return fixed
+/** 本机指定的真实路径优先于自动发现，二者都逐项复核，失效或被换成链接的目录单独跳过。 */
+export async function discoverWorkspaceDirs(
+  roots: string[], fixed: WorkerDir[], previous: WorkerDir[] = [], localPaths: readonly string[] = [],
+): Promise<WorkerDir[]> {
+  if ((!roots.length && !localPaths.length) || fixed.length >= MAX_DIRS) return fixed
   const ready = (await Promise.all(roots.map(async root => (await isSameDirectory(root) ? root : undefined))))
     .filter((root): root is string => root !== undefined)
   const home = await realpath(homedir())
@@ -90,9 +101,13 @@ export async function discoverWorkspaceDirs(roots: string[], fixed: WorkerDir[],
     // 新目录先复用原有工作目录校验，不能选成 Agent 的配置目录。
     if (!await workerDirectories(path).then(({ cwd }) => cwd === path, () => false)) return
     // 下一级目录可能只是上层仓库里的子目录，不能借它创建整个上层仓库的 worktree。
-    const git = await hasGitMarker(path) && (prior?.git === true || await isGitRepo(path))
+    const git = await hasGitMarker(path) && (prior?.git === true || await isGitRoot(path))
     seen.add(path)
     dirs.push(prior?.git === git ? prior : { ...await describe(path, label, git), discovered: true })
+  }
+  for (const path of localPaths) {
+    if (dirs.length >= MAX_DIRS) break
+    await add(path, previous.find(dir => dir.path === path))
   }
   for (const dir of previous) {
     if (ready.includes(dirname(dir.path)) && visibleName(basename(dir.path))) await add(dir.path, dir)
@@ -112,6 +127,6 @@ export async function resolveWorkerDir(project: string, dirs: WorkerDir[] | unde
   const dir = dirs?.find(item => item.id === dirId)
   const path = dirId === undefined ? project : dir?.path
   if (!path || !await isSameDirectory(path)) return undefined
-  if (worktree && dir?.discovered && (!dir.git || !await hasGitMarker(path))) return undefined
+  if (worktree && dir?.discovered && (!dir.git || !await hasGitMarker(path) || !await isGitRoot(path))) return undefined
   return path
 }

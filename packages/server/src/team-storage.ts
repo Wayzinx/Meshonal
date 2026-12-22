@@ -22,7 +22,10 @@ export async function teamFileLock<T>(file: string, fn: () => Promise<T>): Promi
   const meshonal = parts.lastIndexOf('.meshonal')
   const lock = meshonal >= 0 ? join(parts.slice(0, meshonal + 1).join(sep), 'runs', '.locks', `${sha256(file)}.lock`) : `${file}.lock`
   await checkTeamPath(lock)
-  const info = await lstat(lock).catch(error => { if (!missingFile(error)) throw error })
+  const inspect = () => lstat(lock).catch(error => { if (!missingFile(error)) throw error })
+  let info = await inspect()
+  // macOS 上另一台设备恰好释放锁时，lstat 可能返回已被 unlink 的旧 inode。重读当前路径再校验。
+  if (info?.isFile() && info.nlink === 0) info = await inspect()
   if (info && (!info.isFile() || info.nlink !== 1)) throw new Error('Team Hub 锁必须是普通文件')
   return spaceLock(file, async () => {
     await checkTeamPath(file)

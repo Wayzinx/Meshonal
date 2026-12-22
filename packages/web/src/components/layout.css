@@ -53,7 +53,7 @@
   letter-spacing: -0.005em;
 }
 
-/* ---------------------------------------------------------------- 模式：管家 / 总管 / 空间 */
+/* ---------------------------------------------------------------- 模式：个人 / 空间 */
 .sb-modes {
   display: flex;
   gap: var(--sp-4);
@@ -358,101 +358,238 @@
   color: var(--rail-text-3);
   transition: color var(--dur-fast) var(--ease-codex);
 }
-/* 导航图标悬停：各做一次 300ms 的小动作（docs/design/30 §1）——总览方块错位、需求下沉、待办弹一下、知识库翻开、
-   Workflow 往前推、评测晃瓶子、设置拧半格。只在移入时播一次，减少动效时不动。 */
+/* 导航图标悬停：每个入口独立设计一次微动效，彼此不重复，只在移入时播一次，减少动效时不动。
+ * ring（管家按铃）、tiles（总览方块上下错位）、columns（看板泳道左右舒展）、tilt（设备掀盖轻扬）、
+ * check（需求对勾轻弹 + 条目顺次微推）、inbox（待办托盘承接下沉）、open（知识库翻书）、
+ * flow（流水线上下游节点接力）、swing（评测摇烧瓶）、jolt（自动化闪电脉冲）、turn（设置齿轮拧一齿）。 */
 @media (prefers-reduced-motion: no-preference) {
   .sb-item:hover svg[data-motion] {
-    animation: 300ms var(--ease-out-soft) both;
+    animation: 320ms var(--ease-out-soft) both;
   }
-  .sb-item:hover svg[data-motion='drop'] {
-    animation-name: nav-drop;
-  }
-  .sb-item:hover svg[data-motion='pop'] {
-    animation-name: nav-pop;
-  }
-  .sb-item:hover svg[data-motion='open'] {
-    animation-name: nav-open;
-  }
-  .sb-item:hover svg[data-motion='shift'] {
-    animation-name: nav-shift;
-  }
-  .sb-item:hover svg[data-motion='swing'] {
-    transform-origin: 50% 10%;
-    animation-name: nav-swing;
-  }
-  .sb-item:hover svg[data-motion='turn'] {
-    animation-name: nav-turn;
-  }
-  .sb-item:hover svg[data-motion='jolt'] {
-    animation-name: nav-jolt;
-  }
-  .sb-item:hover svg[data-motion='tiles'] {
+  .sb-item:hover svg[data-motion='ring'],
+  .sb-item:hover svg[data-motion='tiles'],
+  .sb-item:hover svg[data-motion='columns'],
+  .sb-item:hover svg[data-motion='check'],
+  .sb-item:hover svg[data-motion='inbox'],
+  .sb-item:hover svg[data-motion='flow'] {
     animation: none;
   }
+  /* 空间总管（ConciergeBell）：顶钮按下回弹 + 铃身轻颤作响 */
+  .sb-item:hover svg[data-motion='ring'] > :nth-child(2) {
+    transform-box: fill-box;
+    transform-origin: 50% 100%;
+    animation: nav-ring-dome 380ms var(--ease-out-soft) 50ms both;
+  }
+  .sb-item:hover svg[data-motion='ring'] > :nth-child(3),
+  .sb-item:hover svg[data-motion='ring'] > :nth-child(4) {
+    transform-box: fill-box;
+    animation: nav-ring-tap 300ms var(--ease-out-soft) both;
+  }
+  /* 总览（LayoutDashboard）：四方块上下错位呼吸 */
   .sb-item:hover svg[data-motion='tiles'] > :nth-child(odd) {
     transform-box: fill-box;
-    animation: nav-tile-up 300ms var(--ease-out-soft);
+    animation: nav-tile-up 320ms var(--ease-out-soft);
   }
   .sb-item:hover svg[data-motion='tiles'] > :nth-child(even) {
     transform-box: fill-box;
-    animation: nav-tile-down 300ms var(--ease-out-soft);
+    animation: nav-tile-down 320ms var(--ease-out-soft);
+  }
+  /* 执行看板（Columns3）：两条泳道分隔线左右舒展 */
+  .sb-item:hover svg[data-motion='columns'] > :nth-child(2) {
+    transform-box: fill-box;
+    animation: nav-col-left 320ms var(--ease-out-soft);
+  }
+  .sb-item:hover svg[data-motion='columns'] > :nth-child(3) {
+    transform-box: fill-box;
+    animation: nav-col-right 320ms var(--ease-out-soft);
+  }
+  /* 设备与 Agent（Laptop）：机身底缘为轴轻掀唤醒 */
+  .sb-item:hover svg[data-motion='tilt'] {
+    transform-origin: 50% 85%;
+    animation-name: nav-tilt;
+    animation-duration: 340ms;
+  }
+  /* 需求（ListTodo）：对勾弹显 + 右侧三条横线依次轻推 */
+  .sb-item:hover svg[data-motion='check'] > :nth-child(2) {
+    transform-box: fill-box;
+    transform-origin: 50% 50%;
+    animation: nav-check-pop 320ms var(--ease-out-soft);
+  }
+  .sb-item:hover svg[data-motion='check'] > :nth-child(3) {
+    transform-box: fill-box;
+    animation: nav-line-nudge 260ms var(--ease-out-soft) 0ms;
+  }
+  .sb-item:hover svg[data-motion='check'] > :nth-child(4) {
+    transform-box: fill-box;
+    animation: nav-line-nudge 260ms var(--ease-out-soft) 40ms;
+  }
+  .sb-item:hover svg[data-motion='check'] > :nth-child(5) {
+    transform-box: fill-box;
+    animation: nav-line-nudge 260ms var(--ease-out-soft) 80ms;
+  }
+  /* 待办（Inbox）：盒体轻压 + 内部托盘承接下沉回弹 */
+  .sb-item:hover svg[data-motion='inbox'] > :nth-child(1) {
+    transform-box: fill-box;
+    animation: nav-inbox-tray 340ms var(--ease-out-soft);
+  }
+  .sb-item:hover svg[data-motion='inbox'] > :nth-child(2) {
+    transform-box: fill-box;
+    transform-origin: 50% 100%;
+    animation: nav-inbox-box 340ms var(--ease-out-soft);
+  }
+  /* 知识库（BookOpen）：书页横向翻开 */
+  .sb-item:hover svg[data-motion='open'] {
+    transform-origin: 50% 50%;
+    animation-name: nav-open;
+  }
+  /* 流水线（Workflow）：上游节点 → 连线 → 下游节点依次接力脉冲 */
+  .sb-item:hover svg[data-motion='flow'] > :nth-child(1) {
+    transform-box: fill-box;
+    transform-origin: 50% 50%;
+    animation: nav-flow-node 260ms var(--ease-out-soft) 0ms;
+  }
+  .sb-item:hover svg[data-motion='flow'] > :nth-child(2) {
+    transform-box: fill-box;
+    animation: nav-flow-link 280ms var(--ease-out-soft) 50ms;
+  }
+  .sb-item:hover svg[data-motion='flow'] > :nth-child(3) {
+    transform-box: fill-box;
+    transform-origin: 50% 50%;
+    animation: nav-flow-node 260ms var(--ease-out-soft) 100ms;
+  }
+  /* 评测（FlaskConical）：捏住瓶口轻晃 */
+  .sb-item:hover svg[data-motion='swing'] {
+    transform-origin: 50% 10%;
+    animation-name: nav-swing;
+    animation-duration: 360ms;
+  }
+  /* 自动化（Zap）：闪电斜击脉冲 */
+  .sb-item:hover svg[data-motion='jolt'] {
+    transform-origin: 50% 50%;
+    animation-name: nav-jolt;
+    animation-duration: 300ms;
+  }
+  /* 空间设置（Settings）：齿轮精密拧动一齿（60° 对称） */
+  .sb-item:hover svg[data-motion='turn'] {
+    transform-origin: 50% 50%;
+    animation-name: nav-turn;
+    animation-duration: 340ms;
+    animation-timing-function: var(--ease-codex);
   }
 }
-@keyframes nav-drop {
+@keyframes nav-ring-tap {
+  35% {
+    transform: translateY(1.8px);
+  }
+  70% {
+    transform: translateY(-0.3px);
+  }
+}
+@keyframes nav-ring-dome {
+  25% {
+    transform: rotate(-5deg);
+  }
+  55% {
+    transform: rotate(4deg);
+  }
+  80% {
+    transform: rotate(-1.5deg);
+  }
+}
+@keyframes nav-tile-up {
+  50% {
+    transform: translateY(-1.6px);
+  }
+}
+@keyframes nav-tile-down {
+  50% {
+    transform: translateY(1.6px);
+  }
+}
+@keyframes nav-col-left {
   45% {
+    transform: translateX(-1.6px);
+  }
+}
+@keyframes nav-col-right {
+  45% {
+    transform: translateX(1.6px);
+  }
+}
+@keyframes nav-tilt {
+  30% {
+    transform: scaleY(0.92) skewX(-3deg);
+  }
+  65% {
+    transform: translateY(-1.4px) scaleY(1.05) skewX(1.5deg);
+  }
+}
+@keyframes nav-check-pop {
+  45% {
+    transform: scale(1.26) translateY(-0.5px);
+  }
+  75% {
+    transform: scale(0.96);
+  }
+}
+@keyframes nav-line-nudge {
+  50% {
+    transform: translateX(1.8px);
+  }
+}
+@keyframes nav-inbox-tray {
+  40% {
     transform: translateY(2px);
   }
   75% {
     transform: translateY(-0.5px);
   }
 }
-@keyframes nav-pop {
+@keyframes nav-inbox-box {
   40% {
-    transform: scale(1.18);
+    transform: scale(1.05, 0.94);
   }
   75% {
-    transform: scale(0.96);
+    transform: scale(0.99, 1.02);
   }
 }
 @keyframes nav-open {
-  50% {
-    transform: scaleX(1.16);
+  48% {
+    transform: scaleX(1.18) translateY(-0.7px);
   }
 }
-@keyframes nav-shift {
+@keyframes nav-flow-node {
   50% {
-    transform: translateX(2px);
+    transform: scale(1.18);
+  }
+}
+@keyframes nav-flow-link {
+  50% {
+    transform: translate(1px, 1px);
   }
 }
 @keyframes nav-swing {
-  30% {
-    transform: rotate(-12deg);
+  28% {
+    transform: rotate(-13deg);
   }
-  65% {
-    transform: rotate(7deg);
+  62% {
+    transform: rotate(8deg);
+  }
+  84% {
+    transform: rotate(-3deg);
   }
 }
 @keyframes nav-jolt {
-  35% {
-    transform: translate(-1px, -1.5px) rotate(-10deg);
+  32% {
+    transform: translate(-1px, -1.5px) rotate(-11deg) scale(1.12);
   }
-  70% {
-    transform: translate(0.5px, 0.5px) rotate(4deg);
+  68% {
+    transform: translate(0.8px, 0.8px) rotate(5deg) scale(0.97);
   }
 }
 @keyframes nav-turn {
   to {
-    transform: rotate(45deg);
-  }
-}
-@keyframes nav-tile-up {
-  50% {
-    transform: translateY(-1.5px);
-  }
-}
-@keyframes nav-tile-down {
-  50% {
-    transform: translateY(1.5px);
+    transform: rotate(60deg);
   }
 }
 .sb-item:hover {

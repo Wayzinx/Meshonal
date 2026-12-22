@@ -1,20 +1,23 @@
 import { useEffect, useRef, useState } from 'react'
-import { Activity, BookOpen, Brain, ChevronRight, CircleAlert, CircleCheck, CircleStop, Copy, CornerDownRight, FileCode, FilePlus2, FlaskConical, Forward, MoreHorizontal, RotateCcw, ThumbsDown, ThumbsUp } from 'lucide-react'
+import { Activity, ArrowRightLeft, BookOpen, Brain, ChevronRight, CircleAlert, CircleCheck, CircleStop, Copy, CornerDownRight, FileCode, FilePlus2, FlaskConical, Forward, MoreHorizontal, RotateCcw, ThumbsDown, ThumbsUp } from 'lucide-react'
 import type { Proposal, StewardContextRef, StewardDelegation, StewardMessage } from '@meshonal/core'
 import { useSource } from '../../api'
 import { Bee } from '../mascot'
 import { normReceipt, ReceiptRail, ResendButton } from '../receipt'
 import { Link } from '../../lib/router'
-import { spacePath } from '../../lib/space'
+import { personalSteward, spacePath } from '../../lib/space'
+import { GitBranch } from 'lucide-react'
+import { openReplay, ReplaySpace } from './replay-link'
 import { stewardAction } from '../../lib/actions'
 import { useStewardName } from '../../lib/steward-name'
 import { Menu, TypewriterGlint, toast, type MenuItem } from '../ui'
-import { hm } from './fmt'
+import { hm, replyError } from './fmt.js'
 import { StewardBlocks } from './blocks'
 import { CitationList, StewardText } from './citation'
-import { plainWithSources } from './cite-text'
+import { plainWithSources, stripTrailingCitationBlock } from './cite-text'
 import { fmtElapsedSecs, resolveLivePhase } from './live-phase'
 import { ProposalCard } from './proposal-card'
+import { useSmoothStream } from './smooth-stream'
 import { agentName } from './talk'
 import { AgentIcon } from './talk-picker'
 import { ActivityGroup } from './tool-card'
@@ -51,9 +54,11 @@ function Feedback({
   const [menu, setMenu] = useState(false)
   const [moreOpen, setMoreOpen] = useState(false)
   const [traceOpen, setTraceOpen] = useState(false)
+  const [replay, setReplay] = useState(false)
+  const startReplay = () => personalSteward(location.pathname) ? setReplay(true) : openReplay(m.threadId, m.id)
   useEffect(() => {
-    onActiveChange?.(menu || moreOpen || traceOpen)
-  }, [menu, moreOpen, traceOpen, onActiveChange])
+    onActiveChange?.(menu || moreOpen || traceOpen || replay)
+  }, [menu, moreOpen, traceOpen, replay, onActiveChange])
   const rate = async (rating: 'up' | 'down', reason?: string) => {
     const prev = m.feedback
     onPatch({ feedback: { rating, reason, at: new Date().toISOString() } })
@@ -78,6 +83,7 @@ function Feedback({
   const r = m.feedback?.rating
   const moreItems: MenuItem[] = [
     { id: 'copy-md', label: '复制为 Markdown', icon: FileCode, onSelect: () => void copy(true) },
+    { id: 'lab', label: '回放实验', description: '查看上下文、修改并对比 Agent', icon: GitBranch, onSelect: startReplay },
     ...(!device
       ? [
           { id: 'trace', label: '查看轨迹（Token / Span）', icon: Activity, separator: true, onSelect: () => setTraceOpen(true) },
@@ -117,10 +123,11 @@ function Feedback({
         </>
       )}
       <Menu open={moreOpen} onClose={() => setMoreOpen(false)} anchor={more} ariaLabel="更多操作" items={moreItems} />
+      {replay && <ReplaySpace threadId={m.threadId} messageId={m.id} onClose={() => setReplay(false)} />}
       {!device && (
         <>
           <Menu open={menu} onClose={() => setMenu(false)} anchor={down} ariaLabel="哪里不好" items={DOWN_REASONS.map((x, i) => ({ id: x.id, label: x.label, section: i === 0 ? '哪里不好' : undefined, checked: m.feedback?.reason === x.id, onSelect: () => void rate('down', x.id) }))} />
-          <StewardTraceDrawer note={DOWN_REASONS.find((x) => x.id === m.feedback?.reason)?.label} messageId={traceOpen ? m.id : undefined} onClose={() => setTraceOpen(false)} />
+          <StewardTraceDrawer note={DOWN_REASONS.find((x) => x.id === m.feedback?.reason)?.label} messageId={traceOpen ? m.id : undefined} onReplay={() => { setTraceOpen(false); startReplay() }} onClose={() => setTraceOpen(false)} />
         </>
       )}
     </div>
@@ -166,8 +173,9 @@ export interface MessageViewProps {
   onSuggest: (text: string, ctx?: StewardContextRef[]) => void
   /** 只给最后一条回复：重发前面那条提问（失败 / 停下时叫「重试」，写完了叫「重新生成」）。 */
   onRetry?: () => void
-  /** 设备回复：把这条提交到空间（docs/design/46 §4）。 */
+  /** 个人回复：把这条提交到空间（docs/design/46 §4）。 */
   onSubmit?: () => void
+  onContinue?: () => void
 }
 
 /**
@@ -211,7 +219,7 @@ function Delegation({ d: initial }: { d: StewardDelegation }) {
 }
 
 /** 一条消息：用户气泡；管家回复依次是活动摘要组（思考+工具）→ 正文（[n] 引用）→ 提案卡 → 最多 3 条后续建议。 */
-export function MessageView({ m, proposals, animate, showSuggestions, isLatest, onProposal, onPatch, onSuggest, onRetry, onSubmit }: MessageViewProps) {
+export function MessageView({ m, proposals, animate, showSuggestions, isLatest, onProposal, onPatch, onSuggest, onRetry, onSubmit, onContinue }: MessageViewProps) {
   const name = useStewardName()
   const [footOpen, setFootOpen] = useState(false)
   const [sourcesOpen, setSourcesOpen] = useState(false)
@@ -300,13 +308,22 @@ export function MessageView({ m, proposals, animate, showSuggestions, isLatest, 
 
   useEffect(() => () => clearTimeout(growTimer.current), [])
 
+  const streamTarget = live ? m.text : stripTrailingCitationBlock(m.text)
+  const stream = useSmoothStream({
+    id: m.id,
+    text: streamTarget,
+    live,
+    animateFromStart: Boolean(animate),
+    snapNow: m.status === 'error' || m.status === 'stopped',
+  })
+
   const phase = resolveLivePhase({
     live,
     text: m.text,
     hasThinking: Boolean(m.thinking),
     toolCount: tools.length,
     hasRunningTool,
-    textGrowing,
+    textGrowing: textGrowing || stream.sweeping,
     preambleText: preambleByMsg.get(m.id),
     seenTextAfterTools: prev.seenTextAfterTools,
   })
@@ -317,11 +334,21 @@ export function MessageView({ m, proposals, animate, showSuggestions, isLatest, 
   const delegations = m.delegations ?? []
   // 设备会话里回话的是设备上的 Agent，不是管家（docs/design/46 §6）
   const device = m.author?.type === 'agent' && m.author.role === 'device' ? m.author : undefined
+  const error = replyError(m.error, device?.harness)
   const activityNode = hasActivity ? (
     <ActivityGroup thinking={m.thinking} tools={tools} live={live} active={phase.activityActive} since={m.at} />
   ) : null
-  const textNode = m.text ? (
-    <StewardText text={m.text} citations={m.citations} streaming={phase.showTextCaret} preamble={phase.textBeforeActivity} />
+  const textNode = stream.text ? (
+    <StewardText
+      text={stream.text}
+      citations={m.citations}
+      chunks={stream.chunks}
+      revealing={stream.revealing}
+      sweeping={stream.sweeping}
+      streaming={phase.showTextCaret}
+      preamble={phase.textBeforeActivity}
+      stripCitations={false}
+    />
   ) : null
   return (
     <article
@@ -362,14 +389,15 @@ export function MessageView({ m, proposals, animate, showSuggestions, isLatest, 
             {m.status === 'error' ? (
               <p className="stw-msg-err">
                 <CircleAlert aria-hidden />
-                {m.error ?? '回复中断了'}
+                {error ?? '回复中断了'}
               </p>
             ) : (
               <p className="stw-msg-stopped">
                 <CircleStop aria-hidden />
-                {m.error ? `已停止：${m.error}` : '已停止'}
+                {error ? `已停止：${error}` : '已停止'}
               </p>
             )}
+            {onContinue && <button type="button" className="btn btn-sm" onClick={onContinue}><ArrowRightLeft aria-hidden />带上下文继续</button>}
             {onRetry && (
               <button type="button" className="btn btn-sm" onClick={onRetry}>
                 <RotateCcw aria-hidden />
@@ -383,12 +411,18 @@ export function MessageView({ m, proposals, animate, showSuggestions, isLatest, 
         ))}
         {(m.proposalIds ?? []).map((id) => (proposals[id] ? <ProposalCard key={id} proposal={proposals[id]!} onChange={onProposal} animate={live || animate} /> : null))}
         {phase.showLiveStatus && <LiveStatus m={m} />}
-        {(!m.status || m.status === 'done') && (
+        {(m.status === 'stopped' || m.status === 'error') && <Feedback m={m} onPatch={onPatch} device={!!device} onActiveChange={setFootOpen} />}
+        {(!m.status || m.status === 'done') && !stream.revealing && (
           <>
             <div className="stw-msg-foot" data-pinned={footPinned || undefined}>
               <Feedback m={m} onPatch={onPatch} device={!!device} onRetry={canRetry ? onRetry : undefined} onActiveChange={setFootOpen} />
-              {device && onSubmit && m.text && (
-                <button type="button" className="btn btn-ghost btn-sm" title="在空间里建一条需求草稿，记在你名下" onClick={onSubmit}>
+              {onContinue && (!!m.text.trim() || !!m.blocks?.length) && (
+                <button type="button" className="btn btn-ghost btn-sm" onClick={onContinue} title="选择新设备或 Agent，核对内容后新建会话">
+                  <ArrowRightLeft aria-hidden />带上下文继续
+                </button>
+              )}
+              {onSubmit && (!!m.text.trim() || !!m.blocks?.length) && (
+                <button type="button" className="btn btn-ghost btn-sm" title="核对分享内容，再创建需求或启动流水线" onClick={onSubmit}>
                   <FilePlus2 aria-hidden />
                   提交到空间
                 </button>
@@ -407,7 +441,7 @@ export function MessageView({ m, proposals, animate, showSuggestions, isLatest, 
               )}
             </div>
             {citations.length > 0 && (
-              <div className="expand stw-sources-expand" data-open={sourcesOpen}>
+              <div className="expand stw-sources-expand" data-open={sourcesOpen} inert={!sourcesOpen}>
                 <div>
                   <CitationList citations={citations} />
                 </div>
@@ -415,7 +449,7 @@ export function MessageView({ m, proposals, animate, showSuggestions, isLatest, 
             )}
           </>
         )}
-        {showSuggestions && !live && (m.suggestions ?? []).length > 0 && <FollowUps items={m.suggestions!} onPick={onSuggest} />}
+        {showSuggestions && !live && !stream.revealing && (m.suggestions ?? []).length > 0 && <FollowUps items={m.suggestions!} onPick={onSuggest} />}
       </div>
     </article>
   )

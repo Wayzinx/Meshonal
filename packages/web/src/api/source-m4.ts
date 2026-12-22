@@ -12,7 +12,7 @@ export interface CrudSource {
   /** POST /route/preview：草稿还没有需求 id 时，用服务端路由器预估档位与流程（与不指定流程创建时一致）。 */
   routePreviewDraft(body: RoutePreviewDraftRequest): Promise<RouteDecision>
   /** POST /requirements：start 为 true 时同时启动（失败时 startError，需求仍已创建）。 */
-  createRequirement(body: RequirementCreateRequest): Promise<RequirementCreateResponse>
+  createRequirement(body: RequirementCreateRequest, requestId?: string): Promise<RequirementCreateResponse>
   updateRequirement(id: string, body: RequirementUpdateRequest): Promise<RequirementSummary>
   /** 有运行中的运行时 409。 */
   archiveRequirement(id: string, reason: string): Promise<RequirementSummary>
@@ -37,7 +37,27 @@ export interface StewardThreadDetail {
   proposals: Proposal[]
 }
 
+export interface DeviceTurnReceipt {
+  status: 'queued' | 'running' | 'failed' | 'succeeded' | 'unknown'
+  changedFiles?: string[]
+  workspace?: 'shared' | 'worktree'
+  patchBytes?: number
+  patch?: string
+}
+
+export interface HandoffLink {
+  from: string
+  message: string
+  to?: string
+  space?: string
+  requirement?: string
+  createdAt?: string
+}
+
 export interface StewardSource {
+  deviceTurnReceipt?(thread: string, message: string, patch?: boolean): Promise<DeviceTurnReceipt>
+  stewardHandoffs?(threadId: string): Promise<{ items: HandoffLink[] }>
+  saveStewardHandoff?(threadId: string, link: Omit<HandoffLink, 'from' | 'createdAt'>): Promise<{ item: HandoffLink }>
   /** 默认不含已归档；archived 时只列已归档。置顶的在前，其余按更新时间倒序。 */
   stewardThreads(opts?: { archived?: boolean }): Promise<StewardThread[]>
   /** 重命名 / 置顶 / 归档 / 固定 harness 与模型（docs/design/30 §2）。 */
@@ -49,7 +69,7 @@ export interface StewardSource {
   /** 管家能搭配的 harness × 模型。 */
   stewardRuntimeChoices(): Promise<StewardRuntimeChoice[]>
   /** 新会话 + 第一条消息；管家的回复走 subscribeSteward。 */
-  createStewardThread(body: StewardPostRequest): Promise<{ thread: StewardThread; message: StewardMessage }>
+  createStewardThread(body: StewardPostRequest, requestId?: string): Promise<{ thread: StewardThread; message: StewardMessage }>
   stewardThread(id: string): Promise<StewardThreadDetail>
   /** 用户消息；管家回复（thinking → tool → delta … → done）走 subscribeSteward。 */
   postStewardMessage(threadId: string, body: StewardPostRequest): Promise<StewardMessage>

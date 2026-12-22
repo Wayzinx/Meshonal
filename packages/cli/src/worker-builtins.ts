@@ -27,9 +27,9 @@ export async function builtinInvocation(id: string, input: AgentRunInput, env: N
   const prompt = systemAppend ? `${systemAppend}\n\n${input.prompt}` : input.prompt
   switch (id) {
     case 'codex': case 'trae': {
-      const { operatorConfig } = await workerDirectories(req.cwd)
+      const directories = await workerDirectories(req.cwd)
       if (id === 'codex' && sessionId) throw new Error('设备 Codex 使用临时沙箱会话，不支持续接')
-      const args = id === 'codex' ? codexExecArgs({ readOnly, model }, operatorConfig).slice(0, -1)
+      const args = id === 'codex' ? (await codexExecArgs({ readOnly, model }, directories)).slice(0, -1)
         : ['exec', '--skip-git-repo-check', '--sandbox', 'workspace-write', '-c', 'approval_policy="never"', ...(model ? ['-m', model] : [])]
       args.push('--json', ...(effort ? ['-c', `model_reasoning_effort=${JSON.stringify(effort)}`] : []), ...(sessionId ? ['resume', sessionId] : []), '-')
       return { args, stdin: prompt }

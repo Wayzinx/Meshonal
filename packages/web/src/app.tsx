@@ -8,7 +8,7 @@ import { MeshonalLoader } from './components/meshonal'
 import { EmptyState, ErrorState, Skeleton, SkeletonGrid, Toaster } from './components/ui'
 import { matchPath, useLocation } from './lib/router'
 import { personalSteward } from './lib/space'
-import { actingUser, subscribeActingUser } from './lib/acting-user'
+import { actingUser, stewardUser, subscribeActingUser } from './lib/acting-user'
 import { useGlobalShortcuts } from './lib/shortcuts'
 import './lib/theme'
 import { openCreateRequirement, openCreateSpace, openSteward, useStewardDock } from './lib/ui-store'
@@ -43,7 +43,6 @@ const EvalPage = lazy(() => PAGES.eval().then((m) => ({ default: m.EvalPage })))
 const RequirementPage = lazy(() => PAGES.requirement().then((m) => ({ default: m.RequirementPage })))
 const RunPage = lazy(() => PAGES.run().then((m) => ({ default: m.RunPage })))
 const SettingsPage = lazy(() => PAGES.settings().then((m) => ({ default: m.SettingsPage })))
-const TeamPage = lazy(() => PAGES.team().then((m) => ({ default: m.TeamPage })))
 const SpacesPage = lazy(() => PAGES.spaces().then((m) => ({ default: m.SpacesPage })))
 const WorkflowEditorPage = lazy(() => PAGES.workflow().then((m) => ({ default: m.WorkflowEditorPage })))
 const WorkflowsListPage = lazy(() => PAGES.workflowsList().then((m) => ({ default: m.WorkflowsListPage })))
@@ -87,11 +86,8 @@ function Routes() {
 function SpaceRoutes({ path }: { path: string }) {
   if (path === '/' || path === '') return <OverviewPage />
   if (path === '/board') return <BoardPage />
-  // 全局路由：带不带 /s/:space 前缀都能访问
-  if (path === '/solo' || path === '/steward' || path === '/personal') {
-    if (!personalSteward(location.pathname) && new URLSearchParams(location.search).get('room') === 'team') return <TeamPage />
-    return <SoloPage />
-  }
+  // 个人管家与空间「总控」（含 ?room=team 空间讨论，由 SoloPage 共享总控会话子栏）
+  if (path === '/solo' || path === '/steward' || path === '/personal') return <SoloPage />
   if (path === '/spaces') return <SpacesPage />
   if (path === '/account') return <AccountPage />
   if (path === '/requirements') return <RequirementsPage />
@@ -211,7 +207,8 @@ function ConnectFailed({ retry }: { retry: () => void }) {
 function Workspace() {
   const { spaceId } = useLocation()
   const user = useSyncExternalStore(subscribeActingUser, () => actingUser(spaceId))
-  const scope = JSON.stringify([spaceId, personalSteward(location.pathname), user])
+  const personalUser = useSyncExternalStore(subscribeActingUser, stewardUser)
+  const scope = JSON.stringify([spaceId, personalSteward(location.pathname), user, personalUser])
   return <Fragment key={scope}>
     <AppShell><Suspense fallback={<RouteFallback />}><Routes /></Suspense></AppShell>
     <GlobalMounts />

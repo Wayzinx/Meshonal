@@ -1,10 +1,11 @@
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import { constants } from 'node:fs'
-import { lstat, mkdir, open, readdir } from 'node:fs/promises'
+import { lstat, mkdir, open, readdir, realpath } from 'node:fs/promises'
 import { join } from 'node:path'
 import { sha256 } from '@meshonal/core'
 import { deviceLinkHarnesses } from '@meshonal/harness'
 import { HttpError, text } from './http.js'
+import { confirmLocalFolder, expandHome } from './local-folders.js'
 import { teamId } from './team-hub.js'
 import { checkTeamPath, missingFile, storagePath, teamFileLock, writeTeamJson } from './team-storage.js'
 
@@ -166,6 +167,8 @@ export interface Enrolled extends Partial<Computer> {
   source?: 'link' | 'ssh' | 'local'
   ssh?: SshDeviceConfig
   local?: LocalDeviceConfig
+  // 选择器添加的 dirs 已核对真实路径，重连后仍逐项复核，失效不影响其他项目。
+  pickedDirs?: string[]
   tokenHash: string
   generation: string
   personal?: PersonalLink
@@ -246,6 +249,7 @@ function decodeRegistry(value: { version: number; links: Link[] }): Registry {
     if (record.account && (typeof record.account.ownerId !== 'string' || !record.account.ownerId || record.personal)) throw new Error('账号设备格式不合法')
     if ('ssh' in record && record.ssh !== undefined) validateSshConfig(record.ssh)
     if ('local' in record && record.local !== undefined) validateLocalConfig(record.local)
+    if ('pickedDirs' in record && record.pickedDirs !== undefined && (!Array.isArray(record.pickedDirs) || record.pickedDirs.some(dir => !record.local?.dirs?.includes(dir)))) throw new Error('本机自选目录格式不合法')
     const valid = 'codeHash' in record
       ? typeof record.codeHash === 'string' && DIGEST.test(record.codeHash) && Number.isSafeInteger(record.expiresAt) && !('tokenHash' in record) && !('generation' in record)
       : typeof record.tokenHash === 'string' && DIGEST.test(record.tokenHash) && typeof record.generation === 'string' && record.generation.length > 0
@@ -563,6 +567,27 @@ export class TeamAdmissions {
     })
   }
 
+  appendLocalDirectory(scope: string, nodeId: string, ownerId: string, path: unknown, id: string) {
+    return this.locked(scope, false, async records => {
+      const current = records.get(nodeId)
+      if (!current?.account || current.account.ownerId !== ownerId || !('tokenHash' in current) || current.source !== 'local' || !current.local) {
+        throw new HttpError(404, '本机设备不存在')
+      }
+      const folder = await confirmLocalFolder(path, id)
+      const { projectDir, dirs = [] } = current.local
+      if (dirs.includes(folder)) return current
+      const fixed = [projectDir, ...dirs.filter(dir => !current.pickedDirs?.includes(dir))]
+      const known = await Promise.all(fixed.map(dir => realpath(expandHome(dir)).catch(() => undefined)))
+      if (known.includes(folder)) return current
+      if (dirs.length >= 15) throw new HttpError(409, '已达到 16 个工作目录的上限，请先在「我的设备」中移除不用的目录。')
+      const local = validateLocalConfig({ ...current.local, dirs: [...dirs, folder] })
+      const updated: Enrolled = { ...current, local, pickedDirs: [...(current.pickedDirs ?? []), folder] }
+      records.set(nodeId, updated)
+      await this.write(scope, records)
+      return updated
+    })
+  }
+
   updateAccountLocal(
     scope: string,
     nodeId: string,
@@ -581,6 +606,7 @@ export class TeamAdmissions {
         ...(computer?.displayName !== undefined ? { displayName: computer.displayName } : {}),
         ...(computer?.platform !== undefined ? { platform: computer.platform } : {}),
         local,
+        pickedDirs: current.pickedDirs?.filter(dir => local.dirs?.includes(dir)),
         tokenHash: sha256(token),
         generation: randomUUID(),
       }

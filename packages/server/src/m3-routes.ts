@@ -9,6 +9,7 @@ import { configuredRouteModel } from './knowledge-runtime.js'
 import { routingWorkflows } from './commands.js'
 
 export interface M3Callbacks {
+  labPersonalStore?(request: import('node:http').IncomingMessage, id: string): import('@meshonal/core').StewardStore | undefined
   resolveRuntime?: EvalRuntimeResolver
   /** 运行时命令负责回答后的续跑；HTTP 路由不再重复调用 onAnswer。 */
   getCommands?(stores: ProjectStores): CommandRegistry | Promise<CommandRegistry>

@@ -4,8 +4,7 @@ import type { EvalSuiteRun, EvalSuiteTrial } from '@meshonal/core'
 import { useAsync, useSource } from '../../api'
 import { Drawer, EmptyState, ErrorState, Segmented, Skeleton, toast } from '../../components/ui'
 import { fmtDuration, fmtTokens } from '../../lib/format'
-
-const pct = (v: number) => `${(v * 100).toFixed(1)}%`
+import { SuiteEvidence } from './suite-evidence'
 
 const LAYER_LABEL: Record<string, string> = {
   deterministic: 'L1 确定性',
@@ -24,11 +23,13 @@ function TrialCard({
   runId,
   caseTitle,
   trial,
+  processOnly,
 }: {
   suiteId: string
   runId: string
   caseTitle: string
   trial: EvalSuiteTrial
+  processOnly: boolean
 }) {
   const ds = useSource()
   const [open, setOpen] = useState(trial.outcome !== 'pass')
@@ -59,16 +60,17 @@ function TrialCard({
 
   return (
     <div className={`st-trial is-${trial.outcome}`}>
-      <div className="st-trial-head" onClick={() => setOpen((v) => !v)} role="button" tabIndex={0} onKeyDown={(e) => e.key === 'Enter' && setOpen((v) => !v)}>
+      <button type="button" className="st-trial-head" onClick={() => setOpen((v) => !v)} aria-expanded={open}>
         {open ? <ChevronDown className="st-trial-chev" /> : <ChevronRight className="st-trial-chev" />}
         <OutcomeBadge outcome={trial.outcome} />
+        {processOnly && <span className="st-hint">仅过程</span>}
         <b className="truncate">{caseTitle}</b>
         <span className="mono faint">#{trial.repeat + 1}</span>
         <span style={{ flex: 1 }} />
-        <span className="mono num">{trial.score}分</span>
+        {trial.outcome !== 'insufficient' && <span className="mono num">{trial.score}分</span>}
         <span className="mono faint num">{fmtTokens(totalTok)}</span>
         <span className="mono faint num">{fmtDuration(trial.durationMs)}</span>
-      </div>
+      </button>
 
       {open && (
         <div className="st-trial-body">
@@ -88,7 +90,7 @@ function TrialCard({
           <div className="st-trial-sec">
             <h5>三层 Grader 检查明细</h5>
             {trial.grade.checks.length === 0 ? (
-              <p className="faint">无明细项</p>
+              <p className="sc-warn">没有检查明细，无法核实输出内容。请在用例集补充预期后重跑。</p>
             ) : (
               <ul className="st-checks">
                 {trial.grade.checks.map((ch, idx) => (
@@ -96,7 +98,7 @@ function TrialCard({
                     <span className="st-layer-tag">{LAYER_LABEL[ch.layer] ?? ch.layer}</span>
                     <span className="mono">{ch.id}</span>
                     <OutcomeBadge outcome={ch.outcome} />
-                    <span className="mono num faint">{ch.score}分</span>
+                    {ch.score !== undefined && ch.outcome !== 'insufficient' && <span className="mono num faint">{ch.score}分</span>}
                     {ch.reason && <span className="st-check-reason">{ch.reason}</span>}
                   </li>
                 ))}
@@ -167,12 +169,12 @@ export function SuiteRunDetailDrawer({
     (ds) => (runId ? ds.evalSuiteRun(suiteId, runId) : Promise.resolve(undefined)),
     [suiteId, runId],
   )
-  const [filter, setFilter] = useState<'all' | 'fail' | 'pass'>('all')
+  const [filter, setFilter] = useState<'all' | EvalSuiteTrial['outcome']>('all')
 
   const run = q.data
-  const titles = new Map((run?.cases ?? []).map((c) => [c.caseId, c.title]))
+  const cases = new Map((run?.cases ?? []).map((c) => [c.caseId, c]))
   const trials = (run?.trials ?? []).filter((t) =>
-    filter === 'all' ? true : filter === 'pass' ? t.outcome === 'pass' : t.outcome !== 'pass',
+    filter === 'all' || t.outcome === filter,
   )
 
   return (
@@ -181,39 +183,24 @@ export function SuiteRunDetailDrawer({
       onClose={onClose}
       width={700}
       title={run ? `${run.targetLabel} · Trial Trace 明细` : '基准运行明细'}
-      description={run ? `run=${run.id} · recipe=${run.targetRecipeKey ?? '—'} · casesHash=${run.snapshot.casesHash.slice(0, 8)} · graderHash=${run.snapshot.graderHash.slice(0, 8)}` : undefined}
+      description={run ? `run=${run.id} · recipe=${run.targetRecipeKey ?? '—'} · casesHash=${run.snapshot?.casesHash?.slice(0, 8) ?? '—'} · graderHash=${run.snapshot?.graderHash?.slice(0, 8) ?? '—'}` : undefined}
     >
       {q.error && !run && <ErrorState error={q.error} onRetry={q.reload} />}
       {!run && !q.error && <div className="st-wrap"><Skeleton h={72} /><Skeleton h={180} /></div>}
       {run && (
         <div className="st-drawer-body">
-          <div className="st-kpis">
-            <div className="st-kpi">
-              <span className="faint">Pass@1</span>
-              <b className="mono num">{pct(run.summary.passAt1.rate)}</b>
-              <span className="mono faint num">{run.summary.passedTrials}/{run.summary.totalTrials}</span>
-            </div>
-            <div className="st-kpi">
-              <span className="faint">Pass^{run.summary.passPowK.k}</span>
-              <b className="mono num is-ok">{pct(run.summary.passPowK.rate)}</b>
-              <span className="mono faint num">{run.summary.passPowK.passedCases}/{run.summary.passPowK.totalCases} 用例</span>
-            </div>
-            <div className="st-kpi">
-              <span className="faint">均值 Token</span>
-              <b className="mono num">{fmtTokens(run.summary.avgTokensPerTrial)}</b>
-              <span className="mono faint num">P95 {fmtDuration(run.summary.latencyMs.p95)}</span>
-            </div>
-          </div>
+          <SuiteEvidence run={run} />
 
           <div className="st-sec-head">
             <Segmented
               size="sm"
               ariaLabel="筛选 Trial"
               value={filter}
-              onChange={(v) => setFilter(v as 'all' | 'fail' | 'pass')}
+              onChange={(v) => setFilter(v as typeof filter)}
               options={[
                 { value: 'all', label: `全部 (${run.trials.length})` },
-                { value: 'fail', label: `失败/不足 (${run.trials.filter((t) => t.outcome !== 'pass').length})` },
+                { value: 'insufficient', label: `证据不足 (${run.trials.filter((t) => t.outcome === 'insufficient').length})` },
+                { value: 'fail', label: `失败 (${run.trials.filter((t) => t.outcome === 'fail').length})` },
                 { value: 'pass', label: `通过 (${run.trials.filter((t) => t.outcome === 'pass').length})` },
               ]}
             />
@@ -225,7 +212,7 @@ export function SuiteRunDetailDrawer({
           ) : (
             <div className="st-trials">
               {trials.map((t) => (
-                <TrialCard key={`${t.caseId}-${t.repeat}`} suiteId={suiteId} runId={run.id} caseTitle={titles.get(t.caseId) ?? t.caseId} trial={t} />
+                <TrialCard key={`${t.caseId}-${t.repeat}`} suiteId={suiteId} runId={run.id} caseTitle={cases.get(t.caseId)?.title ?? t.caseId} processOnly={(t.grade.scope ?? cases.get(t.caseId)?.scope) === 'trajectory'} trial={t} />
               ))}
             </div>
           )}

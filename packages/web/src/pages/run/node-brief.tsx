@@ -5,7 +5,8 @@ import { invalidate, useAsync, useSource } from '../../api'
 import { toast } from '../../components/ui'
 import { summaryLine } from '../../lib/format'
 import { prefersReducedMotion } from '../../lib/motion'
-import { navigate, setQuery } from '../../lib/router'
+import { Link, navigate, setQuery } from '../../lib/router'
+import { attentionHref, nodeAttention } from '../attention-target.js'
 
 /**
  * 节点抽屉头部的"目标 / 小结"两行与操作：执行详情（跳 Trace）、告诉 Lead 怎么改（跳需求群并预填）、
@@ -16,17 +17,19 @@ export function NodeBrief({ d, graphNode, runId, requirementId, title, liveTick 
   const nodeId = d?.state.id ?? graphNode?.id
   const goal = d?.goal ?? graphNode?.goal
   const summary = d?.summary ?? d?.state.summary ?? graphNode?.summary
-  const waiting = (d?.state.status ?? graphNode?.status) === 'waiting_human'
+  const state = d?.state.status ?? graphNode?.status
+  const waiting = state === 'waiting_human' || state === 'blocked' || state === 'failed'
   const att = useAsync((s) => (waiting ? s.attention(true) : Promise.resolve([])), [runId, nodeId, waiting, liveTick])
-  const pending = att.data?.find((a) => a.runId === runId && a.nodeId === nodeId && !a.answeredAt && a.form === 'approve')
+  const { requests, pending } = nodeAttention(waiting ? att.data : undefined, runId, nodeId)
   const kind = d?.kind ?? graphNode?.kind
   const hasSession = kind === 'agent' || ((kind === 'review' || kind === 'judge') && (Boolean(d?.state.sessionRef) || Boolean(d?.events.some((e) => e.type === 'harness.message'))))
   const [busy, setBusy] = useState(false)
-  const [approved, setApproved] = useState(false)
+  const [approvedId, setApprovedId] = useState<string>()
+  const approved = Boolean(approvedId && (requests.length === 0 || pending?.requestId === approvedId))
   const timerRef = useRef<number | undefined>(undefined)
 
   useEffect(() => {
-    setApproved(false)
+    setApprovedId(undefined)
     if (timerRef.current) {
       window.clearTimeout(timerRef.current)
       timerRef.current = undefined
@@ -47,11 +50,11 @@ export function NodeBrief({ d, graphNode, runId, requirementId, title, liveTick 
   }
 
   const approve = async () => {
-    if (!pending || busy || approved) return
+    if (!pending || pending.form !== 'approve' || pending.stale || busy || approved) return
     setBusy(true)
     try {
       await ds.answer(pending.requestId, { decision: 'approve' })
-      setApproved(true)
+      setApprovedId(pending.requestId)
       toast('已确认通过', { body: <span className="mono">{nodeId}</span>, tone: 'success' })
       timerRef.current = window.setTimeout(() => {
         invalidate()
@@ -82,6 +85,12 @@ export function NodeBrief({ d, graphNode, runId, requirementId, title, liveTick 
         </dl>
       )}
       <div className="node-brief-actions">
+        {requests.map((request) => request.form === 'approve' && pending ? null : (
+          <Link key={request.requestId} to={attentionHref(request.requestId)} className={pending ? 'btn btn-sm btn-primary' : 'btn btn-sm node-brief-request'} title={request.ask}>
+            {request.kind === 'retry' ? '去裁决' : request.form === 'answer' ? '去回答' : request.form === 'approve' ? '去审批' : '处理待办'}
+            {requests.length > 1 && ` · ${summaryLine(request.ask, 24)}`}
+          </Link>
+        ))}
         {hasSession && (
           <button type="button" className="btn btn-sm btn-primary" onClick={() => setQuery({ dtab: 'session' })} title="打开该节点执行者的会话，查看或继续对话">
             <MessagesSquare />
@@ -104,19 +113,18 @@ export function NodeBrief({ d, graphNode, runId, requirementId, title, liveTick 
             已确认通过
           </span>
         ) : (
-          pending && (
-            <>
-              {pending.stale && (
-                <span className="node-brief-stale" title={pending.boundTo?.map((r) => `${r.path}@v${r.version}`).join(', ')}>
-                  <TriangleAlert aria-hidden />
-                  审批对象已更新
-                </span>
-              )}
+          pending?.form === 'approve' && (
+            pending.stale ? (
+              <Link to={attentionHref(pending.requestId)} className="btn btn-sm">
+                <TriangleAlert aria-hidden />
+                核对新版审批
+              </Link>
+            ) : (
               <button type="button" className="btn btn-sm btn-primary" onClick={approve} disabled={busy} aria-busy={busy} title={summaryLine(pending.ask, 200)}>
                 {busy ? <LoaderCircle className="spin" aria-hidden /> : <CheckCheck />}
                 确认通过
               </button>
-            </>
+            )
           )
         )}
       </div>

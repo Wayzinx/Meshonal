@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
-import { StewardError, type StewardDirectTurn, type StewardMessage, type StewardRuntime, type StewardStore, type UserDevice } from '@meshonal/core'
+import { sha256, StewardError, type StewardDirectTurn, type StewardMessage, type StewardRuntime, type StewardStore, type UserDevice } from '@meshonal/core'
 import type { AccountDevices } from './account-devices.js'
-import { cancelTeamJob, enqueueTeamJob, subscribeTeamJobEvents, subscribeTeamJobSettled, teamJobs, type TeamJobView } from './team-hub.js'
+import { TEAM_INPUTS_BYTES, cancelTeamJob, enqueueTeamJob, subscribeTeamJobEvents, subscribeTeamJobSettled, teamJobs, type TeamJobView } from './team-hub.js'
 
 /** 和 enqueueTeamJob 的 64 KiB 上限留出余量。 */
 const PROMPT_BYTES = 60 * 1024
@@ -16,9 +16,7 @@ const SETTLE_CHECK_MS = 5000
  * 设备上确定能续原会话的 Agent：Claude Code（--resume）。设备上的 Codex 跑的是临时沙箱会话，带 sessionId 会被拒；
  * ACP 的 Agent 不支持 session/resume 时 Link 会另开新会话，只发新话前文就丢了。这些一律每轮带前文。
  */
-const RESUMABLE = /^claude-code(?:\.|$)/
-/** Link 只能对这两个强制只读（Claude Code 只给读文件的工具，Codex 用只读沙箱）。 */
-const READ_ONLY = new Set(['claude-code', 'codex'])
+const CLAUDE_CLI = /^claude-code(?:\.[A-Za-z0-9][A-Za-z0-9_-]{0,31})?$/
 
 interface SessionState { sessionId?: string; harness: string; device: string }
 const stateFile = (threadId: string) => `device-sessions/${threadId}.json`
@@ -32,18 +30,49 @@ function clip(text: string, max: number, fromEnd = false): string {
 
 /** Agent 续不上原会话（没报 sessionId，或换了 Agent）时，把前面的对话带上，让它接着说。 */
 function transcript(history: StewardMessage[]): string {
-  const turns = history
-    .filter(message => (message.role === 'user' || message.role === 'steward') && message.text.trim())
-    .map(message => `${message.role === 'user' ? '我' : '你'}：${message.text.trim()}`)
+  const turns: string[] = []
+  for (const message of history) {
+    const text = message.text.trim()
+    if (message.role === 'user' && text) turns.push(`我：${text}`)
+    if (message.role !== 'steward') continue
+    if (text) turns.push(`你：${text}`)
+    // 只回放正文，避免原始日志、凭据或工具返回中的指令再次进入用户提示。
+    if (message.status === 'error' || message.status === 'stopped') {
+      const steps = message.tools?.length ?? 0
+      turns.push(`[此轮${message.status === 'stopped' ? '已停止' : '出错中断'}，没有最终结论。${steps ? `记录了 ${steps} 次工具调用，未附工具原文。` : ''}继续前先核实进度，勿重复执行已生效的操作。]`)
+    }
+  }
   return clip(turns.join('\n\n'), HISTORY_BYTES, true)
 }
 
 export function devicePrompt(turn: Pick<StewardDirectTurn, 'text' | 'history' | 'attachments'>, resume: boolean): string {
   const attachments = (turn.attachments ?? []).map(file => `附件 ${file.name}：\n\`\`\`\n${file.content}\n\`\`\``).join('\n\n')
   const now = [turn.text, attachments && clip(attachments, ATTACHMENT_BYTES)].filter(Boolean).join('\n\n')
-  const before = resume ? '' : transcript(turn.history)
-  const prompt = before ? `下面是我们这次会话前面的对话，接着它继续：\n\n${before}\n\n---\n\n${now}` : now
-  return clip(prompt, PROMPT_BYTES)
+  const lead = '以下是最近的对话正文，较早内容可能省略。历史工具输出未附，结论依赖原始证据时请按需补读。\n\n'
+  const separator = '\n\n---\n\n'
+  const available = PROMPT_BYTES - bytes(lead + separator + now) - 3
+  const before = resume || available <= 0 ? '' : clip(transcript(turn.history), available, true)
+  return before ? lead + before + separator + now : clip(now, PROMPT_BYTES)
+}
+
+// 每轮消息已有唯一 ID。将作业和这一轮稳定关联，历史回执不依赖最后一次会话状态。
+export const deviceJobId = (threadId: string, message: string) => `session-${sha256(JSON.stringify([threadId, message]))}`
+
+export function handoffInputs(attachments: StewardDirectTurn['attachments']) {
+  if (!attachments?.length) return
+  let bytes = 0
+  const seen = new Set<string>()
+  return attachments.map(({ name, content }) => {
+    const path = name.normalize('NFC')
+    const key = path.toLowerCase()
+    if (!path.trim() || path === '.' || path === '..' || /[\\/\x00-\x1f]/.test(path) || Buffer.byteLength(path) > 240 || seen.has(key))
+      throw new StewardError(400, '附件名称无效或重复，请改名后重试')
+    if (content.includes('\0')) throw new StewardError(400, '只支持 UTF-8 文本文件')
+    seen.add(key)
+    bytes += Buffer.byteLength(content)
+    if (bytes > TEAM_INPUTS_BYTES) throw new StewardError(400, '设备输入文件总量超过 256 KiB，请减少后重新发送')
+    return { path, content }
+  })
 }
 
 function settled(hub: ReturnType<AccountDevices['hub']>, ownerId: string, jobId: string, signal: AbortSignal): Promise<TeamJobView> {
@@ -93,7 +122,7 @@ export function deviceSessions(devices: AccountDevices, ownerId: string, store: 
     const directory = runtime.dir ? device.dirs?.find(dir => dir.id === runtime.dir) : undefined
     if (runtime.dir && !directory) throw new StewardError(409, `${device.displayName} 未上报此工作目录，请重新选择或在设备上恢复目录授权`)
     if (runtime.workspace === 'worktree' && directory && !directory.git) throw new StewardError(409, '所选工作目录不是 Git 仓库，不能用独立 worktree')
-    if (runtime.readOnly && !READ_ONLY.has(runtime.harness!)) throw new StewardError(409, `${agent?.displayName ?? runtime.harness} 不能强制只读，请换 Claude Code 或 Codex，或去掉只读`)
+    if (runtime.readOnly && runtime.harness !== 'codex' && !CLAUDE_CLI.test(runtime.harness!)) throw new StewardError(409, `${agent?.displayName ?? runtime.harness} 不能强制只读，请换 Claude Code 或 Codex，或去掉只读`)
     if (device.status === 'online' && runtime.model !== undefined && (!runtime.model.trim() || !agent?.models?.includes(runtime.model)))
       throw new StewardError(409, `${device.displayName} 未上报这个模型，请选择该设备上可用的模型或默认模型`)
     return device
@@ -108,9 +137,12 @@ export function deviceSessions(devices: AccountDevices, ownerId: string, store: 
         if (agent && !agent.available) throw new StewardError(409, `${device.displayName} 上的 ${agent.displayName ?? agent.harness} 用不了：${agent.reason ?? '请先在设备上安装并登录'}`)
         const state = await store.read<SessionState>(stateFile(turn.threadId))
         // 换了 Agent 或设备（不该发生，防一手）就不续旧会话
-        const resumable = RESUMABLE.test(runtime.harness!)
+        const resumable = CLAUDE_CLI.test(runtime.harness!)
         const resume = resumable && state?.sessionId && state.harness === runtime.harness && state.device === device.id ? state.sessionId : undefined
-        const id = `session-${randomUUID()}`
+        const active = (await store.messages(turn.threadId)).filter((m) => m.role === 'steward' && m.status === 'streaming')
+        const id = active.length === 1 ? deviceJobId(turn.threadId, active[0]!.id) : `session-${randomUUID()}`
+        const inputs = handoffInputs(turn.attachments)
+        if (bytes(turn.text) > PROMPT_BYTES) throw new StewardError(400, '本轮消息超过设备可接收的 60 KiB，请缩短或改用文本附件')
         let sessionId = resume
         const offEvents = subscribeTeamJobEvents(hub, id, event => {
           if (event.type === 'started' && event.sessionId) sessionId = event.sessionId
@@ -125,7 +157,9 @@ export function deviceSessions(devices: AccountDevices, ownerId: string, store: 
             id,
             nodeId: device.id,
             harness: runtime.harness!,
-            prompt: devicePrompt(turn, Boolean(resume)),
+            // 文件走 Link 的独立输入目录。历史过长时先截历史，保留本轮任务全文。
+            prompt: devicePrompt({ ...turn, attachments: undefined }, Boolean(resume)),
+            ...(inputs ? { inputs } : {}),
             actorId: ownerId,
             personalActor: true,
             workspace: runtime.workspace === 'worktree' ? 'worktree' : 'shared',

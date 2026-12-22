@@ -5,6 +5,7 @@ import { delimiter, isAbsolute, join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 export { inside } from './worker-path.js'
 import { resolveTrustedPathDirs, locateTrustedBinary, inside } from './worker-path.js'
+import { deviceCodexProvider } from './worker-codex-provider.js'
 import { deviceAgentSecretEnv } from './worker-setup.js'
 
 const OUTPUT_BYTES = 16 * 1024
@@ -45,18 +46,31 @@ export async function workerDirectories(project: string) {
   return { cwd, home, codexHome, operatorConfig }
 }
 
-export function codexExecArgs(options: { readOnly?: boolean; model?: string }, operatorConfig: string | undefined) {
+export async function codexExecArgs(options: { readOnly?: boolean; model?: string }, directories: Awaited<ReturnType<typeof workerDirectories>>) {
+  const { cwd, codexHome, operatorConfig } = directories
   const args = ARGS.filter(arg => arg !== '--ignore-user-config' || !operatorConfig || options.readOnly).map(arg => options.readOnly && arg === 'workspace-write' ? 'read-only' : arg)
+  if (args.includes('--ignore-user-config')) {
+    const provider = await deviceCodexProvider(codexHome, cwd, options.model)
+    // CLI 回传的 JSON 事件可能是全文，而加入模型历史的同一次工具结果另有预算。
+    const evidence = '如工具结果标明 truncated、已截断，或命令只取了部分内容，请先按需分段补读关键证据，核对退出状态后再下结论。优先只读查询，不要为补读重复执行有副作用的操作。无法核实时说明缺口。'
+    if (!provider.some(arg => arg.startsWith('tool_output_token_limit='))) provider.push('-c', 'tool_output_token_limit=16384')
+    args.splice(args.length - 1, 0, ...provider, '-c', 'developer_instructions=' + JSON.stringify(evidence))
+  }
   if (options.model) args.splice(args.length - 1, 0, '--model', options.model)
   return args
 }
 
 export async function localCodex(project: string, options: { readOnly?: boolean; model?: string; timeoutMs?: number } = {}): Promise<(prompt: string, signal: AbortSignal) => Promise<WorkerOutcome>> {
-  const { cwd, home, codexHome, operatorConfig } = await workerDirectories(project)
+  const directories = await workerDirectories(project)
+  const { cwd, home, codexHome } = directories
   const { file, path } = await locate(cwd)
   const env = { PATH: path, HOME: home, CODEX_HOME: codexHome, LANG: process.env.LANG, LC_ALL: process.env.LC_ALL, ...deviceAgentSecretEnv('codex') }
-  const args = codexExecArgs(options, operatorConfig)
-  return (prompt, signal) => execute(file, args, cwd, env, prompt, signal, Math.min(options.timeoutMs ?? MAX_RUN_MS, MAX_RUN_MS))
+  return async (prompt, signal) => {
+    let args: string[]
+    try { args = await codexExecArgs(options, directories) }
+    catch (error) { return failed(error instanceof Error ? error.message : '无法读取 Codex 服务配置') }
+    return execute(file, args, cwd, env, prompt, signal, Math.min(options.timeoutMs ?? MAX_RUN_MS, MAX_RUN_MS))
+  }
 }
 
 function execute(file: string, args: string[], cwd: string, env: NodeJS.ProcessEnv, prompt: string, signal: AbortSignal, timeoutMs: number): Promise<WorkerOutcome> {

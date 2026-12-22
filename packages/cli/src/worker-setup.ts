@@ -19,6 +19,7 @@ import {
 import { deviceCatalogCommand, listCodexFamilyModels, parseDeviceModels } from '@meshonal/harness'
 export { resolveTrustedPathDirs } from './worker-path.js'
 import { listAcpModels } from './worker-acp.js'
+import { claudeLauncherModels, codexAppServerModels } from './worker-model-probe.js'
 
 /**
  * 远端设备端（Link / Worker）Agent 安装、密钥库、设备码登录与模型发现（docs/design/42 §6）。
@@ -148,6 +149,10 @@ export function deviceAgentEnv(id: string | undefined, path: string, home: strin
   for (const key of ['XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_STATE_HOME', ...(id && Object.hasOwn(configVars, id) ? configVars[id]! : []), ...(id ? AGENT_SETUP[id]?.keys ?? [] : []).map(k => k.env)]) {
     if (process.env[key]) env[key] = process.env[key]
   }
+  if (id?.startsWith('claude-code.')) {
+    if (process.env.CLAUDE_ACCOUNTS_DIR) env.CLAUDE_ACCOUNTS_DIR = process.env.CLAUDE_ACCOUNTS_DIR
+    if (process.env.MESHONAL_CLAUDE_SETTING_SOURCES) env.MESHONAL_CLAUDE_SETTING_SOURCES = process.env.MESHONAL_CLAUDE_SETTING_SOURCES
+  }
   if (id === 'codex' && process.env.MESHONAL_WORKER_CODEX_HOME) env.CODEX_HOME = process.env.MESHONAL_WORKER_CODEX_HOME
   return id ? Object.assign(env, deviceAgentSecretEnv(id)) : env
 }
@@ -186,29 +191,40 @@ export async function probeAgentVersion(bin: string, env: NodeJS.ProcessEnv): Pr
  * 探测设备端已安装 agent 的登录态（借鉴 persona 与 docs/design/42 §2）：
  * 仅在明确确认未登录时标 needs_login，无法确认时标 auth_unknown（避免误伤模拟脚本与自定义包装）。
  */
-export async function probeAgentAuth(harness: string, bin: string, env: NodeJS.ProcessEnv, home: string): Promise<{ state: AgentSetupState; reason?: string }> {
-  if (harness === 'claude-code') {
-    if (env.CLAUDE_CODE_OAUTH_TOKEN?.trim() || env.ANTHROPIC_API_KEY?.trim() || env.ANTHROPIC_AUTH_TOKEN?.trim()) return { state: 'ready' }
-    const res = await runQuick(bin, ['auth', 'status', '--json'], env, 4_000)
-    const raw = res.stdout.trim()
+export async function probeAgentAuth(harness: string, bin: string, env: NodeJS.ProcessEnv, home: string, prefix: string[] = []): Promise<{ state: AgentSetupState; reason?: string }> {
+  if (harness === 'antigravity') {
+    const res = await runQuick(bin, ['login', '--status'], env, 6_000, undefined, home)
+    const status = `${res.stdout}\n${res.stderr}`
+    if (/unknown (flag|option|command)|unrecognized|usage:\s*agy/i.test(status)) return { state: 'auth_unknown' }
+    if (/\b(?:not (?:signed in|logged in|authenticated)|unauthenticated|signed out|logged out|login required)\b/i.test(status)) {
+      return { state: 'needs_login', reason: '请在设备终端运行 agy login' }
+    }
+    return { state: res.ok && /\b(?:signed in|logged in|authenticated)\b/i.test(status) ? 'ready' : 'auth_unknown' }
+  }
+  if (harness === 'claude-code' || prefix.length) {
+    if (!prefix.length && (env.CLAUDE_CODE_OAUTH_TOKEN?.trim() || env.ANTHROPIC_API_KEY?.trim() || env.ANTHROPIC_AUTH_TOKEN?.trim())) return { state: 'ready' }
+    const res = await runQuick(bin, [...prefix, 'auth', 'status', '--json'], env, prefix.length ? 10_000 : 4_000, undefined, home)
+    const raw = res.stdout.slice(res.stdout.indexOf('{'), res.stdout.lastIndexOf('}') + 1)
     if (raw.startsWith('{')) {
       try {
         const parsed = JSON.parse(raw) as Record<string, unknown>
-        if (parsed.loggedIn === true || parsed.authenticated === true) return { state: 'ready' }
+        if (res.ok && (parsed.loggedIn === true || parsed.authenticated === true)) return { state: 'ready' }
         if (parsed.loggedIn === false || parsed.authenticated === false) return { state: 'needs_login', reason: 'Claude Code 尚未登录' }
       } catch { /* 非 JSON 状态输出，按未知处理 */ }
     }
     if (!res.ok && /not logged in|login required|unauthenticated/i.test(`${res.stdout}\n${res.stderr}`)) {
       return { state: 'needs_login', reason: 'Claude Code 尚未登录' }
     }
+    if (prefix.length && !res.ok) return { state: 'error', reason: res.code === 127 ? '设备的交互式 Shell 未找到 cca' : 'CCA 账号启动失败，请在设备上检查该账号' }
     return { state: 'auth_unknown' }
   }
   if (harness === 'codex') {
     if (env.OPENAI_API_KEY?.trim()) return { state: 'ready' }
     const res = await runQuick(bin, ['login', 'status'], env, 4_000)
     const combined = `${res.stdout}\n${res.stderr}`
-    if (res.ok && /\blogged in\b|\bauthenticated\b/i.test(combined) && !/not logged in|not authenticated/i.test(combined)) return { state: 'ready' }
-    if (/not logged in|not authenticated|unauthenticated|login required|no credentials/i.test(combined)) return { state: 'needs_login', reason: 'Codex 尚未登录' }
+    if (/not logged in|not authenticated|unauthenticated|login required|no credentials|api key (?:is )?not configured/i.test(combined)) return { state: 'needs_login', reason: 'Codex 尚未登录' }
+    // 新版 CLI 只确认本机配置了密钥，实际鉴权仍取决于所选服务。
+    if (res.ok && /\blogged in\b|\bauthenticated\b|^\s*API key configured\b/im.test(combined)) return { state: 'ready' }
     return { state: 'auth_unknown' }
   }
   if (harness === 'dsh') {
@@ -251,6 +267,7 @@ export async function listDeviceAgentModels(
   cwd: string,
   env: NodeJS.ProcessEnv,
   acpCommand?: string[],
+  claudePrefix?: string[],
 ): Promise<{ models: string[]; log: string[] }> {
   const log: string[] = []
   const catalog = deviceCatalogCommand(harness)
@@ -266,9 +283,15 @@ export async function listDeviceAgentModels(
     return res.stdout
   }
   if (harness === 'codex' || harness === 'trae' || catalog) {
-    const rows = harness === 'codex' || harness === 'trae' ? await listCodexFamilyModels(harness, list) : parseDeviceModels(harness, await list(catalog!.args))
-    const models = [...new Set(rows.map(m => m.id).filter(id => id.length <= 128))].slice(0, 64)
+    const rows = harness === 'codex' ? await listCodexFamilyModels(harness, list).catch(() => [])
+      : harness === 'trae' ? await listCodexFamilyModels(harness, list) : parseDeviceModels(harness, await list(catalog!.args))
+    const models = harness === 'codex' && !rows.length ? await codexAppServerModels(bin, env)
+      : [...new Set(rows.map(m => m.id).filter(id => id.length <= 128))].slice(0, 64)
     return { models, log: [`设备返回 ${models.length} 个可见模型`] }
+  }
+  if (claudePrefix) {
+    const models = await claudeLauncherModels(bin, claudePrefix, env)
+    return { models, log: [`当前 CCA 账号返回 ${models.length} 个可选模型`] }
   }
   if (harness === 'claude-code') {
     log.push('Claude Code 支持自带别名：opus / sonnet / haiku')
@@ -310,7 +333,7 @@ export async function executeDeviceSetupDirective(options: {
   cwd: string
   home: string
   trustedDirs: string[]
-  locateAgentBin: (harness: string) => Promise<{ bin?: string; acpCommand?: string[]; customTransport?: 'acp' | 'cli' }>
+  locateAgentBin: (harness: string) => Promise<{ bin?: string; acpCommand?: string[]; claudePrefix?: string[]; customTransport?: 'acp' | 'cli' }>
   onModelsDiscovered: (harness: string, models: string[]) => void
   onRefreshAgents: () => Promise<unknown[]>
   onReport: (progress: DeviceSetupProgress, agents?: unknown[]) => Promise<void>
@@ -365,7 +388,7 @@ export async function executeDeviceSetupDirective(options: {
       const env = deviceAgentEnv(found.customTransport ? undefined : directive.agent, trustedPath, home)
       pushLog(`正在查询 ${directive.agent} 可用模型…`)
       await onReport({ id: directive.id, status: 'running', log: [...log] })
-      const { models, log: lines } = await listDeviceAgentModels(directive.agent, found.bin ?? found.acpCommand![0]!, cwd, env, found.acpCommand)
+      const { models, log: lines } = await listDeviceAgentModels(directive.agent, found.bin ?? found.acpCommand![0]!, cwd, env, found.acpCommand, found.claudePrefix)
       for (const line of lines) pushLog(line)
       onModelsDiscovered(directive.agent, models)
       const agents = await onRefreshAgents()

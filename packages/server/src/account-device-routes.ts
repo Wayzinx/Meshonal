@@ -7,7 +7,7 @@ import type {
   UserDevicePatchRequest,
 } from '@meshonal/core'
 import type { AccountDevices, LocalDeviceDefaults } from './account-devices.js'
-import { body, HttpError } from './http.js'
+import { body, HttpError, text } from './http.js'
 import { teamId } from './team-hub.js'
 import { STREAMING, type Handler } from './routes.js'
 
@@ -58,6 +58,18 @@ export function accountDeviceRoutes(
     await requireHostAccess(request)
     const input = await body(request, false, 4096) as unknown as UserDeviceCreateSshRequest
     return devices.createSsh(owner(request), input)
+  })
+  add('POST', `${path}/:id/directories/browse`, async ({ request, response, params }) => {
+    response.setHeader('cache-control', 'private, no-store')
+    await requireHostAccess(request)
+    const input = await body(request, false, 8192)
+    return devices.browseDirectory(owner(request), teamId(params.id!), input.path)
+  })
+  add('POST', `${path}/:id/directories`, async ({ request, response, params }) => {
+    response.setHeader('cache-control', 'private, no-store')
+    await requireHostAccess(request)
+    const input = await body(request, false, 8192)
+    return devices.addDirectory(owner(request), teamId(params.id!), input.path, text(input.id, 'id'))
   })
   add('POST', `${path}/:id/pair`, async ({ request, response, params }) => {
     response.setHeader('cache-control', 'no-store')

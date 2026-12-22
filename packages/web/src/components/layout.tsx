@@ -131,6 +131,8 @@ const SoloRail = lazy(() => import('../pages/solo/rail'))
 
 /** 空间模式按空间记住最后去过的地址：从个人切回来时回到原处（含总控会话或空间业务页）。 */
 const lastHref = new Map<string | undefined, string>()
+/** 本标签页最近一次所在空间的键（区分默认空间 undefined 与带前缀的 spaceId），切去个人页再回来时准确回原处。 */
+let lastSpaceKey: { known: boolean; id: string | undefined } = { known: false, id: undefined }
 /** 个人页不属于任何空间，只记一份；一律写成 /personal，在空间页里 /solo 会被补成总控的地址。 */
 let lastPersonal: string | undefined
 
@@ -144,13 +146,13 @@ function Sidebar({ open, onClose, mode }: { open: boolean; onClose: () => void; 
   const { spaceId } = useLocation()
   const identity = currentPlatformIdentity()
   const account = identity?.account
-  // 个人页不带空间前缀：切回空间时回到上次的空间，不落到默认空间
-  const space = spaceId ?? (mode === 'personal' ? lastSpaceId() : undefined)
+  // 个人页不带空间前缀：切回空间时优先回到本标签页刚离开的空间，未访问过空间时再回上次记住的空间
+  const space = spaceId ?? (mode === 'personal' ? (lastSpaceKey.known ? lastSpaceKey.id : lastSpaceId()) : undefined)
   const destinations: Partial<Record<RailMode, string>> = { personal: lastPersonal, space: lastHref.get(space) }
   const home: Record<RailMode, string> = { personal: '/personal', space: space ? spacePath(space) : '/' }
   const modes = [
     { mode: 'personal' as const, label: '个人', icon: UserRound, title: '你自己的管家：跨空间的待办、设备与查询，其他成员看不到' },
-    { mode: 'space' as const, label: '空间', icon: Boxes, title: '当前空间的总控（总管）、总览、需求、待办与设置' },
+    { mode: 'space' as const, label: '空间', icon: Boxes, title: '空间总管、总览、需求、待办与设置' },
   ]
   return (
     <aside className={`sidebar${open ? ' open' : ''}${collapsed ? ' collapsed' : ''}`} data-mode={mode} aria-label="主导航">
@@ -350,7 +352,10 @@ export function AppShell({ children }: { children: ReactNode }) {
   const mode = railMode(path, location.pathname)
   const qs = query.toString()
   if (mode === 'personal') lastPersonal = `/personal${qs ? `?${qs}` : ''}`
-  else if (!personalSteward(location.pathname)) lastHref.set(spaceId, `${spaceId ? spacePath(spaceId, path) : path}${qs ? `?${qs}` : ''}`)
+  else if (!personalSteward(location.pathname)) {
+    lastSpaceKey = { known: true, id: spaceId }
+    lastHref.set(spaceId, `${spaceId ? spacePath(spaceId, path) : path}${qs ? `?${qs}` : ''}`)
+  }
   const collapsed = useSidebarCollapsed()
   const dockOpen = useStewardDock().open
   const ds = useSource()

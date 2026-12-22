@@ -10,6 +10,7 @@ const execFileAsync = promisify(execFile)
 
 export type GraderLayer = 'deterministic' | 'trajectory' | 'rubric'
 export type GradeOutcome = 'pass' | 'fail' | 'insufficient'
+export type GraderScope = 'output' | 'trajectory'
 
 export type FieldAssertOp =
   | 'exists'
@@ -63,6 +64,8 @@ export interface RubricCheck {
 }
 
 export interface HybridGraderSpec {
+  /** 过程专测不验证输出。回流用例默认要求补充输出断言，只有显式指定 trajectory 才可仅查过程。 */
+  scope?: GraderScope
   deterministic?: DeterministicCheck[]
   trajectory?: TrajectoryCheck[]
   rubric?: RubricCheck
@@ -105,6 +108,7 @@ export type RubricJudgeFn = (request: {
 
 export interface GradeResult {
   outcome: GradeOutcome
+  scope?: GraderScope
   /** 0–100 综合分。 */
   score: number
   graderConfigHash: string
@@ -117,7 +121,52 @@ export interface GradeResult {
 
 /** 计算评分器配置版本指纹（双快照原则：锁定评判规则与裁判模型版本）。 */
 export function graderConfigHash(spec: HybridGraderSpec, judgeModel?: string): string {
-  return sha256(canonicalJson({ spec, judgeModel: judgeModel ?? null, version: 1 })).slice(0, 16)
+  return sha256(canonicalJson({ spec, judgeModel: judgeModel ?? null, version: 2 })).slice(0, 16)
+}
+
+const hardCheck = (check: { hard?: boolean }) => check.hard !== false
+const hasOutputCheck = (spec: HybridGraderSpec) =>
+  spec.deterministic?.some(hardCheck) || (spec.rubric && hardCheck(spec.rubric))
+
+export function graderScope(spec: HybridGraderSpec): GraderScope {
+  return spec.scope ?? (!hasOutputCheck(spec) && spec.trajectory?.some(hardCheck) ? 'trajectory' : 'output')
+}
+
+/** 回流时可以先保存待补充预期的用例，执行时仍须按完整规则检查。 */
+export function graderIssue(spec: HybridGraderSpec, allowPendingOutput = false): string | undefined {
+  if (spec.scope !== undefined && spec.scope !== 'output' && spec.scope !== 'trajectory') return '评分范围必须是 output 或 trajectory'
+  const output = hasOutputCheck(spec)
+  const trajectory = spec.trajectory?.some(hardCheck)
+  if (!output && !trajectory) return '至少需要一条硬性断言，空规则或仅有软性评分无法判定通过'
+  if (spec.scope === 'trajectory' && (!trajectory || output)) return '过程专测须包含硬性轨迹断言，含硬性输出断言时请选择输出评测'
+  if (spec.scope === 'output' && !output && !allowPendingOutput) return '尚未验证输出，请补充硬性输出断言或明确选择仅评测过程'
+  if (spec.rubric && (!spec.rubric.dimensions?.length || !Number.isFinite(spec.rubric.threshold) || spec.rubric.threshold < 0 || spec.rubric.threshold > 100)) {
+    return '语义裁判必须有评分维度和 0–100 的通过阈值'
+  }
+  for (const check of spec.deterministic ?? []) {
+    if (check.kind === 'includes' && (typeof check.value !== 'string' || !check.value.trim())) return '包含断言的预期文本不能为空'
+    if (check.kind === 'text_match' && !check.pattern) return '匹配断言的正则表达式不能为空'
+    if (check.kind === 'json_schema' && !Object.keys(check.schema ?? {}).length) return 'JSON Schema 不能为空'
+    if (check.kind === 'command' && !check.command?.trim()) return '命令断言不能为空'
+    if (check.kind === 'field_assert' && !['exists', 'not_exists'].includes(check.op) && check.value === undefined) return '字段断言缺少预期值'
+  }
+  for (const check of spec.trajectory ?? []) {
+    if ((check.kind === 'must_call_tools' || check.kind === 'forbid_tools') && !check.tools?.length) return '工具断言须至少指定一个工具'
+  }
+}
+
+export function insufficientGrade(spec: HybridGraderSpec, judgeModel: string | undefined, id: 'grader-requirement' | 'exec-error' | 'exec-exception', reason: string): GradeResult {
+  return {
+    scope: graderScope(spec),
+    outcome: 'insufficient', score: 0, graderConfigHash: graderConfigHash(spec, judgeModel),
+    layers: {
+      deterministic: { total: 1, passed: 0, failed: 0, insufficient: 1 },
+      trajectory: { total: 0, passed: 0, failed: 0, insufficient: 0 },
+      rubric: { total: 0, passed: 0, failed: 0, insufficient: 0 },
+    },
+    checks: [{ id, layer: 'deterministic', kind: id === 'grader-requirement' ? 'grading' : 'execution', outcome: 'insufficient', hard: true, score: 0, reason }],
+    usage: { inputTokens: 0, outputTokens: 0 }, durationMs: 0,
+  }
 }
 
 /**
@@ -418,6 +467,9 @@ export async function gradeOutput(
   const checks: GraderCheckOutcome[] = []
   let usage: Usage = { inputTokens: 0, outputTokens: 0 }
 
+  const issue = graderIssue(spec)
+  if (issue) return insufficientGrade(spec, options.judgeModel, 'grader-requirement', issue)
+
   for (const [index, check] of (spec.deterministic ?? []).entries()) {
     checks.push(await runDeterministicCheck(input, check, index, options.cwd))
   }
@@ -500,6 +552,7 @@ export async function gradeOutput(
     : (outcome === 'pass' ? 100 : 0)
 
   return {
+    scope: graderScope(spec),
     outcome,
     score,
     graderConfigHash: graderConfigHash(spec, options.judgeModel),

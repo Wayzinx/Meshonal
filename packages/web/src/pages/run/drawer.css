@@ -1038,27 +1038,15 @@
   flex-wrap: wrap;
   gap: 6px;
 }
-.node-brief-stale {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
+.node-brief-actions > .node-brief-request {
+  height: auto;
+  min-height: 26px;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.node-brief-actions > .btn-primary:last-child {
   margin-left: auto;
-  font-size: var(--text-meta);
-  color: var(--st-stale);
-}
-.node-brief-stale svg {
-  width: 12px;
-  height: 12px;
-}
-.node-brief-stale + .btn {
-  margin-left: 0;
-}
-.node-brief-actions > .btn-primary:only-of-type,
-.node-brief-actions > .btn-primary {
-  margin-left: auto;
-}
-.node-brief-stale ~ .btn-primary {
-  margin-left: 0;
 }
 .node-brief-approved {
   display: inline-flex;

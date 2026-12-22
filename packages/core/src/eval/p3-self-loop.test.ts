@@ -152,10 +152,10 @@ describe('P3 Core 自闭环能力（Dataset CRUD / 人工标注队列 / 变更�
       id: 'wf-main',
       title: '主流程回归',
       kind: 'workflow' as const,
-      cases: [1, 2].map((i) => ({ id: `c${i}`, title: `C${i}`, input: {}, grader: { deterministic: [{ kind: 'includes' as const, value: 'OK' }] } })),
+      cases: [1, 2].map((i) => ({ id: `c${i}`, title: `C${i}`, input: { outputPath: 'report.md' }, grader: { deterministic: [{ kind: 'includes' as const, value: 'OK' }] } })),
     }
-    const base = await runEvalSuite(suiteDef, async (tc) => ({ text: 'OK', trace: createSimpleTrace({ source: 'workflow', name: tc.id }) }))
-    const cand = await runEvalSuite(suiteDef, async (tc) => ({ text: tc.id === 'c2' ? 'BAD' : 'OK', trace: createSimpleTrace({ source: 'workflow', name: tc.id }) }))
+    const base = await runEvalSuite(suiteDef, async (tc) => ({ text: 'OK', trace: createSimpleTrace({ source: 'workflow', name: tc.id }) }), { executionMode: 'live' })
+    const cand = await runEvalSuite(suiteDef, async (tc) => ({ text: tc.id === 'c2' ? 'BAD' : 'OK', trace: createSimpleTrace({ source: 'workflow', name: tc.id }) }), { executionMode: 'live' })
     const insufficient = await runEvalSuite(suiteDef, async () => { throw new Error('测试执行器不可用') })
     expect(evaluateRegressionGate(undefined, insufficient, {}).passed).toBe(false)
     const gate = evaluateRegressionGate(base, cand, { minPassPowK: 0.9, maxRegressionCases: 0 })

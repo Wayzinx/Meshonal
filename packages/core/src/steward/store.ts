@@ -25,6 +25,7 @@ import { withFileLock } from '../store/file-lock.js'
 import { threadMetadata } from './thread-metadata.js'
 import { stewardId, StewardError } from './contracts.js'
 import type { AgentTrace } from '../eval/trace.js'
+import { replayFingerprint, type ReplayContext } from '../eval/replay-context.js'
 
 const scope = new AsyncLocalStorage<Map<string, { active: boolean }>>()
 /** 会话标题：第一句话的前 20 个字，截断时带省略号，换行折成空格。 */
@@ -174,6 +175,9 @@ export class StewardStore {
       const count = (await this.list<Proposal>('proposals')).filter(p => p.threadId === id && p.status === 'pending').length
       if (count) throw new StewardError(409, `这个会话还有 ${count} 个待决定的提案，先处理或归档`)
       if (thread.status === 'replying') throw new StewardError(409, '这个会话正在回复，请等回复结束后再删除')
+      for (const m of await this.messages(id)) {
+        if (m.role === 'steward') await rm(await this.path(`traces/context/${stewardId(m.id)}.json`), { force: true })
+      }
       await rm(await this.path(`threads/${id}.jsonl`), { force: true })
       await rm(await this.path(`threads/${id}.json`), { force: true })
     })
@@ -254,6 +258,23 @@ export class StewardStore {
   }
   saveTrace(messageId: string, trace: AgentTrace): Promise<void> {
     return this.write(`traces/${stewardId(messageId)}.json`, trace)
+  }
+  saveReplayContext(messageId: string, context: ReplayContext): Promise<void> {
+    return this.write(`traces/context/${stewardId(messageId)}.json`, { context, fingerprint: replayFingerprint(context) })
+  }
+  deleteLabReport(root: string, reportId: string): Promise<void> {
+    if (!/^eval-lab\/[a-f0-9]{64}$/.test(root)) throw new StewardError(400, '实验空间标识非法')
+    const id = stewardId(reportId)
+    return this.serial(async () => {
+      await rm(await this.path(root + '/snapshots/' + id), { recursive: true, force: true })
+      await rm(await this.path(root + '/summaries/' + id + '.json'), { force: true })
+      await rm(await this.path(root + '/reports/' + id + '.json'), { force: true })
+    })
+  }
+  async replayContext(messageId: string): Promise<ReplayContext | undefined> {
+    const saved = await this.read<{ context: ReplayContext; fingerprint: string }>(`traces/context/${stewardId(messageId)}.json`)
+    if (saved && replayFingerprint(saved.context) !== saved.fingerprint) throw new StewardError(409, '消息上下文快照校验失败')
+    return saved?.context
   }
   trace(messageId: string): Promise<AgentTrace | undefined> {
     return this.read<AgentTrace>(`traces/${stewardId(messageId)}.json`)

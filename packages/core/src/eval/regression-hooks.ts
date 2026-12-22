@@ -6,9 +6,11 @@ import { fileExists, isEnoent, writeFileAtomic } from '../store/fs-utils.js'
 import {
   compareSuiteRuns,
   loadSuiteManifest,
+  suiteEvidenceIssue,
   type EvalSuiteComparison,
   type EvalSuiteKind,
   type EvalSuiteRun,
+  type SuiteGateSnapshot,
 } from './suite.js'
 
 export type EvalChangeTargetKind = 'skill' | 'workflow' | 'role' | 'steward' | 'proposal'
@@ -53,13 +55,12 @@ export interface EvalChangeEvent {
   matchedSuites: EvalChangeMatchedSuite[]
 }
 
-export interface EvalRegressionGateResult {
-  passed: boolean
+export interface EvalRegressionGateResult extends SuiteGateSnapshot {
+  status: 'passed' | 'inconclusive' | 'regressed' | 'below_threshold'
   verdict?: EvalSuiteComparison['verdict']
   regressionCount: number
   passPowK: number
   baselinePassPowK?: number
-  warnings: string[]
 }
 
 const eventsFile = (meshonalDir: string) => join(meshonalDir, 'evals', 'change-events.json')
@@ -130,41 +131,58 @@ export function evaluateRegressionGate(
   candidate: EvalSuiteRun,
   policy: { minPassPowK?: number; maxRegressionCases?: number } = {},
 ): EvalRegressionGateResult {
+  const minPassPowK = policy.minPassPowK ?? 1
+  const maxRegressionCases = policy.maxRegressionCases ?? 0
+  const { passPowK: { rate: passPowK, k } } = candidate.summary
+  const diff = baseline && compareSuiteRuns(baseline, candidate)
   const warnings: string[] = []
-  const passPowK = candidate.summary.passPowK.rate
-  let verdict: EvalSuiteComparison['verdict'] | undefined
-  let regressionCount = 0
-  let baselinePassPowK: number | undefined
-
-  if (baseline) baselinePassPowK = baseline.summary.passPowK.rate
-  if (baseline && (baseline.snapshot.casesHash !== candidate.snapshot.casesHash
-    || baseline.snapshot.graderHash !== candidate.snapshot.graderHash || baseline.repeats !== candidate.repeats)) {
-    verdict = 'inconclusive'
-    warnings.push('基线与候选的用例、评分配置或重复次数不一致，不能用于回归放行')
-  } else if (baseline) {
-    const diff = compareSuiteRuns(baseline, candidate)
-    verdict = diff.verdict
-    regressionCount = diff.regressions.length
-    const maxReg = policy.maxRegressionCases ?? 0
-    if (regressionCount > maxReg) {
-      warnings.push(`相对基线回归 ${regressionCount} 题（上限 ${maxReg}）：${diff.regressions.slice(0, 3).map((r) => r.caseId).join(', ')}`)
-    }
-    if (diff.verdict === 'worse') {
-      warnings.push(`相对基线整体退化（ΔPass^k=${(diff.passPowKDelta * 100).toFixed(1)}pp）`)
-    }
+  const notes: string[] = []
+  const result: EvalRegressionGateResult = {
+    passed: false, status: 'inconclusive', warnings, notes, minPassPowK, maxRegressionCases, passPowK,
+    regressionCount: diff?.regressions.length ?? 0, verdict: diff?.verdict,
+    baselineRunId: baseline?.id, baselinePassPowK: baseline?.summary.passPowK.rate,
+  }
+  const issue = diff ? diff.incomparableReason : suiteEvidenceIssue(candidate)
+  if (issue) {
+    warnings.push(issue)
+    result.verdict = 'inconclusive'
+    return result
   }
 
-  if (policy.minPassPowK !== undefined && passPowK + 1e-12 < policy.minPassPowK) {
-    warnings.push(`Pass^${candidate.summary.passPowK.k}=${(passPowK * 100).toFixed(1)}% 低于门禁下限 ${(policy.minPassPowK * 100).toFixed(1)}%`)
-  }
-  if (candidate.summary.passedTrials + candidate.summary.failedTrials === 0) {
-    warnings.push('没有有效的试跑结论，不能据此通过回归门禁')
-  }
-  if (!baseline && policy.minPassPowK === undefined && candidate.summary.failedTrials > 0) {
-    warnings.push(`首次基准运行存在 ${candidate.summary.failedTrials} 次失败试跑`)
+  const mode = candidate.snapshot.executionMode
+  if (mode === 'simulated') warnings.push('包含模拟执行，只能验证运行流程，不能放行真实输出')
+  if (mode === 'offline') warnings.push('离线执行只能验证本地规则，不能放行在线输出')
+  const content = candidate.cases.filter(c => c.checksContent && c.scope === 'output' && c.inputHash)
+  const inputs = new Set(content.map(c => c.inputHash)).size
+  if (!inputs) warnings.push('缺少输出内容检查，请补充期望回答或产物正文。仅检查过程、状态或长度不能验证内容')
+  else if (inputs < 3) notes.push(`内容检查只覆盖 ${inputs} 个不同的输入，结论仅适用于这些用例，无法判断整体趋势`)
+  if (warnings.length) {
+    result.verdict = 'inconclusive'
+    return result
   }
 
-  return { passed: warnings.length === 0, verdict, regressionCount, passPowK, baselinePassPowK, warnings }
+  if (!Number.isFinite(minPassPowK) || minPassPowK < 0 || minPassPowK > 1 ||
+    !Number.isSafeInteger(maxRegressionCases) || maxRegressionCases < 0) {
+    warnings.push('门禁配置无效，通过率应为 0–1，回归用例上限应为非负整数')
+    return result
+  }
+
+  const contentPassed = content.filter(c => c.allPassed).length
+  if (!contentPassed) warnings.push('没有任何输出用例连续通过，即使基线同样失败或下限为零也不能放行')
+  if (passPowK + 1e-12 < minPassPowK) {
+    warnings.push(`Pass^${k}=${(passPowK * 100).toFixed(1)}% 低于${policy.minPassPowK === undefined ? '默认' : ''}门禁下限 ${(minPassPowK * 100).toFixed(1)}%`)
+  } else if (contentPassed / content.length + 1e-12 < minPassPowK) {
+    warnings.push(`输出用例仅 ${contentPassed}/${content.length} 条连续通过，未达到 ${(minPassPowK * 100).toFixed(1)}% 下限。过程检查不计入输出通过率`)
+  }
+  if (diff && diff.regressions.length > maxRegressionCases) {
+    warnings.push(`相对基线回归 ${diff.regressions.length} 题（上限 ${maxRegressionCases}）：${diff.regressions.slice(0, 3).map(r => r.caseId).join(', ')}`)
+  }
+  if (diff?.verdict === 'worse' && (policy.maxRegressionCases === undefined || !diff.regressions.length)) {
+    warnings.push(`相对基线整体退化（ΔPass^k=${(diff.passPowKDelta * 100).toFixed(1)}pp）`)
+  }
+  result.passed = warnings.length === 0
+  result.status = result.passed ? 'passed' : diff?.verdict === 'worse' || result.regressionCount > maxRegressionCases ? 'regressed' : 'below_threshold'
+  return result
 }
 
 export async function listChangeEvents(meshonalDir: string): Promise<EvalChangeEvent[]> {

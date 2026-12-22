@@ -5,14 +5,14 @@ import { authDenied, deviceError } from './model.js'
 const POLL_MS = 5_000
 export const REQUEST_MS = 10_000
 
-export function useDevices(source: DataSource, spaceId: string | undefined, isCurrent: () => boolean) {
+export function useDevices(source: DataSource, spaceId: string | undefined, isCurrent: () => boolean, enabled = true) {
   const [data, setData] = useState<SpaceDevices>()
   const [error, setError] = useState<string>()
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useState(enabled)
   const inflight = useRef<AbortController | undefined>(undefined)
 
   const refresh = useCallback(async (replace = false) => {
-    if (!isCurrent() || (inflight.current && !replace)) return
+    if (!enabled || !isCurrent() || (inflight.current && !replace)) return
     inflight.current?.abort()
     const controller = new AbortController()
     inflight.current = controller
@@ -33,9 +33,10 @@ export function useDevices(source: DataSource, spaceId: string | undefined, isCu
         if (isCurrent()) setLoading(false)
       }
     }
-  }, [source, spaceId, isCurrent])
+  }, [source, spaceId, isCurrent, enabled])
 
   useEffect(() => {
+    if (!enabled) return
     void refresh()
     const whenVisible = () => { if (!document.hidden) void refresh() }
     const timer = source.mock ? undefined : window.setInterval(whenVisible, POLL_MS)
@@ -46,7 +47,7 @@ export function useDevices(source: DataSource, spaceId: string | undefined, isCu
       clearInterval(timer)
       document.removeEventListener('visibilitychange', whenVisible)
     }
-  }, [source, refresh])
+  }, [source, refresh, enabled])
 
   return { data, error, loading, refresh }
 }

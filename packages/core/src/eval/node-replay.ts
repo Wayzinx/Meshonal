@@ -220,7 +220,7 @@ export async function runNodeSandboxEval(deps: EngineDeps, options: NodeSandboxE
               id: `tool:${event.callId ?? spans.length}`,
               kind: 'tool',
               name: event.tool,
-              status: event.ok === false ? 'error' : 'ok',
+              status: event.ok === true ? 'ok' : event.ok === false ? 'error' : 'unknown',
               startedAt: now,
               endedAt: now,
               durationMs: event.durationMs,
@@ -231,7 +231,7 @@ export async function runNodeSandboxEval(deps: EngineDeps, options: NodeSandboxE
           }
         })
         if (result.usage) {
-          usage = addUsage(usage, result.usage)
+          usage = result.usage
           hasUsage = true
         }
         const endedAt = new Date().toISOString()
@@ -284,6 +284,7 @@ export async function runNodeSandboxEval(deps: EngineDeps, options: NodeSandboxE
         })
 
         return {
+          error: result.ok ? undefined : result.error || '节点执行失败，无法判定输出',
           text: result.finalText,
           structured: {
             ok: result.ok,

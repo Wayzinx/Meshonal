@@ -1,16 +1,12 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Edit3, Link2, Plus, Power, Save, Trash2 } from 'lucide-react'
 import type { EvalCaseDifficulty, EvalSuiteBinding, EvalSuiteCase, EvalSuiteKind, HybridGraderSpec } from '@meshonal/core'
 import { useAsync, useSource } from '../../api'
+import { setQuery } from '../../lib/router'
 import { useUnsavedChanges } from '../../lib/use-unsaved-changes'
 import { SelectMenu, Dialog, EmptyState, ErrorState, Skeleton, toast } from '../../components/ui'
-
-const GRADER_PRESETS: Array<{ label: string; spec: HybridGraderSpec }> = [
-  { label: '文本包含', spec: { deterministic: [{ kind: 'includes', value: '预期关键词' }] } },
-  { label: '字段断言', spec: { deterministic: [{ kind: 'field_assert', path: 'status', op: 'equals', value: 'done' }] } },
-  { label: '无空转轨迹', spec: { trajectory: [{ kind: 'no_bottlenecks', kinds: ['hollow_execution', 'guard_violation', 'repeated_failure'] }] } },
-  { label: '轨迹工具无报错', spec: { trajectory: [{ kind: 'max_tool_errors', max: 0 }] } },
-]
+import { CaseExpectation } from './case-expectation'
+import { needsWorkflowPrd, parseRuleJson, ruleCoverage, ruleIssue } from './suite-rules'
 
 function graderSummary(g: HybridGraderSpec): string {
   const parts: string[] = []
@@ -23,12 +19,14 @@ function graderSummary(g: HybridGraderSpec): string {
 export function SuiteCasesPanel({
   suiteId,
   suiteKind,
+  initialCaseId,
   initialBindings,
   onChanged,
   onDraftChange,
 }: {
   suiteId: string
   suiteKind: EvalSuiteKind
+  initialCaseId?: string
   initialBindings: EvalSuiteBinding[]
   onChanged: () => void
   onDraftChange: (dirty: boolean) => void
@@ -63,7 +61,7 @@ export function SuiteCasesPanel({
     setBindingDraft(previous => update(previous ?? initialBindings))
   }
   const [savingBind, setSavingBind] = useState(false)
-  const unsaved = dirty || editIdx !== null || (bindingDraft !== undefined && JSON.stringify(bindingDraft) !== JSON.stringify(initialBindings))
+  const unsaved = !ds.mock && (dirty || editIdx !== null || (bindingDraft !== undefined && JSON.stringify(bindingDraft) !== JSON.stringify(initialBindings)))
   useUnsavedChanges(unsaved, '评测套件')
   useEffect(() => { onDraftChange(unsaved); return () => onDraftChange(false) }, [onDraftChange, unsaved])
 
@@ -86,7 +84,7 @@ export function SuiteCasesPanel({
           ? JSON.stringify({ title: '实现 CSV 导出', prd: '支持将订单列表导出为 CSV 文件并补充单测。' }, null, 2)
           : JSON.stringify({ prompt: '请完成指定任务' }, null, 2),
     )
-    setFGraderJson(JSON.stringify(GRADER_PRESETS[0]!.spec, null, 2))
+    setFGraderJson(JSON.stringify({ scope: 'output' }, null, 2))
     setFErr(undefined)
   }
 
@@ -103,6 +101,17 @@ export function SuiteCasesPanel({
     setFErr(undefined)
   }
 
+  const openedCase = useRef<string | undefined>(undefined)
+  const linkedIndex = initialCaseId ? cases.findIndex((c) => c.id === initialCaseId) : -1
+  useEffect(() => {
+    if (!initialCaseId) { openedCase.current = undefined; return }
+    if (linkedIndex < 0 || openedCase.current === initialCaseId) return
+    openedCase.current = initialCaseId
+    // 消费一次深链。保存刷新数据或关闭弹窗时，不应再次打开同一个用例。
+    setQuery({ case: undefined })
+    openEditCase(linkedIndex)
+  }, [initialCaseId, linkedIndex])
+
   function applyCaseEdit() {
     const id = fId.trim()
     const title = fTitle.trim()
@@ -115,10 +124,12 @@ export function SuiteCasesPanel({
       parsedInput = raw as Record<string, unknown>
     } catch (e) { setFErr(`输入 JSON 有误：${(e as Error).message}`); return }
     try {
-      const raw = JSON.parse(fGraderJson)
-      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('grader 必须是 JSON 对象')
-      parsedGrader = raw as HybridGraderSpec
-    } catch (e) { setFErr(`Grader JSON 有误：${(e as Error).message}`); return }
+      parsedGrader = parseRuleJson(fGraderJson)
+      const source = typeof editIdx === 'number' ? cases[editIdx]?.source : undefined
+      if (needsWorkflowPrd(suiteKind, parsedInput, source)) { setFErr('请补充原始需求说明（PRD），再确认这条回流用例。'); return }
+      const issue = ruleIssue(parsedGrader, source)
+      if (issue) { setFErr(issue); return }
+    } catch (e) { setFErr(`评分规则有误：${(e as Error).message}`); return }
 
     const duplicate = cases.some((c, i) => c.id === id && i !== editIdx)
     if (duplicate) { setFErr(`用例 ID ${id} 已存在`); return }
@@ -163,7 +174,7 @@ export function SuiteCasesPanel({
 
   function addBinding() {
     const defaultKind: EvalSuiteBinding['kind'] = suiteKind === 'skill' ? 'skill' : suiteKind === 'steward' ? 'steward' : suiteKind === 'node' ? 'role' : 'workflow'
-    setBindings((prev) => [...prev, { kind: defaultKind, targetId: defaultKind === 'steward' ? '*' : '', mode: 'advise', minPassPowK: 0.85, maxRegressionCases: 0 }])
+    setBindings((prev) => [...prev, { kind: defaultKind, targetId: defaultKind === 'steward' ? '*' : '', mode: 'advise', minPassPowK: 1, maxRegressionCases: 0 }])
   }
 
   async function saveBindings() {
@@ -185,6 +196,9 @@ export function SuiteCasesPanel({
   if (!q.data) return <div className="st-wrap"><Skeleton h={140} /></div>
 
   const triggerCases = q.data.triggerCases ?? []
+  const coverage = cases.map((c) => ruleCoverage(c.grader, c.source))
+  const pending = cases.filter((c, idx) => !c.disabled && coverage[idx]!.pending).length
+  const editLabel = (idx: number) => ds.mock ? '预览' : coverage[idx]!.pending ? '补期望' : '编辑'
 
   return (
     <div className="st-wrap">
@@ -192,7 +206,7 @@ export function SuiteCasesPanel({
         <div className="st-sec-head">
           <h4>用例集（Dataset · {cases.length} 条）</h4>
           <div className="st-btn-row">
-            <button type="button" className="btn btn-xs" disabled={saving} onClick={openNewCase}>
+            <button type="button" className="btn btn-xs" disabled={saving || ds.mock} onClick={openNewCase}>
               <Plus /> 添加用例
             </button>
             <button type="button" className="btn btn-xs btn-primary" disabled={!dirty || saving || conflict} onClick={() => void saveAllCases()}>
@@ -201,6 +215,13 @@ export function SuiteCasesPanel({
           </div>
         </div>
 
+        {initialCaseId && linkedIndex < 0 && <p className="st-hint sc-warn" role="alert">
+          在当前套件中找不到用例「{initialCaseId}」，请确认用例 ID 或从下方列表重新选择。
+          {' '}<button type="button" className="btn btn-xs" onClick={() => setQuery({ case: undefined })}>返回用例列表</button>
+        </p>}
+        {pending > 0 && <p className="st-hint sc-warn" role="status">
+          {pending} 条启用的用例缺少期望输出。仅有执行轨迹无法判断内容。{!ds.mock && '点「补期望」添加检查后保存。'}
+        </p>}
         {conflict && <p className="st-hint" role="status">
           服务端用例集已更新，本地草稿仍保留。请先备份草稿，再加载新版本。
           {' '}<button type="button" className="btn btn-xs" onClick={() => setDraft(undefined)}>放弃草稿并加载新版本</button>
@@ -220,7 +241,7 @@ export function SuiteCasesPanel({
                   <th>状态</th>
                   <th>ID / 标题</th>
                   <th>难度 / 标签</th>
-                  <th>Grader 规则</th>
+                  <th>检查范围</th>
                   <th className="r">操作</th>
                 </tr>
               </thead>
@@ -232,7 +253,7 @@ export function SuiteCasesPanel({
                         type="button"
                         className={`btn btn-xs ${c.disabled ? '' : 'is-on'}`}
                         title={c.disabled ? '点击启用' : '点击停用'}
-                        disabled={saving}
+                        disabled={saving || ds.mock}
                         onClick={() => toggleDisabled(idx)}
                       >
                         <Power /> {c.disabled ? '已停用' : '启用'}
@@ -246,11 +267,15 @@ export function SuiteCasesPanel({
                       <span className="st-tag-pill mono">{c.difficulty ?? 'P0'}</span>{' '}
                       {(c.tags ?? []).map((t) => <span key={t} className="st-tag-pill">#{t}</span>)}
                     </td>
-                    <td className="mono faint">{graderSummary(c.grader)}</td>
+                    <td>
+                      <div className={coverage[idx]!.pending ? 'sc-warn' : undefined}>{coverage[idx]!.pending ? '待补期望' : coverage[idx]!.processOnly ? '仅检查过程' : '检查输出'}</div>
+                      {needsWorkflowPrd(suiteKind, c.input, c.source) && <div className="sc-warn">待补需求说明</div>}
+                      <span className="faint st-hint">{graderSummary(c.grader)}</span>
+                    </td>
                     <td className="r">
                       <div className="st-btn-row is-right">
-                        <button type="button" className="btn btn-xs btn-ghost" title="编辑" disabled={saving} onClick={() => openEditCase(idx)}><Edit3 /></button>
-                        <button type="button" className="btn btn-xs btn-ghost" title="删除" disabled={saving} onClick={() => removeCase(idx)}><Trash2 /></button>
+                        <button type="button" className="btn btn-xs btn-ghost" aria-label={`${editLabel(idx)} · ${c.title}`} disabled={saving} onClick={() => openEditCase(idx)}><Edit3 /> {editLabel(idx)}</button>
+                        <button type="button" className="btn btn-xs btn-ghost" aria-label={`删除 · ${c.title}`} disabled={saving || ds.mock} onClick={() => removeCase(idx)}><Trash2 /></button>
                       </div>
                     </td>
                   </tr>
@@ -278,14 +303,14 @@ export function SuiteCasesPanel({
         <div className="st-sec-head">
           <h4><Link2 /> 变更回归联动与发布门禁</h4>
           <div className="st-btn-row">
-            <button type="button" className="btn btn-xs" onClick={addBinding}><Plus /> 添加联动规则</button>
-            <button type="button" className="btn btn-xs btn-primary" disabled={savingBind} onClick={() => void saveBindings()}>
+            <button type="button" className="btn btn-xs" disabled={ds.mock} onClick={addBinding}><Plus /> 添加联动规则</button>
+            <button type="button" className="btn btn-xs btn-primary" disabled={savingBind || ds.mock} onClick={() => void saveBindings()}>
               <Save /> {savingBind ? '保存中…' : '保存联动'}
             </button>
           </div>
         </div>
         <p className="faint st-hint" style={{ margin: 0 }}>
-          修改匹配的 Skill、Workflow、Role 或批准变更提案后，系统会记录变更事件；设为「自动跑回归」时会在后台自动触发本套件并按门禁判定红/绿。
+          修改绑定对象后可自动运行回归。默认所有用例须连续通过且没有回归。调低通过率后，输出内容用例和全部用例都需达到下限，至少一条输出用例须连续通过。
         </p>
 
         {bindings.length === 0 ? (
@@ -318,9 +343,17 @@ export function SuiteCasesPanel({
                     max={1}
                     step={0.05}
                     value={b.minPassPowK ?? ''}
-                    placeholder="0.85"
+                    placeholder="1.00"
                     onChange={(e) => setBindings((prev) => prev.map((x, j) => (j === i ? { ...x, minPassPowK: e.target.value === '' ? undefined : Number(e.target.value) } : x)))}
                   />
+                </label>
+                <label className="st-bind-num faint">
+                  允许回归
+                  <input
+                    className="input mono" type="number" min={0} step={1}
+                    value={b.maxRegressionCases ?? ''} placeholder="0"
+                    onChange={e => setBindings(prev => prev.map((x, j) => j === i ? { ...x, maxRegressionCases: e.target.value === '' ? undefined : Number(e.target.value) } : x))}
+                  /> 条
                 </label>
                 <button type="button" className="btn btn-xs btn-ghost" title="删除规则" onClick={() => setBindings((prev) => prev.filter((_, j) => j !== i))}>
                   <Trash2 />
@@ -334,12 +367,13 @@ export function SuiteCasesPanel({
       <Dialog
         open={editIdx !== null}
         onClose={closeCase}
-        title={editIdx === 'new' ? '新增评测用例' : '编辑评测用例'}
+        title={ds.mock ? '预览评测用例' : editIdx === 'new' ? '新增评测用例' : '编辑评测用例'}
+        description={ds.mock ? '演示数据只读。可以试填输入和期望，关闭后不会保存。' : undefined}
         size="lg"
         footer={
           <>
-            <button type="button" className="btn" onClick={closeCase}>取消</button>
-            <button type="button" className="btn btn-primary" onClick={applyCaseEdit}>确认（需点保存生效）</button>
+            <button type="button" className="btn" onClick={closeCase}>{ds.mock ? '关闭预览' : '取消'}</button>
+            {!ds.mock && <button type="button" className="btn btn-primary" onClick={applyCaseEdit}>确认（需点保存生效）</button>}
           </>
         }
       >
@@ -369,21 +403,14 @@ export function SuiteCasesPanel({
             <span className="field-label">标签（逗号分隔）</span>
             <input className="input" value={fTags} onChange={(e) => setFTags(e.target.value)} placeholder="p0, regression" />
           </label>
-          <label>
-            <span className="field-label">输入参数（JSON）</span>
-            <textarea className="textarea mono" rows={4} spellCheck={false} value={fInputJson} onChange={(e) => setFInputJson(e.target.value)} />
-          </label>
-          <label>
-            <span className="field-label">三层混合 Grader 规则（JSON）</span>
-            <div className="st-tags" style={{ marginBottom: 6 }}>
-              {GRADER_PRESETS.map((p) => (
-                <button key={p.label} type="button" className="btn btn-xs" onClick={() => setFGraderJson(JSON.stringify(p.spec, null, 2))}>
-                  模板：{p.label}
-                </button>
-              ))}
-            </div>
-            <textarea className="textarea mono" rows={6} spellCheck={false} value={fGraderJson} onChange={(e) => setFGraderJson(e.target.value)} />
-          </label>
+          <CaseExpectation
+            suiteKind={suiteKind}
+            source={typeof editIdx === 'number' ? cases[editIdx]?.source : undefined}
+            inputJson={fInputJson}
+            graderJson={fGraderJson}
+            onInput={(value) => { setFErr(undefined); setFInputJson(value) }}
+            onGrader={(value) => { setFErr(undefined); setFGraderJson(value) }}
+          />
         </div>
       </Dialog>
     </div>

@@ -91,3 +91,93 @@
   color: var(--st-failed);
   font-size: var(--text-meta);
 }
+
+.stw-handoff,
+.stw-handoff .ov-field {
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+.stw-handoff .ov-field-label,
+.stw-handoff-target,
+.stw-handoff-links {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+.stw-handoff-target {
+  padding: var(--sp-1);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+}
+.stw-handoff .ov-field .stw-confirm {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-2);
+  font-size: var(--text-ui);
+}
+.stw-handoff-links {
+  font-size: var(--text-meta);
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+.stw-handoff-links a {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.stw-handoff .stw-confirm input[type='checkbox'] {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+.stw-handoff .ov-field > .ov-field-hint {
+  margin-left: 0;
+  line-height: 1.55;
+}
+.stw-handoff .ov-field > .ov-field-hint,
+.stw-handoff .ov-field-label {
+  font-size: var(--text-meta);
+}
+
+.stw-transfer-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+  font-size: var(--text-meta);
+}
+.stw-transfer-tools .input {
+  flex: 1;
+  min-width: 0;
+}
+.stw-transfer-file {
+  display: grid;
+  gap: var(--sp-2);
+  grid-template-columns: minmax(0, 1fr);
+  margin-top: var(--sp-1);
+}
+.stw-transfer-file .textarea {
+  font-size: var(--text-meta);
+}
+.stw-receipt {
+  color: var(--text-2);
+  font-size: var(--text-meta);
+  line-height: 1.6;
+}
+.stw-receipt summary {
+  width: fit-content;
+  cursor: pointer;
+  color: var(--accent-text);
+}
+.stw-receipt ul {
+  margin: var(--sp-1) 0;
+  padding-left: var(--sp-4);
+  max-height: 120px;
+  overflow: auto;
+}

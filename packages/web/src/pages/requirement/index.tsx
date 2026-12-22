@@ -23,7 +23,7 @@ import { TraceTab } from './trace-tab'
 import { latestRun } from '../run/run-context'
 import './requirement.css'
 
-const CURRENT_VERB: Record<string, string> = { running: '主流程正在', waiting_human: '主流程等你处理', blocked: '主流程卡在', failed: '主流程卡在', stale: '主流程需要重跑' }
+const CURRENT_VERB: Record<string, string> = { running: '主流程正在', waiting_human: '主流程等待处理', blocked: '主流程卡在', failed: '主流程卡在', stale: '主流程需要重跑' }
 
 function primaryRunIdOf(r?: RequirementDetail): string | undefined {
   if (!r) return undefined
@@ -61,7 +61,7 @@ function StatusLine({ r, run }: { r: RequirementDetail; run?: RunDetail }) {
           <TierGlyph tier={tier} size={14} label={false} /> {TIER_LABEL[tier].title}
         </>
       )}
-      {r.pendingAttention > 0 && <> · {r.pendingAttention} 项待你决策</>}
+      {r.pendingAttention > 0 && <> · {r.pendingAttention} 项待处理</>}
     </span>
   )
   if (r.status === 'delivered')

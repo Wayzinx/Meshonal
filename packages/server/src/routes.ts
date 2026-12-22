@@ -79,7 +79,7 @@ export function routes(connections: Set<() => void>, onAnswer?: (item: Attention
     : undefined)
   skillRoutes(add, catalog.resolveRuntime)
   m3Routes(add, catalog)
-  registerEvalRoutes(add, catalog.resolveRuntime ?? (() => { throw new HttpError(501, '未接入评测运行时') }), catalog)
+  registerEvalRoutes(add, catalog.resolveRuntime ?? (() => { throw new HttpError(501, '未接入评测运行时') }), catalog, connections)
   workflowRoutes(add, connections, (stores) => {
     let store = workflows.get(stores.paths.workflows)
     if (!store) { store = workflowSource(stores); workflows.set(stores.paths.workflows, store) }

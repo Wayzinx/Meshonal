@@ -21,6 +21,8 @@ export interface WorkflowBenchCase extends EvalSuiteCase {
     requirementId?: string
     title: string
     prd: string
+    /** 指定本次运行的交付产物时，文本断言直接核对其正文。 */
+    outputPath?: string
     args?: Record<string, unknown>
     /** 写入隔离临时项目目录的夹具源码/测试文件。 */
     fixtureFiles?: Record<string, string>
@@ -176,10 +178,27 @@ export async function runWorkflowBenchmark(options: WorkflowBenchOptions): Promi
           hollow,
         })
 
+        let outputText: string | undefined
+        let outputError: string | undefined
+        if (tc.input.outputPath) {
+          const path = assertArtifactPath(tc.input.outputPath)
+          const version = artifacts.find(a => a.path === path)?.versions.at(-1)
+          if (state.status !== 'succeeded') outputError = `工作流未成功完成（${state.status}），无法确认交付产物`
+          else if (version?.producedBy?.runId !== state.runId) outputError = `本次工作流没有交付指定产物 ${path}，请核对产物路径`
+          else {
+            const bytes = await stores.workspaces.readArtifact({ workspace: reqId, path, version: version.version })
+            if (!bytes) outputError = `无法读取本次交付产物 ${path} v${version.version}`
+            else {
+              outputText = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+              trace.output = { path, version: version.version, sha256: version.sha256, text: outputText }
+            }
+          }
+        }
         const artifactPaths = artifacts.map((a) => a.path).sort()
         const nodeStatuses = Object.fromEntries(Object.entries(state.nodes).map(([k, v]) => [k, v.status]))
         return {
-          text: `${state.status}: ${Object.entries(nodeStatuses).map(([k, v]) => `${k}=${v}`).join(', ')}`,
+          error: outputError,
+          text: outputText ?? `${state.status}: ${Object.entries(nodeStatuses).map(([k, v]) => `${k}=${v}`).join(', ')}`,
           structured: {
             runId: state.runId,
             runStatus: state.status,

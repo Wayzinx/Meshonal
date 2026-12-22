@@ -192,10 +192,11 @@ describe('P2：端到端 Multi-Agent Workflow 基准评测', () => {
           id: 'wf-1',
           title: '微型交付任务',
           tags: ['p0'],
-          input: { title: '生成 hello.txt', prd: '写出 HELLO WORLD' },
+          input: { title: '生成 hello.txt', prd: '写出 HELLO WORLD', outputPath: 'code/out.md' },
           grader: {
             deterministic: [
               { kind: 'field_assert', path: 'runStatus', op: 'equals', value: 'succeeded' },
+              { kind: 'includes', value: 'done' },
               { kind: 'command', command: 'node -e "const fs=require(\'fs\'); if(!fs.readFileSync(\'hello.txt\',\'utf8\').includes(\'WORLD\')) process.exit(1)"' },
             ],
             trajectory: [{ kind: 'no_bottlenecks', kinds: ['hollow_execution', 'guard_violation'] }],

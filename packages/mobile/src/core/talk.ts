@@ -20,13 +20,11 @@ const AGENT_NAMES: Record<string, string> = {
 
 export type DirMode = 'dir' | 'worktree' | 'read'
 
-const READ_ONLY_HARNESSES = new Set(['claude-code', 'codex'])
-
 export function agentName(harness: string, agent?: Pick<DeviceAgentCapability, 'displayName'>): string {
   return agent?.displayName ?? AGENT_NAMES[harness] ?? harness
 }
 
-export const canReadOnly = (harness: string | undefined): boolean => Boolean(harness && READ_ONLY_HARNESSES.has(harness))
+export const canReadOnly = (harness: string | undefined): boolean => harness === 'codex' || /^claude-code(?:\.[A-Za-z0-9][A-Za-z0-9_-]{0,31})?$/.test(harness ?? '')
 
 export function deviceAgents(device: UserDevice): DeviceAgentCapability[] {
   return (device.agents ?? [])
@@ -36,7 +34,12 @@ export function deviceAgents(device: UserDevice): DeviceAgentCapability[] {
 
 export function agentState(device: UserDevice, agent: DeviceAgentCapability): { ok: boolean; note?: string } {
   if (device.status !== 'online') return { ok: false, note: device.status === 'pending' ? '设备待配对' : '设备离线' }
-  if (agent.available) return { ok: true, note: agent.state === 'auth_unknown' ? '登录状态未知' : undefined }
+  if (agent.available) {
+    const count = deviceModelIds(agent).length
+    const status = agent.state === 'auth_unknown' ? '登录状态未知' : undefined
+    const note = [count ? `${count} 个模型` : undefined, status].filter(Boolean).join(' · ')
+    return { ok: true, note: note || undefined }
+  }
   const note =
     agent.state === 'needs_login'
       ? '未登录'

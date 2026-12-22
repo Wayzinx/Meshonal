@@ -1,7 +1,9 @@
 import { validateStewardRuntime } from '@meshonal/core'
+import { handoffRequest } from './handoff-request.js'
 import { StewardMcp } from './steward-mcp.js'
 import { stewardRuntime } from './steward-runtime.js'
 import { stewardConfigPatch } from './steward-config-patch.js'
+import { addHandoff, deleteThreadAndHandoffs, listHandoffs } from './steward-handoffs.js'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { dirname, join, resolve } from 'node:path'
 import { readdir } from 'node:fs/promises'
@@ -62,7 +64,7 @@ import { liveStream } from './live-stream.js'
 import { STREAMING, type Handler, type RequestContext } from './routes.js'
 import type { LeadMention } from './space-routes.js'
 import type { AccountDevices } from './account-devices.js'
-import { deviceSessions } from './device-sessions.js'
+import { deviceJobId, deviceSessions } from './device-sessions.js'
 import type { TeamAdmissions } from './team-admissions.js'
 import type { SshDeviceManager } from './team-ssh.js'
 import { listSpaceDevices } from './team-device-routes.js'
@@ -440,6 +442,32 @@ export function registerStewardRoutes(
     store.threads(url.searchParams.get('q') ?? url.searchParams.get('search') ?? '', url.searchParams.get('archived') === '1'),
   )
   route('GET', '/runtime-choices', async (_, { agent, store }) => agent.deps.runtimeChoices?.(await store.prefs()) ?? [])
+  route('GET', '/threads/:id/messages/:message/device-receipt', async ({ params, response, url }, { store, by, shared }) => {
+    if (shared || !('accountDevices' in deps) || !deps.accountDevices) throw new HttpError(404, '当前会话没有个人设备回执')
+    response.setHeader('cache-control', 'private, no-store')
+    const thread = await store.thread(params.id!)
+    const message = (await store.messages(thread.id)).find((m) => m.id === params.message && m.role === 'steward')
+    if (!message || !thread.runtime?.device) throw new HttpError(404, '未找到设备回复')
+    const owner = stewardUserId(by.id)
+    const id = deviceJobId(thread.id, message.id)
+    const job = (await teamHub.teamJobs(deps.accountDevices.hub(owner), owner)).find((j) => j.id === id && j.nodeId === thread.runtime!.device)
+    if (!job) return { status: 'unknown' }
+    const diff = job.workspace === 'worktree' && job.status === 'succeeded' ? job.gitDiff : undefined
+    return {
+      status: job.status, workspace: job.workspace, changedFiles: job.changedFiles ?? [], patchBytes: diff ? Buffer.byteLength(diff) : 0,
+      ...(diff && url.searchParams.get('patch') === '1' ? { patch: diff } : {}),
+    }
+  })
+  route('GET', '/threads/:id/handoffs', async ({ params, response }, { agent, shared }) => {
+    if (shared) throw new HttpError(403, '交接记录仅限个人会话')
+    response.setHeader('cache-control', 'private, no-store')
+    return { items: await listHandoffs(agent, params.id!) }
+  })
+  route('POST', '/threads/:id/handoffs', async ({ params, request, response }, { agent, shared }) => {
+    if (shared) throw new HttpError(403, '交接记录仅限个人会话')
+    response.setHeader('cache-control', 'private, no-store')
+    return { item: await addHandoff(agent, params.id!, await body(request, false, 4096)) }
+  })
   route('PATCH', '/threads/:id', async ({ request, params }, { agent, store }) => {
     const thread = await store.thread(params.id!)
     const patch = await body(request)
@@ -449,8 +477,9 @@ export function registerStewardRoutes(
     await validateStewardRuntime(patch.runtime, agent.deps, store)
     return store.patchThread(params.id!, patch as import('@meshonal/core').StewardThreadPatch)
   })
-  route('DELETE', '/threads/:id', async ({ response, params }, { store }) => {
-    await store.deleteThread(params.id!)
+  route('DELETE', '/threads/:id', async ({ response, params }, { store, shared }) => {
+    if (shared) await store.deleteThread(params.id!)
+    else await deleteThreadAndHandoffs(store, params.id!)
     response.writeHead(204).end()
     return STREAMING
   })
@@ -482,10 +511,18 @@ export function registerStewardRoutes(
       })).catch(() => undefined)
     }).catch(() => undefined)
   }
-  route('POST', '/threads', async ({ request }, { agent, by, shared }) => {
-    const result = await agent.post((await body(request)) as unknown as StewardPostRequest)
-    if (!shared) notifyTurn(stewardUserId(by.id), result.thread, result.done)
-    return { thread: result.thread, message: result.message }
+  route('POST', '/threads', async ({ request }, { agent, by, shared, store }) => {
+    const input = (await body(request)) as unknown as StewardPostRequest
+    return handoffRequest(store.dir, by.id, 'thread', request.headers['idempotency-key'], input, async () => {
+      const result = await agent.post(input)
+      if (!shared) notifyTurn(stewardUserId(by.id), result.thread, result.done)
+      return { thread: result.thread, message: result.message }
+    }, ({ thread, message }) => ({ id: thread.id, messageId: message.id }), async ({ id, messageId }) => {
+      const thread = await store.thread(id)
+      const message = (await store.messages(id)).find((m) => m.id === messageId)
+      if (!message) throw new HttpError(409, '原会话消息已不可用，未再次发送')
+      return { thread, message }
+    })
   })
   route('GET', '/threads/:id', async ({ params }, { store }) => ({
     thread: await store.thread(params.id!),

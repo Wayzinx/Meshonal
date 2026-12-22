@@ -1,0 +1,70 @@
+.stw-record {
+  min-width: 0;
+  font-size: var(--text-meta);
+  color: var(--text-2);
+}
+.stw-record-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px var(--sp-1);
+  padding-block: 2px;
+}
+.stw-record-label {
+  font-weight: 600;
+  color: var(--text);
+}
+.stw-record-head .num {
+  margin-right: auto;
+}
+.stw-record-head .btn {
+  padding-inline: 6px;
+  gap: 4px;
+  color: var(--text-2);
+}
+.stw-record-head .btn:first-of-type {
+  margin-left: auto;
+}
+.stw-record-head .btn[aria-expanded] {
+  color: var(--accent-text);
+}
+.stw-record-note {
+  margin: 0 0 var(--sp-1);
+  color: var(--st-waiting);
+}
+.stw-record-text {
+  border-radius: var(--r-sm);
+  background: var(--bg-sunken);
+}
+.stw-record-text .stw-pre {
+  background: none;
+}
+.stw-record-text[data-preview] .stw-pre {
+  max-height: 106px;
+}
+.stw-record-text[data-expanded] .stw-pre {
+  max-height: min(52vh, 480px);
+}
+.stw-record-gap {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding-inline: var(--sp-2);
+}
+.stw-record-gap::before,
+.stw-record-gap::after {
+  content: '';
+  flex: 1;
+  border-top: 1px solid var(--border-strong);
+}
+@media (pointer: coarse), (max-width: 480px) {
+  .stw-record-head .btn {
+    min-height: 40px;
+  }
+  .stw-record-head .num {
+    flex: 1 1 calc(100% - 4em);
+  }
+  .stw-record-head .btn[aria-expanded] {
+    margin-left: 0;
+  }
+}

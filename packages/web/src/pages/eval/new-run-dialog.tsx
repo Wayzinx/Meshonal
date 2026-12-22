@@ -2,8 +2,9 @@ import { useEffect, useMemo, useState } from 'react'
 import { ListChecks, LoaderCircle } from 'lucide-react'
 import type { EvalTarget, EvalVariant, HarnessInfo, HarnessSelector } from '@meshonal/core'
 import { invalidate, useAsync, useSource } from '../../api'
-import { SelectMenu, Dialog, EmptyState, SkeletonRows, toast } from '../../components/ui'
+import { SelectMenu, Dialog, EmptyState, ErrorState, SkeletonRows, toast } from '../../components/ui'
 import { navigate } from '../../lib/router'
+import { SampleActions } from './sample-actions'
 import { CASE_SOURCE, defaultHarness, SAMPLE_KIND, shortId, targetKey } from './labels'
 
 const parse = (s: string): EvalTarget | undefined => {
@@ -45,8 +46,10 @@ export function NewRunDialog({ open, initialTarget, onClose }: { open: boolean; 
   useEffect(() => setPicked(null), [target])
   // 本期只回放只读检查点样本：旧整节点用例与已退役样本不能勾选
   const usable = useMemo(() => (cases.data ?? []).filter((c) => c.sample && !c.sample.retiredAt), [cases.data])
+  const noSamples = !!cases.data && usable.length === 0
+  const example = targets.data?.find((o) => o.cases && o.value !== target)?.value
   const legacy = (cases.data ?? []).filter((c) => !c.sample)
-  const selected = useMemo(() => picked ?? new Set(usable.map((c) => c.id)), [picked, usable])
+  const selected = useMemo(() => new Set(usable.filter((c) => !picked || picked.has(c.id)).map((c) => c.id)), [picked, usable])
   const [repeats, setRepeats] = useState(3)
   const repeatsOk = Number.isSafeInteger(repeats) && repeats >= 1 && repeats <= 10
   const [v, setV] = useState({ label: '', skillsDir: '', promptFile: '', profileFile: '', harness: '', model: '', judgeHarness: '', judge: '' })
@@ -107,19 +110,21 @@ export function NewRunDialog({ open, initialTarget, onClose }: { open: boolean; 
           <button className="btn btn-sm" onClick={onClose}>
             取消
           </button>
-          <button className="btn btn-sm btn-primary" disabled={!ok} aria-busy={busy} onClick={submit}>
+          {!noSamples && <button className="btn btn-sm btn-primary" disabled={!ok} aria-busy={busy} onClick={submit}>
             {busy && <LoaderCircle className="spin" aria-hidden />}
             {`开始评测（${selected.size} 个样本 × 2 个版本 × ${repeatsOk ? repeats : '?'} 次）`}
-          </button>
+          </button>}
         </>
       }
     >
       <div className="ev-form">
+        {targets.error && !targets.data && <ErrorState compact error={targets.error} title="无法读取被测目标" onRetry={targets.reload} />}
         <label className="ev-field">
           <span className="ev-label">被测目标</span>
-          <SelectMenu ariaLabel="被测目标" value={target} disabled={!targets.data} fullWidth onChange={setTarget}
+          <SelectMenu ariaLabel="被测目标" value={target} disabled={!targets.data?.length} fullWidth onChange={setTarget}
             options={[
               ...(!targets.data ? [{ value: target, label: target || '读取被测目标' }] : []),
+              ...(targets.data?.length === 0 ? [{ value: target, label: '暂无被测目标' }] : []),
               ...(targets.data?.map(o => ({ value: o.value, label: `${o.label}${o.cases ? '' : ' · 无样本'}` })) ?? []),
             ]} />
         </label>
@@ -128,11 +133,20 @@ export function NewRunDialog({ open, initialTarget, onClose }: { open: boolean; 
             样本
             <span className="faint num"> · 已选 {selected.size} / {usable.length}</span>
           </span>
-          <div className="ev-cases">
-            {!cases.data ? (
+          <div className={noSamples ? 'ev-no-samples' : 'ev-cases'}>
+            {cases.error && !cases.data ? (
+              <ErrorState compact error={cases.error} title="无法读取样本" onRetry={cases.reload} />
+            ) : !cases.data || (!target && !targets.data) ? (
               <SkeletonRows rows={3} gap={10} />
-            ) : usable.length === 0 && legacy.length === 0 ? (
-              <EmptyState compact icon={ListChecks} title="这个目标还没有样本" body="确认一个本该拦住的漏检后，在缺陷详情里生成必拦样本；评审调用确认没问题时，在检查点里生成无缺陷样本。" />
+            ) : noSamples ? (
+              <EmptyState
+                compact icon={ListChecks}
+                title={target ? '这个目标还没有可回放的样本' : '还没有可回放的目标'}
+                body={parse(target)?.kind === 'skill'
+                  ? '回放需要节点的只读检查点。要单独测试技能，可在基准套件中创建技能用例。'
+                  : '在评审检查点确认没有漏检后，点「设为无缺陷样本」。也可以在需求缺陷里确认漏检，生成必须拦住的样本。'}
+                action={open ? <SampleActions target={parse(target)} example={example} /> : undefined}
+              />
             ) : (
               <>
                 {usable.map((c) => (
@@ -158,50 +172,52 @@ export function NewRunDialog({ open, initialTarget, onClose }: { open: boolean; 
           </div>
           {legacy.length > 0 && <span className="faint ev-cases-note">{legacy.length} 条旧整节点用例本期不再回放（写代码 / 整节点重执行后续再做）。</span>}
         </div>
-        <label className="ev-field ev-repeats">
-          <span className="ev-label">每个样本重复</span>
-          <span className="ev-pair">
-            <input className="input num" type="number" min={1} max={10} value={Number.isFinite(repeats) ? repeats : ''} onChange={(e) => setRepeats(e.target.valueAsNumber)} aria-describedby="ev-repeats-hint" />
-            <span id="ev-repeats-hint" className="faint">次（1–10）。低于空间门槛的最少重复次数时，报告只作探索。</span>
-          </span>
-        </label>
-        <fieldset className="ev-variant">
-          <legend className="ev-label">候选变体（在当前配方上覆盖，至少填一项）</legend>
-          <label className="ev-field">
-            <span className="ev-sub">名称</span>
-            <input className="input" value={v.label} onChange={set('label')} placeholder="例如：测分 prompt v9：补并发场景" />
+        {!!usable.length && (<>
+          <label className="ev-field ev-repeats">
+            <span className="ev-label">每个样本重复</span>
+            <span className="ev-pair">
+              <input className="input num" type="number" min={1} max={10} value={Number.isFinite(repeats) ? repeats : ''} onChange={(e) => setRepeats(e.target.valueAsNumber)} aria-describedby="ev-repeats-hint" />
+              <span id="ev-repeats-hint" className="faint">次（1–10）。低于空间门槛的最少重复次数时，报告只作探索。</span>
+            </span>
           </label>
-          <div className="ev-grid">
+          <fieldset className="ev-variant">
+            <legend className="ev-label">候选变体（在当前配方上覆盖，至少填一项）</legend>
             <label className="ev-field">
-              <span className="ev-sub">技能目录</span>
-              <input className="input mono" value={v.skillsDir} onChange={set('skillsDir')} placeholder="evals/variants/skills-v5" />
+              <span className="ev-sub">名称</span>
+              <input className="input" value={v.label} onChange={set('label')} placeholder="例如：测分 prompt v9：补并发场景" />
             </label>
-            <label className="ev-field">
-              <span className="ev-sub">Prompt 文件</span>
-              <input className="input mono" value={v.promptFile} onChange={set('promptFile')} placeholder="evals/variants/prompt.md" />
-            </label>
-            <label className="ev-field">
-              <span className="ev-sub">角色档案</span>
-              <input className="input mono" value={v.profileFile} onChange={set('profileFile')} placeholder={`agents/${role ?? 'test-designer'}.v2.md`} />
-            </label>
-            <label className="ev-field">
-              <span className="ev-sub">Harness / 模型</span>
-              <span className="ev-pair">
-                <HarnessSelect harnesses={harnesses.data} value={v.harness} onChange={setValue('harness')} fallback={defaultHarness(harnesses.data, role)} label="候选变体的 harness" />
-                <input className="input mono" value={v.model} onChange={set('model')} placeholder="gpt-5-codex" aria-label="候选变体的模型" />
-              </span>
-            </label>
+            <div className="ev-grid">
+              <label className="ev-field">
+                <span className="ev-sub">技能目录</span>
+                <input className="input mono" value={v.skillsDir} onChange={set('skillsDir')} placeholder="evals/variants/skills-v5" />
+              </label>
+              <label className="ev-field">
+                <span className="ev-sub">Prompt 文件</span>
+                <input className="input mono" value={v.promptFile} onChange={set('promptFile')} placeholder="evals/variants/prompt.md" />
+              </label>
+              <label className="ev-field">
+                <span className="ev-sub">角色档案</span>
+                <input className="input mono" value={v.profileFile} onChange={set('profileFile')} placeholder={`agents/${role ?? 'test-designer'}.v2.md`} />
+              </label>
+              <label className="ev-field">
+                <span className="ev-sub">Harness / 模型</span>
+                <span className="ev-pair">
+                  <HarnessSelect harnesses={harnesses.data} value={v.harness} onChange={setValue('harness')} fallback={defaultHarness(harnesses.data, role)} label="候选变体的 harness" />
+                  <input className="input mono" value={v.model} onChange={set('model')} placeholder="gpt-5-codex" aria-label="候选变体的模型" />
+                </span>
+              </label>
+            </div>
+          </fieldset>
+          <div className="ev-field">
+            <span className="ev-sub">判分 harness / 模型（可选，模型必须不同于被测模型；不填用 evaluator 角色的默认）</span>
+            <span className="ev-pair">
+              <HarnessSelect harnesses={harnesses.data} value={v.judgeHarness} onChange={setValue('judgeHarness')} fallback={defaultHarness(harnesses.data, 'evaluator')} label="判分 harness" />
+              <input className="input mono" value={v.judge} onChange={set('judge')} placeholder="claude-opus-4.1" aria-label="判分模型" />
+            </span>
           </div>
-        </fieldset>
-        <div className="ev-field">
-          <span className="ev-sub">判分 harness / 模型（可选，模型必须不同于被测模型；不填用 evaluator 角色的默认）</span>
-          <span className="ev-pair">
-            <HarnessSelect harnesses={harnesses.data} value={v.judgeHarness} onChange={setValue('judgeHarness')} fallback={defaultHarness(harnesses.data, 'evaluator')} label="判分 harness" />
-            <input className="input mono" value={v.judge} onChange={set('judge')} placeholder="claude-opus-4.1" aria-label="判分模型" />
-          </span>
-        </div>
-        {idTaken && <p className="sc-bad">名称不能生成 id「baseline」：它留给自动加的当前配方基线，换个名称。</p>}
-        {harnessMissing && <p className="sc-bad">空间里没有可用的 harness，先在设置 → 运行环境里配置，或手动选一个。</p>}
+          {idTaken && <p className="sc-bad">名称不能生成 id「baseline」：它留给自动加的当前配方基线，换个名称。</p>}
+          {harnessMissing && <p className="sc-bad">空间里没有可用的 harness，先在设置 → 运行环境里配置，或手动选一个。</p>}
+        </>)}
         {target && !parse(target) && <p className="sc-bad">目标格式应为 node:&lt;workflow&gt;/&lt;node&gt; 或 skill:&lt;name&gt;</p>}
       </div>
     </Dialog>

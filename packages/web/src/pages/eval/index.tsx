@@ -1,8 +1,9 @@
-import { BarChart3, Crosshair, FlaskConical, Gauge, Plus, TrendingUp, TrendingDown } from 'lucide-react'
+import { lazy, Suspense } from 'react'
+import { BarChart3, Crosshair, FlaskConical, Gauge, GitBranch, Plus, TrendingUp, TrendingDown } from 'lucide-react'
 import type { NodeScorecard } from '@meshonal/core'
 import { useAsync, type ScorecardBy } from '../../api'
 import { useCrumbs } from '../../components/layout'
-import { ErrorState, PageHeader, Segmented, TabPanel, Tabs, useStewardSuggestions } from '../../components/ui'
+import { ErrorState, PageHeader, Segmented, SkeletonRows, TabPanel, Tabs, useStewardSuggestions } from '../../components/ui'
 import { setQuery, useLocation } from '../../lib/router'
 import { NewRunDialog } from './new-run-dialog'
 import { QualityAlert } from './quality-alert'
@@ -16,6 +17,8 @@ import { RsiTab } from './rsi-tab'
 import { SuitesTab } from './suites-tab'
 import './eval.css'
 import './eval-runs.css'
+
+const LabTab = lazy(() => import('./lab-tab'))
 
 const BY: Array<{ value: ScorecardBy; label: string }> = [
   { value: 'node', label: '节点' },
@@ -85,22 +88,23 @@ function Runs() {
 export function EvalPage() {
   const { query } = useLocation()
   const rawTab = query.get('tab')
-  const tab = rawTab === 'runs' || rawTab === 'cases' || rawTab === 'rsi' || rawTab === 'suites' ? rawTab : 'scorecards'
+  const tab = rawTab === 'lab' || rawTab === 'runs' || rawTab === 'cases' || rawTab === 'rsi' || rawTab === 'suites' ? rawTab
+    : rawTab === 'scorecards' || ['card', 'by', 'regressed', 'node'].some(k => query.has(k)) ? 'scorecards' : 'lab'
   const suggestions = useStewardSuggestions('eval')
-  const regressed = useAsync((ds) => ds.scorecards('node').then((cs) => cs.filter((c) => c.regression?.suspected).length).catch(() => 0), [])
+  const regressed = useAsync((ds) => tab === 'lab' ? Promise.resolve(0) : ds.scorecards('node').then((cs) => cs.filter((c) => c.regression?.suspected).length).catch(() => 0), [tab === 'lab'])
   useCrumbs([{ label: '评测', to: tab === 'runs' && query.get('run') ? '/eval?tab=runs' : undefined }, ...(query.get('run') ? [{ label: <span className="mono">{shortId(query.get('run')!)}</span> }] : [])], [tab, query.get('run')])
   return (
     <div className="page ev-page">
       <PageHeader
         title="评测"
         description={
-          regressed.data
+          tab === 'lab' ? '查看本次指标，定位异常步骤，修改后与原结果对比。' : regressed.data
             ? `${regressed.data} 个节点疑似退化。改了技能或 prompt，用回放评测和基线配对比较，看清是不是真的变好。`
             : '节点、配方与技能的成绩单；改了技能或 prompt，用回放评测和基线配对比较，看清是不是真的变好。'
         }
-        suggestions={suggestions}
+        suggestions={tab === 'lab' ? undefined : suggestions}
         actions={
-          <button className="btn btn-primary" onClick={() => setQuery({ tab: 'runs', run: undefined, new: '1' })}>
+          tab !== 'lab' && <button className="btn btn-primary" onClick={() => setQuery({ tab: 'runs', run: undefined, new: '1', suite: undefined, case: undefined })}>
             <Plus />
             新建评测
           </button>
@@ -108,9 +112,12 @@ export function EvalPage() {
       />
       <Tabs
         value={tab}
-        onChange={(t) => setQuery({ tab: t === 'scorecards' ? undefined : t, run: undefined, card: undefined, node: undefined, by: undefined, new: undefined, regressed: undefined })}
+        onChange={(t) => setQuery({ tab: t, baseline: undefined, metric: undefined, run: undefined, card: undefined, node: undefined, by: undefined, new: undefined, regressed: undefined, suite: undefined, case: undefined,
+          runId: undefined, nodeId: undefined, threadId: undefined, messageId: undefined, scope: undefined, invocation: undefined, toolSeq: undefined, answer: undefined, step: undefined, report: undefined,
+          fromReport: undefined, variant: undefined, repeat: undefined })}
         tabs={[
-          { id: 'scorecards', label: '成绩单', icon: BarChart3 },
+          { id: 'lab', label: '任务评测', icon: GitBranch },
+          { id: 'scorecards', label: '历史成绩单', icon: BarChart3 },
           { id: 'suites', label: '基准套件', icon: Gauge },
           { id: 'rsi', label: '自我进化 (RSI)', icon: TrendingUp },
           { id: 'runs', label: '评测运行', icon: FlaskConical },
@@ -119,7 +126,7 @@ export function EvalPage() {
       />
       <TabPanel key={tab} className="eval-body">
         <QualityAlert what="成绩单的逃逸与检出率、样本和评测结论" />
-        {tab === 'runs' ? <Runs /> : tab === 'cases' ? <Samples /> : tab === 'rsi' ? <RsiTab /> : tab === 'suites' ? <SuitesTab /> : <Scorecards />}
+        {tab === 'lab' ? <Suspense fallback={<SkeletonRows />}><LabTab /></Suspense> : tab === 'runs' ? <Runs /> : tab === 'cases' ? <Samples /> : tab === 'rsi' ? <RsiTab /> : tab === 'suites' ? <SuitesTab /> : <Scorecards />}
       </TabPanel>
     </div>
   )

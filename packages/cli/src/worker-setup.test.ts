@@ -8,6 +8,7 @@ import {
   deviceAgentSecretEnv,
   executeDeviceSetupDirective,
   listDeviceAgentModels,
+  probeAgentAuth,
   readDeviceSecrets,
   writeDeviceSecret,
   type DeviceSetupProgress,
@@ -28,6 +29,48 @@ async function tempDir(prefix = 'meshonal-worker-setup-') {
 const nodeShebang = `#!${process.execPath}\n`
 
 describe('设备端 Agent 挂起安装、密钥库、设备码登录与模型发现（docs/design/42 §6）', () => {
+  it.each([
+    ['Signed in', 0, 'ready'], ['Not signed in', 1, 'needs_login'],
+    ['unknown flag: --status', 1, 'auth_unknown'], ['Signed in', 1, 'auth_unknown'],
+  ] as const)('agy login --status 区分明确登录、未登录与不支持命令 %s / %i', async (line, code, state) => {
+    const root = await tempDir()
+    const file = join(root, 'agy')
+    await writeFile(file, nodeShebang + `if (process.argv.slice(2).join(' ') !== 'login --status') process.exit(9)
+      console.error(${JSON.stringify(line)}); process.exitCode = ${code}`, { mode: 0o700 })
+    expect((await probeAgentAuth('antigravity', file, {}, root)).state).toBe(state)
+  })
+
+  it('Codex debug models 缺失时使用 app-server 分页列出可见模型，不发推理请求', async () => {
+    const root = await tempDir()
+    const file = join(root, 'codex')
+    await writeFile(file, nodeShebang + `
+if (process.argv[2] !== 'app-server') process.exit(2)
+require('node:readline').createInterface({input:process.stdin}).on('line', line => {
+  const {id,method,params}=JSON.parse(line)
+  if(method==='initialized') return
+  if(method!=='initialize' && method!=='model/list') process.exit(3)
+  const result=method==='initialize'?{}:params.cursor==='page-2'
+    ? {data:[{id:'next'},{model:'selected'}]}
+    : {data:[{id:'preset',model:'selected'},{id:'internal',hidden:true}],nextCursor:'page-2'}
+  console.log(JSON.stringify({jsonrpc:'2.0',id,result}))
+})`, { mode: 0o700 })
+    expect((await listDeviceAgentModels('codex', file, root, {})).models).toEqual(['selected', 'next'])
+  })
+
+  it.each([
+    ['API key configured - masked-value\nAuthentication is verified when making a request.', 0, 'ready'],
+    ['API key configured - masked-value', 1, 'auth_unknown'],
+    ['API key not configured', 1, 'needs_login'],
+    ['Not logged in', 0, 'needs_login'],
+  ] as const)('兼容 Codex 密钥状态，输出 %s、退出码 %i', async (line, code, state) => {
+    const root = await tempDir()
+    const file = join(root, 'codex')
+    await writeFile(file, nodeShebang + `console.error(${JSON.stringify(line)}); process.exitCode = ${code}`, { mode: 0o700 })
+    const status = await probeAgentAuth('codex', file, {}, root)
+    expect(status.state).toBe(state)
+    expect(JSON.stringify(status)).not.toContain('masked-value')
+  })
+
   it('密钥库以 0600 原子写入、按 agent 严格隔离并拒绝符号链接', async () => {
     const root = await tempDir()
     const secretFile = join(root, 'vault', 'secrets.json')

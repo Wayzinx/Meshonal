@@ -1,11 +1,13 @@
 import { execFile } from 'node:child_process'
-import { mkdir, mkdtemp, realpath, rename, rm, symlink } from 'node:fs/promises'
+import { mkdir, mkdtemp, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { promisify } from 'node:util'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { parseCliArgs } from './args.js'
 import { buildLinkServiceArgs } from './link-service.js'
+import * as transport from './team-transport.js'
+import { runTeamWorker } from './worker.js'
 import { discoverWorkspaceDirs, resolveWorkerDir, workerDirs, workspaceRoots } from './worker-directories.js'
 
 const exec = promisify(execFile)
@@ -26,6 +28,7 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
+  vi.restoreAllMocks()
   vi.unstubAllEnvs()
   await rm(root, { recursive: true, force: true })
 })
@@ -75,6 +78,81 @@ it('目录总数兼容旧 Hub，固定目录优先并保留仍有效的 ID；只
   expect(after).toHaveLength(16)
   expect(after.some(dir => basename(dir.path) === 'a-new')).toBe(true)
   expect(after.find(dir => dir.id === repo.id)?.git).toBe(false)
+})
+
+it('本机选定的真实路径优先于自动发现，重启时跳过失效、重定向及受保护的路径', async () => {
+  const fixed = await workerDirs(project)
+  const chosen = join(home, '新项目'), child = join(chosen, 'child'), moved = join(home, 'moved')
+  await exec('git', ['init', '-b', 'main', chosen])
+  await mkdir(join(child, '.git'), { recursive: true })
+  await Promise.all([mkdir(join(home, '.codex')), ...Array.from({ length: 16 }, (_, i) => mkdir(join(projects, `p${i}`)))])
+  const before = await discoverWorkspaceDirs([projects], fixed)
+  const local = [home, join(home, '.codex'), moved, chosen, child, chosen]
+  const after = await discoverWorkspaceDirs([projects], fixed, before, local)
+  expect(after).toHaveLength(16)
+  expect(after.slice(1, 3).map(d => [d.path, d.git])).toEqual([[chosen, true], [child, false]])
+  expect(after.slice(3)).toEqual(before.slice(1, 14))
+  expect(await resolveWorkerDir(project, after, after[2]!.id, true)).toBeUndefined()
+  expect(await resolveWorkerDir(project, after, after[2]!.id)).toBe(child)
+  await rename(chosen, moved)
+  await symlink(moved, chosen)
+  expect(await resolveWorkerDir(project, after, after[1]!.id)).toBeUndefined()
+  const restarted = await discoverWorkspaceDirs([], fixed, [], [chosen, child, join(home, 'deleted'), projects])
+  expect(restarted.map(d => d.path)).toEqual([project, projects])
+})
+
+it('同一 Worker 下次轮询即上报新增目录，作业在选中的 cwd 执行，失效 ID 和远端路径都不会回退到主项目', async () => {
+  const chosen = join(home, 'chosen'), bin = join(home, 'bin'), agent = join(bin, 'probe')
+  await Promise.all([mkdir(chosen), mkdir(bin)])
+  await writeFile(agent, '#!/bin/sh\npwd -P\n', { mode: 0o700 })
+  vi.stubEnv('MESHONAL_WORKER_AGENTS', undefined)
+  vi.stubEnv('MESHONAL_LINK_DIR', join(home, 'link'))
+  const local = [join(home, 'missing')]
+  const chosenId = (await workerDirs(project, [chosen]))[1]!.id
+  const stop = new AbortController()
+  const polls: Array<{ session: string; dirs: { id: string; label: string }[]; agents: { available: boolean }[] }> = []
+  const results = new Map<string, object>()
+  let resumeFirst: (() => void) | undefined
+  vi.spyOn(transport, 'postTeamJson').mockImplementation(async (_url, action, payload) => {
+    const { id } = payload as { id: string }
+    if (action === 'heartbeat') {
+      // 第一单保持在途，等第二单用新目录完成后再放行。
+      if (id === 'j1') await new Promise<void>(resolve => { resumeFirst = resolve })
+      return { leaseMs: 30_000 }
+    }
+    if (action === 'finish') {
+      results.set(id, payload)
+      if (id === 'j2') resumeFirst?.()
+      if (results.size === 4) stop.abort()
+    }
+    if (action !== 'poll') return { ok: true }
+    polls.push(payload as typeof polls[number])
+    const n = polls.length
+    if (n === 1) local.push(chosen)
+    if (n === 3) {
+      await rename(chosen, chosen + '-moved')
+      await symlink(project, chosen)
+      local.push(bin)
+    }
+    if (n > 4) return { job: null }
+    const dir = [undefined, chosenId, chosenId, projects][n - 1]
+    return { dirs: [bin], job: { id: 'j' + n, claimId: 'claim', prompt: 'pwd', workspace: 'shared', dir } }
+  })
+  await runTeamWorker({
+    hub: 'http://127.0.0.1', space: 'test', node: 'desktop', token: 'a'.repeat(32), harness: 'probe',
+    project, agents: [`probe=${agent}`], dirs: [projects], getLocalDirs: () => local, concurrency: 2,
+  }, stop.signal)
+  expect(new Set(polls.map(p => p.session)).size).toBe(1)
+  expect(polls[0]!.dirs.map(d => d.label)).toEqual(['~/default', '~/projects'])
+  expect(polls[1]!.dirs).toEqual([...polls[0]!.dirs, { id: chosenId, label: '~/chosen' }])
+  expect(polls[3]!.dirs.map(d => d.label)).toEqual(['~/default', '~/projects', '~/bin'])
+  expect(polls[3]!.agents[0]!.available).toBe(false)
+  expect(['j1', 'j2', 'j3', 'j4'].map(id => results.get(id))).toMatchObject([
+    { status: 'succeeded', result: project },
+    { status: 'succeeded', result: chosen },
+    { status: 'failed', result: expect.stringContaining('工作目录已失效') },
+    { status: 'failed', result: expect.stringContaining('工作目录已失效') },
+  ])
 })
 
 it('前台 Link 和后台服务都保留可重复的根目录选项', () => {

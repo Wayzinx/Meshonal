@@ -20,7 +20,7 @@ import { nodeTypes } from './dag-nodes'
 import { edgeTypes } from './dag-edges'
 import { EventTicker } from '../../components/event-ticker'
 import { NodeDrawer } from './node-drawer'
-import { isEnvFailure } from './recovery'
+import { recoveryPlan, selectedRetries } from './recovery'
 import { RunBoardView } from './run-board-view'
 import { RunCounters } from './run-counters'
 import { RunSessionsView } from './sessions-view'
@@ -229,6 +229,7 @@ export function RunPage({ runId }: { runId: string }) {
               )}
             </div>
           )}
+          {d && <Link className="btn btn-sm" to={'/eval?tab=lab&runId=' + encodeURIComponent(runId)}><Crosshair />任务评测</Link>}
           {d && <DeliveryButton runId={runId} />}
         </div>
         {/* 等运行列表到了再画：先画红色"重试"再换成"已被取代"，正好是误点的时候 */}
@@ -289,21 +290,28 @@ export function RunPage({ runId }: { runId: string }) {
 function RecoveryBar({ detail, newer, delivered, historyUnknown, onDone }: { detail: RunDetail; newer?: RunSummary; delivered?: boolean; historyUnknown?: boolean; onDone: () => void }) {
   const ds = useSource()
   const [busy, setBusy] = useState(false)
-  const [confirm, setConfirm] = useState(false)
+  const [reviewing, setReviewing] = useState<{ version: string; selected: string[] }>()
   const runId = detail.run.runId
   const nodes = Object.values(detail.run.nodes)
   const mode = detail.interrupted ? 'interrupted' : 'failed'
-  const targets = (mode === 'interrupted' ? nodes.filter((n) => n.status === 'running') : nodes.filter((n) => n.status === 'failed' || n.status === 'blocked')).map((n) => n.id)
-  const firstError = mode === 'failed' ? nodes.find((n) => targets.includes(n.id) && n.error)?.error : undefined
+  const plan = recoveryPlan(nodes, mode === 'interrupted')
+  const targets = plan.targets.map(n => n.id)
+  const firstError = plan.targets.find(n => n.error)?.error
+  const version = JSON.stringify([runId, mode, newer?.runId, delivered, historyUnknown, plan.targets])
+  const openReview = () => setReviewing({ version, selected: targets })
+  const selected = selectedRetries(plan.targets, reviewing?.selected ?? [])
+  const outdated = reviewing && reviewing.version !== version
   const act = async () => {
+    if (busy || outdated || !reviewing || (mode === 'failed' && !selected.length)) return
     setBusy(true)
     try {
       const r =
         mode === 'interrupted'
           ? await ds.runCommand('run.resume', { input: { runId }, reason: `继续被中断的运行 ${runId}` })
-          : await ds.runCommand('run.retry', { input: { runId }, reason: `重试失败的节点：${targets.join('、')}` })
+          : await ds.runCommand('run.retry', { input: { runId, nodeIds: selected }, reason: `重试失败的节点：${selected.join('、')}` })
       if (!r.ok) throw new Error(r.message)
-      toast(mode === 'interrupted' ? '已继续运行' : '已开始重试', { body: targets.length ? `从 ${targets.join('、')} 重新开始。` : undefined })
+      setReviewing(undefined)
+      toast(mode === 'interrupted' ? '已继续运行' : '已开始重试', { body: selected.length ? `重试 ${selected.join('、')}。` : undefined })
       onDone()
     } catch (e) {
       toast(mode === 'interrupted' ? '没继续成' : '没重试成', { tone: 'failed', body: (e as Error).message })
@@ -313,6 +321,40 @@ function RecoveryBar({ detail, newer, delivered, historyUnknown, onDone }: { det
   }
   const Icon = mode === 'interrupted' ? Unplug : OctagonX
   const actLabel = busy ? (mode === 'interrupted' ? '继续中…' : '重试中…') : mode === 'interrupted' ? '继续运行' : '重试失败的节点'
+  const history = newer ? `已有更新的运行 ${newer.runId}（${RUN_STATUS[newer.status].label}）。`
+    : delivered ? '需求已经交付。' : historyUnknown ? '暂时无法确认这次运行是否已被取代。' : ''
+  const review = reviewing && <Dialog open onClose={() => !busy && setReviewing(undefined)} dismissible={!busy}
+    title={mode === 'interrupted' ? '核对中断前的进度' : '选择要重试的节点'}
+    description={history + '恢复后可能再次调用 Agent、消耗额度或改写产物。请先核对已执行的外部操作。'}
+    footer={<>
+      <button type="button" className="btn" onClick={() => setReviewing(undefined)} disabled={busy} data-autofocus>取消</button>
+      {outdated ? <button type="button" className="btn btn-primary" onClick={openReview}>刷新重试范围</button>
+        : <button type="button" className="btn btn-primary" disabled={busy || (mode === 'failed' && !selected.length)} onClick={() => void act()}>
+          {mode === 'failed' && !busy ? `重试选中的 ${selected.length} 个节点` : actLabel}
+        </button>}
+    </>}>
+    <div className="run-recover-list">
+      {outdated && <p role="alert">运行状态有变化，请刷新后重新核对。</p>}
+      <p className="run-recover-confirm">已成功 {plan.succeeded} 个节点。
+        {mode === 'interrupted' ? '将从保存的进度恢复调度，中断时正在执行的节点可能重新执行。'
+          : '未选中的失败节点仍会阻止相应分支完成。重试后，受影响的下游节点可能重新调度。'}
+      </p>
+      {plan.targets.map(n => (
+        <div key={n.id} className="run-recover-choice">
+          <label>
+            {mode === 'failed' && <input type="checkbox" checked={selected.includes(n.id)} disabled={busy || !!outdated}
+              onChange={e => setReviewing({ version, selected: e.target.checked ? [...selected, n.id] : selected.filter(id => id !== n.id) })} />}
+            {' '}<span className="mono">{n.id}</span> · {n.status === 'blocked' ? '阻塞' : n.status === 'running' ? '中断' : '失败'}
+            {n.error && <small>{n.error}</small>}
+          </label>
+          <button type="button" className="btn btn-sm" disabled={busy} onClick={() => {
+            setReviewing(undefined)
+            setQuery({ node: n.id, dtab: undefined })
+          }}>查看节点</button>
+        </div>
+      ))}
+    </div>
+  </Dialog>
   if (newer || delivered || historyUnknown)
     return (
       <div className="run-recover" data-mode="superseded" role="status">
@@ -335,35 +377,12 @@ function RecoveryBar({ detail, newer, delivered, historyUnknown, onDone }: { det
           {newer ? '去最新运行' : '去需求页'}
         </Link>
         {(mode === 'interrupted' || targets.length > 0) && (
-          <button type="button" className="btn btn-sm btn-ghost" disabled={busy} onClick={() => setConfirm(true)}>
+          <button type="button" className="btn btn-sm btn-ghost" disabled={busy} onClick={openReview}>
             {mode === 'interrupted' ? <Play aria-hidden /> : <RotateCw aria-hidden />}
             {mode === 'interrupted' ? '仍要继续…' : '仍要重试…'}
           </button>
         )}
-        <Dialog
-          open={confirm}
-          onClose={() => setConfirm(false)}
-          size="sm"
-          title={mode === 'interrupted' ? '继续这次旧运行？' : '重试这次旧运行？'}
-          description={`${newer ? `之后已经有运行 ${newer.runId}（${RUN_STATUS[newer.status].label}）。` : delivered ? '需求已经交付。' : '当前无法确认这次运行是否已被取代。'}${mode === 'interrupted' ? '继续' : '重试'}会重新调用 Agent、再消耗 token，并可能改写公共产物。`}
-          footer={
-            <>
-              <button type="button" className="btn" onClick={() => setConfirm(false)} data-autofocus>
-                取消
-              </button>
-              <button type="button" className="btn btn-primary" disabled={busy} onClick={() => (setConfirm(false), void act())}>
-                {actLabel}
-              </button>
-            </>
-          }
-        >
-          {targets.length > 0 && (
-            <p className="run-recover-confirm">
-              {mode === 'interrupted' ? '从这些节点继续：' : '重跑这些节点：'}
-              <span className="mono">{targets.join('、')}</span>
-            </p>
-          )}
-        </Dialog>
+        {review}
       </div>
     )
   return (
@@ -388,17 +407,18 @@ function RecoveryBar({ detail, newer, delivered, historyUnknown, onDone }: { det
                 {firstError ? <span className="run-recover-error" title={firstError}> · {firstError}</span> : null}
               </>
             )}
-            。前面成功的节点会保留，只重跑这些。
+            。可先查看每个节点的原因，再选择重试范围。
           </>
         )}
       </span>
       {(mode === 'interrupted' || targets.length > 0) && (
-        <button type="button" className="btn btn-sm btn-primary" disabled={busy} onClick={() => void act()}>
+        <button type="button" className="btn btn-sm btn-primary" disabled={busy} onClick={openReview}>
           {mode === 'interrupted' ? <Play aria-hidden /> : <RotateCw aria-hidden />}
           {actLabel}
         </button>
       )}
-      {mode === 'failed' && isEnvFailure(firstError) && (
+      {review}
+      {mode === 'failed' && plan.envFailure && (
         <Link to="/settings?tab=runtime" className="btn btn-sm" title="认证、登录或 harness 环境问题，重试前先检查配置">
           <Settings2 aria-hidden />
           检查模型与 Harness 设置

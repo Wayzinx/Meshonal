@@ -933,7 +933,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* 次要元数据默认轻退，让标题 + 阶段泳道 + 状态徽标成为绝对主角；悬停或聚焦时柔和提亮 */
+/* 元数据用次级文字色，避免叠加透明度影响可读性 */
 .rl-meta {
   display: flex;
   align-items: center;
@@ -944,8 +944,6 @@
   color: var(--text-3);
   white-space: nowrap;
   overflow: hidden;
-  opacity: 0.72;
-  transition: opacity 150ms var(--ease-codex);
 }
 .rl-meta .mono {
   color: var(--text-3);
@@ -1034,8 +1032,6 @@
   justify-content: flex-end;
   min-width: 112px;
   gap: 8px;
-  opacity: 0.62;
-  transition: opacity 150ms var(--ease-codex);
 }
 .rl-tokens {
   min-width: 42px;
@@ -1044,17 +1040,9 @@
   text-align: end;
 }
 @media (hover: hover) and (pointer: fine) {
-  .req-lane:hover .rl-meta,
-  .req-lane:hover .rl-usage {
-    opacity: 1;
-  }
   .req-lane:hover .rl-meta .mono {
     color: var(--text-2);
   }
-}
-.req-lane:focus-visible .rl-meta,
-.req-lane:focus-visible .rl-usage {
-  opacity: 1;
 }
 .req-lane:focus-visible .rl-meta .mono {
   color: var(--text-2);
@@ -1079,4 +1067,11 @@
   .rl-progress .lane-track {
     max-width: none;
   }
+}
+
+.ov-first-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--sp-2);
 }

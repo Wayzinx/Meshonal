@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process'
 import type { Viewer } from '@meshonal/core'
 import { describe, expect, it } from 'vitest'
 import { ApiRequestError } from '../../api/client.js'
-import { canManageDevices, deviceError, hubAddress, linkCommand, linkHub, linkDownloadCommand, linkInstallServiceCommand, loopbackHub, parseTagsInput } from './model.js'
+import { canManageDevices, deviceError, deviceIdentityStep, hubAddress, linkCommand, linkHub, linkDownloadCommand, linkInstallServiceCommand, loopbackHub, parseTagsInput } from './model.js'
 
 describe('设备配对', () => {
   it('配对选择器与 Hub 的注册白名单一致，自动发现排第一，经典 Codex 服务不升级为多 Agent', async () => {
@@ -67,6 +67,18 @@ describe('设备配对', () => {
       expect(canManageDevices({ ...owner, member: { ...owner.member!, role } }, 'alice', false)).toBe(false)
     }
     expect(canManageDevices({ ...owner, member: undefined }, 'alice', false)).toBe(false)
+  })
+
+  it('本机临时 web 不算设备所有者，实名确认和网关登录各有对应路径', () => {
+    const local: Viewer = { id: 'web', name: 'web', member: { id: 'web', name: 'web', role: 'owner' } }
+    const owner: Viewer = { id: 'alice', name: 'Alice', member: { id: 'alice', name: 'Alice', role: 'owner' } }
+    expect(canManageDevices(local, undefined, false)).toBe(false)
+    expect(deviceIdentityStep(local, undefined, false)).toBe('register')
+    expect(deviceIdentityStep(owner, undefined, false)).toBe('confirm')
+    expect(deviceIdentityStep(owner, 'alice', false)).toBeUndefined()
+    expect(deviceIdentityStep(owner, 'someone-else', false)).toBe('select')
+    expect(deviceIdentityStep(owner, undefined, true)).toBeUndefined()
+    expect(deviceIdentityStep(undefined, undefined, false)).toBeUndefined()
   })
 
   it('给出可操作的错误提示，不回显 Hub 响应正文', () => {

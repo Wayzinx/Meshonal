@@ -184,9 +184,10 @@
   width: 13px;
   height: 13px;
 }
-/* 消息底栏静默渐进：历史消息默认隐藏，悬停 / 聚焦 / 已点踩或打开菜单时浮现；最新已完成回复轻度可见 */
+/* 消息底栏静默渐进：历史消息默认隐藏，悬停 / 聚焦 / 已点踩或打开菜单时浮现；最新已完成回复可见 */
 .stw-msg-foot {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--sp-2);
   margin-top: 2px;
@@ -194,7 +195,7 @@
   transition: opacity 140ms var(--ease);
 }
 .stw-msg-steward[data-latest] .stw-msg-foot {
-  opacity: 0.55;
+  opacity: 1;
 }
 .stw-msg-steward:hover .stw-msg-foot,
 .stw-msg-steward:focus-within .stw-msg-foot,
@@ -203,7 +204,7 @@
 }
 @media (hover: none) {
   .stw-msg-foot {
-    opacity: 0.72;
+    opacity: 1;
   }
 }
 .stw-msg-actions {
@@ -406,9 +407,59 @@
 .stw-code-copy:focus-visible {
   opacity: 1;
 }
-/* 流式光标：2px 优雅细线柔和呼吸，与 motion.css 的 .stream-caret 保持一致 */
-.stw-text[data-streaming] .md > :is(p, h1, h2, h3, h4):last-child::after,
-.stw-text[data-streaming] .md > :is(ul, ol):last-child > li:last-child::after {
+/* 流式连续光学扫光渐现（Codex 风格）：宽柔边水平遮罩从左向右像素级扫过，叠加 520ms 柔和透明度与轻光学聚焦，无逐字打字机顿挫 */
+@keyframes stw-stream-dissolve {
+  0% {
+    opacity: 0;
+    color: var(--stream-sheen);
+    -webkit-mask-position: 100% 0;
+    mask-position: 100% 0;
+    filter: blur(1.2px);
+  }
+  42% {
+    opacity: 0.68;
+    color: var(--stream-sheen);
+    filter: blur(0.35px);
+  }
+  100% {
+    opacity: 1;
+    color: inherit;
+    -webkit-mask-position: 0% 0;
+    mask-position: 0% 0;
+    filter: blur(0);
+  }
+}
+@keyframes stw-block-in {
+  0% {
+    opacity: 0;
+    filter: blur(1px);
+  }
+  100% {
+    opacity: 1;
+    filter: blur(0);
+  }
+}
+.stw-stream-glint {
+  --stream-sheen: light-dark(var(--text-3), var(--shimmer-peak));
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+  -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 36%, rgb(0 0 0 / 0) 64%);
+  mask-image: linear-gradient(90deg, #000 0%, #000 36%, rgb(0 0 0 / 0) 64%);
+  -webkit-mask-size: 280% 100%;
+  mask-size: 280% 100%;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-position: 0% 0;
+  mask-position: 0% 0;
+  animation: stw-stream-dissolve 520ms cubic-bezier(0.25, 0.1, 0.25, 1) both;
+}
+.stw-text[data-revealing] .md > :is(hr, blockquote, .stw-code, .md-table-wrap),
+.stw-text[data-revealing] .md li {
+  animation: stw-block-in 380ms cubic-bezier(0.25, 0.1, 0.25, 1) both;
+}
+/* 流式光标：正在连续扫光渐现时隐藏生硬竖线，让前沿光波自然引导视线；仅在等待下一批字符的停顿瞬间保留柔和细线 */
+.stw-text[data-streaming]:not([data-sweeping]) .md > :is(p, h1, h2, h3, h4):last-child::after,
+.stw-text[data-streaming]:not([data-sweeping]) .md > :is(ul, ol):last-child > li:last-child::after {
   content: '';
   display: inline-block;
   width: 2px;
@@ -420,8 +471,16 @@
   animation: caret-blink var(--beat) var(--ease-in-out) infinite;
 }
 @media (prefers-reduced-motion: reduce) {
-  .stw-text[data-streaming] .md > :is(p, h1, h2, h3, h4):last-child::after,
-  .stw-text[data-streaming] .md > :is(ul, ol):last-child > li:last-child::after {
+  .stw-stream-glint,
+  .stw-text[data-revealing] .md > :is(hr, blockquote, .stw-code, .md-table-wrap),
+  .stw-text[data-revealing] .md li {
+    animation: none !important;
+    -webkit-mask-image: none;
+    mask-image: none;
+    filter: none;
+  }
+  .stw-text[data-streaming]:not([data-sweeping]) .md > :is(p, h1, h2, h3, h4):last-child::after,
+  .stw-text[data-streaming]:not([data-sweeping]) .md > :is(ul, ol):last-child > li:last-child::after {
     animation: none;
     opacity: 0.7;
   }
@@ -823,7 +882,7 @@
 }
 .stw-composer:focus-within .stw-composer-hint,
 .stw-composer[data-busy] .stw-composer-hint {
-  opacity: 0.72;
+  opacity: 1;
 }
 .stw-send {
   margin-left: auto;

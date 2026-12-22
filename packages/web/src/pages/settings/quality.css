@@ -1,9 +1,5 @@
 /* 设置 · 质量日志（docs/design/21 §7）：链校验结果、锚点、游标与补算 / 修复 */
 
-.ql {
-  display: grid;
-  gap: var(--sp-4);
-}
 .ql-hint {
   font-size: var(--text-meta);
 }

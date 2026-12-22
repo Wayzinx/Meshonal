@@ -4,7 +4,7 @@ import { ApiRequestError, qs } from './client'
 import type { CrudSource, KnowledgeSource, StewardSource } from './source-m4'
 
 interface Http {
-  req: <T>(method: string, path: string, body?: unknown) => Promise<T>
+  req: <T>(method: string, path: string, body?: unknown, signal?: AbortSignal, requestId?: string) => Promise<T>
   get: <T>(path: string) => Promise<T>
   /** 加上 /api 与（空间内接口的）/s/:spaceId 前缀，给 EventSource 用。 */
   url: (path: string) => string
@@ -22,7 +22,7 @@ export function createM4Http({ req, get, url, stream, stewardStream }: Http): Cr
     // ---------------------------------------------------------------- 需求与空间增删改
     serverInfo: () => get('/server'),
     routePreviewDraft: (body) => req('POST', '/route/preview', body),
-    createRequirement: (body) => req('POST', '/requirements', body),
+    createRequirement: (body, key) => req('POST', '/requirements', body, undefined, key),
     updateRequirement: (id, body) => req('PATCH', `/requirements/${enc(id)}`, body),
     archiveRequirement: (id, reason) => req('POST', `/requirements/${enc(id)}/archive`, { reason }),
     restoreRequirement: (id, reason) => req('POST', `/requirements/${enc(id)}/restore`, { reason }),
@@ -40,7 +40,10 @@ export function createM4Http({ req, get, url, stream, stewardStream }: Http): Cr
     deleteStewardThread: (id) => req<void>('DELETE', `/steward/threads/${enc(id)}`),
     stopStewardThread: (id) => req('POST', `/steward/threads/${enc(id)}/stop`),
     stewardRuntimeChoices: () => get('/steward/runtime-choices'),
-    createStewardThread: (body) => req('POST', '/steward/threads', body),
+    createStewardThread: (body, key) => req('POST', '/steward/threads', body, undefined, key),
+    deviceTurnReceipt: (id, msg, patch) => get(`/steward/threads/${enc(id)}/messages/${enc(msg)}/device-receipt${patch ? '?patch=1' : ''}`),
+    stewardHandoffs: (id) => get(`/steward/threads/${enc(id)}/handoffs`),
+    saveStewardHandoff: (id, link) => req('POST', `/steward/threads/${enc(id)}/handoffs`, link, AbortSignal.timeout(8_000)),
     stewardThread: (id) => get(`/steward/threads/${enc(id)}`),
     postStewardMessage: (id, body) => req('POST', `/steward/threads/${enc(id)}/messages`, body),
     subscribeSteward: (id, on) => stewardStream(url(`/steward/threads/${enc(id)}/stream`), on),

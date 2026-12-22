@@ -65,6 +65,8 @@ export type SkillTriggerMatcher = (
 
 export interface SkillEvalOptions {
   skillName: string
+  /** Web 套件可以使用上次实际运行作版本基线，无需再访问旧版目录。 */
+  baselineRun?: EvalSuiteRun
   /** with_vs_without：无该技能 vs 挂载该技能；version_compare：旧技能目录 vs 新技能目录。 */
   mode?: 'with_vs_without' | 'version_compare'
   baselineSkillsDir?: string
@@ -319,7 +321,7 @@ async function executeSkillTrial(
           id: `tool:${event.callId ?? spans.length}`,
           kind: 'tool',
           name: event.tool,
-          status: event.ok === false ? 'error' : 'ok',
+          status: event.ok === true ? 'ok' : event.ok === false ? 'error' : 'unknown',
           startedAt: now,
           endedAt: now,
           durationMs: event.durationMs,
@@ -330,7 +332,7 @@ async function executeSkillTrial(
       }
     })
     if (result.usage) {
-      usage = addUsage(usage, result.usage)
+      usage = result.usage
       hasUsage = true
     }
     const endedAt = new Date().toISOString()
@@ -457,7 +459,7 @@ export async function runSkillEval(deps: EngineDeps, options: SkillEvalOptions):
           recipeKey,
         })
         tempCleanups.push(exec.cleanup)
-        return { text: exec.text, structured: exec.structured, trace: exec.trace, cwd: exec.cwd }
+        return { text: exec.text, structured: exec.structured, trace: exec.trace, cwd: exec.cwd, error: exec.trace.status === 'error' ? exec.trace.bottlenecks[0]?.summary || '技能执行失败，无法判定输出' : undefined }
       },
       {
         repeats,
@@ -473,7 +475,11 @@ export async function runSkillEval(deps: EngineDeps, options: SkillEvalOptions):
 
   try {
     const baselineSkills = mode === 'version_compare' ? options.baselineSkillsDir : candidateSkillsDir
-    const baselineRun = await runVariantSafe({
+    const previous = mode === 'version_compare' ? options.baselineRun : undefined
+    if (mode === 'version_compare' && !previous && (!baselineSkills || !await fileExists(join(baselineSkills, options.skillName, 'SKILL.md')))) {
+      throw new Error('新旧版本对比需要历史技能评测或旧版技能目录，请先运行一次有无技能对比')
+    }
+    const baselineRun = previous ?? await runVariantSafe({
       label: mode === 'with_vs_without' ? `without:${options.skillName}` : `baseline:${options.skillName}`,
       skillsDir: baselineSkills,
       excludeSkill: mode === 'with_vs_without' ? options.skillName : undefined,
@@ -503,7 +509,7 @@ export async function runSkillEval(deps: EngineDeps, options: SkillEvalOptions):
       baselineRun,
       candidateRun,
       comparison,
-      gain,
+      gain: comparison.incomparableReason ? undefined : gain,
       verdict: comparison.verdict,
     }
   } finally {

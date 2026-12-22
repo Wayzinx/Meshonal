@@ -1,9 +1,78 @@
 .settings-scope-note {
-  margin: 0 0 var(--sp-3);
+  margin: 0;
   color: var(--text-2);
   font-size: var(--text-ui);
 }
 .settings-scope-note a { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
+
+/* ---------------------------------------------------------------- 共享设置页布局原语 */
+.settings-stack {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--sp-4);
+  min-width: 0;
+}
+.settings-stack.is-lg {
+  gap: var(--sp-6);
+}
+.settings-stack > .btn {
+  justify-self: start;
+}
+.settings-stack > .settings-ro-note.is-block,
+.space-tab-body > .settings-ro-note.is-block {
+  margin-bottom: 0;
+}
+
+.settings-card {
+  min-width: 0;
+}
+.settings-card-head {
+  min-height: 48px;
+  height: auto;
+  padding: var(--sp-2) var(--sp-5);
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+.settings-card-title {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin: 0;
+}
+.settings-card-title svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  color: var(--text-2);
+}
+.settings-card-body {
+  padding: var(--sp-4) var(--sp-5);
+}
+.settings-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+  margin-top: var(--sp-4);
+}
+.settings-prose {
+  display: grid;
+  gap: var(--sp-2);
+}
+.settings-prose p {
+  max-width: 68ch;
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--text-body);
+}
+.settings-prose a:not(.btn) {
+  color: var(--text);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.settings-prose strong {
+  color: var(--text);
+}
 
 .settings-source svg {
   color: var(--text-3);

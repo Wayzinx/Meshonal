@@ -5,14 +5,12 @@ import { useAsync } from '../api'
 import { AttentionCard } from '../components/attention-card'
 import { useCrumbs } from '../components/layout'
 import { EmptyState, ErrorState, PageHeader, Segmented, SelectMenu, Skeleton, SkeletonRows, StatusBadge, useFlashRows, useStagger, useStewardSuggestions } from '../components/ui'
-import { Link } from '../lib/router'
+import { Link, setQuery, useLocation } from '../lib/router'
 import { actingUser, currentPlatformIdentity, setActingUser } from '../lib/acting-user'
 import { REQ_STATUS } from '../lib/status'
 import { assignedTo, fallbackAssigneeOf } from './attention-assign'
+import { attentionTarget, type AttentionScope as Scope, type AttentionView as View } from './attention-target.js'
 import './overview.css'
-
-type View = 'pending' | 'done'
-type Scope = 'all' | 'mine'
 
 const SCOPE_KEY = 'meshonal.attention.scope'
 
@@ -32,8 +30,8 @@ function writePref(key: string, value: string) {
 }
 
 export function AttentionPage() {
-  const [view, setView] = useState<View>('pending')
-  const [scope, setScopeState] = useState<Scope>(() => (readPref(SCOPE_KEY) === 'mine' ? 'mine' : 'all'))
+  const { query } = useLocation()
+  const [savedScope, setSavedScope] = useState<Scope>(() => (readPref(SCOPE_KEY) === 'mine' ? 'mine' : 'all'))
   const [meId, setMeState] = useState<string | undefined>(() => actingUser())
   const q = useAsync(async (ds) => {
     const [items, reqs, members, viewer] = await Promise.all([
@@ -44,7 +42,8 @@ export function AttentionPage() {
     ])
     return { items, reqs, members, viewer }
   }, [])
-  useCrumbs([{ label: '待办' }], [])
+  const focused = query.has('requestId')
+  useCrumbs(focused ? [{ label: '待办', to: '/attention' }, { label: '待办详情' }] : [{ label: '待办' }], [focused])
   const suggestions = useStewardSuggestions('attention')
   const allIds = (q.data?.items ?? []).map((a) => a.requestId)
   const flash = useFlashRows(allIds)
@@ -61,7 +60,7 @@ export function AttentionPage() {
   }, [q.data])
   const reloadRef = useRef(q.reload)
   reloadRef.current = q.reload
-  const hasActiveReq = Boolean(q.data?.reqs.some((r) => r.status === 'active'))
+  const hasActiveReq = Boolean(q.data?.reqs.some((r) => r.status === 'active') || q.data?.items.some(a => !a.answeredAt))
   useEffect(() => {
     if (!hasActiveReq) return
     const timer = setInterval(() => {
@@ -71,7 +70,12 @@ export function AttentionPage() {
   }, [hasActiveReq])
   if (q.error && !q.data) return <ErrorState error={q.error} onRetry={q.reload} />
 
-  const setScope = (s: Scope) => (setScopeState(s), writePref(SCOPE_KEY, s))
+  const setScope = (scope: Scope) => {
+    setSavedScope(scope)
+    writePref(SCOPE_KEY, scope)
+    setQuery({ scope })
+  }
+  const setView = (view: View) => setQuery({ view: view === 'done' ? view : undefined })
   // 选择的身份同时作为请求头 x-meshonal-user 发给服务端：筛选"派给我"与审批 / 处置的审计记录是同一个人
   const setMe = (id: string) => (setMeState(id), setActingUser(id))
   const members = q.data?.members ?? []
@@ -81,29 +85,32 @@ export function AttentionPage() {
   const all = q.data?.items ?? []
   const reqs = q.data?.reqs ?? []
   const mine = (a: AttentionItem) => assignedTo(a, me, members, reqs)
-  const inScope = (a: AttentionItem) => scope === 'all' || mine(a)
-  const items = all.filter((a) => (view === 'pending' ? !a.answeredAt : a.answeredAt) && inScope(a))
-  const pendingCount = all.filter((a) => !a.answeredAt && inScope(a)).length
-  const mineCount = all.filter((a) => !a.answeredAt && mine(a)).length
-  const staleCount = items.filter((a) => a.stale).length
+  const { view, scope, items, target, pending, allCount, mineCount } = attentionTarget(query, savedScope, all, mine)
+  const pendingCount = pending.length
+  const staleCount = pending.filter((a) => a.stale).length
   const groups = q.data ? q.data.reqs.map((r) => ({ r, items: items.filter((a) => a.requirementId === r.id) })).filter((g) => g.items.length) : []
 
   return (
     <div className="page attention-page">
       <PageHeader
-        title="待办"
+        title={focused ? '待办详情' : '待办'}
         description={
           !q.data ? (
             <Skeleton w={280} h={12} style={{ marginTop: 6 }} />
+          ) : focused ? (
+            groups.length > 0 && target && (target.answeredAt ? '这项待办已处理，可在下方查看处理结果。' : mine(target) ? '这项待办已派给你。' : '这是空间待办，请核对负责人和处理依据。')
+          ) : view === 'done' ? (
+            `${scope === 'mine' ? '派给你的待办中' : '当前空间中'}已有 ${items.length} 项处理完毕。`
           ) : pendingCount ? (
-            `${pendingCount} 项等人处理${staleCount ? `，其中 ${staleCount} 项审批对象已更新` : ''}。处理完运行会自动继续。`
+            `${scope === 'mine' ? '派给你' : '全员共有'} ${pendingCount} 项待处理${staleCount ? `，其中 ${staleCount} 项审批对象已更新` : ''}。`
           ) : (
-            '审批、澄清问题、门禁裁决都在这里；现在没有等你的事。'
+            scope === 'mine' ? '当前没有派给你的待办。' : '当前空间没有待处理事项。'
           )
         }
-        suggestions={suggestions}
-        actions={
+        suggestions={focused ? undefined : suggestions}
+        actions={focused ? <button type="button" className="btn" onClick={() => setQuery({ requestId: undefined })}>返回待办列表</button> : (
           <Segmented<View>
+            ariaLabel="处理状态"
             value={view}
             onChange={setView}
             options={[
@@ -111,17 +118,18 @@ export function AttentionPage() {
               { value: 'done', label: '已处理' },
             ]}
           />
-        }
+        )}
       />
       <div className="att-filter">
-        <Segmented<Scope>
+        {!focused && <Segmented<Scope>
+          ariaLabel="派发范围"
           value={scope}
           onChange={setScope}
           options={[
-            { value: 'all', label: '全部' },
+            { value: 'all', label: '全部', count: allCount },
             { value: 'mine', label: '派给我', count: mineCount },
           ]}
-        />
+        />}
         {gateway && q.data?.viewer && <span className="att-me"><UserRound />{q.data.viewer.name}</span>}
         {!gateway && members.length > 0 && (
           <span className="att-me">
@@ -132,7 +140,7 @@ export function AttentionPage() {
           </span>
         )}
         <span style={{ flex: 1 }} />
-        {staleCount > 0 && (
+        {!focused && view === 'pending' && staleCount > 0 && (
           <span className="att-stale-chip" title="审批对象之后有新版本">
             <History />
             {staleCount} 项审批对象已更新
@@ -142,6 +150,14 @@ export function AttentionPage() {
       {!q.data ? (
         <div className="card">
           <SkeletonRows rows={4} gap={30} />
+        </div>
+      ) : focused && !groups.length ? (
+        <div className="card" role="status">
+          <EmptyState
+            title="未找到这项待办"
+            body="请确认链接指向当前空间。待办或关联需求可能已移除，也可能超出了你的可见范围。"
+            action={<button type="button" className="btn btn-primary" onClick={q.reload}>重新加载</button>}
+          />
         </div>
       ) : groups.length === 0 ? (
         <div key={`${view}-${scope}-empty`} className="card view-fade">
@@ -171,16 +187,16 @@ export function AttentionPage() {
                     <span className="faint num att-group-count">{items.length} 项</span>
                   </div>
                   {items.map((a) => (
-                    <div key={a.requestId} className={flash(a.requestId)}>
+                    <div key={`${a.requestId}-${a.answeredAt ?? 'pending'}`} className={flash(a.requestId)}>
                       <AttentionCard
                         item={a}
                         fallback={fallbackAssigneeOf(a, members, reqs)}
-                        collapseOnResolve={view === 'pending'}
+                        collapseOnResolve={!focused && view === 'pending'}
                         onWillResolve={(id) => {
                           resolvingRef.current.add(id)
                         }}
                         onStartExit={() => {
-                          if (view === 'pending' && items.length === 1) {
+                          if (!focused && view === 'pending' && items.length === 1) {
                             setExitingGroups((prev) => new Set(prev).add(r.id))
                           }
                         }}

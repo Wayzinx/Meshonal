@@ -4,7 +4,9 @@ import type { Expansion, GraphNode } from '@meshonal/core'
 import { useAsync } from '../../api'
 import { ErrorState, KindIcon, Skeleton, StatusBadge, TabPanel, Tabs, type TabDef } from '../../components/ui'
 import { askSteward } from '../../lib/ui-store'
-import { setQuery, useLocation } from '../../lib/router'
+import { Link, setQuery, useLocation } from '../../lib/router'
+import { labLink } from '../eval/lab-model'
+import { GitBranch } from 'lucide-react'
 import { NODE_STATUS } from '../../lib/status'
 import { nodeLabel } from './node-label'
 import { ContextTab, GateTab, IoTab, JudgeTab, OverviewTab, PromptTab, TraceTab } from './drawer-tabs'
@@ -120,6 +122,8 @@ export function NodeDrawer({ runId, requirementId, nodeId, graphNode, expansions
             </div>
           </div>
           {status && <StatusBadge meta={NODE_STATUS[status]} />}
+          {(kind === 'agent' || d?.events.some(e => e.type === 'invocation.started' || e.type === 'harness.message')) &&
+            <Link className="btn btn-sm" to={labLink({ kind: 'node', runId, nodeId })}><GitBranch />回放实验</Link>}
           <button
             className="btn btn-ghost btn-icon btn-sm"
             onClick={() => askSteward(status === 'failed' || status === 'blocked' ? `${title ?? nodeId} 为什么${status === 'failed' ? '失败' : '卡住'}了？该怎么处理？` : `${title ?? nodeId} 现在怎么样了？`, [{ type: 'node', id: nodeId, parent: runId, label: title ?? nodeId }, { type: 'run', id: runId, label: runId }])}

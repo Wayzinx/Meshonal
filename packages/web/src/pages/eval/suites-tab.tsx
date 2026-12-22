@@ -13,18 +13,19 @@ import {
   ShieldAlert,
   TrendingUp,
 } from 'lucide-react'
-import type { EvalChangeEvent, EvalSuiteComparison, EvalSuiteKind, EvalSuiteRun } from '@meshonal/core'
+import type { EvalChangeEvent, EvalSuiteKind, EvalSuiteRun } from '@meshonal/core'
 import { useAsync, useSource, type EvalSuiteJob, type EvalSuiteOverview, type StartEvalSuiteJobRequest } from '../../api'
 import { Dialog, EmptyState, ErrorState, Segmented, SelectMenu, Skeleton, toast } from '../../components/ui'
 import { fmtDuration, fmtRelative, fmtTokens } from '../../lib/format'
+import { setQuery, useLocation } from '../../lib/router'
 import { AnnotationQueuePanel } from './annotation-queue-panel'
+import { outputTemplates, templateCases } from './output-templates'
+import { comparisonBlocker, executionModeLabel, SuiteComparison, SuiteEvidence, SuiteTags } from './suite-evidence'
 import { SuiteCasesPanel } from './suite-cases-panel'
 import { SuiteRunDetailDrawer } from './suite-run-detail'
 import './suites-tab.css'
 
 const pct = (v: number) => `${(v * 100).toFixed(1)}%`
-const signPct = (v: number) => `${v >= 0 ? '+' : ''}${(v * 100).toFixed(1)}pp`
-const signRatio = (v?: number) => (v === undefined ? '—' : `${v >= 0 ? '+' : ''}${(v * 100).toFixed(0)}%`)
 
 /** workflow 套件的上下文策略 A/B（docs/design/07）：先沿用空间配置跑一轮当基线，再换一档对比。 */
 const CONTEXT_PRESETS = {
@@ -156,12 +157,15 @@ function ChangeEventsBanner({
               {ev.matchedSuites.map((m) => {
                 const k = `${ev.id}:${m.suiteId}`
                 return (
-                  <span key={m.suiteId} className={`st-chg-pill is-${m.status}`}>
+                  <div key={m.suiteId} className={`st-chg-pill is-${m.status}`}>
                     <span className="mono">{m.suiteTitle}</span>
                     <b>{CHANGE_STATUS_LABEL[m.status] ?? m.status}</b>
-                    {m.passPowK !== undefined && <span className="mono num">Pass^k {pct(m.passPowK)}</span>}
-                    {m.gateWarnings && m.gateWarnings.length > 0 && <span title={m.gateWarnings.join('；')}>⚠ {m.gateWarnings.length}</span>}
-                    {(m.status === 'advised' || m.status === 'failed' || m.status === 'regressed') && (
+                    {m.status !== 'inconclusive' && m.passPowK !== undefined && <span className="mono num">Pass^k {pct(m.passPowK)}</span>}
+                    {!!m.gateWarnings?.length && <details className="st-gate-reasons">
+                      <summary>{m.gatePassed ? '结论范围' : '查看原因'}（{m.gateWarnings.length}）</summary>
+                      {m.gateWarnings.map(reason => <p key={reason}>{reason}</p>)}
+                    </details>}
+                    {(['advised', 'failed', 'regressed', 'below_threshold', 'inconclusive'].includes(m.status)) && (
                       <button
                         type="button"
                         className="btn btn-xs"
@@ -171,7 +175,7 @@ function ChangeEventsBanner({
                         <Play /> {busyKey === k ? '启动中' : '跑回归'}
                       </button>
                     )}
-                  </span>
+                  </div>
                 )
               })}
             </div>
@@ -187,14 +191,16 @@ export function SuitesTab() {
   const q = useAsync((s) => s.evalSuites(), [])
   const chgQ = useAsync((s) => s.evalChangeEvents().catch(() => [] as EvalChangeEvent[]), [])
 
-  const [suiteId, setSuiteId] = useState<string>('')
-  const [subTab, setSubTab] = useState<'overview' | 'cases' | 'annotations'>('overview')
+  const { query } = useLocation()
+  const suiteId = query.get('suite')
+  const caseId = query.get('case')
+  const selectSuite = (id?: string) => setQuery({ suite: id, case: undefined })
+  const [subTab, setSubTab] = useState<'overview' | 'cases' | 'annotations'>(caseId ? 'cases' : 'overview')
+  useEffect(() => { if (caseId) setSubTab('cases') }, [caseId])
   const [unsaved, setUnsaved] = useState(false)
   const canLeaveDraft = () => !unsaved || window.confirm('评测套件有未保存的修改，切换后会丢失。继续？')
   const [baseId, setBaseId] = useState<string>('')
   const [candId, setCandId] = useState<string>('')
-  const [diff, setDiff] = useState<EvalSuiteComparison>()
-  const [busyDiff, setBusyDiff] = useState(false)
   const [inspectRunId, setInspectRunId] = useState<string>()
 
   // 后台评测任务轮询
@@ -218,35 +224,40 @@ export function SuitesTab() {
   const [newKind, setNewKind] = useState<EvalSuiteKind>('steward')
   const [newTarget, setNewTarget] = useState('')
   const [newDesc, setNewDesc] = useState('')
+  const [templateId, setTemplateId] = useState('')
+  const [outputPath, setOutputPath] = useState('')
+  const template = outputTemplates.find(t => t.id === templateId)
+  const preview = template?.examples[0]
+  function selectTemplate(id: string) {
+    const next = outputTemplates.find(t => t.id === id)
+    if (!newTitle || newTitle === template?.title) setNewTitle(next?.title ?? '')
+    if (!newId || newId === `output-${templateId}`) setNewId(next ? `output-${id}` : '')
+    setTemplateId(id)
+  }
   const [creating, setCreating] = useState(false)
 
   const suites = q.data ?? []
-  const current: EvalSuiteOverview | undefined = suites.find((s) => s.suiteId === suiteId) ?? suites[0]
+  const current: EvalSuiteOverview | undefined = suiteId ? suites.find((s) => s.suiteId === suiteId) : suites[0]
 
   useEffect(() => {
     if (!current) return
-    setSuiteId(current.suiteId)
     setCandId(current.runs[0]?.id ?? '')
     setBaseId(current.runs[1]?.id ?? current.runs[0]?.id ?? '')
-    setDiff(undefined)
     if (current.activeJob && (!activeJob || activeJob.id !== current.activeJob.id)) {
       setActiveJob(current.activeJob)
     }
-  }, [current?.suiteId])
+  }, [current?.suiteId, current?.latestRun?.id])
 
-  useEffect(() => {
-    if (!current || !baseId || !candId || baseId === candId) {
-      setDiff(undefined)
-      return
-    }
-    let alive = true
-    setBusyDiff(true)
-    ds.compareEvalSuites({ suiteId: current.suiteId, baselineRunId: baseId, candidateRunId: candId })
-      .then((res) => { if (alive) setDiff(res) })
-      .catch((e) => { if (alive) toast('无法对比运行', { body: (e as Error).message, tone: 'failed' }) })
-      .finally(() => { if (alive) setBusyDiff(false) })
-    return () => { alive = false }
-  }, [ds, current?.suiteId, baseId, candId])
+  const baseline = current?.runs.find((r) => r.id === baseId)
+  const candidate = current?.runs.find((r) => r.id === candId)
+  const blocked = baseline && candidate && baseId !== candId ? comparisonBlocker(baseline, candidate) : undefined
+  const canCompare = !!baseline && !!candidate && baseId !== candId && !blocked
+  const comparison = useAsync(
+    (source) => current && canCompare
+      ? source.compareEvalSuites({ suiteId: current.suiteId, baselineRunId: baseId, candidateRunId: candId })
+      : Promise.resolve(undefined),
+    [current?.suiteId, baseId, candId, canCompare],
+  )
 
   // 轮询正在执行的后台套件任务
   useEffect(() => {
@@ -262,8 +273,8 @@ export function SuitesTab() {
             chgQ.reload()
             if (next.status === 'succeeded') {
               toast(`套件「${next.suiteTitle}」评测完成`, {
-                body: next.gate && !next.gate.passed ? `门禁告警：${next.gate.warnings.join('；')}` : '结果已落盘，帕累托前沿与基线对比已更新',
-                tone: next.gate && !next.gate.passed ? 'failed' : 'success',
+                body: next.gate && !next.gate.passed ? next.gate.warnings.join('；') : '请查看有效试跑数、证据不足记录与门禁结论。',
+                tone: next.gate && !next.gate.passed ? 'failed' : undefined,
               })
             } else {
               toast(`套件「${next.suiteTitle}」执行失败`, { body: next.error, tone: 'failed' })
@@ -319,26 +330,39 @@ export function SuitesTab() {
       toast('请填写套件 ID 和名称', { tone: 'failed' })
       return
     }
+    if (suites.some(s => s.suiteId === id)) {
+      toast('套件 ID 已存在，请换一个 ID 以保留已有用例', { tone: 'failed' })
+      return
+    }
+    if (template && newKind === 'workflow' && !outputPath.trim()) {
+      toast('请填写要核对的工作流产物路径', { tone: 'failed' })
+      return
+    }
+    if (template && newKind !== 'steward' && !newTarget.trim()) {
+      toast('请选择要评测的技能、工作流或角色', { tone: 'failed' })
+      return
+    }
     setCreating(true)
     try {
       const config =
         newKind === 'skill' && newTarget.trim() ? { skillName: newTarget.trim() }
           : newKind === 'workflow' && newTarget.trim() ? { workflowId: newTarget.trim() }
             : newKind === 'node' && newTarget.trim() ? { role: newTarget.trim() }
-              : newKind === 'steward' ? { offline: true }
+              : newKind === 'steward' ? { offline: !template }
                 : undefined
       const bindings = newTarget.trim()
         ? [{ kind: (newKind === 'node' ? 'role' : newKind === 'lead' ? 'workflow' : newKind) as 'skill' | 'workflow' | 'role' | 'steward', targetId: newTarget.trim(), mode: 'advise' as const }]
         : newKind === 'steward'
           ? [{ kind: 'steward' as const, targetId: '*', mode: 'advise' as const }]
           : []
-      await ds.createEvalSuite({ id, title, kind: newKind, description: newDesc.trim() || undefined, config, bindings })
+      const cases = template && templateCases(template, newKind, outputPath)
+      await ds.createEvalSuite({ id, title, kind: newKind, description: newDesc.trim() || undefined, config, bindings, cases })
       setNewOpen(false)
-      setNewId(''); setNewTitle(''); setNewTarget(''); setNewDesc('')
-      setSuiteId(id)
+      setNewId(''); setNewTitle(''); setNewTarget(''); setNewDesc(''); setTemplateId(''); setOutputPath('')
+      selectSuite(id)
       setSubTab('cases')
       q.reload()
-      toast('已创建基准套件', { body: `${title}（${id}），现在可以直接添加用例并一键运行`, tone: 'success' })
+      toast('已创建基准套件', { body: cases ? `已加入 ${cases.length} 条用例。确认输入和期望后，点击「一键运行」。` : `${title}（${id}），现在可以直接添加用例并一键运行`, tone: 'success' })
     } catch (e) {
       toast('创建套件失败', { body: (e as Error).message, tone: 'failed' })
     } finally {
@@ -372,12 +396,27 @@ export function SuitesTab() {
         <>
           <button type="button" className="btn" onClick={() => setNewOpen(false)}>取消</button>
           <button type="button" className="btn btn-primary" disabled={creating} onClick={() => void createSuite()}>
-            {creating ? '创建中…' : '创建并去加用例'}
+            {creating ? '创建中…' : template ? `创建并查看 ${template.examples.length} 条用例` : '创建并去加用例'}
           </button>
         </>
       }
     >
       <div className="st-form">
+        <label>
+          <span className="field-label">从输出回归模板开始</span>
+          <SelectMenu ariaLabel="输出回归模板" value={templateId} fullWidth onChange={selectTemplate}
+            options={[{ value: '', label: '空白套件' }, ...outputTemplates.map(t => ({ value: t.id, label: `${t.title} · ${t.examples.length} 条` }))]} />
+        </label>
+        {preview && <div className="st-expect" role="status">
+          <strong>用例示例 · {preview.title}</strong>
+          <span>{preview.prompt}</span>
+          <span>必须包含「{preview.expected}」，不能包含「{preview.forbidden}」。</span>
+          <p className="st-hint">创建时只保存问题和检查规则。运行后才会有成绩。{newKind === 'steward' && '运行默认使用已配置的在线模型，可能产生费用。'}</p>
+        </div>}
+        {template && newKind === 'workflow' && <label>
+          <span className="field-label">要核对的交付产物路径</span>
+          <input className="input mono" value={outputPath} onChange={e => setOutputPath(e.target.value)} placeholder="例如 report/summary.md" />
+        </label>}
         <div className="st-form-grid">
           <label>
             <span className="field-label">套件 ID（字母/数字/短横线）</span>
@@ -385,7 +424,7 @@ export function SuitesTab() {
           </label>
           <label>
             <span className="field-label">评测对象类型</span>
-            <SelectMenu ariaLabel="评测对象类型" value={newKind} fullWidth onChange={nextValue => setNewKind(nextValue as EvalSuiteKind)}
+            <SelectMenu ariaLabel="评测对象类型" value={newKind} fullWidth onChange={nextValue => { setNewKind(nextValue as EvalSuiteKind); setNewTarget('') }}
               options={[
                 { value: 'steward', label: '管家 / 总管 Super Agent' },
                 { value: 'skill', label: 'Skill 技能' },
@@ -416,6 +455,12 @@ export function SuitesTab() {
 
   if (q.error && !q.data) return <ErrorState error={q.error} onRetry={q.reload} />
   if (!q.data) return <div className="st-wrap"><Skeleton h={100} /><Skeleton h={200} /></div>
+  if ((suiteId && !current && !q.loading) || (caseId && !suiteId)) {
+    return <EmptyState icon={Database} title={suiteId ? `找不到基准套件「${suiteId}」` : '用例链接缺少套件 ID'}
+      body="请确认当前空间和套件 ID，或返回列表重新选择。"
+      action={<button type="button" className="btn btn-primary" onClick={() => selectSuite()}>返回套件列表</button>} />
+  }
+  if (suiteId && !current) return <Skeleton h={140} />
   if (!suites.length) {
     return (
       <div className="st-wrap">
@@ -424,7 +469,7 @@ export function SuitesTab() {
           <EmptyState
             icon={Gauge}
             title="还没有基准套件"
-            body="可以直接在平台内新建基准套件并添加用例、一键执行，或在运行 Trace / 管家对话中点击「沉淀为回归用例」自动生成。"
+            body="新建套件时可直接选择订单、费用或协作模板。也可以从运行轨迹和管家对话中添加回归用例。"
             action={
               <button type="button" className="btn btn-primary" onClick={() => setNewOpen(true)}>
                 <Plus /> 新建基准套件
@@ -438,6 +483,12 @@ export function SuitesTab() {
   }
 
   const latest = current?.latestRun
+  const chartRuns = latest?.snapshot?.executionMode === 'live' && latest.cases.some(c => c.checksContent) && !blocked && !comparison.data?.incomparableReason
+    ? current!.runs.filter((r) => !comparisonBlocker(latest, r))
+    : []
+  const hasCases = current!.caseCount > 0 || !!current!.triggerCaseCount
+  const selectedJob = activeJob?.suiteId === current!.suiteId ? activeJob : current!.activeJob
+  const canRun = hasCases && !unsaved && selectedJob?.status !== 'running'
 
   return (
     <div className="st-wrap">
@@ -449,11 +500,11 @@ export function SuitesTab() {
             size="sm"
             ariaLabel="选择基准套件"
             value={current!.suiteId}
-            onChange={(v) => { if (v !== current!.suiteId && canLeaveDraft()) setSuiteId(v) }}
+            onChange={(v) => { if (v !== current!.suiteId) selectSuite(v) }}
             options={suites.map((s) => ({ value: s.suiteId, label: `${s.suiteTitle} (${s.runCount})` }))}
           />
         ) : (
-          <SelectMenu size="sm" ariaLabel="选择基准套件" value={current!.suiteId} onChange={v => { if (canLeaveDraft()) setSuiteId(v) }}
+          <SelectMenu size="sm" ariaLabel="选择基准套件" value={current!.suiteId} onChange={selectSuite}
             options={suites.map(s => ({ value: s.suiteId, label: `${s.suiteTitle} (${s.runCount})` }))} />
         )}
         <span className="faint ev-toolbar-hint">
@@ -465,17 +516,17 @@ export function SuitesTab() {
           <button type="button" className="btn btn-xs" onClick={() => setNewOpen(true)}>
             <Plus /> 新建套件
           </button>
-          <button type="button" className="btn btn-xs btn-primary" disabled={activeJob?.status === 'running'} onClick={openRunDialog}>
-            <Play /> {activeJob?.status === 'running' ? '运行中…' : '一键运行'}
+          <button type="button" className="btn btn-xs btn-primary" disabled={!canRun} title={unsaved ? '先保存修改再运行' : !hasCases ? '先添加用例' : undefined} onClick={openRunDialog}>
+            <Play /> {selectedJob?.status === 'running' ? '运行中…' : '一键运行'}
           </button>
         </div>
       </div>
 
-      {activeJob && (
-        <section className={`card st-job is-${activeJob.status}`}>
+      {activeJob && activeJob.suiteId === current!.suiteId && (
+        <section className={`card st-job is-${activeJob.status === 'succeeded' && activeJob.gate?.passed !== true ? 'complete' : activeJob.status}`}>
           <div className="st-sec-head">
             <h4>
-              {activeJob.status === 'running' ? <RefreshCw className="st-spin" /> : activeJob.status === 'succeeded' ? <CheckCircle2 /> : <AlertTriangle />}
+              {activeJob.status === 'running' ? <RefreshCw className="st-spin" /> : activeJob.status === 'succeeded' && activeJob.gate?.passed ? <CheckCircle2 /> : activeJob.status === 'succeeded' && !activeJob.gate ? <Gauge /> : <AlertTriangle />}
               任务 {activeJob.id} · {activeJob.suiteTitle}（{activeJob.progress.message ?? activeJob.status}）
             </h4>
             <span className="mono faint num">
@@ -512,6 +563,7 @@ export function SuitesTab() {
           key={current!.suiteId}
           suiteId={current!.suiteId}
           suiteKind={current!.kind}
+          initialCaseId={caseId ?? undefined}
           initialBindings={current!.bindings ?? []}
           onChanged={() => { q.reload(); chgQ.reload() }}
           onDraftChange={setUnsaved}
@@ -524,45 +576,22 @@ export function SuitesTab() {
             <div className="card">
               <EmptyState
                 icon={Play}
-                title="该套件尚未运行过"
-                body="用例集已就绪，点击右上角「一键运行」即可在隔离环境执行并产出 Pass@1、Pass^k 与逐条 Trial Trace。"
-                action={<button type="button" className="btn btn-primary" onClick={openRunDialog}><Play /> 立即运行基准</button>}
+                title={hasCases ? '该套件尚未运行过' : '先为套件添加用例'}
+                body={hasCases ? '检查用例的预期输出后，运行基准并查看每次试跑的结果。' : '填写输入和期望输出，保存后即可运行。'}
+                action={hasCases
+                  ? <button type="button" className="btn btn-primary" disabled={!canRun} onClick={openRunDialog}><Play /> 立即运行基准</button>
+                  : <button type="button" className="btn btn-primary" onClick={() => setSubTab('cases')}><Plus /> 去添加用例</button>}
               />
             </div>
           ) : (
             <section className="card st-hero">
-              <div className="st-kpis">
-                <div className="st-kpi">
-                  <span className="faint">Pass@1（Wilson 95%）</span>
-                  <b className="mono num">{pct(latest.summary.passAt1.rate)}</b>
-                  <span className="mono faint num">{pct(latest.summary.passAt1.low)}–{pct(latest.summary.passAt1.high)} · n={latest.summary.passAt1.n}</span>
-                </div>
-                <div className="st-kpi">
-                  <span className="faint">Pass^{latest.summary.passPowK.k} 稳定性</span>
-                  <b className="mono num is-ok">{pct(latest.summary.passPowK.rate)}</b>
-                  <span className="mono faint num">{latest.summary.passPowK.passedCases}/{latest.summary.passPowK.totalCases} 用例全通</span>
-                </div>
-                <div className="st-kpi">
-                  <span className="faint">平均综合分</span>
-                  <b className="mono num">{latest.summary.meanScore}</b>
-                  <span className="mono faint">recipe {latest.targetRecipeKey ?? '—'}</span>
-                </div>
-                <div className="st-kpi">
-                  <span className="faint">均值 Token / 耗时</span>
-                  <b className="mono num">{fmtTokens(latest.summary.avgTokensPerTrial)}</b>
-                  <span className="mono faint num">P95 {fmtDuration(latest.summary.latencyMs.p95)}</span>
-                </div>
+              <div className="st-sec-head">
+                <h4>最近运行 · {latest.targetLabel}</h4>
+                <button type="button" className="btn btn-xs" onClick={() => setInspectRunId(latest.id)}><Eye /> 查看试跑明细</button>
               </div>
-              {latest.summary.byTag.length > 0 && (
-                <div className="st-tags">
-                  {latest.summary.byTag.map((t) => (
-                    <span key={t.tag} className="st-tag-pill mono num">
-                      #{t.tag} · Pass@1 {pct(t.passAt1)} · Pass^{latest.summary.passPowK.k} {pct(t.passPowK)}
-                    </span>
-                  ))}
-                </div>
-              )}
-              <ParetoChart runs={current!.runs} selectedIds={new Set([baseId, candId])} />
+              <SuiteEvidence run={latest} />
+              <SuiteTags run={latest} />
+              <ParetoChart runs={chartRuns} selectedIds={new Set([baseId, candId])} />
             </section>
           )}
 
@@ -577,27 +606,22 @@ export function SuitesTab() {
                     <label className="faint">
                       基线
                       <SelectMenu ariaLabel="基线" value={baseId} fullWidth className="mono" onChange={setBaseId}
-                        options={current!.runs.map(r => ({ value: r.id, label: r.targetLabel }))} />
+                        options={current!.runs.map(r => ({ value: r.id, label: r.targetLabel, description: `${r.id} · 重复 ${r.repeats} 次` }))} />
                     </label>
                     <label className="faint">
                       候选
                       <SelectMenu ariaLabel="候选" value={candId} fullWidth className="mono" onChange={setCandId}
-                        options={current!.runs.map(r => ({ value: r.id, label: r.targetLabel }))} />
+                        options={current!.runs.map(r => ({ value: r.id, label: r.targetLabel, description: `${r.id} · 重复 ${r.repeats} 次` }))} />
                     </label>
                   </div>
                 )}
               </div>
 
-              {diff && !busyDiff && (
-                <div className={`st-diff is-${diff.verdict}`}>
-                  <b>{diff.candidateLabel} vs {diff.baselineLabel}：{diff.verdict === 'better' ? '更好' : diff.verdict === 'worse' ? '退化' : diff.verdict === 'same' ? '持平' : '暂不结论'}</b>
-                  <span className="mono num">胜/负/平 {diff.wins}/{diff.losses}/{diff.ties}</span>
-                  <span className="mono num">ΔPass@1 {signPct(diff.passAt1Delta)}</span>
-                  <span className="mono num">ΔPass^k {signPct(diff.passPowKDelta)}</span>
-                  <span className="mono num">Token {signRatio(diff.tokenDeltaRatio)}</span>
-                  <span className="mono num">耗时 {signRatio(diff.latencyDeltaRatio)}</span>
-                  {diff.regressions.length > 0 && <span className="sc-bad">回归 {diff.regressions.length} 题：{diff.regressions.map((r) => r.caseId).join(', ')}</span>}
-                </div>
+              {current!.runs.length >= 2 && (
+                baseId === candId ? <div className="st-diff" role="status">请选择两次不同的运行。</div>
+                  : canCompare && comparison.loading ? <div className="st-diff" role="status" aria-label="核对两轮结果"><Skeleton w="46%" h={16} /></div>
+                    : comparison.error ? <ErrorState compact error={comparison.error} title="无法对比运行" onRetry={comparison.reload} />
+                      : <SuiteComparison diff={comparison.data} blocked={blocked} />
               )}
 
               <div className="sc-wrap">
@@ -606,6 +630,8 @@ export function SuitesTab() {
                     <tr>
                       <th>版本 / 配置</th>
                       <th>配方指纹</th>
+                      <th className="r">有效 / 全部</th>
+                      <th className="r">缺证</th>
                       <th className="r">Pass@1</th>
                       <th className="r">Pass^k</th>
                       <th className="r">均值 Token</th>
@@ -621,10 +647,12 @@ export function SuitesTab() {
                         className={`st-run-row${r.id === candId ? ' is-cand' : r.id === baseId ? ' is-base' : ''}`}
                         onClick={() => setInspectRunId(r.id)}
                       >
-                        <td><b>{r.targetLabel}</b></td>
+                        <td><b>{r.targetLabel}</b><span className="sc-sub">{executionModeLabel(r.snapshot?.executionMode)}</span></td>
                         <td className="mono faint">{r.targetRecipeKey ?? '—'}</td>
-                        <td className="r mono num">{pct(r.summary.passAt1.rate)}</td>
-                        <td className="r mono num"><b>{pct(r.summary.passPowK.rate)}</b></td>
+                        <td className="r mono num">{r.summary.passAt1.n}/{r.summary.totalTrials}</td>
+                        <td className={`r mono num${r.summary.insufficientTrials ? ' sc-warn' : ''}`}>{r.summary.insufficientTrials}</td>
+                        <td className="r mono num">{r.summary.passAt1.n ? pct(r.summary.passAt1.rate) : '—'}</td>
+                        <td className="r mono num"><b>{r.summary.passAt1.n ? pct(r.summary.passPowK.rate) : '—'}</b></td>
                         <td className="r mono num">{fmtTokens(r.summary.avgTokensPerTrial)}</td>
                         <td className="r mono num">{fmtDuration(r.summary.latencyMs.p95)}</td>
                         <td className="r faint">{fmtRelative(r.startedAt)}</td>
@@ -649,7 +677,7 @@ export function SuitesTab() {
         open={runOpen}
         onClose={() => setRunOpen(false)}
         title={`运行基准套件 · ${current!.suiteTitle}`}
-        description="在隔离临时工作区中执行并自动对比上一轮基线。"
+        description="默认门禁要求所有用例连续通过且没有回归。离线、模拟或仅检查过程的结果不能验证在线输出。"
         footer={
           <>
             <button type="button" className="btn" onClick={() => setRunOpen(false)}>取消</button>
@@ -673,7 +701,7 @@ export function SuitesTab() {
           {current!.kind === 'steward' && (
             <label className="st-check-row">
               <input type="checkbox" checked={runOffline} onChange={(e) => setRunOffline(e.target.checked)} />
-              <span>使用离线确定性模式（不消耗模型 Token；取消勾选则调用当前已配置的总管模型）</span>
+              <span>{runOffline ? '使用离线模式，仅验证本地规则，不调用在线管家模型。' : '当前使用在线管家模型，可能产生费用。未配置模型时执行会失败，勾选后改用离线模式。'}</span>
             </label>
           )}
           {current!.kind === 'skill' && (

@@ -12,6 +12,7 @@ import { TimeboxBar } from '../../components/timebox'
 import { ChangesCard } from './changes/changes-card'
 import { StructuredNodeTrace } from './trace-view'
 import { ARTIFACT_KIND, CONTEXT_SOURCE, NODE_KIND, NODE_STATUS, VERDICT } from '../../lib/status'
+import { attentionHref } from '../attention-target.js'
 
 const eventsOf = <T extends keyof EventPayloads>(d: NodeDetail, type: T) => d.events.filter((e) => e.type === type) as Array<EventEnvelope<T>>
 
@@ -32,11 +33,12 @@ export function OverviewTab({ d, runId, requirementId }: { d: NodeDetail; runId:
   const invocation = eventsOf(d, 'invocation.started').filter((e) => !e.data.repair).at(-1)?.data
   const ms = durationBetween(s.startedAt, s.endedAt)
   const u = s.usage
-  const human = eventsOf(d, 'human.requested').at(-1)?.data
-  const answered = eventsOf(d, 'human.answered').at(-1)
-  const requestedAt = eventsOf(d, 'human.requested').at(-1)?.ts
-  const reminded = eventsOf(d, 'human.reminded').map((e) => e.ts)
-  const handedBack = eventsOf(d, 'human.handed_back').at(-1)
+  const requested = eventsOf(d, 'human.requested').at(-1)
+  const human = requested?.data
+  const answered = eventsOf(d, 'human.answered').filter((e) => e.data.requestId === human?.requestId).at(-1)
+  const requestedAt = requested?.ts
+  const reminded = eventsOf(d, 'human.reminded').filter((e) => e.data.requestId === human?.requestId).map((e) => e.ts)
+  const handedBack = eventsOf(d, 'human.handed_back').filter((e) => e.data.requestId === human?.requestId).at(-1)
   const expanded = eventsOf(d, 'dag.expanded').at(-1)?.data
   // 守卫违规只算当前这次尝试的；之前失败的尝试里的只留一行提示（已经重试过）
   const fails = eventsOf(d, 'node.failed').map((e) => e.seq)
@@ -155,7 +157,7 @@ export function OverviewTab({ d, runId, requirementId }: { d: NodeDetail; runId:
               </span>
             </div>
           ) : (
-            <Link to="/attention" className="btn btn-sm btn-primary">
+            <Link to={attentionHref(human.requestId)} className="btn btn-sm btn-primary">
               去待办处理
             </Link>
           )}
@@ -380,10 +382,8 @@ export function ContextTab({ d }: { d: NodeDetail }) {
   const over = snap.totalTokens > snap.budgetTokens
   const declared = snap.items.filter((i) => i.source === 'artifact' || i.source === 'knowledge')
   const notInjected = snap.items.filter((i) => !i.included)
-  const runtimeReads = snap.items.filter((i) => i.source === 'tool_result')
-  // 三个以内按「组装 / 运行中 / 压缩后」；多次尝试累积的快照多时改成可横向滚动的编号条
-  const labels = ['组装', '运行中', '压缩后']
-  const many = snapshots.length > labels.length
+  const runtimeReads = included.filter((i) => i.source === 'tool_result')
+  const many = snapshots.length > 3
   return (
     <div className="dpad">
       {snapshots.length > 1 && (
@@ -391,7 +391,7 @@ export function ContextTab({ d }: { d: NodeDetail }) {
           <div className={`snap-tabs${many ? ' many' : ''}`} ref={(el) => el?.querySelector('.snap-tab.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })}>
             {snapshots.map((s, i) => (
               <button key={i} className={`snap-tab${i === idx ? ' on' : ''}${s.totalTokens > s.budgetTokens ? ' over' : ''}`} onClick={() => setIdx(i)}>
-                <span>{many ? `#${i + 1}` : labels[i]}</span>
+                <span>{many ? '' : '组装 '}#{i + 1}</span>
                 <span className="mono num">{fmtTokens(s.totalTokens)}</span>
                 <span className="faint mono">{fmtTime(s.at)}</span>
               </button>
@@ -449,7 +449,7 @@ export function ContextTab({ d }: { d: NodeDetail }) {
           <span className="faint">项（预算 / 缺失 / 格式）</span>
         </div>
         <div>
-          <label>运行中额外读取</label>
+          <label>本次组装包含</label>
           <b className="num">{runtimeReads.length}</b>
           <span className="faint">项工具结果</span>
         </div>

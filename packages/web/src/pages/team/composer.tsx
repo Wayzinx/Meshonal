@@ -2,10 +2,11 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Lock, MessageCircle, RotateCw, Send, Terminal, Workflow } from 'lucide-react'
 import type { WorkflowSummary } from '@meshonal/core'
 import type { DataSource } from '../../api/source'
-import type { TeamMode, TeamNode, TeamPost, TeamSnapshot } from '../../api/team'
+import type { TeamMessage, TeamMode, TeamNode, TeamPost, TeamSnapshot } from '../../api/team'
+import { fmtDateTime } from '../../lib/format'
 import { Link, useLocation } from '../../lib/router'
 import { Segmented, SelectMenu, Skeleton } from '../../components/ui'
-import { deviceDraft, nodeKey, teamPost } from './model'
+import { deviceDraft, discussionPreview, nodeKey, teamPost } from './model'
 import { denied } from './use-team'
 
 const MODES = [
@@ -20,6 +21,12 @@ const PROMPT: Record<TeamMode, string> = {
   vibe: '描述要在开发机上完成的任务…',
 }
 
+const ACTION: Record<TeamMode, { label: string; hint: string }> = {
+  chat: { label: '发送消息', hint: '向空间总管提问或同步消息。聊天不会创建需求或派发开发任务。' },
+  workflow: { label: '创建需求并启动', hint: '你将成为需求负责人。提交后会启动所选流水线，进度和结果可从本条消息查看。' },
+  vibe: { label: '派到开发机', hint: '直接交给所选 Agent 执行，不创建需求。代码改动留在开发机，请在该机核对差异和测试结果。' },
+}
+
 const SEND_TIMEOUT_MS = 60_000
 const SLOW_MS = 3_000
 const requestId = () => crypto.randomUUID?.() ?? Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join('')
@@ -27,6 +34,7 @@ const requestId = () => crypto.randomUUID?.() ?? Array.from(crypto.getRandomValu
 interface Props {
   source: DataSource
   nodes: TeamNode[]
+  messages: TeamMessage[]
   workflows: WorkflowSummary[]
   workflowsLoading: boolean
   workflowsError?: Error
@@ -38,7 +46,7 @@ interface Props {
   onDenied: () => void
 }
 
-export function TeamComposer({ source, nodes, workflows, workflowsLoading, workflowsError, reloadWorkflows, readOnly, showMembers, isCurrent, onSnapshot, onDenied }: Props) {
+export function TeamComposer({ source, nodes, messages, workflows, workflowsLoading, workflowsError, reloadWorkflows, readOnly, showMembers, isCurrent, onSnapshot, onDenied }: Props) {
   const { query } = useLocation()
   const [draft, setDraft] = useState(() => deviceDraft(query))
   const [attempt, setAttempt] = useState<TeamPost>()
@@ -62,7 +70,7 @@ export function TeamComposer({ source, nodes, workflows, workflowsLoading, workf
       const snapshot = await source.postTeamMessage(payload, AbortSignal.any([controller.signal, timeout]))
       if (controller.signal.aborted || !isCurrent()) return
       onSnapshot(snapshot)
-      setDraft((current) => ({ ...current, text: '' }))
+      setDraft((current) => ({ ...current, text: '', includeDiscussion: false }))
       setAttempt(undefined)
     } catch (error) {
       if (controller.signal.aborted || !isCurrent()) return
@@ -85,6 +93,7 @@ export function TeamComposer({ source, nodes, workflows, workflowsLoading, workf
   const selectedWorkflow = workflows.some((workflow) => workflow.id === draft.workflowId) ? draft.workflowId : ''
   const selectedNode = nodes.some((node) => node.online && nodeKey(node) === draft.nodeKey) ? draft.nodeKey : ''
   const locked = !!attempt || !!readOnly
+  const preview = draft.mode === 'workflow' ? discussionPreview(messages) : []
 
   return (
     <form className="team-composer" onSubmit={submit} aria-label="发送空间消息">
@@ -92,6 +101,7 @@ export function TeamComposer({ source, nodes, workflows, workflowsLoading, workf
         <Segmented value={draft.mode} onChange={(mode) => setDraft((current) => ({ ...current, mode }))} ariaLabel="消息模式" options={MODES.map((option) => ({ ...option, disabled: !!attempt }))} />
         {readOnly && <span className="team-readonly"><Lock aria-hidden /> 只读</span>}
       </div>
+      <p id="team-mode-hint" className="team-mode-hint" aria-live="polite">{ACTION[draft.mode].hint}</p>
       {draft.mode === 'workflow' && (
         <div className="team-target">
           <label htmlFor="team-workflow">流水线</label>
@@ -103,21 +113,41 @@ export function TeamComposer({ source, nodes, workflows, workflowsLoading, workf
             : workflows.length === 0 ? <p>当前空间没有流水线。<Link to="/workflows">查看流水线</Link></p> : null}
         </div>
       )}
-      {draft.mode === 'workflow' && <label><input type="checkbox" checked={!!draft.includeDiscussion} disabled={locked} onChange={event => setDraft({ ...draft, includeDiscussion: event.target.checked })} /> 将最近 8 条空间消息附入需求</label>}
-      {draft.mode === 'vibe' && (
-        <div className="team-target">
-          <label htmlFor="team-node">开发机与 Harness</label>
-          <SelectMenu id="team-node" ariaLabel="开发机与 Harness" value={selectedNode} disabled={!!attempt || !online}
-            onChange={key => setDraft(current => ({ ...current, nodeKey: key }))}
-            options={[{ value: '', label: '选择在线开发机' }, ...nodes.map(node => ({ value: nodeKey(node), label: `${node.displayName ?? node.id} · ${node.harness} · ${node.online ? '在线' : '离线'}`, disabled: !node.online }))]} />
-          {!online && <p>没有在线开发机。请先连接执行节点。</p>}
+      {draft.mode === 'workflow' && preview.length > 0 && (
+        <div className="team-discussion">
+          <label><input type="checkbox" checked={!!draft.includeDiscussion} disabled={locked} onChange={event => setDraft({ ...draft, includeDiscussion: event.target.checked })} /> 将最近 {preview.length} 条空间消息附入需求</label>
+          <details>
+            <summary>预览讨论记录</summary>
+            <p>取提交前最近 8 条消息，每条最多 800 个字符。提交前有新消息时，所附内容也会更新。</p>
+            <ol tabIndex={0} aria-label="可附入需求的讨论记录">
+              {preview.map(message => (
+                <li key={message.id}>
+                  <strong>{message.role === 'steward' ? '空间总管' : message.author}</strong>
+                  <time dateTime={message.at}>{fmtDateTime(message.at)}</time>
+                  {message.truncated && <span>仅含前 800 个字符</span>}
+                  <p>{message.text}</p>
+                </li>
+              ))}
+            </ol>
+          </details>
         </div>
       )}
-      <textarea className="textarea team-textarea" aria-label="消息内容" rows={3} value={draft.text} placeholder={PROMPT[draft.mode]} disabled={locked} onChange={(event) => setDraft({ ...draft, text: event.target.value })} />
+      {draft.mode === 'vibe' && (
+        <div className="team-target">
+          <label htmlFor="team-node">开发机与 Agent</label>
+          <SelectMenu id="team-node" ariaLabel="开发机与 Agent" value={selectedNode} disabled={!!attempt || !online}
+            onChange={key => setDraft(current => ({ ...current, nodeKey: key }))}
+            options={[{ value: '', label: '选择在线开发机' }, ...nodes.map(node => ({ value: nodeKey(node), label: `${node.displayName ?? node.id} · ${node.harness} · ${node.online ? '在线' : '离线'}`, disabled: !node.online }))]} />
+          {!online && <p>没有在线开发机。请先<Link to="/devices">连接设备</Link>。</p>}
+          {online && draft.nodeKey && !selectedNode && <p role="status">之前选择的设备或 Agent 已不可用，请重新选择。</p>}
+          <p>同时发送最近最多 12 条空间消息和 6 项关联任务的状态及结果摘要，供 Agent 参考。</p>
+        </div>
+      )}
+      <textarea className="textarea team-textarea" aria-label="消息内容" aria-describedby="team-mode-hint" rows={3} value={draft.text} placeholder={PROMPT[draft.mode]} disabled={locked} onChange={(event) => setDraft({ ...draft, text: event.target.value })} />
       <div className="team-composer-footer">
         {readOnly ? <span>{readOnly} {showMembers && <Link to="/settings?tab=members">空间成员</Link>}</span> : <span>本空间成员可见</span>}
         <button className="btn btn-primary" type="submit" disabled={locked || !teamPost(draft, workflows, nodes, '')}>
-          <Send aria-hidden /> 发送
+          <Send aria-hidden /> {ACTION[draft.mode].label}
         </button>
       </div>
       {sending && <p className="team-send-note" role="status">{slow ? '服务响应较慢，仍在等待。无需再次提交。' : <span aria-label="正在提交消息"><Skeleton w={90} h={12} /></span>}</p>}

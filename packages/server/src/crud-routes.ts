@@ -1,6 +1,7 @@
 import type { IncomingMessage } from 'node:http'
 import { FsWorkspaceStore, requireRole, type ProjectStores } from '@meshonal/core'
-import { actor, body, globalActor, HttpError, safeId, text } from './http.js'
+import { handoffRequest } from './handoff-request.js'
+import { actor, authorize, body, globalActor, HttpError, safeId, text } from './http.js'
 import { attachCrudServices, auditSpace, projectCommands } from './space.js'
 import { requirement, summary } from './read-model.js'
 import { STREAMING, type Handler } from './routes.js'
@@ -8,7 +9,7 @@ import { commandExecutor, type M3Callbacks } from './m3-routes.js'
 import { spaceLock } from './space-lock.js'
 import { join } from 'node:path'
 import { archiveSpace, createSpace, deleteSpace, listSpaces, restoreSpace, serverInfo, updateSpace, type ServerCommandDeps } from './space-admin.js'
-import type { SpaceCreateRequest, SpaceUpdateRequest } from '@meshonal/core'
+import type { RequirementCreateResponse, SpaceCreateRequest, SpaceUpdateRequest } from '@meshonal/core'
 
 // 附件允许 20MB 解码内容，base64 加 JSON 包装最多约 28MB。
 export const crudBody = (request: IncomingMessage) => body(request, false, 30 * 1024 * 1024)
@@ -27,7 +28,24 @@ export function crudRoutes(add: (method: string, path: string, handler: Handler)
   const { execute } = commandExecutor(options)
   add('POST', '/api/requirements', async ({ stores, request }) => {
     const input = await crudBody(request)
-    return execute(stores, request, 'requirement.create', input)
+    const key = request.headers['idempotency-key']
+    if (key === undefined) return execute(stores, request, 'requirement.create', input)
+    authorize(request, stores, 'member', '创建需求')
+    const by = actor(request, stores)
+    if (by.type !== 'human') throw new HttpError(403, '交接需要本人操作')
+    return handoffRequest<RequirementCreateResponse>(
+      stores.meshonalDir, by.id, 'requirement', key, input,
+      async () => await execute(stores, request, 'requirement.create', input) as RequirementCreateResponse,
+      (result) => ({ id: result.requirement.id, createdAt: result.requirement.createdAt, runId: result.runId, startFailed: !!result.startError }),
+      async ({ id, createdAt, runId, startFailed }) => {
+        const original = await stores.workspaces.getRequirement(id)
+        if (!original || original.createdAt !== createdAt) throw new HttpError(409, '原需求已删除或编号已被复用，请核对需求列表。未重复创建')
+        return {
+          requirement: await summary(stores, original),
+          runId, startError: startFailed ? '上次启动失败，可在需求页查看详情。' : undefined,
+        }
+      },
+    )
   })
   add('PATCH', '/api/requirements/:id', async ({ stores, request, params }) => {
     const input = await body(request)

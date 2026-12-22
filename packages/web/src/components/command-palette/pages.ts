@@ -1,5 +1,4 @@
-import { BookOpen, Boxes, Columns3, FlaskConical, Inbox, Laptop, LayoutDashboard, LayoutGrid, ListTodo, Settings, Shapes, UserRound, UserRoundCog, Workflow, Zap, type LucideIcon } from 'lucide-react'
-import { BeeGlyph } from '../bee-glyph'
+import { BookOpen, Boxes, Columns3, ConciergeBell, FlaskConical, Inbox, Laptop, LayoutDashboard, LayoutGrid, ListTodo, MessagesSquare, Settings, Shapes, UserRound, UserRoundCog, Workflow, Zap, type LucideIcon } from 'lucide-react'
 
 export interface PageEntry {
   to: string
@@ -14,14 +13,16 @@ export interface PageEntry {
 /** ⌘K 的“页面”分组；侧栏的每个导航项都要在这里（pages.test.ts 检查）。 */
 export const PAGES: PageEntry[] = [
   { to: '/', label: '总览', icon: LayoutDashboard, keywords: 'overview home zonglan' },
+  { to: '/personal?drawer=guide', label: '快速上手', icon: BookOpen, keywords: 'start demo help sample 帮助 示例 演示 配对 入门' },
   { to: '/board', label: '执行看板', icon: Columns3, keywords: 'board kanban execution zhixing agent 看板 执行 泳道 会话' },
   { to: '/requirements', label: '需求列表', icon: ListTodo, keywords: 'requirements xuqiu' },
   { to: '/devices', label: '设备与 Agent', icon: Laptop, keywords: 'device node mac server worker hub codex shebei 连接 配对 执行节点' },
   { to: '/attention', label: '待办', icon: Inbox, keywords: 'attention todo daiban' },
   { to: '/knowledge', label: '知识库', icon: BookOpen, keywords: 'knowledge zhishi kb rag wiki' },
-  // 总管用 /steward：在个人页里 /solo 会留在个人页（lib/router withSticky），/steward 总会落到空间里
-  { to: '/steward', label: '总管 · 空间对话', icon: BeeGlyph, keywords: 'solo steward zongguan team space agent 总管 空间 共享 对话' },
-  { to: '/personal', label: '管家 · 我的对话', icon: UserRound, keywords: 'personal steward guanjia private me assistant 管家 个人 我的 私人 对话' },
+  // 空间总管用 /steward：在个人页里 /solo 会留在个人页（lib/router withSticky），/steward 总会落到空间里
+  { to: '/steward', label: '空间总管', icon: ConciergeBell, keywords: 'solo steward agent agent空间管家 kongjianguanjia zongkong zongguan team space 空间管家 总控 总管 空间 共享 对话' },
+  { to: '/steward?room=team', label: '团队讨论与派工', icon: MessagesSquare, keywords: 'team chat lead discussion dispatch 群聊 协作 团队 派工 智能体' },
+  { to: '/personal', label: '个人 · 我的管家', icon: UserRound, keywords: 'personal steward guanjia geren private me assistant 个人 管家 我的 私人 对话' },
   { to: '/spaces', label: '全部空间', icon: Boxes, keywords: 'spaces kongjian' },
   { to: '/workflows', label: '流水线', icon: Workflow, keywords: 'workflows workflow pipeline liushuixian bianji' },
   { to: '/eval', label: '评测', icon: FlaskConical, keywords: 'eval evaluation pingce scorecard 成绩单 回放 基线' },

@@ -6,38 +6,14 @@ import { useStewardName } from '../../lib/steward-name'
 import { ActionRow, actionIcon } from '../action-row'
 import { TypewriterGlint } from '../ui'
 import { fmtElapsedSecs } from './live-phase'
+import { ToolRecord } from './tool-record.js'
 import './cards.css'
-
-/** 工具结果常是一段 JSON 文本：先解析再缩进，不然显示成一整行带转义的字符串；太长的只留开头。 */
-const json = (v: unknown) => {
-  let value = v
-  if (typeof v === 'string' && /^\s*[[{]/.test(v)) {
-    try {
-      value = JSON.parse(v)
-    } catch {
-      // 不是完整 JSON，原样显示
-    }
-  }
-  let text: string
-  try {
-    text = typeof value === 'string' ? value : JSON.stringify(value, null, 2)
-  } catch {
-    text = String(value)
-  }
-  return text.length > 6000 ? `${text.slice(0, 6000)}\n…（共 ${text.length} 字，只显示开头）` : text
-}
 
 function Raw({ tool }: { tool: StewardToolCall }) {
   return (
     <>
-      <div className="section-label">输入</div>
-      <pre className="stw-pre">{json(tool.input)}</pre>
-      {tool.output !== undefined && (
-        <>
-          <div className="section-label">返回</div>
-          <pre className="stw-pre">{json(tool.output)}</pre>
-        </>
-      )}
+      <ToolRecord label="输入" value={tool.input} />
+      {tool.output !== undefined && <ToolRecord label="返回" value={tool.output} />}
       {tool.ok === false && tool.summary && <p className="stw-tool-err">{tool.summary}</p>}
     </>
   )
@@ -154,9 +130,7 @@ export function ToolList({ tools, live }: { tools: StewardToolCall[]; live?: boo
         const id = items[0]!.id
         return (
           <ActionRow key={id} action={action} count={items.length} state={state} ms={ms} animate={live} open={open === id} onToggle={() => setOpen((v) => (v === id ? undefined : id))}>
-            {items.map((t) => (
-              <Raw key={t.id} tool={t} />
-            ))}
+            <>{open === id && items.map((t) => <Raw key={t.id} tool={t} />)}</>
           </ActionRow>
         )
       })}
@@ -262,7 +236,7 @@ export function ActivityGroup({ thinking, tools = [], live, active = live, since
 
       {/* 运行中且折叠：仅在出现失败步骤时温和预览 1 条，回复结束自动平滑收拢 */}
       {displayPeek && peekId && (
-        <div className="expand stw-act-expand" data-open={showPeek}>
+        <div className="expand stw-act-expand" data-open={showPeek} inert={!showPeek}>
           <div>
             <div className="stw-act-tree stw-act-peek">
               <ul className="act-list" aria-label="最新步骤">
@@ -276,9 +250,7 @@ export function ActivityGroup({ thinking, tools = [], live, active = live, since
                   open={peekOpenId === peekId}
                   onToggle={() => setPeekOpenId((v) => (v === peekId ? undefined : peekId))}
                 >
-                  {displayPeek.items.map((t) => (
-                    <Raw key={t.id} tool={t} />
-                  ))}
+                  <>{peekOpenId === peekId && displayPeek.items.map((t) => <Raw key={t.id} tool={t} />)}</>
                 </ActionRow>
               </ul>
             </div>
@@ -287,7 +259,7 @@ export function ActivityGroup({ thinking, tools = [], live, active = live, since
       )}
 
       {/* 展开态：1px 左侧细竖引导线的干净步骤树 */}
-      <div className="expand stw-act-expand" data-open={open}>
+      <div className="expand stw-act-expand" data-open={open} inert={!open}>
         <div>
           <div className="stw-act-tree">
             {thinking && (

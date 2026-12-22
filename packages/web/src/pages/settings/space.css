@@ -1,7 +1,13 @@
 /* 空间设置的成员 / 仓库 / 技能与角色 / workflow / 知识源 Tab 共用样式（A 负责）。 */
 
 .space-tab-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--sp-4);
   margin-top: var(--sp-4);
+}
+.space-tab-body > .btn {
+  justify-self: start;
 }
 .space-tab-body .spacer {
   flex: 1;

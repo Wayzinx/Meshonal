@@ -230,7 +230,8 @@ describe('数据驱动基准套件（Pass^k、双快照落盘、基线对比与 
     const failedTrial = baseline.trials.find((t) => t.outcome === 'fail')!
     const regCase = traceToSuiteCase(failedTrial.trace, { id: 'reg-c2', title: '来自线上抖动的回归用例' })
     const jsonl = join(outDir, 'cases.jsonl')
-    await appendSuiteCaseJsonl(jsonl, regCase)
+    await Promise.all([appendSuiteCaseJsonl(jsonl, regCase), appendSuiteCaseJsonl(jsonl, regCase)])
+    await expect(appendSuiteCaseJsonl(jsonl, { ...regCase, source: { kind: 'trace', traceId: 'another-trace' } })).rejects.toThrow('用例 ID 重复')
     const loaded = await loadSuiteCasesJsonl(jsonl)
     expect(loaded).toHaveLength(1)
     expect(loaded[0]!.source).toMatchObject({ kind: 'trace', traceId: failedTrial.trace.traceId })

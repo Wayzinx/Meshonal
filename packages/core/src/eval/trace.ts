@@ -275,8 +275,9 @@ export function fromStewardMessage(message: StewardMessage, extra: StewardTraceE
     hasRealUsage = (message.usage.inputTokens + message.usage.outputTokens) > 0
   }
 
+  const hasAggregateUsage = hasRealUsage
   for (const turn of extra.llmTurns ?? []) {
-    if (!hasRealUsage && turn.usage) {
+    if (!hasAggregateUsage && turn.usage) {
       usage = addUsage(usage, turn.usage)
       if ((turn.usage.inputTokens + turn.usage.outputTokens) > 0) hasRealUsage = true
     }
@@ -300,7 +301,7 @@ export function fromStewardMessage(message: StewardMessage, extra: StewardTraceE
       id: `tool:${tool.id}`,
       kind: 'tool',
       name: tool.tool,
-      status: tool.ok === false ? 'error' : 'ok',
+      status: tool.ok === true ? 'ok' : tool.ok === false ? 'error' : 'unknown',
       startedAt,
       endedAt,
       durationMs: tool.ms,

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { SpaceMember, Viewer, WorkflowSummary } from '@meshonal/core'
 import type { TeamNode } from '../../api/team'
-import { canPostTeam, deviceDraft, initialDraft, nodeKey, teamPost } from './model'
+import { canPostTeam, deviceDraft, discussionPreview, initialDraft, nodeKey, teamDevices, teamPost } from './model'
 
 const workflow: WorkflowSummary = { id: 'delivery', title: '交付', file: 'delivery.workflow.ts', rev: 'r1', editable: false, updatedAt: '', nodes: 5, runs: 0 }
 const codex: TeamNode = { id: 'dev', harness: 'codex', online: true }
@@ -9,6 +9,35 @@ const claude: TeamNode = { id: 'dev', harness: 'claude-code', online: false }
 const draft = { ...initialDraft, text: '  确认进度  ', workflowId: workflow.id, nodeKey: nodeKey(codex) }
 
 describe('团队消息目标和权限', () => {
+  it('开发机按设备 ID 去重，同名设备分开，在线 Agent 只计可选组合', () => {
+    const result = teamDevices([
+      { ...codex, displayName: '开发机' }, claude, codex, { ...codex, harness: 'pi' },
+      { ...codex, displayName: '开发机', id: 'second' }, { ...codex, id: 'idle', online: false },
+    ])
+    expect(result).toEqual({
+      online: 2, available: 3,
+      list: [
+        { id: 'dev', name: '开发机', online: ['codex', 'pi'], offline: ['claude-code'] },
+        { id: 'second', name: '开发机', online: ['codex'], offline: [] },
+        { id: 'idle', name: 'idle', online: [], offline: ['codex'] },
+      ],
+    })
+    expect(teamDevices([])).toEqual({ online: 0, available: 0, list: [] })
+  })
+
+  it('讨论预览与服务端同样按存储顺序取最近 8 条，每条最多 800 个字符', () => {
+    const history = Array.from({ length: 10 }, (_, i) => ({
+      role: 'human' as const, id: String(i), author: 'lin', text: '甲'.repeat(798 + i), at: String(10 - i),
+    }))
+    const preview = discussionPreview(history)
+    expect(preview.map(m => m.id)).toEqual(['2', '3', '4', '5', '6', '7', '8', '9'])
+    expect(preview[0]?.truncated).toBe(false)
+    expect(preview[1]?.truncated).toBe(true)
+    expect(preview.at(-1)?.text).toHaveLength(800)
+    expect(history[9]?.text).toHaveLength(807)
+    expect(discussionPreview([])).toEqual([])
+  })
+
   it('聊天消息不携带其他模式的目标，空白不能发送', () => {
     expect(teamPost(draft, [workflow], [codex], 'req-1')).toEqual({ requestId: 'req-1', mode: 'chat', text: '确认进度' })
     expect(teamPost({ ...draft, text: ' \n ' }, [workflow], [codex], 'req-1')).toBeUndefined()
@@ -17,6 +46,8 @@ describe('团队消息目标和权限', () => {
   it('编排开发仅发送当前空间实际选中的流水线', () => {
     const task = { ...draft, mode: 'workflow' } as const
     expect(teamPost(task, [workflow], [codex], 'req-2')).toEqual({ requestId: 'req-2', mode: 'workflow', text: '确认进度', workflowId: 'delivery' })
+    expect(teamPost({ ...task, includeDiscussion: true }, [workflow], [], 'req-2')).toMatchObject({ includeDiscussion: true })
+    expect(teamPost({ ...draft, includeDiscussion: true }, [workflow], [], 'req-2')).not.toHaveProperty('includeDiscussion')
     expect(teamPost(task, [], [codex], 'req-2')).toBeUndefined()
     expect(teamPost({ ...task, workflowId: '' }, [workflow], [codex], 'req-2')).toBeUndefined()
   })

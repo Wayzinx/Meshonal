@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowUpRight, ChevronDown, CircleCheck, FileText } from 'lucide-react'
 import type { StewardContextRef, StewardPick } from '@meshonal/core'
+import { Link } from '../../lib/router'
 import { personalSteward } from '../../lib/space'
 import { prefersReducedMotion } from '../../lib/motion'
 import { useAsync } from '../../api'
@@ -24,7 +25,7 @@ export function SoloHero() {
     <div className="solo-hello">
       <Bee className="solo-hello-bee" state="greet" size={56} interactive follow label={shared ? '总管' : '管家'} />
       <h1>{shared ? (space.data ? `${space.data} 的总管` : '总管') : `${greeting()}，有什么要我做的？`}</h1>
-      <p className="solo-hello-sub faint">{shared ? '讨论需求、查看进度，空间成员可见。' : '跨空间查进度、处理等你决定的事，仅自己可见。'}</p>
+      <p className="solo-hello-sub faint">{shared ? <>此处对话对空间成员可见。<Link to="/steward?room=team">进入团队讨论与派工</Link></> : '跨空间查进度、处理待办。对话保存在 Hub，其他空间成员不可见。'}</p>
     </div>
   )
 }
@@ -55,7 +56,7 @@ function PickRow({ p, onOpen, style, className }: { p: StewardPick; onOpen: (p: 
 
 /**
  * 输入框下方：3–4 个安静建议胶囊、「需要留意」精简卡片条（默认前 3 项，可渐进展开）、「今日汇报与风险」单行折叠概览条。
- * 点一条需要留意的事项：右侧立刻展开它，同时开会话问它到哪了。
+ * 点一条需要留意的事项：打开详情，不代替用户发送问题。
  */
 export function SoloHome({ ask, defaultBriefOpen = false }: { ask: (text: string, ctx?: StewardContextRef[]) => void; defaultBriefOpen?: boolean }) {
   const picks = useAsync((ds) => ds.stewardPicks(6), [])
@@ -95,7 +96,6 @@ export function SoloHome({ ask, defaultBriefOpen = false }: { ask: (text: string
 
   const open = (p: StewardPick) => {
     focus?.open({ ref: p.ref })
-    ask(`${p.ref.id} ${p.snapshot.title} 现在到哪了？`, [p.ref])
   }
 
   return (
@@ -103,7 +103,7 @@ export function SoloHome({ ask, defaultBriefOpen = false }: { ask: (text: string
       <div className="suggest-row solo-chips" aria-label="可以这样问">
         {waiting > 0 && (
           <button type="button" className="suggest-chip pressable" onClick={() => ask('有哪些等我决定的事？')}>
-            等我决定的<b className="num">{waiting}</b>
+            问问我的待办
           </button>
         )}
         {visibleQuick.map((q) => (
@@ -143,7 +143,7 @@ export function SoloHome({ ask, defaultBriefOpen = false }: { ask: (text: string
               return <PickRow key={`${p.ref.spaceId}/${p.ref.id}`} p={p} onOpen={open} style={s.style} className={s.className} />
             })}
             {restPicks.length > 0 && (
-              <div className="expand" data-open={showAllPicks}>
+              <div className="expand" data-open={showAllPicks} inert={!showAllPicks}>
                 <div className="solo-picks-more">
                   {restPicks.map((p) => (
                     <PickRow key={`${p.ref.spaceId}/${p.ref.id}`} p={p} onOpen={open} />
@@ -194,7 +194,7 @@ export function SoloHome({ ask, defaultBriefOpen = false }: { ask: (text: string
             <ChevronDown className="solo-chev" data-open={briefOpen || undefined} aria-hidden />
           </span>
         </button>
-        <div ref={briefWrap} className="expand" data-open={briefOpen}>
+        <div ref={briefWrap} className="expand" data-open={briefOpen} inert={!briefOpen}>
           <div>
             <div className="solo-brief-body">
               <StewardHome ask={ask} suggestions={[]} markSeen={briefOpen} onSummary={setBrief} />

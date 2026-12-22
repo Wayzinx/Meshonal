@@ -485,3 +485,22 @@
   flex: 1;
   min-width: 0;
 }
+
+.ev-sample-start {
+  display: grid;
+  gap: var(--sp-2);
+}
+.ev-sample-start p {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--text-ui);
+}
+.ev-sample-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.empty-action .ev-sample-actions {
+  justify-content: center;
+}

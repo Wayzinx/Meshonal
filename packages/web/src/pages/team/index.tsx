@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState, useSyncExternalStore } from 'react'
+import { useCallback, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { Laptop, RotateCw } from 'lucide-react'
 import { useAsync, useSource } from '../../api'
 import { useCrumbs } from '../../components/layout'
@@ -8,18 +8,18 @@ import { Link, useLocation } from '../../lib/router'
 import { splitSpace } from '../../lib/space'
 import { TeamComposer } from './composer'
 import { Conversation, JobStatus } from './conversation'
-import { canPostTeam, nodeKey } from './model'
+import { canPostTeam, teamDevices } from './model'
 import { useTeam } from './use-team'
 import './team.css'
 
-export function TeamPage() {
+export function TeamPage({ railToggle }: { railToggle?: ReactNode } = {}) {
   const { spaceId } = useLocation()
   const user = useSyncExternalStore(subscribeActingUser, () => actingUser(spaceId))
-  useCrumbs([{ label: '总管', to: '/solo' }, { label: '空间讨论' }], [])
-  return <TeamRoom key={JSON.stringify([spaceId, user])} spaceId={spaceId} user={user} />
+  useCrumbs([{ label: '空间总管', to: '/steward' }, { label: '团队讨论与派工' }], [])
+  return <TeamRoom key={JSON.stringify([spaceId, user])} spaceId={spaceId} user={user} railToggle={railToggle} />
 }
 
-function TeamRoom({ spaceId, user }: { spaceId?: string; user?: string }) {
+function TeamRoom({ spaceId, user, railToggle }: { spaceId?: string; user?: string; railToggle?: ReactNode }) {
   const root = useSource()
   const source = spaceId ? root.forSpace(spaceId) : root
   const isCurrent = useCallback(() => {
@@ -35,7 +35,7 @@ function TeamRoom({ spaceId, user }: { spaceId?: string; user?: string }) {
   const me = viewer.data
   const members = space.data?.members
   const nodes = data?.nodes ?? []
-  const online = nodes.filter((node) => node.online).length
+  const devices = teamDevices(nodes)
   const jobs = useMemo(() => new Map(data?.jobs.map((job) => [job.id, job])), [data])
   const messages = useMemo(() => data?.messages.slice().sort((left, right) => left.at.localeCompare(right.at)) ?? [], [data])
   const linked = new Set(messages.map((message) => message.jobId))
@@ -56,8 +56,11 @@ function TeamRoom({ spaceId, user }: { spaceId?: string; user?: string }) {
   }
   return (
     <div className="page team-page">
-      <PageHeader title="空间讨论" description="空间成员可在这里讨论、发起开发任务，查看来自已绑定渠道的消息。" actions={
-        <button type="button" className="btn" onClick={refresh} disabled={team.loading && !data}><RotateCw aria-hidden /> 刷新</button>
+      <PageHeader title="团队讨论与派工" description="本空间成员都能看到这里的消息和任务结果，包括来自已绑定渠道的消息。" actions={
+        <>
+          {railToggle}
+          <button type="button" className="btn" onClick={refresh} disabled={team.loading && !data}><RotateCw aria-hidden /> 刷新</button>
+        </>
       } />
       <div className="team-layout">
         <section className="card team-room" aria-labelledby="team-room-title">
@@ -69,7 +72,7 @@ function TeamRoom({ spaceId, user }: { spaceId?: string; user?: string }) {
           {data ? (
             <>
               <Conversation messages={messages} jobs={jobs} memberName={(id) => members?.find((member) => member.id === id)?.name ?? id} />
-              <TeamComposer source={source} nodes={nodes} workflows={workflows.data ?? []} workflowsLoading={workflows.loading} workflowsError={workflows.error}
+              <TeamComposer source={source} nodes={nodes} messages={data.messages} workflows={workflows.data ?? []} workflowsLoading={workflows.loading} workflowsError={workflows.error}
                 reloadWorkflows={workflows.reload} readOnly={readOnly} showMembers={!!me && !source.mock} isCurrent={isCurrent}
                 onSnapshot={team.accept} onDenied={() => { setWriteDenied(true); viewer.reload(); void team.refresh() }} />
             </>
@@ -82,14 +85,18 @@ function TeamRoom({ spaceId, user }: { spaceId?: string; user?: string }) {
             <Link to="/settings?tab=feishu" className="btn btn-sm">管理消息渠道</Link>
           </section>}
           <section aria-labelledby="team-nodes-title">
-            <div className="team-side-head"><Laptop aria-hidden /><h2 id="team-nodes-title">开发机</h2>{data && <span className="num">{online} 台在线</span>}</div>
-            {data && nodes.length > 0 && <ul className="team-nodes">
-              {nodes.map((node) => <li key={nodeKey(node)}>
-                <div><strong>{node.displayName ?? node.id}</strong><span className="team-node-harness mono">{node.harness}</span></div>
-                <span className="team-node-state" data-online={node.online}>{node.online ? '在线' : '离线'}</span>
+            <div className="team-side-head"><Laptop aria-hidden /><h2 id="team-nodes-title">开发机</h2>{data && <span className="num">{devices.online} 台在线 · {devices.available} 个可用 Agent</span>}</div>
+            {devices.list.length > 0 && <ul className="team-nodes">
+              {devices.list.map((device) => <li key={device.id}>
+                <div>
+                  <strong>{device.name}</strong>
+                  {!!device.online.length && <span className="team-node-harness mono">{device.online.join('、')}</span>}
+                  {!!device.offline.length && <span className="team-node-harness mono">{device.online.length > 0 && '离线 · '}{device.offline.join('、')}</span>}
+                </div>
+                <span className="team-node-state" data-online={device.online.length > 0}>{device.online.length ? '在线' : '离线'}</span>
               </li>)}
             </ul>}
-            {!data ? <p>{team.error ? '暂时无法读取开发机状态。' : <Skeleton w={120} h={14} />}</p> : !online && (
+            {!data ? <p>{team.error ? '暂时无法读取开发机状态。' : <Skeleton w={120} h={14} />}</p> : !devices.online && (
               <p>{nodes.length ? '开发机均离线。请检查执行节点是否正在运行并连接到当前空间服务。' : '还没有开发机。连接设备并上线后，即可选择「直接开发」。'}</p>
             )}
             <Link to="/devices" className="btn btn-sm team-devices-link">设备与 Agent</Link>

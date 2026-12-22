@@ -46,7 +46,15 @@ export const ROLE_LABELS = {
 } satisfies Record<NonNullable<Viewer['member']>['role'], string>
 
 export function canManageDevices(viewer: Viewer | undefined, explicitUser: string | undefined, mock: boolean): boolean {
-  return !mock && viewer?.member?.role === 'owner' && (explicitUser === undefined || viewer.id === explicitUser)
+  return !mock && viewer?.member?.role === 'owner' && viewer.id !== 'web' && (explicitUser === undefined || viewer.id === explicitUser)
+}
+
+/** 无成员的本地空间会给 web 临时管理权限，但团队设备只接受已登记的实名成员。 */
+export function deviceIdentityStep(viewer: Viewer | undefined, explicitUser: string | undefined, gateway: boolean) {
+  if (!viewer || gateway) return
+  if (viewer.id === 'web' && !explicitUser) return 'register'
+  if (viewer.id === 'web' || !viewer.member || (explicitUser && explicitUser !== viewer.id)) return 'select'
+  if (!explicitUser) return /^[\x21-\x7e]+$/.test(viewer.id) ? 'confirm' : 'select'
 }
 
 export function hubAddress(origin: string): string {

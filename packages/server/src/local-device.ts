@@ -1,7 +1,6 @@
 import { spawn, type ChildProcess } from 'node:child_process'
-import { access, stat } from 'node:fs/promises'
-import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { access, realpath, stat } from 'node:fs/promises'
+import { expandHome } from './local-folders.js'
 import type { Enrolled, TeamAdmissions } from './team-admissions.js'
 
 export type LocalDeviceState = 'starting' | 'connected' | 'reconnecting' | 'error' | 'stopped'
@@ -20,6 +19,7 @@ export interface LocalWorkerLaunchOptions {
   project: string
   token: string
   dirs?: string[]
+  getLocalDirs?: () => readonly string[]
   workspaceRoots?: string[]
   concurrency?: number
 }
@@ -36,16 +36,14 @@ interface ManagedLocal {
   scope: string
   nodeId: string
   status: LocalDeviceStatus
+  generation?: string
+  pickedDirs: readonly string[]
   controller?: AbortController
   child?: ChildProcess
   running?: Promise<void>
   retryTimer?: ReturnType<typeof setTimeout>
   attempts: number
   stopped: boolean
-}
-
-function expandHome(path: string): string {
-  return path.startsWith('~/') ? join(homedir(), path.slice(2)) : path
 }
 
 async function isDirectory(path: string): Promise<boolean> {
@@ -90,6 +88,17 @@ export class LocalDeviceManager {
     return entry ? { ...entry.status } : undefined
   }
 
+  get supportsDirectoryPicker(): boolean {
+    return !!this.runner
+  }
+
+  refreshDirectories(scope: string, record: Enrolled) {
+    const entry = this.workers.get(this.key(scope, record.nodeId))
+    const dirs = record.pickedDirs ?? []
+    // 同一代只会追加目录，异步写回不能覆盖较新的授权或已重连的 Worker。
+    if (entry?.generation === record.generation && dirs.length >= entry.pickedDirs.length) entry.pickedDirs = dirs
+  }
+
   async startScope(scope: string): Promise<void> {
     if (this.closed || !this.hubPort || !await this.supported()) return
     const entries = await this.admissions.listLocalEntries(scope).catch(() => [])
@@ -109,6 +118,7 @@ export class LocalDeviceManager {
       scope,
       nodeId: record.nodeId,
       status: { state: 'starting' },
+      pickedDirs: [],
       attempts: 0,
       stopped: false,
     }
@@ -173,13 +183,16 @@ export class LocalDeviceManager {
   }
 
   private async launch(entry: ManagedLocal, record: Enrolled, token: string): Promise<LocalDeviceStatus> {
+    entry.generation = record.generation
+    entry.pickedDirs = record.pickedDirs ?? []
     const config = record.local!
     const project = expandHome(config.projectDir)
     if (!await isDirectory(project)) {
       entry.status = { state: 'error', lastError: `本机工作目录不存在：${config.projectDir}` }
       return { ...entry.status }
     }
-    const dirs = config.dirs?.map(expandHome)
+    if (entry.stopped || this.closed) return { ...entry.status }
+    const dirs = config.dirs?.filter(dir => !record.pickedDirs?.includes(dir)).map(expandHome)
     const workspaceRoots = config.workspaceRoots?.map(expandHome)
     const launchOptions: LocalWorkerLaunchOptions = {
       hub: `http://127.0.0.1:${this.hubPort!}`,
@@ -195,6 +208,7 @@ export class LocalDeviceManager {
     entry.status = { state: 'connected', startedAt: new Date().toISOString() }
 
     if (this.runner) {
+      launchOptions.getLocalDirs = () => entry.pickedDirs
       const controller = new AbortController()
       entry.controller = controller
       const task = this.runner(launchOptions, controller.signal)
@@ -216,6 +230,12 @@ export class LocalDeviceManager {
       return { ...entry.status }
     }
 
+    // 独立脚本不支持热更新，启动时仍带上未被移动或替换的自选目录。
+    const scriptDirs = [...(launchOptions.dirs ?? [])]
+    for (const dir of entry.pickedDirs) {
+      if (await realpath(dir).catch(() => undefined) === dir && await isDirectory(dir)) scriptDirs.push(dir)
+    }
+    if (entry.stopped || this.closed) return { ...entry.status }
     const args = [
       this.scriptPath!, 'worker',
       '--hub', launchOptions.hub,
@@ -223,7 +243,7 @@ export class LocalDeviceManager {
       '--node', launchOptions.node,
       '--harness', launchOptions.harness,
       '--project', launchOptions.project,
-      ...(launchOptions.dirs?.flatMap(dir => ['--dir', dir]) ?? []),
+      ...scriptDirs.flatMap(dir => ['--dir', dir]),
       ...(launchOptions.workspaceRoots?.flatMap(root => ['--workspace-root', root]) ?? []),
       '--concurrency', String(launchOptions.concurrency ?? 2),
     ]

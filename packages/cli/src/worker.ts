@@ -4,6 +4,7 @@ import { parsePositiveInt, UsageError, type ParsedCli } from './args.js'
 import { inside, localCodex, workerDirectories, type WorkerOutcome } from './worker-harness.js'
 import { detectLocalAgents, locateAgentBinary, parseCustomAgents, type AgentRunOutcome, type CustomAgentSpec } from './worker-agents.js'
 import type { WorkerHarnessEvent } from './worker-acp.js'
+import { workerEventBatches } from './worker-events.js'
 import { executeDeviceSetupDirective, parseSetupDirective, resolveTrustedPathDirs } from './worker-setup.js'
 import { discoverWorkspaceDirs, resolveWorkerDir, workerDirs, workspaceRoots, type WorkerDir } from './worker-directories.js'
 import { WorkerModelCache } from './worker-model-cache.js'
@@ -19,6 +20,8 @@ export interface WorkerOptions extends TeamDestination {
   agents?: string[]
   /** 除 project 外，机主允许 Agent 工作的目录（docs/design/46 §6）。Hub 只拿到 id 和显示名，作业里只认 id。 */
   dirs?: string[]
+  /** 仅本机托管进程提供，返回 dirs 之外新授权的目录真实绝对路径，重启时也按原路径核对。 */
+  getLocalDirs?: () => readonly string[]
   workspaceRoots?: string[]
   concurrency?: number
   worktree?: boolean
@@ -90,7 +93,8 @@ function assignment(value: unknown): Job | null {
     ...(Array.isArray(job.expectedOutputs) ? { expectedOutputs: job.expectedOutputs as string[] } : {}),
     ...(typeof job.baseCommit === 'string' && /^[a-f0-9]{40}(?:[a-f0-9]{24})?$/.test(job.baseCommit) ? { baseCommit: job.baseCommit } : {}),
     ...(typeof job.timeoutMs === 'number' && job.timeoutMs > 0 ? { timeoutMs: job.timeoutMs } : {}),
-    ...(typeof job.dir === 'string' && teamId(job.dir) ? { dir: job.dir } : {}),
+    // 显式指定的无效目录也要交给 resolveWorkerDir 拒绝，不能当作未指定。
+    ...(job.dir !== undefined ? { dir: typeof job.dir === 'string' && teamId(job.dir) ? job.dir : '' } : {}),
     ...(typeof job.sessionKey === 'string' && teamId(job.sessionKey) ? { sessionKey: job.sessionKey } : {}),
   }
 }
@@ -197,13 +201,17 @@ async function runMultiAgentJob(options: {
 
   const flushEvents = () => {
     if (!eventQueue.length || leaseLost.signal.aborted) return
-    const batch = eventQueue.splice(0, 50)
+    const pending = eventQueue.splice(0)
     flushing = flushing.then(async () => {
-      try {
-        const reply = await call('events', { ...claim, events: batch }, stop, REQUEST_MS)
-        if (record(reply) && reply.cancelled === true) leaseLost.abort()
-      } catch (error) {
-        if (error instanceof RemoteError && error.status === 409) leaseLost.abort()
+      for (const events of workerEventBatches(pending)) {
+        if (stop.aborted || leaseLost.signal.aborted) break
+        try {
+          const reply = await call('events', { ...claim, events }, stop, REQUEST_MS)
+          if (record(reply) && reply.cancelled === true) leaseLost.abort()
+        } catch (error) {
+          if (error instanceof RemoteError && error.status === 409) leaseLost.abort()
+          else if (!stop.aborted) report('部分设备事件未能送达，工具记录可能不完整。')
+        }
       }
     })
   }
@@ -221,7 +229,7 @@ async function runMultiAgentJob(options: {
   let outcome: AgentRunOutcome = { status: 'failed', result: '任务未执行。' }
   let collected: { artifacts?: JobFile[]; gitDiff?: string; changedFiles?: string[] } = {}
   // 领取后再解目录 id，目录被移除或换成链接时不能退回主目录继续跑。
-  const needsWorktree = job.workspace === 'worktree' || (job.workspace === undefined && defaultWorktree === true)
+  const needsWorktree = job.baseCommit !== undefined || job.workspace === 'worktree' || (job.workspace === undefined && defaultWorktree === true)
   const projectDir = await resolveWorkerDir(options.projectDir, options.dirs, job.dir, needsWorktree)
   const workspace = projectDir === undefined
     ? (outcome = { status: 'failed', result: '设备上的工作目录已失效，或不支持所选工作方式；请新建会话重新选择。' }, undefined)
@@ -240,7 +248,7 @@ async function runMultiAgentJob(options: {
       const runner = detected.runners.get(targetHarness)
       if (!runner) {
         outcome = { status: 'failed', result: detected.capabilities.find(a => a.harness === targetHarness)?.reason ?? `本机未找到可用的 ${targetHarness} Agent。` }
-      } else if (job.readOnly && (!['codex', 'claude-code'].includes(targetHarness) || customSpecs.some(spec => spec.id === targetHarness))) {
+      } else if (job.readOnly && (!/^(?:codex|claude-code(?:\.[A-Za-z0-9][A-Za-z0-9_-]{0,31})?)$/.test(targetHarness) || customSpecs.some(spec => spec.id === targetHarness))) {
         outcome = { status: 'failed', result: `远端 ${targetHarness} 不支持强制只读，作业未执行。` }
       } else {
         outcome = await runner({
@@ -297,6 +305,7 @@ export async function runTeamWorker(options: WorkerOptions, stop: AbortSignal, r
   const isLegacyCodex = options.harness === 'codex'
     && !options.tags?.length
     && !options.dirs?.length
+    && !options.getLocalDirs
     && !options.workspaceRoots?.length
     && !customSpecs.length
     && !options.worktree
@@ -350,6 +359,8 @@ export async function runTeamWorker(options: WorkerOptions, stop: AbortSignal, r
 
   const modelCache = new WorkerModelCache()
   const cachedModels = modelCache.models
+  // 与 Hub accountScope 对齐，普通空间的 auto Worker 不发布机主私人账号。
+  const personal = /^u\.[a-f0-9]{32}$/.test(options.space)
   let excludedDirs: string[] = []
   const activeSetups = new Set<string>()
   const setupPromises = new Set<Promise<void>>()
@@ -367,15 +378,16 @@ export async function runTeamWorker(options: WorkerOptions, stop: AbortSignal, r
         home,
         trustedDirs,
         locateAgentBin: async (harness) => {
-          const located = await locateAgentBinary(cwd, harness, customSpecs, excludedDirs)
-          return { bin: located.bin, acpCommand: located.acpCommand, customTransport: customSpecs.find(s => s.id === harness)?.transport }
+          const located = await locateAgentBinary(cwd, harness, customSpecs, excludedDirs, personal)
+          return { bin: located.bin, acpCommand: located.acpCommand, claudePrefix: located.claudePrefix, customTransport: customSpecs.find(s => s.id === harness)?.transport }
         },
         onModelsDiscovered: (harness, models) => {
           modelCache.set(harness, models)
         },
         onRefreshAgents: async () => {
-          const next = await detectLocalAgents(cwd, customSpecs, options.harness, { cachedModels, excludedDirs })
-          onAgentsUpdated?.(next)
+          const excluded = excludedDirs
+          const next = await detectLocalAgents(cwd, customSpecs, options.harness, { cachedModels, personal, excludedDirs: excluded })
+          if (excluded === excludedDirs) onAgentsUpdated?.(next)
           return next.capabilities
         },
         onReport: async (progress, agents) => {
@@ -449,10 +461,12 @@ export async function runTeamWorker(options: WorkerOptions, stop: AbortSignal, r
   const workspaceModes: Array<'shared' | 'worktree'> = gitCapable ? ['shared', 'worktree'] : ['shared']
   const fixedDirs = await workerDirs(cwd, options.dirs)
   const roots = await workspaceRoots(options.workspaceRoots)
-  let dirs = await discoverWorkspaceDirs(roots, fixedDirs)
+  let localPaths = options.getLocalDirs?.().slice() ?? []
+  let dirs = await discoverWorkspaceDirs(roots, fixedDirs, [], localPaths)
   let dirsRefreshedAt = Date.now()
-  excludedDirs = [...fixedDirs.map(dir => dir.path), ...roots]
-  let detected = await detectLocalAgents(cwd, customSpecs, options.harness, { cachedModels, excludedDirs })
+  const fixedExclusions = [...fixedDirs.map(dir => dir.path), ...roots]
+  excludedDirs = [...fixedExclusions, ...localPaths]
+  let detected = await detectLocalAgents(cwd, customSpecs, options.harness, { cachedModels, personal, excludedDirs })
   if (options.harness !== 'auto' && !detected.runners.has(options.harness)) {
     const reason = detected.capabilities.find(c => c.harness === options.harness)?.reason
     throw new UsageError(reason ?? `找不到可执行的 ${options.harness}；请先安装并加入安全 PATH`)
@@ -468,12 +482,18 @@ export async function runTeamWorker(options: WorkerOptions, stop: AbortSignal, r
 
   try {
     while (!stop.aborted && !fatalError) {
-      if (roots.length && Date.now() - dirsRefreshedAt >= REFRESH_DIRS_MS) {
-        dirs = await discoverWorkspaceDirs(roots, fixedDirs, dirs)
+      const nextPaths = options.getLocalDirs?.() ?? localPaths
+      const changed = nextPaths.length !== localPaths.length || nextPaths.some((path, i) => path !== localPaths[i])
+      if (changed) {
+        localPaths = nextPaths.slice()
+        excludedDirs = [...fixedExclusions, ...localPaths]
+      }
+      if (changed || ((roots.length || localPaths.length) && Date.now() - dirsRefreshedAt >= REFRESH_DIRS_MS)) {
+        dirs = await discoverWorkspaceDirs(roots, fixedDirs, dirs, localPaths)
         dirsRefreshedAt = Date.now()
       }
-      if (Date.now() - refreshedAt >= REFRESH_AGENTS_MS) {
-        detected = await detectLocalAgents(cwd, customSpecs, options.harness, { cachedModels, excludedDirs })
+      if (changed || Date.now() - refreshedAt >= REFRESH_AGENTS_MS) {
+        detected = await detectLocalAgents(cwd, customSpecs, options.harness, { cachedModels, personal, excludedDirs })
         discovering = modelCache.refresh(detected.catalogs, stop)
         refreshedAt = Date.now()
       }

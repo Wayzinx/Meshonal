@@ -7,6 +7,7 @@ import { fmtCost, fmtDate, fmtDuration, fmtTokens, totalTokens } from '../../lib
 import { Link } from '../../lib/router'
 import { NODE_STATUS } from '../../lib/status'
 import { pct, shortHash } from './labels'
+import { SampleActions } from './sample-actions'
 import { Downstream, RegressionTag } from './scorecard-table'
 import { Sparkline } from './sparkline'
 
@@ -55,6 +56,8 @@ function Metric({ label, value, sub, tone }: { label: string; value: string | nu
 export function ScorecardDetail({ card, onClose }: { card?: NodeScorecard; onClose: () => void }) {
   const c = useLastDefined(card)
   const evalTarget = c?.key.by === 'skill' ? `skill:${c.key.skill?.name}` : c?.key.nodeId && c.key.workflowId ? `node:${c.key.workflowId}/${c.key.nodeId}` : undefined
+  const samples = useAsync((ds) => card && evalTarget ? ds.evalCases(evalTarget) : Promise.resolve([]), [card?.key, evalTarget])
+  const missingSamples = !!samples.data && !samples.data.some((item) => item.sample && !item.sample.retiredAt)
   return (
     <Dialog
       open={Boolean(card)}
@@ -69,9 +72,9 @@ export function ScorecardDetail({ card, onClose }: { card?: NodeScorecard; onClo
       description={c && <span className="mono">{[c.key.workflowId, c.key.nodeId, c.key.recipeKey && shortHash(c.key.recipeKey, 16), c.role].filter(Boolean).join(' · ')}</span>}
       footer={
         evalTarget && (
-          <Link to={`/eval?tab=runs&new=${encodeURIComponent(evalTarget)}`} className="btn btn-sm btn-primary" onClick={onClose}>
+          <Link to={`/eval?tab=runs&new=${missingSamples ? '1' : encodeURIComponent(evalTarget)}`} className="btn btn-sm btn-primary" onClick={onClose}>
             <FlaskConical />
-            用回放评测验证
+            {missingSamples ? '选择其他回放目标' : '用回放评测验证'}
           </Link>
         )
       }
@@ -90,6 +93,13 @@ export function ScorecardDetail({ card, onClose }: { card?: NodeScorecard; onClo
             <Metric label="检出率" value={c.detection ? pct(c.detection.rate) : '—'} tone={c.detection?.rate !== undefined && c.detection.rate < 0.7 ? 'warn' : undefined} sub={c.detection ? `拦下 ${c.detection.caught} · 漏检 ${c.detection.missed}` : '只算评审 / 门禁与漏检节点'} />
             <Metric label="成本" value={fmtCost(c.usage.costUsd)} sub={`${fmtTokens(totalTokens(c.usage))} tokens`} />
           </div>
+          {card && evalTarget && missingSamples && (
+            <section className="ev-sample-start">
+              <h3 className="sc-h3">暂无可回放样本</h3>
+              <p>{c.key.by === 'skill' ? '技能可直接在基准套件中添加用例。回放需要有只读检查点的节点。' : '从评审检查点采集无缺陷样本，或在需求缺陷中确认漏检后生成必须拦住的样本。'}</p>
+              <SampleActions target={c.key.by === 'skill' ? { kind: 'skill', name: c.key.skill!.name } : { kind: 'node', workflowId: c.key.workflowId!, nodeId: c.key.nodeId! }} />
+            </section>
+          )}
           <section>
             <h3 className="sc-h3">下游判决</h3>
             <Downstream d={c.downstream} />

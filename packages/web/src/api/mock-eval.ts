@@ -5,12 +5,13 @@ import { createMockDefects } from './mock-defects'
 import { seedRegressionCases } from './mock-defects'
 import { mockScorecards, scorecardNodeOf, type ScorecardAdjust } from './mock-eval-scorecards'
 import { compare, outputOf, seedCases, seedRuns, startRun, targetKey } from './mock-eval-runs'
-import { seedReportRuns, seedSamples } from './mock-eval-samples'
+import { seedReportRuns, seedSamples, wilson95 } from './mock-eval-samples'
 
 export { mockRecipe } from './mock-eval-scorecards'
 
 type EvalApi = Pick<
   DataSource,
+  | 'labOptions' | 'labThreads' | 'labSource' | 'labTemplates' | 'saveLabTemplate' | 'labReports' | 'labReport' | 'startLab' | 'cancelLab' | 'deleteLab'
   | 'scorecards' | 'evalCases' | 'collectEvalCases' | 'evalRuns' | 'evalRun' | 'startEvalRun' | 'evalOutput' | 'defects' | 'reportDefect' | 'attributeDefect' | 'confirmDefect'
   | 'observations' | 'updateDefect' | 'mergeSuggestions' | 'decideMerge' | 'decideMiss' | 'createEvalSample' | 'retireEvalSample'
   | 'evalSuites' | 'createEvalSuite' | 'evalSuiteCases' | 'saveEvalSuiteCases' | 'updateEvalSuiteBindings' | 'evalSuiteRun'
@@ -19,83 +20,102 @@ type EvalApi = Pick<
   | 'evalChangeEvents' | 'triggerEvalChangeEvent'
 >
 
+function mockSuiteInput(kind: EvalSuiteRun['kind'], title: string): EvalSuiteCase['input'] {
+  return kind === 'workflow' ? { title, prd: '导出订单列表时校验日期范围，并提示无效输入。' } : { text: '最近交付的需求有哪些？' }
+}
+
 function mockSuiteRun(input: {
   id: string; suiteId: string; suiteTitle: string; kind: EvalSuiteRun['kind']; targetLabel: string; recipeKey: string
-  startedAt: string; passAt1: number; passPowK: number; score: number; avgTokens: number; avgMs: number; casesPassed: number; totalCases: number
+  startedAt: string; repeats?: number; avgTokens: number; avgMs: number; casesPassed: number; totalCases: number
 }): EvalSuiteRun {
-  const k = 3, totalTrials = input.totalCases * k, passedTrials = Math.round(totalTrials * input.passAt1)
+  const k = input.repeats ?? 3
+  const usage = { inputTokens: Math.round(input.avgTokens * 0.75), outputTokens: Math.round(input.avgTokens * 0.25) }
+  const totalUsage = (n: number) => ({ inputTokens: usage.inputTokens * n, outputTokens: usage.outputTokens * n })
+  // 每个不稳定用例在第一次试跑失败。摘要、切片和抽屉都从相同的逐次记录生成。
+  const trials: EvalSuiteRun['trials'] = Array.from({ length: input.totalCases * k }, (_, index) => {
+    const idx = Math.floor(index / k)
+    const repeat = index % k
+    const ok = idx < input.casesPassed || repeat > 0
+    return {
+      caseId: `${input.suiteId}-c${idx + 1}`,
+      repeat,
+      outcome: ok ? 'pass' as const : 'fail' as const,
+      score: ok ? 96 : 58,
+      durationMs: input.avgMs,
+      usage,
+      trace: {
+        traceId: `${input.id}-c${idx + 1}-${repeat}`,
+        source: input.kind === 'steward' ? 'steward' as const : 'workflow' as const,
+        name: `基准用例 #${idx + 1}`,
+        status: ok ? 'ok' as const : 'error' as const,
+        startedAt: input.startedAt,
+        endedAt: input.startedAt,
+        durationMs: input.avgMs,
+        recipeKey: input.recipeKey,
+        usage,
+        spans: [
+          { id: 'sp-1', kind: 'llm' as const, name: 'planner', status: 'ok' as const, startedAt: input.startedAt, endedAt: input.startedAt, durationMs: Math.round(input.avgMs * 0.4) },
+          { id: 'sp-2', kind: 'tool' as const, name: 'verify_tests', status: ok ? 'ok' as const : 'error' as const, startedAt: input.startedAt, endedAt: input.startedAt, durationMs: Math.round(input.avgMs * 0.6), error: ok ? undefined : '断言未通过：缺少边界校验' },
+        ],
+        bottlenecks: [],
+        input: mockSuiteInput(input.kind, `基准用例 #${idx + 1}`),
+        output: ok ? '所有测试与验收条件均已通过' : '边界用例校验失败',
+      },
+      grade: {
+        scope: 'output',
+        outcome: ok ? 'pass' as const : 'fail' as const,
+        score: ok ? 96 : 58,
+        graderConfigHash: 'd84b019c7a62e410',
+        layers: {
+          deterministic: { total: 1, passed: ok ? 1 : 0, failed: ok ? 0 : 1, insufficient: 0 },
+          trajectory: { total: 1, passed: 1, failed: 0, insufficient: 0 },
+          rubric: { total: 0, passed: 0, failed: 0, insufficient: 0 },
+        },
+        checks: [
+          { id: 'det-1', layer: 'deterministic' as const, kind: 'includes', outcome: ok ? 'pass' as const : 'fail' as const, hard: true, score: ok ? 100 : 0, reason: ok ? '包含预期输出' : '未找到预期输出' },
+          { id: 'traj-1', layer: 'trajectory' as const, kind: 'no_bottlenecks', outcome: 'pass' as const, hard: true, score: 100, reason: '无空转或越权' },
+        ],
+        usage: { inputTokens: 0, outputTokens: 0 },
+        durationMs: 120,
+      },
+    }
+  })
+  const meanScore = (rows: typeof trials) => Math.round(rows.reduce((sum, t) => sum + t.score, 0) / rows.length)
+  const cases: EvalSuiteRun['cases'] = Array.from({ length: input.totalCases }, (_, idx) => {
+    const rows = trials.slice(idx * k, (idx + 1) * k)
+    const pass = rows.filter((t) => t.outcome === 'pass').length
+    return {
+      caseId: rows[0]!.caseId, title: rows[0]!.trace.name, difficulty: idx < 3 ? 'P0' : 'edge', tags: idx < 3 ? ['p0'] : ['edge'],
+      scope: 'output', pass, fail: k - pass, insufficient: 0, repeats: k, allPassed: pass === k, meanScore: meanScore(rows),
+      avgDurationMs: input.avgMs, totalUsage: totalUsage(k), graderConfigHash: rows[0]!.grade.graderConfigHash,
+    }
+  })
+  const passedTrials = trials.filter((t) => t.outcome === 'pass').length
+  const failedTrials = trials.length - passedTrials
+  const passedCases = cases.filter((c) => c.allPassed).length
+  const byTag = [...new Set(cases.flatMap((c) => c.tags))].map((tag) => {
+    const tagged = cases.filter((c) => c.tags.includes(tag))
+    const ids = new Set(tagged.map((c) => c.caseId))
+    const rows = trials.filter((t) => ids.has(t.caseId))
+    return {
+      tag, cases: tagged.length, meanScore: meanScore(rows),
+      passAt1: rows.filter((t) => t.outcome === 'pass').length / rows.length,
+      passPowK: tagged.filter((c) => c.allPassed).length / tagged.length,
+    }
+  })
   return {
     id: input.id, suiteId: input.suiteId, suiteTitle: input.suiteTitle, kind: input.kind,
     targetLabel: input.targetLabel, targetRecipeKey: input.recipeKey, repeats: k,
     startedAt: input.startedAt, endedAt: input.startedAt,
-    snapshot: { casesHash: 'a91c4e02f3b81209', targetRecipeKey: input.recipeKey, graderHash: 'd84b019c7a62e410' },
+    snapshot: { casesHash: 'a91c4e02f3b81209', targetRecipeKey: input.recipeKey, graderHash: 'd84b019c7a62e410', executionMode: 'simulated' },
     summary: {
-      totalCases: input.totalCases, totalTrials, passedTrials, failedTrials: totalTrials - passedTrials, insufficientTrials: 0,
-      passAt1: { rate: input.passAt1, low: Math.max(0, input.passAt1 - 0.09), high: Math.min(1, input.passAt1 + 0.06), n: totalTrials },
-      passPowK: { rate: input.passPowK, passedCases: input.casesPassed, totalCases: input.totalCases, k },
-      meanScore: input.score,
-      totalUsage: { inputTokens: Math.round(input.avgTokens * totalTrials * 0.75), outputTokens: Math.round(input.avgTokens * totalTrials * 0.25) },
-      avgTokensPerTrial: input.avgTokens,
-      latencyMs: { avg: input.avgMs, p50: Math.round(input.avgMs * 0.9), p95: Math.round(input.avgMs * 1.45) },
-      byTag: [
-        { tag: 'p0', cases: Math.ceil(input.totalCases * 0.6), passAt1: Math.min(1, input.passAt1 + 0.05), passPowK: Math.min(1, input.passPowK + 0.06), meanScore: Math.min(100, input.score + 3) },
-        { tag: 'edge', cases: Math.floor(input.totalCases * 0.4), passAt1: Math.max(0, input.passAt1 - 0.08), passPowK: Math.max(0, input.passPowK - 0.1), meanScore: Math.max(0, input.score - 6) },
-      ],
+      totalCases: cases.length, totalTrials: trials.length, passedTrials, failedTrials, insufficientTrials: 0,
+      passAt1: wilson95(passedTrials, failedTrials),
+      passPowK: { rate: passedCases / cases.length, passedCases, totalCases: cases.length, k },
+      meanScore: meanScore(trials), totalUsage: totalUsage(trials.length), avgTokensPerTrial: input.avgTokens,
+      latencyMs: { avg: input.avgMs, p50: input.avgMs, p95: input.avgMs }, byTag,
     },
-    cases: Array.from({ length: input.totalCases }, (_, idx) => {
-      const ok = idx < input.casesPassed
-      return {
-        caseId: `${input.suiteId}-c${idx + 1}`, title: `基准用例 #${idx + 1}`, difficulty: idx < 3 ? 'P0' : 'edge', tags: idx < 3 ? ['p0'] : ['edge'],
-        pass: ok ? k : k - 1, fail: ok ? 0 : 1, insufficient: 0, repeats: k, allPassed: ok,
-        meanScore: ok ? 96 : 64, avgDurationMs: input.avgMs, totalUsage: { inputTokens: Math.round(input.avgTokens * k * 0.75), outputTokens: Math.round(input.avgTokens * k * 0.25) },
-        graderConfigHash: 'd84b019c7a62e410',
-      }
-    }),
-    trials: Array.from({ length: input.totalCases }, (_, idx) => {
-      const ok = idx < input.casesPassed
-      return {
-        caseId: `${input.suiteId}-c${idx + 1}`,
-        repeat: 0,
-        outcome: ok ? 'pass' as const : 'fail' as const,
-        score: ok ? 96 : 58,
-        durationMs: input.avgMs,
-        usage: { inputTokens: Math.round(input.avgTokens * 0.75), outputTokens: Math.round(input.avgTokens * 0.25) },
-        trace: {
-          traceId: `${input.id}-c${idx + 1}-0`,
-          source: input.kind === 'steward' ? 'steward' as const : 'workflow' as const,
-          name: `基准用例 #${idx + 1}`,
-          status: ok ? 'ok' as const : 'error' as const,
-          startedAt: input.startedAt,
-          endedAt: input.startedAt,
-          durationMs: input.avgMs,
-          recipeKey: input.recipeKey,
-          usage: { inputTokens: Math.round(input.avgTokens * 0.75), outputTokens: Math.round(input.avgTokens * 0.25) },
-          spans: [
-            { id: 'sp-1', kind: 'llm' as const, name: 'planner', status: 'ok' as const, startedAt: input.startedAt, endedAt: input.startedAt, durationMs: Math.round(input.avgMs * 0.4) },
-            { id: 'sp-2', kind: 'tool' as const, name: 'verify_tests', status: ok ? 'ok' as const : 'error' as const, startedAt: input.startedAt, endedAt: input.startedAt, durationMs: Math.round(input.avgMs * 0.6), error: ok ? undefined : '断言未通过：缺少边界校验' },
-          ],
-          bottlenecks: ok ? [] : [{ kind: 'assertion_failed', severity: 'warn' as const, summary: 'L1 命令测试未通过' }],
-          input: { title: `基准用例 #${idx + 1}` },
-          output: ok ? '所有测试与验收条件均已通过' : '边界用例校验失败',
-        },
-        grade: {
-          outcome: ok ? 'pass' as const : 'fail' as const,
-          score: ok ? 96 : 58,
-          graderConfigHash: 'd84b019c7a62e410',
-          layers: {
-            deterministic: { total: 1, passed: ok ? 1 : 0, failed: ok ? 0 : 1, insufficient: 0 },
-            trajectory: { total: 1, passed: 1, failed: 0, insufficient: 0 },
-            rubric: { total: 0, passed: 0, failed: 0, insufficient: 0 },
-          },
-          checks: [
-            { id: 'det-1', layer: 'deterministic' as const, kind: 'command', outcome: ok ? 'pass' as const : 'fail' as const, hard: true, score: ok ? 100 : 0, reason: ok ? '命令返回 0' : 'npm test 失败：1 个断言不通过' },
-            { id: 'traj-1', layer: 'trajectory' as const, kind: 'no_bottlenecks', outcome: 'pass' as const, hard: true, score: 100, reason: '无空转或越权' },
-          ],
-          usage: { inputTokens: 0, outputTokens: 0 },
-          durationMs: 120,
-        },
-      }
-    }),
+    cases, trials,
   }
 }
 
@@ -105,6 +125,7 @@ function mockSuiteRun(input: {
  * seeded 为 false（空空间）时全部为空。
  */
 export function createMockEval(seeded: boolean, latestRunOf: (reqId: string) => string | undefined): EvalApi {
+  const noReplay = async (): Promise<never> => { throw new Error('演示数据没有模型快照，请切换到已连接的空间执行回放') }
   const clone = <T,>(v: T): T => structuredClone(v)
   const delay = <T,>(v: T, ms = 110): Promise<T> => new Promise((r) => setTimeout(() => r(clone(v)), ms))
   const fail = (msg: string) => Promise.reject(new Error(msg))
@@ -114,17 +135,17 @@ export function createMockEval(seeded: boolean, latestRunOf: (reqId: string) => 
   const suites: EvalSuiteOverview[] = seeded ? [
     (() => {
       const wfRuns = [
-        mockSuiteRun({ id: 'suite-mini-v4', suiteId: 'mini-delivery', suiteTitle: '端到端迷你交付基准集', kind: 'workflow', targetLabel: 'sonnet-4 + skill-v2', recipeKey: 'r4a82c01d9e3f102', startedAt: '2026-11-25T10:20:00.000Z', passAt1: 0.94, passPowK: 0.88, score: 93, avgTokens: 18500, avgMs: 42000, casesPassed: 7, totalCases: 8 }),
-        mockSuiteRun({ id: 'suite-mini-v3', suiteId: 'mini-delivery', suiteTitle: '端到端迷你交付基准集', kind: 'workflow', targetLabel: 'opus-4 + skill-v2', recipeKey: 'r3f91b44c0a21e77', startedAt: '2026-11-24T16:10:00.000Z', passAt1: 0.96, passPowK: 0.92, score: 95, avgTokens: 34200, avgMs: 71000, casesPassed: 8, totalCases: 8 }),
-        mockSuiteRun({ id: 'suite-mini-v2', suiteId: 'mini-delivery', suiteTitle: '端到端迷你交付基准集', kind: 'workflow', targetLabel: 'gpt-4.1-mini + skill-v2', recipeKey: 'r2c18a90e7b11c05', startedAt: '2026-11-23T14:00:00.000Z', passAt1: 0.83, passPowK: 0.75, score: 82, avgTokens: 11200, avgMs: 24000, casesPassed: 6, totalCases: 8 }),
-        mockSuiteRun({ id: 'suite-mini-v1', suiteId: 'mini-delivery', suiteTitle: '端到端迷你交付基准集', kind: 'workflow', targetLabel: 'sonnet-4 (无 skill 基线)', recipeKey: 'r1b02f11a44d8091', startedAt: '2026-11-21T09:30:00.000Z', passAt1: 0.79, passPowK: 0.63, score: 78, avgTokens: 21400, avgMs: 49000, casesPassed: 5, totalCases: 8 }),
+        mockSuiteRun({ id: 'suite-mini-v4', suiteId: 'mini-delivery', suiteTitle: '端到端迷你交付基准集', kind: 'workflow', targetLabel: 'sonnet-4 + skill-v2', recipeKey: 'r4a82c01d9e3f102', startedAt: '2026-11-25T10:20:00.000Z', avgTokens: 18500, avgMs: 42000, casesPassed: 7, totalCases: 8 }),
+        mockSuiteRun({ id: 'suite-mini-v3', suiteId: 'mini-delivery', suiteTitle: '端到端迷你交付基准集', kind: 'workflow', targetLabel: 'opus-4 + skill-v2', recipeKey: 'r3f91b44c0a21e77', startedAt: '2026-11-24T16:10:00.000Z', avgTokens: 34200, avgMs: 71000, casesPassed: 8, totalCases: 8 }),
+        mockSuiteRun({ id: 'suite-mini-v2', suiteId: 'mini-delivery', suiteTitle: '端到端迷你交付基准集', kind: 'workflow', targetLabel: 'gpt-4.1-mini + skill-v2', recipeKey: 'r2c18a90e7b11c05', startedAt: '2026-11-23T14:00:00.000Z', avgTokens: 11200, avgMs: 24000, casesPassed: 6, totalCases: 8 }),
+        mockSuiteRun({ id: 'suite-mini-v1', suiteId: 'mini-delivery', suiteTitle: '端到端迷你交付基准集', kind: 'workflow', targetLabel: 'sonnet-4 (无 skill 基线)', recipeKey: 'r1b02f11a44d8091', startedAt: '2026-11-21T09:30:00.000Z', avgTokens: 21400, avgMs: 49000, casesPassed: 5, totalCases: 8 }),
       ]
       return { suiteId: 'mini-delivery', suiteTitle: '端到端迷你交付基准集', kind: 'workflow' as const, caseCount: 8, runCount: wfRuns.length, latestRun: wfRuns[0], runs: wfRuns }
     })(),
     (() => {
       const stRuns = [
-        mockSuiteRun({ id: 'suite-steward-v2', suiteId: 'steward-live', suiteTitle: '管家真实模型基准集', kind: 'steward', targetLabel: 'native/gpt-4.1', recipeKey: 's2e89d11a0c3b712', startedAt: '2026-11-25T14:00:00.000Z', passAt1: 0.96, passPowK: 0.88, score: 94, avgTokens: 4100, avgMs: 6200, casesPassed: 7, totalCases: 8 }),
-        mockSuiteRun({ id: 'suite-steward-v1', suiteId: 'steward-live', suiteTitle: '管家真实模型基准集', kind: 'steward', targetLabel: 'native/gpt-4o-mini', recipeKey: 's1a04c92b7e51d20', startedAt: '2026-11-22T11:00:00.000Z', passAt1: 0.83, passPowK: 0.63, score: 81, avgTokens: 3200, avgMs: 4100, casesPassed: 5, totalCases: 8 }),
+        mockSuiteRun({ id: 'suite-steward-v2', suiteId: 'steward-live', suiteTitle: '管家真实模型基准集', kind: 'steward', targetLabel: 'native/gpt-4.1', recipeKey: 's2e89d11a0c3b712', startedAt: '2026-11-25T14:00:00.000Z', avgTokens: 4100, avgMs: 6200, casesPassed: 7, totalCases: 8 }),
+        mockSuiteRun({ id: 'suite-steward-v1', suiteId: 'steward-live', suiteTitle: '管家真实模型基准集', kind: 'steward', targetLabel: 'native/gpt-4o-mini', recipeKey: 's1a04c92b7e51d20', startedAt: '2026-11-22T11:00:00.000Z', avgTokens: 3200, avgMs: 4100, casesPassed: 5, totalCases: 8 }),
       ]
       return { suiteId: 'steward-live', suiteTitle: '管家真实模型基准集', kind: 'steward' as const, caseCount: 8, runCount: stRuns.length, bindings: [{ kind: 'steward' as const, targetId: '*', mode: 'advise' as const, minPassPowK: 0.85 }], latestRun: stRuns[0], runs: stRuns }
     })(),
@@ -137,8 +158,8 @@ export function createMockEval(seeded: boolean, latestRunOf: (reqId: string) => 
         title: c.title,
         difficulty: c.difficulty,
         tags: c.tags,
-        input: { title: c.title },
-        grader: { deterministic: [{ kind: 'min_length' as const, min: 1 }] },
+        input: mockSuiteInput(s.kind, c.title),
+        grader: { scope: 'output' as const, deterministic: [{ kind: 'includes' as const, value: '验收条件均已通过' }], trajectory: [{ kind: 'no_bottlenecks' as const }] },
       })),
     ]),
   )
@@ -148,16 +169,16 @@ export function createMockEval(seeded: boolean, latestRunOf: (reqId: string) => 
         {
           id: 'ann-demo-1', createdAt: '2026-11-25T10:25:00.000Z', updatedAt: '2026-11-25T10:25:00.000Z', status: 'pending',
           source: { kind: 'suite_trial', suiteId: 'mini-delivery', runId: 'suite-mini-v4', caseId: 'mini-delivery-c8', trial: 0 },
-          title: '基准用例 #8 (#1)', inputSummary: '{"title":"基准用例 #8"}', outputSummary: '边界用例校验失败',
+          title: '基准用例 #8 (#1)', inputSummary: JSON.stringify(mockSuiteInput('workflow', '基准用例 #8')), outputSummary: '边界用例校验失败',
           judgeModel: 'evaluator-default', judgeOutcome: 'fail', judgeScore: 58,
-          judgeReasons: ['[deterministic:det-1] fail - npm test 失败：1 个断言不通过'], split: 'holdout',
+          judgeReasons: ['[deterministic:det-1] fail - 未找到预期输出'], split: 'holdout',
         },
         {
           id: 'ann-demo-2', createdAt: '2026-11-25T10:26:00.000Z', updatedAt: '2026-11-25T10:30:00.000Z', status: 'labeled',
           source: { kind: 'suite_trial', suiteId: 'mini-delivery', runId: 'suite-mini-v4', caseId: 'mini-delivery-c1', trial: 0 },
-          title: '基准用例 #1 (#1)', inputSummary: '{"title":"基准用例 #1"}', outputSummary: '所有测试与验收条件均已通过',
+          title: '基准用例 #1 (#1)', inputSummary: JSON.stringify(mockSuiteInput('workflow', '基准用例 #1')), outputSummary: '所有测试与验收条件均已通过',
           judgeModel: 'evaluator-default', judgeOutcome: 'pass', judgeScore: 96,
-          judgeReasons: ['[deterministic:det-1] pass - 命令返回 0'], split: 'holdout', humanOutcome: 'pass', labeledBy: 'alice', labeledAt: '2026-11-25T10:30:00.000Z',
+          judgeReasons: ['[deterministic:det-1] pass - 包含预期输出'], split: 'holdout', humanOutcome: 'pass', labeledBy: 'alice', labeledAt: '2026-11-25T10:30:00.000Z',
         },
       ]
     : []
@@ -276,6 +297,9 @@ export function createMockEval(seeded: boolean, latestRunOf: (reqId: string) => 
       c.sample.retiredAt = new Date().toISOString()
       return delay(c, 160)
     },
+    labOptions: async () => ({ targets: [], profiles: [] }),
+    labThreads: async () => [], labTemplates: async () => [], labReports: async () => [],
+    labSource: noReplay, saveLabTemplate: noReplay, labReport: noReplay, startLab: noReplay, cancelLab: noReplay, deleteLab: noReplay,
     evalSuites: () => delay(suites.map((s) => ({ ...s, runs: s.runs.map((r) => ({ ...r, trials: [] })), latestRun: s.latestRun ? { ...s.latestRun, trials: [] } : undefined })), 90),
     createEvalSuite(body) {
       const manifest = { id: body.id, title: body.title, kind: body.kind, description: body.description, config: body.config, bindings: body.bindings, updatedAt: new Date().toISOString() }
@@ -318,9 +342,7 @@ export function createMockEval(seeded: boolean, latestRunOf: (reqId: string) => 
         targetLabel: body.targetLabel || 'web-run',
         recipeKey: 'mockweb01a2b3c4d',
         startedAt: now,
-        passAt1: 0.95,
-        passPowK: 0.88,
-        score: 94,
+        repeats: body.repeats,
         avgTokens: 14200,
         avgMs: 28000,
         casesPassed: Math.max(1, (suiteCasesMap.get(suiteId)?.length || suite.caseCount || 4) - 1),
@@ -386,7 +408,7 @@ export function createMockEval(seeded: boolean, latestRunOf: (reqId: string) => 
         difficulty: 'P0' as const,
         tags: ['workflow', 'regression'],
         input: { runId },
-        grader: { trajectory: [{ kind: 'no_bottlenecks' as const, kinds: ['hollow_execution', 'guard_violation', 'repeated_failure'] }] },
+        grader: { scope: 'output' as const, trajectory: [{ kind: 'no_bottlenecks' as const, kinds: ['hollow_execution', 'guard_violation', 'repeated_failure'] }] },
         source: { kind: 'trace' as const, traceId: runId, note },
       }
       const existing = suites.find((s) => s.suiteId === suiteId)

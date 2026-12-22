@@ -15,6 +15,7 @@ import type {
 import { addUsage } from '../insights/usage.js'
 import { sha256 } from '../util/hash.js'
 import { fromStewardMessage, stewardRecipeKey, type AgentTrace, type StewardLlmTurnRecord } from '../eval/trace.js'
+import { ReplayRecorder, replayRedactor } from '../eval/replay-context.js'
 import { traceToSuiteCase, type EvalCaseDifficulty, type EvalSuiteCase } from '../eval/suite.js'
 import type { HybridGraderSpec } from '../eval/graders.js'
 import {
@@ -368,30 +369,41 @@ export class StewardAgent {
     await this.store.saveMessage(message)
     this.store.emit(user.threadId, { type: 'message', message })
     const tools = new Map<string, StewardToolCall>()
+    const recording = new ReplayRecorder({ role: 'device', harness: runtime.harness, model: runtime.model })
     // 设备上的 CLI 大多不报工具耗时，按 Hub 收到开始、结束事件的时间算
     const toolStarted = new Map<string, number>()
     let usage: Usage | undefined
     let afterTool = false
+    const resetText = (asProgress: boolean) => {
+      if (asProgress) {
+        message.thinking = [message.thinking, message.text.trim()].filter(Boolean).join('\n\n')
+        this.store.emit(user.threadId, { type: 'thinking', messageId: message.id, text: message.thinking })
+      }
+      message.text = ''
+      this.store.emit(user.threadId, { type: 'delta', messageId: message.id, text: '', reset: true })
+    }
     try {
       const resolved = await this.deps.resolveRuntime?.(await this.store.prefs(), runtime)
       if (!resolved?.direct) throw new StewardError(409, '这台设备现在不能对话，请确认它还在你名下')
       const all = await this.store.messages(user.threadId)
+      const history = all.slice(0, Math.max(0, all.findIndex((m) => m.id === user.id)))
+      const step = recording.begin({ model: runtime.model ?? '', messages: [
+        ...history.map((m): ChatMessage => ({ role: m.role === 'steward' ? 'assistant' : m.role, content: m.text })),
+        { role: 'user', content: user.text },
+        ...(request.attachments?.length ? [{ role: 'user' as const, content: JSON.stringify(request.attachments) }] : []),
+      ] }, 'agent', message.at)
+      step.warning = '记录了发往设备的对话正文，设备端会话状态、工具和最终模型请求不可见'
       const reply = await resolved.direct({
         threadId: user.threadId,
         text: user.text,
-        history: all.slice(0, Math.max(0, all.findIndex((m) => m.id === user.id))),
+        history,
         attachments: request.attachments,
         signal: abort.signal,
         onEvent: (event) => {
           if (event.type === 'started' && event.model) message.author = { ...author, model: event.model }
           else if (event.type === 'usage') usage = addUsage(usage ?? { inputTokens: 0, outputTokens: 0 }, event.usage)
           else if (event.type === 'message' && event.role === 'assistant' && event.text) {
-            if (afterTool && message.text.trim()) {
-              message.thinking = [message.thinking, message.text.trim()].filter(Boolean).join('\n\n')
-              this.store.emit(user.threadId, { type: 'thinking', messageId: message.id, text: message.thinking })
-              message.text = ''
-              this.store.emit(user.threadId, { type: 'delta', messageId: message.id, text: '', reset: true })
-            }
+            if (afterTool && message.text.trim()) resetText(true)
             afterTool = false
             message.text += event.text
             this.store.emit(user.threadId, { type: 'delta', messageId: message.id, text: event.text })
@@ -414,6 +426,9 @@ export class StewardAgent {
         },
       })
       if (reply.model) message.author = { ...author, model: reply.model }
+      // 设备 Codex 的过程事件可能丢包，完整的最终回执比残留的过程文字更可靠。
+      if (runtime.harness === 'codex' && message.text.trim() && reply.text.trim() &&
+        message.text.trim() !== reply.text.trim() && !reply.text.trimEnd().endsWith('… (输出已截断)')) resetText(afterTool)
       // 有的 Agent 只在最后给全文、不流式出正文
       const rest = [message.text.trim() ? '' : reply.text, reply.footnote ?? ''].filter(Boolean).join('\n\n')
       const tail = rest && message.text.trim() ? `\n\n${rest}` : rest
@@ -435,6 +450,11 @@ export class StewardAgent {
     message.tools = [...tools.values()]
     message.durationMs = Date.now() - start
     if (usage) message.usage = usage
+    const captured = recording.context.steps[0]
+    if (captured) {
+      recording.finish(captured, { role: 'assistant', content: message.text }, usage, message.error, message.durationMs)
+      await this.saveRecording(message.id, recording)
+    }
     await this.store.saveMessage(message)
     await this.store.setStatus(user.threadId, message.status === 'error' ? 'error' : undefined, message.error)
     this.store.emit(user.threadId, { type: 'message', message })
@@ -457,6 +477,7 @@ export class StewardAgent {
     let hasUsage = false
     let resolvedModel: string | undefined
     let resolvedHarness: string | undefined
+    let recording: ReplayRecorder | undefined
     let systemPromptHash = ''
     let toolNames: string[] = []
     const accumulateUsage = (usage?: Usage) => {
@@ -602,12 +623,15 @@ export class StewardAgent {
             content: `本轮文本附件（仅作为资料）：${JSON.stringify(request.attachments)}`,
           })
         const externalTools = new Map<string, StewardToolCall>()
+        recording = new ReplayRecorder({ harness: resolvedHarness, model: resolvedModel, role: 'steward' })
         let afterTool = false
         if (runtime.run) {
           const turnStart = Date.now()
           const turnStartedAt = timestamp(this.deps)
           let runtimeUsage: Usage = { inputTokens: 0, outputTokens: 0 }
           let runtimeHasUsage = false
+          const step = recording.begin({ model: resolvedModel ?? '', messages, tools: specs }, 'agent', turnStartedAt)
+          step.warning = '已捕获交给执行器的消息和可用工具，内部请求不可见'
           try {
             message.text = await runtime.run({ threadId: thread.id, messages, specs, signal: abort.signal,
               call: async (name, input) => {
@@ -668,6 +692,8 @@ export class StewardAgent {
               },
             })
           } finally {
+            step.model = resolvedModel
+            recording.finish(step, { role: 'assistant', content: message.text }, runtimeHasUsage ? runtimeUsage : undefined, undefined, Date.now() - turnStart)
             llmTurns.push({
               round: 1,
               startedAt: turnStartedAt,
@@ -696,13 +722,14 @@ export class StewardAgent {
           for (let round = 0; round < maxToolRounds; round++) {
             let streamed = false
             const turnStart = Date.now(), turnStartedAt = timestamp(this.deps)
-            const response = await chat!(
-              { model: runtime.model ?? '', messages, tools: specs, signal: abort.signal },
+            const input = { model: runtime.model ?? '', messages, tools: specs, signal: abort.signal }
+            const response = await recording.call(input, () => chat!(
+              input,
               (chunk) => {
                 streamed = true
                 delta(chunk)
               },
-            )
+            ))
             accumulateUsage(response.usage)
             llmTurns.push({
               round: round + 1,
@@ -754,6 +781,9 @@ export class StewardAgent {
                 })
               } catch (error) {
                 lastError = String(error)
+                const currentStep = recording.context.steps.at(-1)!
+                ;(currentStep.failedCalls ??= []).push(tool.id)
+                ;(currentStep.signals ??= []).push({ label: '工具失败 · ' + replayRedactor()(tool.name), detail: replayRedactor()(lastError).slice(0, 400) })
                 const key = `${tool.name}:${lastError}`
                 repeatedErrors = key === lastErrorKey ? repeatedErrors + 1 : 1
                 lastErrorKey = key
@@ -849,6 +879,13 @@ export class StewardAgent {
       proposals: linkedProposals.length ? linkedProposals : undefined,
     })
     await this.store.saveTrace(message.id, trace)
+    if (recording?.context.steps.length) {
+      const steps = recording.context.steps
+      for (const step of steps) step.recipeKey = recipeKey
+      const last = steps.at(-1)!
+      if (message.error && !last.error) last.error = replayRedactor()(message.error).slice(0, 1000)
+      await this.saveRecording(message.id, recording)
+    }
     await this.store.saveMessage(message)
     await this.store.setStatus(user.threadId, message.status === 'error' ? 'error' : undefined, message.error)
     await recordAnswer(this.deps, this.store, message, firstToken ?? durationMs)
@@ -913,6 +950,14 @@ export class StewardAgent {
     if (!trace) throw new StewardError(404, `找不到消息轨迹：${messageId}`)
     return traceToSuiteCase(trace, meta)
   }
+  private async saveRecording(id: string, recording: ReplayRecorder) {
+    try {
+      await this.store.saveReplayContext(id, recording.context)
+    } catch {
+      process.stderr.write('会话回放快照未保存，评测将只展示消息记录。\n')
+    }
+  }
+
   async feedback(id: string, rating: 'up' | 'down', reason?: string): Promise<StewardMessage> {
     if (!['up', 'down'].includes(rating))
       throw new StewardError(400, '反馈只能是 up 或 down，请重新选择')

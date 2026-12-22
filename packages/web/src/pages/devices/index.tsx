@@ -9,7 +9,7 @@ import { Link, useLocation } from '../../lib/router.js'
 import { splitSpace } from '../../lib/space.js'
 import { ConnectDialog, DeviceTime, type Pairing } from './connect-dialog.js'
 import { DeviceAgentsPanel, ProbeDeviceButton } from './device-agents.js'
-import { authDenied, canManageDevices, deviceError, DEVICE_ID, hubAddress, LINK_HARNESS_LABELS, LINK_HARNESS_SET, PLATFORM_LABEL, ROLE_LABELS, SSH_STATE_LABELS } from './model.js'
+import { authDenied, canManageDevices, deviceError, deviceIdentityStep, DEVICE_ID, hubAddress, LINK_HARNESS_LABELS, LINK_HARNESS_SET, PLATFORM_LABEL, ROLE_LABELS, SSH_STATE_LABELS } from './model.js'
 import { deviceStatus, hubRows, runtimePath } from './runtime-inventory.js'
 import { PersonalDevices } from './personal-devices.js'
 import { REQUEST_MS, useDevices } from './use-devices.js'
@@ -33,7 +33,9 @@ function DevicesSession({ spaceId, user }: { spaceId?: string; user?: string }) 
     const scope = splitSpace(location.pathname)
     return scope.rest === '/devices' && scope.spaceId === spaceId && explicitUser(spaceId) === user
   }, [spaceId, user])
-  const { data, error, loading, refresh } = useDevices(source, spaceId, isCurrent)
+  const gateway = currentPlatformIdentity()?.mode === 'gateway'
+  const canReadFleet = source.mock || gateway || Boolean(user && user !== 'web')
+  const { data, error, loading, refresh } = useDevices(source, spaceId, isCurrent, canReadFleet)
   const viewer = useAsync(() => source.me(), [spaceId, user])
   const local = useAsync(() => source.harnesses(), [spaceId, user])
   const machine = useAsync(async () => (await source.agentSetup?.())?.machine, [spaceId, user])
@@ -50,9 +52,9 @@ function DevicesSession({ spaceId, user }: { spaceId?: string; user?: string }) 
 
   const me = viewer.error ? undefined : viewer.data
   const isOwner = me?.member?.role === 'owner'
-  const gateway = currentPlatformIdentity()?.mode === 'gateway'
+  const step = source.mock ? undefined : deviceIdentityStep(me, user, gateway)
   const canUsePersonal = gateway && me?.member && me.member.role !== 'viewer' && source.requestPersonalDevice
-  const canManage = canManageDevices(me, user, source.mock) && !!data
+  const canManage = !step && canManageDevices(me, user, source.mock) && !!data
   const hub = hubAddress(location.origin)
   const closing = useCallback(() => {
     request.current?.abort()
@@ -142,16 +144,21 @@ function DevicesSession({ spaceId, user }: { spaceId?: string; user?: string }) 
   })
   const refreshPage = () => { void refresh(); viewer.reload(); local.reload(); machine.reload() }
 
-  const accessBanner = source.mock ? <p>演示数据只读；连上真实 Hub 后可管理设备。</p>
+  const accessBanner = source.mock ? <p>演示数据只读。连接真实 Hub 后可管理设备。</p>
     : viewer.error ? <p role="alert">无法确认空间身份，请刷新后重试。</p>
     : gateway ? <p>当前身份来自平台登录。项目成员可申请绑定个人设备，空间 Owner 可批准。</p>
+    : step === 'register' ? <>
+      <p>本机 Agent 无需配对。要接入团队电脑，请先在空间成员里添加一位所有者（owner），保存后回到这里确认身份。</p>
+      <Link to="/settings?tab=members" className="btn btn-sm">添加空间所有者</Link>
+    </> : step === 'confirm' && me ? <>
+      <p>本机 Agent 无需配对。确认成员身份后，可查看团队设备{isOwner && '并添加电脑'}。</p>
+      <button type="button" className="btn btn-sm" onClick={() => setActingUser(me.id)}>确认使用 {me.name} 的身份</button>
+    </> : step === 'select' ? <>
+      <p>查看团队设备需要已登记的空间成员身份。</p>
+      <Link to="/attention" className="btn btn-sm">前往待办选择「我是」</Link>
+    </>
     : me && !isOwner ? <p>连接和撤销设备仅限空间 Owner。如果需要接入设备，请联系此空间的所有者。</p>
-    : isOwner && !canManage ? <>
-      <p>管理配对需要 Hub 确认 Owner 身份。本机开发模式可在这里选择。</p>
-      {me.id === 'web' ? <Link to="/settings?tab=members" className="btn btn-sm">前往空间设置登记 Owner</Link>
-        : !user && /^[\x21-\x7e]+$/.test(me.id) ? <button type="button" className="btn btn-sm" onClick={() => setActingUser(me.id)}>确认以 {me.name} 身份管理</button>
-          : <Link to="/attention" className="btn btn-sm">前往待办选择「我是」</Link>}
-    </> : null
+    : null
 
   return (
     <div className="page devices-page">
@@ -164,7 +171,9 @@ function DevicesSession({ spaceId, user }: { spaceId?: string; user?: string }) 
       <dl className="device-context">
         <div><dt>Hub 地址</dt><dd><code>{hub}</code></dd></div>
         <div><dt>当前空间</dt><dd>{data || spaceId ? <code>{data?.spaceId ?? spaceId}</code> : '默认空间'}</dd></div>
-        <div><dt>当前身份</dt><dd>{viewer.error ? '无法确认' : me ? <>{me.name} <span className="device-meta">{me.member ? ROLE_LABELS[me.member.role] : '非空间成员'}</span></> : <span role="status" aria-label="正在确认身份"><Skeleton w={100} /></span>}</dd></div>
+        <div><dt>当前身份</dt><dd>{viewer.error ? '无法确认' : me ? <>
+          {me.name} <span className="device-meta">{step === 'register' ? '本机临时身份' : me.member ? ROLE_LABELS[me.member.role] : '非空间成员'}</span>
+        </> : <span role="status" aria-label="正在确认身份"><Skeleton w={100} /></span>}</dd></div>
       </dl>
 
       {accessBanner && <div className="device-access">{accessBanner}</div>}
@@ -172,7 +181,7 @@ function DevicesSession({ spaceId, user }: { spaceId?: string; user?: string }) 
       {canUsePersonal && data && <PersonalDevices source={source} data={data} hub={hub} admin={isOwner === true} refresh={() => void refresh(true)} />}
       <section className="card devices-inventory" aria-labelledby="device-inventory-title">
         <header className="device-inventory-head"><h2 id="device-inventory-title">执行设备</h2><span className="device-meta">{data && !error ? `${sharedDevices.length + 1} 台设备` : '本机 1 台'}</span></header>
-        {error && (user || !isOwner || data) && <p className="device-error device-load-error" role="alert">{data ? '刷新失败，列表为上次读取的状态。' : '无法读取设备列表。'}{error}</p>}
+        {error && <p className="device-error device-load-error" role="alert">{data ? '刷新失败，列表为上次读取的状态。' : '无法读取设备列表。'}{error}</p>}
         {revoked && <p className="device-revoked" role="status">已撤销 <code>{revoked}</code> 的连接。</p>}
         <ul className="device-list">
           <li>
@@ -239,7 +248,7 @@ function DevicesSession({ spaceId, user }: { spaceId?: string; user?: string }) 
       <details className="card device-protocol">
         <summary><ChevronRight aria-hidden className="device-protocol-chev" /> 接入自有 Agent</summary>
         <div className="device-protocol-body">
-          <p>已有 Agent 服务可以实现 Worker 协议，由 Hub 管理员通过 <code>MESHONAL_TEAM_NODES</code> 登记空间、节点和 harness。接入后会显示在上方执行设备列表中，可在总管的「空间讨论」里用「直接开发」选择。</p>
+          <p>已有 Agent 服务可以实现 Worker 协议，由 Hub 管理员通过 <code>MESHONAL_TEAM_NODES</code> 登记空间、节点和 harness。接入后会显示在上方执行设备列表中，可在<Link to="/steward?room=team">团队讨论与派工</Link>里用「直接开发」选择。</p>
           <a className="device-protocol-link" href="https://github.com/Wayzinx/Meshonal/blob/main/examples/team-delivery/README.md#接入已有的-agent-进程" target="_blank" rel="noreferrer">
             查看 Worker 协议和接入步骤 <ExternalLink aria-hidden />
           </a>

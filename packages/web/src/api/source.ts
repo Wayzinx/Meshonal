@@ -1,4 +1,5 @@
 import type {
+  LabOptions, LabOrigin, LabPlan, LabReport, LabSource, LabSummary, LabTemplate, LabWorkflow,
   AnnotationBatchSubmitRequest,
   AnnotationBatchSubmitResponse,
   ArtifactComment,
@@ -189,6 +190,14 @@ export interface EvalSuiteOverview {
   runs: EvalSuiteRun[]
 }
 
+export interface LocalFolder {
+  path: string
+  parent?: string
+  entries: string[]
+  truncated: boolean
+  dir?: import('@meshonal/core').DeviceDir
+}
+
 /** Web 用到的全部数据接口：真实 HTTP 客户端和演示数据实现同一份。 */
 export interface DataSource extends CrudSource, StewardSource, KnowledgeSource, M5Source, M6Source, M8Source, FeishuSource {
   readonly mock: boolean
@@ -240,7 +249,9 @@ export interface DataSource extends CrudSource, StewardSource, KnowledgeSource, 
   revokePersonalDevice?(nodeId: string): Promise<void>
   /** 我的设备（docs/design/46 §5）：账号级，全局接口；设备会话见 StewardRuntime.device。演示数据不提供时页面不显示设备。 */
   myDevices?(): Promise<import('@meshonal/core').UserDevice[]>
-  myDeviceHost?(): Promise<import('@meshonal/core').UserDeviceHostInfo>
+  myDeviceHost?(): Promise<import('@meshonal/core').UserDeviceHostInfo & { canBrowseLocalDirs?: boolean }>
+  browseMyDeviceDirectory?(id: string, path: string): Promise<LocalFolder>
+  addMyDeviceDirectory?(id: string, body: { path: string; id: string }): Promise<{ id: string }>
   createMyDevice?(body: import('@meshonal/core').UserDeviceCreateRequest): Promise<import('@meshonal/core').UserDevicePairing>
   createMyLocalDevice?(body?: import('@meshonal/core').UserDeviceCreateLocalRequest): Promise<import('@meshonal/core').UserDevice>
   createMySshDevice?(body: import('@meshonal/core').UserDeviceCreateSshRequest): Promise<import('@meshonal/core').UserDevice>
@@ -321,6 +332,16 @@ export interface DataSource extends CrudSource, StewardSource, KnowledgeSource, 
   confirmDefect(requirementId: string, defectId: string, body: DefectConfirmRequest): Promise<DefectDetail>
 
   // ---- 统一基准套件、Trace 回流、人工标注队列与变更回归联动（docs/design/34 P0–P3）
+  labOptions(): Promise<LabOptions>
+  labThreads(scope: 'personal' | 'space', thread?: string): Promise<Array<{ id: string; title: string; at: string }>>
+  labSource(origin: LabOrigin): Promise<LabSource>
+  labTemplates(): Promise<LabTemplate[]>
+  saveLabTemplate(name: string, workflow: LabWorkflow): Promise<LabTemplate>
+  labReports(): Promise<LabSummary[]>
+  labReport(id: string): Promise<LabReport>
+  startLab(plan: LabPlan): Promise<LabSummary>
+  cancelLab(id: string): Promise<LabSummary>
+  deleteLab(id: string): Promise<{ deleted: boolean }>
   evalSuites(): Promise<EvalSuiteOverview[]>
   createEvalSuite(body: { id: string; title: string; kind: EvalSuiteKind; description?: string; config?: EvalSuiteManifest['config']; bindings?: EvalSuiteBinding[]; cases?: EvalSuiteCase[] }): Promise<EvalSuiteManifest>
   evalSuiteCases(suiteId: string): Promise<EvalSuiteCasesResponse>

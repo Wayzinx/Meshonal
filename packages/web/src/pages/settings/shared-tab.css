@@ -1,8 +1,4 @@
 /* 共享资源（docs/design/30 §3）：仓库一行 + 角色 × 技能 / 知识库的矩阵。 */
-.shared {
-  display: grid;
-  gap: var(--sp-4);
-}
 .shared-repos {
   display: flex;
   align-items: center;

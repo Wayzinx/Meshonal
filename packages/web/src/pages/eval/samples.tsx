@@ -5,6 +5,7 @@ import { invalidate, useAsync, useSource } from '../../api'
 import { EmptyState, ErrorState, ReasonDialog, Segmented, SkeletonRows, toast, useStagger } from '../../components/ui'
 import { fmtDate, fmtRelative } from '../../lib/format'
 import { Link, setQuery } from '../../lib/router'
+import { SampleActions } from './sample-actions'
 import { SAMPLE_KIND, shortId, targetKey } from './labels'
 
 type Filter = 'active' | 'must_catch' | 'clean' | 'retired'
@@ -60,6 +61,7 @@ export function Samples() {
           <EmptyState
             compact
             icon={FlaskConical}
+            action={filter !== 'retired' ? <SampleActions /> : undefined}
             title={filter === 'retired' ? '没有退役的样本' : '还没有样本'}
             body={filter === 'retired' ? '退役的样本会留在这里，带退役时间。' : '确认一个"本该拦住"的漏检后，在缺陷详情里生成必拦样本；评审调用确认没问题时，在检查点里生成无缺陷样本。'}
           />

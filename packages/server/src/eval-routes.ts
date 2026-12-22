@@ -1,5 +1,6 @@
 import { join } from 'node:path'
 import { qualityHandler } from './quality-routes.js'
+import { registerLabRoutes } from './eval-lab-routes.js'
 import { validateWebSuiteCases } from './eval-suite-policy.js'
 import {
   appendSuiteCaseJsonl,
@@ -41,6 +42,7 @@ import {
   type EvalSuiteManifest,
   type JudgeCalibrationSample,
   type JudgeCalibrationThresholds,
+  type NodeRecipe,
   type ProjectStores,
   type ScorecardOptions,
 } from '@meshonal/core'
@@ -71,7 +73,7 @@ function benchOverride(value: unknown): RunSuiteJobInput['config'] {
   contextSettings(config, config)
   return config
 }
-export function registerEvalRoutes(register: (method: string, path: string, handler: Handler) => void, resolveRuntime: EvalRuntimeResolver, options: M3Callbacks = {}): void {
+export function registerEvalRoutes(register: (method: string, path: string, handler: Handler) => void, resolveRuntime: EvalRuntimeResolver, options: M3Callbacks = {}, connections?: Set<() => void>): void {
   const { execute } = commandExecutor({ ...options, resolveRuntime })
   const write = (id: string, fixed: (params: Record<string, string>) => Record<string, unknown> = () => ({})): Handler => async ({ stores, request, params }) => {
     const { reason, ...input } = await body(request, id === 'defect.attribute')
@@ -86,6 +88,7 @@ export function registerEvalRoutes(register: (method: string, path: string, hand
       throw error
     }
   }))
+  registerLabRoutes(add, resolveRuntime, options, connections)
   add('POST', '/api/eval/samples', write('eval.sample'))
   add('POST', '/api/eval/samples/:caseId/retire', write('eval.retire', params => ({ caseId: params.caseId })))
   add('GET', '/api/eval/scorecards', ({ stores, url }) => scorecards(stores, { by: (url.searchParams.get('by') ?? 'node') as ScorecardOptions['by'], workflowId: url.searchParams.get('workflow') ?? undefined }))
@@ -239,13 +242,21 @@ export function registerEvalRoutes(register: (method: string, path: string, hand
     const title = typeof input.title === 'string' && input.title.trim() ? input.title.trim() : `回归：${state.requirementId} (${state.workflowId})`
     const tags = Array.isArray(input.tags) ? input.tags.filter((t): t is string => typeof t === 'string') : [state.workflowId]
     const difficulty = (typeof input.difficulty === 'string' && ['P0', 'P1', 'edge', 'adversarial'].includes(input.difficulty) ? input.difficulty : 'P0') as EvalCaseDifficulty
+    // 只取原运行实际消费的版本，不把导出时的最新需求当成原始输入。
+    const refs = [
+      ...events.flatMap(e => e.type === 'node.recipe' ? (e.data as NodeRecipe).inputs ?? [] : []),
+      ...Object.values(state.nodes).flatMap(node => node.inputs ?? []),
+    ]
+    const prdRef = refs.find(ref => ref.workspace === state.requirementId && ref.path === 'inputs/prd.md' && ref.version !== undefined)
+    const prd = prdRef && (await stores.workspaces.readArtifact(prdRef))?.toString('utf8')
     const evalCase = traceToSuiteCase(unified, {
       id: caseId,
       title,
       difficulty,
       tags,
       note: typeof input.note === 'string' ? input.note : undefined,
-      input: { requirementId: state.requirementId, workflowId: state.workflowId, runId, title },
+      input: { requirementId: state.requirementId, workflowId: state.workflowId, runId, title, args: state.args,
+        ...(prd ? { prd, prdVersion: prdRef?.version } : {}) },
     })
     await ensureSuiteManifest(stores, suiteId, {
       title: suiteId === 'workflow-regressions' ? 'Workflow 线上回归集' : suiteId,

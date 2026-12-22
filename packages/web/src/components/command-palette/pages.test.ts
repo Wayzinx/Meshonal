@@ -7,6 +7,11 @@ import { SPACE_NAV } from '../../lib/nav'
 import { PAGES, suggestPage } from './pages'
 
 describe('⌘K 页面', () => {
+  it('能直接进入团队讨论，并保留空间管家的旧搜索词', () => {
+    expect(PAGES.find((p) => p.to === '/steward?room=team')?.label).toBe('团队讨论与派工')
+    expect(PAGES.find((p) => p.to === '/steward')?.keywords).toContain('空间管家')
+  })
+
   it('覆盖侧栏全部入口', () => {
     const pages = new Set(PAGES.map((p) => p.to))
     expect(SPACE_NAV.map((n) => n.to).filter((to) => !pages.has(to))).toEqual([])
@@ -42,6 +47,9 @@ describe('suggestPage', () => {
 describe('侧栏高亮', () => {
   it('只认本页和下级页面，打错的地址不高亮', () => {
     const active = (path: string) => SPACE_NAV.filter((n) => n.active(path)).map((n) => n.label)
+    expect(active('/steward')).toEqual(['空间总管'])
+    expect(active('/solo')).toEqual(['空间总管'])
+    expect(active('/stewards')).toEqual([])
     expect(active('/settings')).toEqual(['空间设置'])
     expect(active('/settingss')).toEqual([])
     expect(active('/req/REQ-001')).toEqual(['需求'])

@@ -1,8 +1,163 @@
-/* Solo（docs/design/28）：对话 · 右侧焦点面板；会话 / 动态在 App 侧栏的 Solo 模式里（docs/design/29）。整页铺满工作区，不留页边距。 */
+/* Solo（docs/design/28）：对话 · 右侧焦点面板；个人模式的会话在 App 侧栏，空间「总控」的会话在页内可折叠子栏。整页铺满工作区，不留页边距。 */
 .shell-content:has(> .page-view > .solo),
-.shell-content:has(> .solo) {
+.shell-content:has(> .solo),
+.shell-content:has(> .page-view > .solo-workspace),
+.shell-content:has(> .solo-workspace) {
   padding: 0;
 }
+.solo-workspace {
+  position: relative;
+  display: grid;
+  grid-template-columns: 244px minmax(0, 1fr);
+  height: calc(var(--panel-h) - var(--topbar-h));
+  border-top: 1px solid var(--divider);
+  overflow: hidden;
+}
+.solo-workspace[data-rail='collapsed'] {
+  grid-template-columns: minmax(0, 1fr);
+}
+.solo-workspace > .solo {
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+.solo-workspace > .solo[data-panel='open'] {
+  grid-template-columns: minmax(0, 1fr) clamp(360px, 32vw, 560px);
+}
+.solo-team-pane {
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--sp-6) var(--sp-8) 48px;
+}
+
+/* ---------------------------------------------------------------- 总控内侧会话栏 */
+.solo-side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  min-width: 0;
+  min-height: 0;
+  padding: var(--sp-3) var(--sp-2) var(--sp-2);
+  border-right: 1px solid var(--divider);
+  background: var(--bg-sunken);
+  overflow: hidden;
+}
+.solo-side-actions {
+  flex: none;
+  display: grid;
+  gap: 2px;
+}
+.solo-side-top {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.solo-side-top .sb-new {
+  flex: 1;
+  min-width: 0;
+}
+.solo-side-close {
+  flex: none;
+  color: var(--text-3);
+}
+.solo-side-close:hover {
+  color: var(--text);
+}
+.solo-side-team {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: 32px;
+  padding: 0 var(--sp-2) 0 10px;
+  border-radius: var(--radius-sm);
+  color: var(--text-2);
+  font-size: var(--text-ui);
+  font-weight: 500;
+  transition: background var(--dur-fast) var(--ease-codex), color var(--dur-fast) var(--ease-codex);
+}
+.solo-side-team svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  stroke-width: 1.75;
+  color: var(--text-3);
+  transition: color var(--dur-fast) var(--ease-codex);
+}
+.solo-side-team:hover {
+  background: var(--rail-hover);
+  color: var(--text);
+}
+.solo-side-team:hover svg {
+  color: var(--text);
+}
+.solo-side-team.active {
+  background: var(--surface-active);
+  color: var(--text);
+  box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--border-strong) 65%, transparent);
+}
+.solo-side-team.active svg {
+  color: var(--accent);
+}
+.solo-side .stwp-side {
+  flex: 1;
+  min-height: 0;
+  max-height: none;
+  margin: 0 calc(-1 * var(--sp-1));
+  background: none;
+  box-shadow: none;
+  border: 0;
+  border-radius: 0;
+}
+.solo-side .stwp-side-head {
+  padding: 0 var(--sp-1) var(--sp-2);
+}
+.solo-side .stwp-side-body {
+  padding: 0 var(--sp-1);
+}
+.solo-side .stwp-search {
+  margin: 0 0 var(--sp-2);
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--divider);
+}
+.solo-side-reqs {
+  flex: none;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 2px;
+  max-height: 176px;
+  padding-top: var(--sp-2);
+  border-top: 1px solid var(--divider);
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+.solo-side-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  background: var(--scrim);
+}
+.solo-rail-toggle {
+  flex: none;
+  gap: 5px;
+  color: var(--text-3);
+}
+.solo-rail-toggle:not(.btn-icon) {
+  padding: 0 8px;
+  font-weight: 500;
+}
+.solo-rail-toggle svg {
+  width: 15px;
+  height: 15px;
+  stroke-width: 1.75;
+}
+.solo-rail-toggle:hover {
+  color: var(--text);
+}
+
 .solo {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -30,7 +185,10 @@
   padding: 0 var(--sp-4) 0 var(--sp-6);
   border-bottom: 1px solid var(--divider);
 }
-/* 首页：仅悬浮右上角两个轻巧工具按钮，不占视觉高度 */
+.solo-head.has-rail-toggle[data-mode='thread'] {
+  padding-left: var(--sp-3);
+}
+/* 首页：仅悬浮角落轻巧工具按钮，不占视觉高度 */
 .solo-head[data-mode='home'] {
   position: absolute;
   top: 8px;
@@ -43,14 +201,21 @@
   border-bottom: 0;
   pointer-events: none;
 }
+.solo-head.has-rail-toggle[data-mode='home'] {
+  left: var(--sp-3);
+  justify-content: space-between;
+}
 .solo-head[data-mode='home'] > * {
   pointer-events: auto;
 }
-.solo-head[data-mode='home'] .solo-head-tools {
-  padding: 2px;
+.solo-head[data-mode='home'] .solo-head-tools,
+.solo-head[data-mode='home'] .solo-rail-toggle {
   border-radius: var(--r-sm);
   background: color-mix(in oklch, var(--bg) 82%, transparent);
   backdrop-filter: blur(8px);
+}
+.solo-head[data-mode='home'] .solo-head-tools {
+  padding: 2px;
 }
 .solo-head-title {
   min-width: 0;
@@ -118,6 +283,23 @@
 .stw-thread-hero {
   overflow-y: auto;
   overscroll-behavior: contain;
+}
+.stw-hero,
+.solo-home,
+.solo-hello,
+.solo-sec,
+.solo-picks-more,
+.solo-pick-main {
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+}
+.solo-hello h1,
+.solo-hello-sub {
+  overflow-wrap: anywhere;
+}
+.solo-hello-sub a {
+  color: var(--accent);
+  text-underline-offset: 3px;
 }
 .stw-hero {
   display: grid;
@@ -447,6 +629,10 @@
 }
 
 @media (max-width: 640px) {
+  .stw-hero {
+    width: calc(100% - 32px);
+    padding-top: var(--sp-5);
+  }
   .solo-head-sep,
   .solo-head-scope {
     display: none;
@@ -572,6 +758,58 @@ b.solo-crumb {
   box-shadow: inset 0 0 0 1px var(--divider);
 }
 
+@keyframes solo-sheet-in {
+  from {
+    transform: translateY(20px);
+    opacity: 0;
+  }
+}
+
+/* 中宽屏且总控会话栏展开时，焦点面板提前切换为底部浮层，给正文留足可读宽度 */
+@media (max-width: 1320px) {
+  .solo-workspace[data-rail='open'] > .solo[data-panel='open'] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .solo-workspace[data-rail='open'] .solo-panel {
+    position: fixed;
+    inset: auto 0 0 0;
+    z-index: 30;
+    max-height: min(72dvh, 680px);
+    border-left: 0;
+    border-top: 1px solid var(--border);
+    border-radius: var(--r-lg) var(--r-lg) 0 0;
+    box-shadow: var(--elev-3);
+    animation: solo-sheet-in 240ms var(--ease-codex) backwards;
+  }
+}
+
+/* 窄屏：总控会话栏收成工作区内抽屉，面板从底部升起，会话保持全宽 */
+@media (max-width: 1080px) {
+  .solo-workspace,
+  .solo-workspace[data-rail='open'] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .solo-side {
+    position: absolute;
+    inset: 0 auto 0 0;
+    z-index: 25;
+    width: min(272px, 84vw);
+    box-shadow: var(--elev-3);
+    transform: translateX(-100%);
+    pointer-events: none;
+    transition: transform 220ms var(--ease-codex);
+  }
+  .solo-side.is-drawer-open {
+    transform: none;
+    pointer-events: auto;
+    background: var(--surface-overlay);
+    border-right-color: var(--border-strong);
+  }
+  .solo-team-pane {
+    padding: var(--sp-5) var(--sp-4) 48px;
+  }
+}
+
 /* 窄屏：面板改成从底部升起，会话保持全宽 */
 @media (max-width: 1100px) {
   .solo,
@@ -589,12 +827,6 @@ b.solo-crumb {
     box-shadow: var(--elev-3);
     animation: solo-sheet-in 240ms var(--ease-codex) backwards;
   }
-  @keyframes solo-sheet-in {
-    from {
-      transform: translateY(20px);
-      opacity: 0;
-    }
-  }
   .solo-head[data-mode='thread'],
   .solo-thread .stw-thread-list,
   .solo-thread .stw-thread-foot {
@@ -604,7 +836,39 @@ b.solo-crumb {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .solo-panel {
+  .solo-panel,
+  .solo-side {
     animation: none;
+    transition: none;
   }
+}
+
+.solo-start a {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: var(--sp-3);
+  align-items: start;
+  padding: var(--sp-3) var(--sp-2);
+  color: var(--text-2);
+  font-size: var(--text-ui);
+  line-height: 1.6;
+  text-decoration: none;
+}
+.solo-start a + a {
+  border-top: 1px solid var(--divider);
+}
+.solo-start a:hover,
+.solo-start a:focus-visible {
+  background: var(--surface-hover);
+}
+.solo-start svg {
+  width: 16px;
+  height: 16px;
+  margin-top: 3px;
+}
+.solo-start strong {
+  display: block;
+  color: var(--text);
+  font-weight: 600;
+  margin-bottom: var(--sp-1);
 }

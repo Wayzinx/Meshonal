@@ -1,0 +1,155 @@
+.delivery-practice {
+  color: var(--text-2);
+  font-size: var(--text-ui);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.delivery-practice h3 {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-3);
+  margin: 0 0 var(--sp-2);
+  padding-top: var(--sp-2);
+  border-top: 1px solid var(--divider);
+  color: var(--text);
+  font-size: var(--text-body);
+  font-weight: 600;
+}
+.delivery-practice h3 span {
+  flex: none;
+  font-size: var(--text-meta);
+  font-variant-numeric: tabular-nums;
+  color: var(--accent-text);
+}
+.delivery-practice p {
+  margin: var(--sp-2) 0;
+}
+.delivery-practice strong {
+  color: var(--text);
+  font-weight: 600;
+}
+.practice-pick label,
+.practice-list li {
+  padding: var(--sp-2);
+}
+.practice-pick label,
+.practice-receipt {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-3);
+}
+.practice-pick label {
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.practice-pick label:hover,
+.practice-pick label:focus-within {
+  background: var(--surface-hover);
+}
+.practice-pick input {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  margin: 3px 0 0;
+  accent-color: var(--accent-text);
+}
+.practice-pick strong {
+  display: block;
+}
+.practice-list {
+  padding: 0;
+  margin: var(--sp-2) 0;
+  list-style: none;
+  background: var(--surface-2);
+  border-radius: var(--radius-sm);
+}
+.practice-list li + li {
+  border-top: 1px solid var(--divider);
+}
+.practice-flow {
+  display: grid;
+  grid-template-columns: auto 1fr auto 1fr auto;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-2) 0;
+  text-align: center;
+}
+.practice-flow > div {
+  display: grid;
+  gap: var(--sp-1);
+}
+.practice-flow svg {
+  width: 100%;
+  min-width: 0;
+  height: 40px;
+  color: var(--text-3);
+}
+.practice-flow svg:last-of-type {
+  transform: scaleX(-1);
+}
+.practice-actions,
+.practice-next > button {
+  display: flex;
+  gap: var(--sp-2);
+  align-items: center;
+  flex-wrap: wrap;
+}
+.practice-next > button svg,
+.practice-receipt svg {
+  flex: none;
+  width: 15px;
+  height: 15px;
+}
+.practice-receipt svg {
+  margin-top: 3px;
+  color: var(--st-success);
+}
+.practice-verdict {
+  margin-left: var(--sp-3);
+  font-weight: 500;
+  color: var(--st-success);
+}
+.practice-verdict[data-status='失败'] {
+  color: var(--st-failed);
+}
+.practice-warning,
+.practice-verdict[data-status='缺证'] {
+  color: var(--st-waiting);
+}
+.practice-actions {
+  justify-content: flex-end;
+  margin: var(--sp-3) 0;
+}
+.practice-actions .btn {
+  min-height: 34px;
+  height: auto;
+  white-space: normal;
+}
+.practice-next {
+  border-top: 1px solid var(--divider);
+  padding-top: var(--sp-2);
+}
+.practice-next > button {
+  padding: 0;
+  min-height: 32px;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  font-size: inherit;
+  cursor: pointer;
+}
+.practice-next > button:hover {
+  color: var(--text);
+}
+.practice-next > button[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+@media (max-width: 480px), (pointer: coarse) {
+  .practice-actions .btn,
+  .practice-next > button {
+    min-height: 44px;
+  }
+  .practice-actions .btn {
+    flex: 1 1 auto;
+  }
+}

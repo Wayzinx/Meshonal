@@ -7,6 +7,7 @@ import { fmtDate, fmtRelative } from '../../lib/format'
 import { Link } from '../../lib/router'
 import { cursorState, fmtCount } from './quality-meta'
 import { ReadOnlyNote, useAccess } from './access'
+import { SettingsStack } from './layout.js'
 import './quality.css'
 
 type Pending = { kind: 'repair' } | { kind: 'sync'; runId?: string }
@@ -43,7 +44,7 @@ export function QualityTab() {
     }
   }
   return (
-    <div className="ql">
+    <SettingsStack>
       <ReadOnlyNote why={access.why} block />
       <Hero s={s} onRepair={access.ok ? () => setPending({ kind: 'repair' }) : undefined} onVerify={() => void verify()} checking={checking} />
       <div className="card ql-stats">
@@ -132,7 +133,7 @@ export function QualityTab() {
           toast(pending.kind === 'repair' ? '锚点已修复' : '已补算', { body: `日志共 ${fmtCount(next.entries)} 条${next.anchor ? `，锚点在第 ${fmtCount(next.anchor.seq)} 条` : ''}`, tone: 'success' })
         }}
       />
-    </div>
+    </SettingsStack>
   )
 }
 

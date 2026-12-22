@@ -608,7 +608,6 @@
 .stwp-thread-time {
   font-size: var(--text-label);
   color: var(--text-3);
-  opacity: 0.8;
 }
 .stwp-more {
   position: absolute;

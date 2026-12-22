@@ -1,0 +1,10 @@
+.sb-attention-links {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+}
+
+.sb-attention-links .sb-badge {
+  flex: none;
+  margin-inline-start: auto;
+}

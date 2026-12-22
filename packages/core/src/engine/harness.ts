@@ -1,5 +1,6 @@
 import { resolveSecret } from '../secrets/index.js'
 import { recordRecipe } from './recipe.js'
+import { invocationRecorder, saveInvocationContext } from '../eval/replay-context.js'
 import { captureContext, type CaptureContext } from './checkpoints.js'
 import { startInvocation } from './invocations.js'
 import { sessionWaitLog, sessionClock } from './session-wait.js'
@@ -320,9 +321,11 @@ export async function callHarness(host: HarnessHost, node: AgentNodeDef, ctx: No
       const versions = sessionId && inputs.frozenFiles.length ? `当前冻结输入（${location}；版本和之前不同时按此清单重读，不要读公共存放区的当前副本）：\n${inputs.frozenFiles.map(file => `- ${join(inputDir ?? '', file.path)}（${file.label}）`).join('\n')}` : ''
       const requestPrompt = sessionId ? ['这是同一会话的下一轮：仍须遵守本节点的约束。', brief, deliveryPrompt, versions,
         decisionsText, completion, format, retryNote].filter(Boolean).join('\n\n') : fullPrompt
+      let sentItems = items
       if (history) {
         const historyItem: ContextItem = { id: `history-${index}`, source: 'history', title: '上一轮产物清单', tokens: estimateTokens(history), included: true }
         const resumedContext = { ...context, at: host.timestamp(), items: [...items, historyItem], totalTokens: context.totalTokens + historyItem.tokens }
+        sentItems = resumedContext.items
         await stores.runs.saveContext(host.state.runId, resumedContext)
         await host.emit('context.assembled', resumedContext, node.id)
       } else if (sessionId) {
@@ -331,6 +334,7 @@ export async function callHarness(host: HarnessHost, node: AgentNodeDef, ctx: No
         const resumedItems: ContextItem[] = [...items.map((item) => resent(item) || !item.included ? item : { ...item, included: false, reason: '已在原会话历史里，本轮不重发' }),
           { id: `history-${index}`, source: 'history', title: `续用原会话 ${sessionId}`, tokens: 0, included: true, reason: '历史 token 以 harness 报告的用量为准' }]
         const resumedContext = { ...context, at: host.timestamp(), items: resumedItems, totalTokens: resumedItems.filter((item) => item.included).reduce((sum, item) => sum + item.tokens, 0) }
+        sentItems = resumedItems
         await stores.runs.saveContext(host.state.runId, resumedContext)
         await host.emit('context.assembled', resumedContext, node.id)
       }
@@ -488,6 +492,7 @@ export async function callHarness(host: HarnessHost, node: AgentNodeDef, ctx: No
         let route: Awaited<ReturnType<NonNullable<EngineDeps['bridge']>['open']>> | undefined
         let reservations: string[] = []
         let callStarted = false
+        let recorder: ReturnType<typeof invocationRecorder> | undefined
         const scope = { role: node.role, requirementId: ctx.requirementId }
         const policies = (stores.config.budgetPolicies ?? []).filter(policy => policyMatchesScope(policy, scope))
         const inputEstimate = estimateTokens(requestPrompt) + estimateTokens(profile.instructions)
@@ -517,7 +522,9 @@ export async function callHarness(host: HarnessHost, node: AgentNodeDef, ctx: No
             Object.assign(env, route.env)
           }
           callStarted = true
-          result = stores.kb ? await host.guard.system(['.meshonal/knowledge/queries.jsonl'], () => harness.run(request, onEvent)) : await harness.run(request, onEvent)
+          recorder = invocationRecorder(invocation, request, stores)
+          const invokeAdapter = () => harness.run(request, onEvent)
+          result = await recorder.observe(() => stores.kb ? host.guard.system(['.meshonal/knowledge/queries.jsonl'], invokeAdapter) : invokeAdapter())
         } catch (error) { failure = error }
         finally {
           stopSteerWatch()
@@ -531,6 +538,22 @@ export async function callHarness(host: HarnessHost, node: AgentNodeDef, ctx: No
           else failure = redactBridge(String(failure))
         }
         await eventChain
+        if (recorder) {
+          try {
+            if (!recorder.context.steps.length) {
+              const step = recorder.begin({ model: reported?.model ?? request.model ?? '', messages: [
+                ...(request.systemAppend ? [{ role: 'system' as const, content: request.systemAppend }] : []),
+                { role: 'user', content: request.prompt },
+              ], responseSchema: request.resultSchema }, 'agent', invocation.at)
+              step.warning = request.sessionId ? '续聊只捕获本轮增量，执行器的历史不可见' : '已记录交给执行器的内容，内部追加的上下文不可见'
+              recorder.finish(step, { role: 'assistant', content: result?.finalText ?? lastAssistant ?? '' }, result?.usage ?? callUsage, failure ? String(failure) : undefined, Date.now() - startedAt)
+            }
+            if (!repair) recorder.recordItems(redactBridge(sentItems))
+            await saveInvocationContext(stores.meshonalDir, host.state.runId, invocation.id, recorder.context)
+          } catch {
+            await host.emit('log', { level: 'warn', message: '本次上下文快照未保存，评测只能查看调用事件。' }, node.id, actor)
+          }
+        }
         let invocationFailure: unknown = failure ?? eventError
         try {
           try {
@@ -646,6 +669,7 @@ export async function callHarness(host: HarnessHost, node: AgentNodeDef, ctx: No
           if (progressed || correcting || error !== callFailure || request.signal?.aborted || harnessEnvFailure(message)) throw error
           await host.emit('log', { level: 'warn', message: `续接原会话 ${request.sessionId} 失败，改用新会话重发完整上下文：${message.slice(0, 300)}` }, node.id)
           const resent = { ...context, at: host.timestamp() }
+          sentItems = resent.items
           await stores.runs.saveContext(host.state.runId, resent)
           await host.emit('context.assembled', resent, node.id)
           return invokeWithDialogue({ ...request, sessionId: undefined, prompt: fullPrompt })

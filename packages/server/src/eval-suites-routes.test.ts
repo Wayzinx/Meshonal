@@ -5,6 +5,7 @@ import { Readable } from 'node:stream'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { afterEach, expect, it } from 'vitest'
 import { createSimpleTrace, initProject, parseRoleProfile, runEvalSuite, type HarnessAdapter, type SandboxProvider, type SandboxSpec } from '@meshonal/core'
+import { protectCandidate } from '../../core/src/eval/candidates.js'
 import { attachLessons } from './commands.js'
 import { registerEvalRoutes } from './eval-routes.js'
 import { notifyEvalChange, startEvalSuiteJob, waitSuiteJob } from './eval-suite-runner.js'
@@ -13,7 +14,10 @@ import type { Handler } from './routes.js'
 
 const roots: string[] = []
 afterEach(async () => {
-  await Promise.all(roots.splice(0).map((dir) => rm(dir, { recursive: true, force: true })))
+  await Promise.all(roots.splice(0).map(async dir => {
+    await protectCandidate(join(dir, '.meshonal/quality/candidates'), true).catch(error => { if (error.code !== 'ENOENT') throw error })
+    await rm(dir, { recursive: true, force: true })
+  }))
 })
 
 function fakeRequest(method: string, path: string, payload?: unknown): IncomingMessage {
@@ -30,8 +34,15 @@ it('验证统一基准套件、基线对比、Trace 一键回流与评委校准�
   roots.push(root)
   const stores = await initProject(root)
   await stores.workspaces.createRequirement({ id: 'REQ-001', title: '订单导出' })
+  const writePrd = (content: string) => stores.workspaces.writeArtifact({
+    ref: { workspace: 'REQ-001', path: 'inputs/prd.md' }, content, kind: 'input',
+    author: { type: 'human', id: 'alice' }, reason: '更新需求',
+  })
+  const original = await writePrd('运行时的需求正文')
+  await writePrd('后来修改的正文')
   await stores.runs.create(
-    { runId: 'run-reg-001', workflowId: 'delivery', workflowVersion: '1', requirementId: 'REQ-001', status: 'failed', startedAt: new Date().toISOString(), nodes: {}, args: {}, expansions: [] },
+    { runId: 'run-reg-001', workflowId: 'delivery', workflowVersion: '1', requirementId: 'REQ-001', status: 'failed', startedAt: new Date().toISOString(),
+      nodes: { spec: { id: 'spec', status: 'failed', attempts: 1, inputs: [original], outputs: [] } }, args: { format: 'CSV' }, expansions: [] },
     { id: 'delivery', title: '交付流水线', version: '1', stages: [], nodes: [] },
   )
 
@@ -39,10 +50,10 @@ it('验证统一基准套件、基线对比、Trace 一键回流与评委校准�
   const suiteOut = join(stores.meshonalDir, 'evals', 'suites', 'mini-delivery')
   const suiteDef = {
     id: 'mini-delivery', title: '迷你交付套件', kind: 'workflow' as const,
-    cases: [1, 2, 3].map((i) => ({ id: `c${i}`, title: `用例 ${i}`, input: {}, grader: { deterministic: [{ kind: 'includes' as const, value: 'OK' }] } })),
+    cases: [1, 2, 3].map((i) => ({ id: `c${i}`, title: `用例 ${i}`, input: { prd: `任务${i}` }, grader: { deterministic: [{ kind: 'includes' as const, value: 'OK' }] } })),
   }
-  const runA = await runEvalSuite(suiteDef, async (tc) => ({ text: tc.id === 'c3' ? 'BAD' : 'OK', trace: createSimpleTrace({ source: 'workflow', name: tc.id, usage: { inputTokens: 100, outputTokens: 20 } }) }), { outDir: suiteOut, targetLabel: 'v1' })
-  const runB = await runEvalSuite(suiteDef, async (tc) => ({ text: 'OK', trace: createSimpleTrace({ source: 'workflow', name: tc.id, usage: { inputTokens: 90, outputTokens: 20 } }) }), { outDir: suiteOut, targetLabel: 'v2' })
+  const runA = await runEvalSuite(suiteDef, async (tc) => ({ text: tc.id === 'c3' ? 'BAD' : 'OK', trace: createSimpleTrace({ source: 'workflow', name: tc.id, usage: { inputTokens: 100, outputTokens: 20 } }) }), { outDir: suiteOut, executionMode: 'offline', targetLabel: 'v1' })
+  const runB = await runEvalSuite(suiteDef, async (tc) => ({ text: 'OK', trace: createSimpleTrace({ source: 'workflow', name: tc.id, usage: { inputTokens: 90, outputTokens: 20 } }) }), { outDir: suiteOut, executionMode: 'offline', targetLabel: 'v2' })
 
   const router = createRouter<Handler>()
   registerEvalRoutes((method, path, handler) => router.add(method, path, handler), async () => ({ stores, profiles: {}, harnesses: {}, knowledge: [] }))
@@ -63,11 +74,18 @@ it('验证统一基准套件、基线对比、Trace 一键回流与评委校准�
       cases: [{ id: 'invalid', title: '不合法的用例', input, grader: { deterministic } }],
     })).rejects.toMatchObject({ status: 400 })
   }
+  for (const grader of [{}, { deterministic: [] }, { deterministic: [{ kind: 'includes', value: 'OK', hard: false }] }]) {
+    await expect(call('PUT', '/api/eval/suites/mini-delivery/cases', {
+      cases: [{ id: 'empty', title: '没有判分依据', input: {}, grader }],
+    })).rejects.toMatchObject({ status: 400 })
+  }
 
   // 1) Trace 一键沉淀为回归用例
   const exported = await call('POST', '/api/eval/traces/export-case', { runId: 'run-reg-001', suiteId: 'wf-regressions', title: '失败轨迹回归' }) as { suiteId: string; evalCase: { id: string; title: string } }
   expect(exported.suiteId).toBe('wf-regressions')
   expect(exported.evalCase.title).toBe('失败轨迹回归')
+  expect(exported.evalCase).toMatchObject({ grader: { scope: 'output' }, input: { prd: '运行时的需求正文', prdVersion: original.version, args: { format: 'CSV' } } })
+  await call('PUT', '/api/eval/suites/wf-regressions/cases', { cases: [exported.evalCase] })
 
   // 2) 套件列表
   const suites = await call('GET', '/api/eval/suites') as Array<{ suiteId: string; runCount: number; caseCount: number }>
@@ -83,6 +101,11 @@ it('验证统一基准套件、基线对比、Trace 一键回流与评委校准�
   const compared = await call('POST', '/api/eval/suites/compare', { suiteId: 'mini-delivery', baselineRunId: runA.id, candidateRunId: runB.id }) as { verdict: string; improvements: unknown[] }
   expect(compared.verdict).toBe('better')
   expect(compared.improvements).toHaveLength(1)
+  const changed = await runEvalSuite({ ...suiteDef, cases: suiteDef.cases.map(c => ({
+    ...c, grader: { deterministic: [{ kind: 'includes' as const, value: 'UPDATED' }] },
+  })) }, async tc => ({ text: 'OK', trace: createSimpleTrace({ source: 'workflow', name: tc.id }) }), { outDir: suiteOut, executionMode: 'offline' })
+  expect(await call('POST', '/api/eval/suites/compare', { suiteId: 'mini-delivery', baselineRunId: runA.id, candidateRunId: changed.id }))
+    .toMatchObject({ verdict: 'inconclusive', incomparableReason: expect.stringContaining('评分配置'), regressions: [] })
 
   // 5) 评委校准
   const cal = await call('POST', '/api/eval/calibrate', {
@@ -164,6 +187,15 @@ it('P3 服务端全闭环：新建套件、Dataset CRUD、Web 一键执行 Skill
   const doneStJob = await call('GET', `/api/eval/suites/jobs/${stJob.id}`) as { status: string; runId?: string }
   expect(doneStJob.status).toBe('succeeded')
   expect(doneStJob.runId).toBeTruthy()
+  expect(await call('GET', `/api/eval/suites/steward-smoke/runs/${doneStJob.runId}`)).toMatchObject({
+    snapshot: { executionMode: 'offline' },
+    gate: { passed: false, minPassPowK: 1, status: 'inconclusive', warnings: expect.arrayContaining([expect.stringContaining('离线执行')]) },
+  })
+  const online = await startEvalSuiteJob(stores, resolver, 'steward-smoke', { offline: false, targetLabel: '线上模型' })
+  await waitSuiteJob(stores, online.id)
+  expect(online).toMatchObject({ status: 'failed', error: expect.stringContaining('明确选择离线评测') })
+  expect(online.runId).toBeUndefined()
+  expect(await call('GET', '/api/eval/suites/steward-smoke/runs')).toHaveLength(1)
 
   // 3) 人工标注队列：已自动抽样 + 再从 skill-greeting 抽样 + 人工标完 + 真实校准
   const annList1 = await call('GET', '/api/eval/annotations') as { items: Array<{ id: string }> }
@@ -183,7 +215,7 @@ it('P3 服务端全闭环：新建套件、Dataset CRUD、Web 一键执行 Skill
   expect(realCal.report.ready).toBe(false)
   expect(realCal.report.holdout.falseAcceptRate).toBe(0)
 
-  // 4) 变更回归联动：修改技能 greeting 触发变更事件 -> 列表可见 -> 一键触发回归任务 -> 变更事件状态更新为 passed
+  // 4) 变更回归联动：修改技能 greeting 触发变更事件 -> 列表可见 -> 一键触发回归任务 -> 触发准确率为满分也只记录离线验证
   const chg = await notifyEvalChange(stores, resolver, {
     targetKind: 'skill',
     targetId: 'greeting',
@@ -198,7 +230,7 @@ it('P3 服务端全闭环：新建套件、Dataset CRUD、Web 一键执行 Skill
   const triggered = await call('POST', `/api/eval/change-events/${chg!.id}/run`, { suiteId: 'skill-greeting' }) as { jobs: Array<{ id: string }> }
   await waitSuiteJob(stores, triggered.jobs[0]!.id)
   const eventsAfter = await call('GET', '/api/eval/change-events') as Array<{ id: string; matchedSuites: Array<{ suiteId: string; status: string; gatePassed?: boolean }> }>
-  expect(eventsAfter[0]!.matchedSuites.find((s) => s.suiteId === 'skill-greeting')).toMatchObject({ status: 'passed', gatePassed: true })
+  expect(eventsAfter[0]!.matchedSuites.find((s) => s.suiteId === 'skill-greeting')).toMatchObject({ status: 'inconclusive', gatePassed: false })
   const stChange = await notifyEvalChange(stores, resolver, { targetKind: 'steward', targetId: 'main', summary: '评测条件变化' })
   const incomparable = await startEvalSuiteJob(stores, resolver, 'steward-smoke', { offline: true, repeats: 2, changeEventId: stChange!.id, baselineRunId: doneStJob.runId })
   await waitSuiteJob(stores, incomparable.id)
@@ -243,7 +275,7 @@ it('workflow 基准沿用空间的角色路由、上下文策略和沙箱，可�
     return await call('GET', `/api/eval/suites/jobs/${job.id}`) as { status: string; error?: string }
   }
   await call('POST', '/api/eval/suites', { id: 'bench-ab', title: '内联 A/B', kind: 'workflow', config: { workflowId: 'bench' } })
-  await call('PUT', '/api/eval/suites/bench-ab/cases', { cases: [{ id: 'c1', title: '写报告', input: { title: '报告', prd: '# 需求\n正文独有标记 Q7' }, grader: { deterministic: [] } }] })
+  await call('PUT', '/api/eval/suites/bench-ab/cases', { cases: [{ id: 'c1', title: '写报告', input: { title: '报告', prd: '# 需求\n正文独有标记 Q7' }, grader: { deterministic: [{ kind: 'field_assert', path: 'runStatus', op: 'equals', value: 'succeeded' }] } }] })
 
   const inherited = await run({})
   expect(inherited.status, inherited.error).toBe('succeeded')
@@ -265,4 +297,52 @@ it('workflow 基准沿用空间的角色路由、上下文策略和沙箱，可�
   await expect(call('POST', '/api/eval/suites/steward-x/run', { config: { contextBudgetTokens: 1000 } })).rejects.toMatchObject({ status: 400 })
   expect(prompts).toHaveLength(2)
   expect(await stores.lessons!.get(lesson.id)).toMatchObject({ status: 'tentative', stats: { recalled: 0, helped: 0, hurt: 0 } })
+})
+
+it('Web 技能和节点的配对运行可从套件历史读回，版本对比使用上次实际候选', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-web-paired-'))
+  roots.push(root)
+  const stores = await initProject(root)
+  const skill = join(stores.paths.skills, 'greeting')
+  await mkdir(skill, { recursive: true })
+  await writeFile(join(skill, 'SKILL.md'), '---\nname: greeting\ndescription: 问候语\n---\n输出 hello。\n')
+  const calls: string[] = []
+  const mock: HarnessAdapter = {
+    id: 'mock', displayName: 'mock', available: async () => ({ ok: true }),
+    run: async (req, onEvent) => {
+      calls.push(req.env?.MESHONAL_EVAL_WITH_SKILL ?? 'node')
+      const usage = { inputTokens: 5, outputTokens: 3 }
+      onEvent?.({ type: 'usage', usage })
+      return { ok: true, finalText: 'hello', usage }
+    },
+  }
+  const deps = async () => ({ stores, profiles: { dev: { role: 'dev', title: '开发', description: '', instructions: '', harness: { harness: 'mock' }, skills: ['greeting'], writeScope: ['**'] } }, harnesses: { mock }, knowledge: [] })
+  const { listSuiteRuns, saveSuiteCasesJsonl, saveSuiteManifest } = await import('@meshonal/core')
+  for (const kind of ['skill', 'node'] as const) {
+    const suiteId = kind === 'skill' ? 'skill-greeting' : 'node-dev'
+    const dir = join(stores.meshonalDir, 'evals', 'suites', suiteId)
+    await saveSuiteManifest(dir, { id: suiteId, title: suiteId, kind, config: { role: 'dev', skillName: 'greeting' } })
+    await saveSuiteCasesJsonl(join(dir, 'cases.jsonl'), [{ id: 'hello', title: '问候', input: { prompt: '请问好' }, grader: { deterministic: [{ kind: 'includes', value: 'hello' }] } }])
+    if (kind === 'skill') {
+      const missing = await startEvalSuiteJob(stores, deps, suiteId, { mode: 'version_compare' })
+      await waitSuiteJob(stores, missing.id)
+      expect(missing).toMatchObject({ status: 'failed', error: expect.stringContaining('历史技能评测') })
+      expect(calls).toHaveLength(0)
+    }
+    const job = await startEvalSuiteJob(stores, deps, suiteId)
+    await waitSuiteJob(stores, job.id)
+    expect(job, job.error).toMatchObject({ status: 'succeeded', gate: { passed: false } })
+    const runs = await listSuiteRuns(dir)
+    expect(runs.map(r => r.id).sort()).toEqual([job.baselineRunId, job.runId].sort())
+    expect(runs.find(r => r.id === job.runId)?.gate).toMatchObject({ passed: false, baselineRunId: job.baselineRunId })
+    expect(runs.every(r => r.summary.avgTokensPerTrial === 8 && r.snapshot.executionMode === 'simulated')).toBe(true)
+    if (kind === 'skill') {
+      expect(calls).toEqual(['0', '1'])
+      const next = await startEvalSuiteJob(stores, deps, suiteId, { mode: 'version_compare', baselineRunId: job.runId })
+      await waitSuiteJob(stores, next.id)
+      expect(next).toMatchObject({ status: 'succeeded', baselineRunId: job.runId, comparison: { baselineRunId: job.runId } })
+      expect(calls).toEqual(['0', '1', '1'])
+      expect(await listSuiteRuns(dir)).toHaveLength(3)
+    }
+  }
 })

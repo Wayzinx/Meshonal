@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { ChatRequest, ChatResponse, HarnessEvent, HarnessRequest, ModelProvider, ModelConfig } from '@meshonal/core'
 import { createNativeHarness } from './index.js'
+import { ReplayRecorder, replayInput } from '@meshonal/core'
 
 const dirs: string[] = []
 async function temp(): Promise<string> { const dir = await mkdtemp(join(tmpdir(), 'meshonal-native-')); dirs.push(dir); return dir }
@@ -26,6 +27,25 @@ function setup(responses: ChatResponse[] | ((req: ChatRequest, index: number) =>
 async function request(cwd?: string): Promise<HarnessRequest> { return { cwd: cwd ?? await temp(), prompt: 'Complete the task', model: 'alias', tools: { writeScope: ['**'] } } }
 
 describe('native loop', () => {
+  it('按实际 provider 请求记录每轮消息和工具，分支只请求模型', async () => {
+    const cwd = await temp()
+    await writeFile(join(cwd, 'input.txt'), '实际回执')
+    const { harness, requests } = setup([tool('read_file', { path: 'input.txt' }), end(), tool('write_file', { path: 'x', content: 'no' })])
+    const rec = new ReplayRecorder()
+    const req = await request(cwd)
+    const result = await rec.observe(() => harness.run(req, () => {}))
+    expect(result.ok).toBe(true)
+    expect(rec.context.steps).toHaveLength(2)
+    const initial = replayInput(rec.context, rec.context.steps[0]!)
+    const second = replayInput(rec.context, rec.context.steps[1]!)
+    expect(initial.messages).toEqual(requests[0]!.messages)
+    expect(second.messages).toEqual(requests[1]!.messages)
+    expect(second.tools).toEqual(requests[1]!.tools)
+    expect(second.messages.at(-1)?.content).toBe('实际回执')
+    expect((await harness.chatForReplay(req, second)).message.toolCalls?.[0]?.name).toBe('write_file')
+    await expect(access(join(cwd, 'x'))).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
   it('does not redact ordinary environment values from file results or exact edits', async () => {
     vi.stubEnv('TOKENIZERS_PARALLELISM', 'false')
     vi.stubEnv('MONKEY_PATCH', '1')

@@ -8,3 +8,23 @@ const ENV_FAILURE =
 export function isEnvFailure(error?: string): boolean {
   return !!error && ENV_FAILURE.test(error)
 }
+
+interface RecoveryNode {
+  id: string
+  status: string
+  error?: string
+}
+
+export function recoveryPlan(nodes: RecoveryNode[], interrupted: boolean) {
+  const targets = nodes.filter(n => interrupted ? n.status === 'running' : n.status === 'failed' || n.status === 'blocked')
+  return {
+    targets,
+    succeeded: nodes.filter(n => n.status === 'succeeded').length,
+    envFailure: targets.some(n => isEnvFailure(n.error)),
+  }
+}
+
+export function selectedRetries(targets: RecoveryNode[], selected: string[]) {
+  const ids = new Set(selected)
+  return targets.filter(n => ids.has(n.id) && (n.status === 'failed' || n.status === 'blocked')).map(n => n.id)
+}

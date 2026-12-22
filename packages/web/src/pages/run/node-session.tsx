@@ -60,7 +60,8 @@ import { harnessDisplayName } from '../../lib/execution-board'
 import { fmtDuration, fmtTime, fmtTokens } from '../../lib/format'
 import { Markdown } from '../../lib/markdown'
 import { prefersReducedMotion, useLastDefined, usePresence } from '../../lib/motion'
-import { navigate, setQuery } from '../../lib/router'
+import { Link, navigate, setQuery } from '../../lib/router'
+import { labLink } from '../eval/lab-model'
 import { SessionInspector } from './session-inspector'
 import {
   buildSessionInspectorModel,
@@ -1466,6 +1467,7 @@ export function NodeSessionTab({
                               {turn.deviceId ? ` · @${turn.deviceId}` : ''}
                               {tokens !== undefined ? ` · ${fmtTokens(tokens)} tok` : ''}
                             </span>
+                            <Link className="btn btn-xs btn-ghost" to={labLink({ kind: 'node', runId, nodeId }, turn.id)}>回放实验</Link>
                             {turn.reply && (
                               <button
                                 type="button"

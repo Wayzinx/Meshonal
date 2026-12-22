@@ -5,6 +5,7 @@ import { useAsync } from '../../api'
 import { fmtRelative, summaryLine } from '../../lib/format'
 import { Link } from '../../lib/router'
 import { toneSoftVar, toneVar, type Tone } from '../../lib/status'
+import { attentionHref } from '../attention-target.js'
 
 interface Decision {
   key: string
@@ -28,10 +29,6 @@ const FORM_LABEL: Record<AttentionItem['form'], { kind: string; icon: LucideIcon
   choice: { kind: '选择', icon: ListChecks, action: '去选择' },
 }
 
-function nodeHref(a: AttentionItem) {
-  return `/run/${a.runId}?node=${encodeURIComponent(a.nodeId)}`
-}
-
 /** 过期审批：列出"批的是 v1，现在是 v2"。 */
 function staleDetail(a: AttentionItem, detail?: RequirementDetail): string | undefined {
   const refs = a.boundTo ?? []
@@ -45,12 +42,12 @@ function staleDetail(a: AttentionItem, detail?: RequirementDetail): string | und
 }
 
 function fromAttention(a: AttentionItem, detail: RequirementDetail | undefined, titleOf: (id: string) => string | undefined): Decision {
-  const base = { key: a.requestId, at: a.createdAt, title: summaryLine(a.ask, 200), nodeLabel: titleOf(a.nodeId) ?? a.nodeId, assignees: a.assignees, to: nodeHref(a) }
+  const base = { key: a.requestId, at: a.createdAt, title: summaryLine(a.ask, 200), nodeLabel: titleOf(a.nodeId) ?? a.nodeId, assignees: a.assignees, to: attentionHref(a.requestId) }
   if (a.kind === 'budget') return { ...base, urgency: 0, tone: 'failed', icon: Gauge, kind: '预算用尽', action: '去处理' }
   if (a.kind === 'retry') return { ...base, urgency: 1, tone: 'failed', icon: Repeat2, kind: '重复失败', action: '去裁决' }
   if (a.stale) return { ...base, urgency: 2, tone: 'stale', icon: History, kind: '审批已过期', detail: staleDetail(a, detail), action: '重新审批' }
   if (a.kind === 'route') return { ...base, urgency: 3, tone: 'waiting', icon: GitFork, kind: '改档确认', action: '去确认' }
-  if (a.kind === 'assumption') return { ...base, urgency: 3, tone: 'waiting', icon: Lightbulb, kind: '待确认假设', title: `没等到回答，系统按假设推进了：${a.assumption ?? ''}`, detail: '确认假设，或改答让相关节点重跑', to: '/attention', action: '去确认' }
+  if (a.kind === 'assumption') return { ...base, urgency: 3, tone: 'waiting', icon: Lightbulb, kind: '待确认假设', title: `没等到回答，系统按假设推进了：${a.assumption ?? ''}`, detail: '确认假设，或改答让相关节点重跑', action: '去确认' }
   if (a.kind === 'workflow_change') return { ...base, urgency: 3, tone: 'waiting', icon: GitFork, kind: '流程变更', action: '去确认' }
   const f = FORM_LABEL[a.form]
   return { ...base, urgency: 3, tone: 'waiting', icon: f.icon, kind: f.kind, action: f.action }
@@ -80,13 +77,13 @@ export function Decisions({ requirementId, detail, run, budget }: { requirementI
   if (!items.length) return null
   const urgent = items.filter((d) => d.urgency < 3).length
   return (
-    <section className="card req-decisions" aria-label="需要你决策">
+    <section className="card req-decisions" aria-label="待处理事项">
       <header className="req-decisions-head">
-        <h3 className="card-title">需要你决策</h3>
+        <h3 className="card-title">待处理事项</h3>
         <span className="faint num">{items.length} 项</span>
         {urgent > 0 && <span className="req-decisions-urgent num">{urgent} 项紧急</span>}
         <span className="spacer" />
-        <Link to="/attention" className="btn btn-ghost btn-sm">
+        <Link to="/attention?scope=all" className="btn btn-ghost btn-sm">
           全部待办
         </Link>
       </header>

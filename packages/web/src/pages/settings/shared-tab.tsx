@@ -6,6 +6,7 @@ import { EmptyState, ErrorState, SkeletonRows } from '../../components/ui'
 import { setQuery } from '../../lib/router'
 import { selectorText } from './runtime/shared'
 import { ROLE_ORIGIN } from './role-form'
+import { SettingsStack } from './layout.js'
 import './shared-tab.css'
 
 const SOURCE: Record<AgentRoleView['effective']['source'], string> = { role: '角色档案', 'space-default': '默认路由', builtin: '内置默认' }
@@ -27,7 +28,7 @@ export function SharedTab({ space, roles: q }: { space?: SpaceDetail; roles: Asy
   const open = (role: string) => setQuery({ tab: 'agents', name: role })
 
   return (
-    <div className="shared">
+    <SettingsStack>
       <section className="card shared-repos" aria-label="代码仓库">
         <GitFork aria-hidden />
         <span className="shared-repos-text">
@@ -126,6 +127,6 @@ export function SharedTab({ space, roles: q }: { space?: SpaceDetail; roles: Asy
       <p className="shared-legend faint">
         <Check className="shared-yes" aria-hidden /> 角色里点名用 <Check className="shared-all" aria-hidden /> 角色没限定知识库，全部可读　点一行去改这个角色
       </p>
-    </div>
+    </SettingsStack>
   )
 }

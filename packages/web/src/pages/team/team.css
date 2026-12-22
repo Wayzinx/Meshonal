@@ -151,6 +151,33 @@
 .team-target p { margin: 0; }
 .team-target p .btn { margin-left: 6px; }
 .team-send-note { margin: 0; color: var(--text-2); font-size: var(--text-ui); }
+.team-mode-hint {
+  max-width: 70ch;
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--text-meta);
+}
+.team-discussion { display: grid; gap: var(--sp-1); min-width: 0; }
+.team-discussion label { display: flex; align-items: center; gap: var(--sp-1); }
+.team-discussion summary { width: fit-content; cursor: pointer; }
+.team-discussion summary:hover { text-decoration: underline; text-underline-offset: 3px; }
+.team-discussion details { color: var(--text-2); font-size: var(--text-meta); }
+.team-discussion p { margin: var(--sp-1) 0; }
+.team-discussion ol {
+  max-height: min(28dvh, 260px);
+  margin: var(--sp-2) 0 0;
+  padding: 0 var(--sp-3);
+  list-style: none;
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: var(--surface-2);
+  border-radius: var(--r-sm);
+}
+.team-discussion li { padding: var(--sp-2) 0; overflow-wrap: anywhere; }
+.team-discussion li + li { border-top: 1px solid var(--border); }
+.team-discussion li p { color: var(--text); white-space: pre-wrap; }
+.team-discussion li time,
+.team-discussion li span { margin-inline-start: var(--sp-2); }
 
 .team-load-error,
 .team-send-error {

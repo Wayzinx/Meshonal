@@ -1,9 +1,9 @@
 import { spawn } from 'node:child_process'
 import { realpath } from 'node:fs/promises'
-import { homedir } from 'node:os'
-import { delimiter } from 'node:path'
+import { homedir, userInfo } from 'node:os'
+import { delimiter, isAbsolute } from 'node:path'
 import type { DeviceModelReader } from './worker-model-cache.js'
-import { antigravityCommands, dshAppBin, deviceCatalogCommand, createRedactor, optionalDeviceAcp, optionalAcp } from '@meshonal/harness'
+import { claudeAccountHarnessId, claudeAccountLauncher, claudeAccountsDir, discoverClaudeAccounts, antigravityCommands, dshAppBin, deviceCatalogCommand, createRedactor, optionalDeviceAcp, optionalAcp } from '@meshonal/harness'
 import { createInterface } from 'node:readline'
 import { setTimeout as delay } from 'node:timers/promises'
 import {
@@ -14,7 +14,8 @@ import {
   type DeviceAgentKeyStatus,
 } from '@meshonal/core/agent-setup'
 import { probeAcpAgent, runAcpAgent, type WorkerHarnessEvent } from './worker-acp.js'
-import { locateTrustedBinary as locateBinary, resolveTrustedPathDirs } from './worker-path.js'
+import { inside, locateTrustedBinary as locateBinary, resolveTrustedPathDirs } from './worker-path.js'
+import { codexFailure } from './worker-codex-provider.js'
 import { builtinInvocation, builtinParser } from './worker-builtins.js'
 import {
   deviceAgentKeyStatuses,
@@ -51,6 +52,8 @@ export interface DetectAgentsOptions {
   /** 已按设备探测缓存的模型清单（harness → models）。 */
   cachedModels?: ReadonlyMap<string, string[]>
   excludedDirs?: readonly string[]
+  /** 账号级设备才可向机主展示个人 CCA 账号。 */
+  personal?: boolean
 }
 
 export interface CustomAgentSpec {
@@ -143,23 +146,35 @@ function spawnStreamCli(options: {
   })
 }
 
-function builtinRunner(id: string, bin: string, env: NodeJS.ProcessEnv): AgentRunner {
+function builtinRunner(id: string, bin: string, env: NodeJS.ProcessEnv, prefix: string[] = []): AgentRunner {
   return async req => {
     let cleanup: (() => Promise<void>) | undefined
     try {
       const { args, stdin, ...prepared } = await builtinInvocation(id, req, env)
       cleanup = prepared.cleanup
+      const reported = new Set<string>()
       const parser = builtinParser(id, event => {
-        if (event.type !== 'compacted') req.onEvent(event)
+        if (event.type === 'compacted') return
+        if (id === 'codex' && event.type === 'message' && event.role === 'system') {
+          const text = codexFailure(event.text)
+          if (text !== event.text) {
+            if (!reported.has(text)) req.onEvent({ ...event, text })
+            reported.add(text)
+            return
+          }
+        }
+        req.onEvent(event)
       })
       const redact = createRedactor(Object.entries(env).flatMap(([key, value]) => /KEY|TOKEN|SECRET/i.test(key) && value ? [value] : []))
-      return await spawnStreamCli({ bin, args, stdinText: stdin, cwd: req.cwd, env,
+      return await spawnStreamCli({ bin, args: [...prefix, ...args], stdinText: stdin, cwd: req.cwd, env,
         signal: req.signal, timeoutMs: req.timeoutMs ?? DEFAULT_MAX_RUN_MS, onLine: line => parser.onLine(redact(line)),
         finalize(code, exitSignal, stderr) {
           const { ok, error, finalText, sessionId, usage } = parser.result()
           const failed = code !== 0 || !ok || !finalText.trim()
+          const detail = error || (prefix.length && code !== 0 ? 'CCA 启动或执行失败，请在本机检查所选账号。' : redact(stderr.trim())) || `${id} 未返回完整结果（${exitSignal ?? code}）`
+          const failure = id === 'codex' ? codexFailure(detail) : detail
           return { status: failed ? 'failed' : 'succeeded',
-            result: clipBytes(failed ? error || redact(stderr.trim()) || `${id} 未返回完整结果（${exitSignal ?? code}）` : finalText, SUMMARY_BYTES),
+            result: clipBytes(failed ? failure : finalText, SUMMARY_BYTES),
             finalText: clipBytes(finalText, FINAL_TEXT_BYTES), ...(id !== 'codex' && sessionId ? { sessionId } : {}), usage }
         },
       })
@@ -278,14 +293,35 @@ async function buildSetupMeta(harness: string, dirs: string[], resolvedBin?: str
   }
 }
 
+async function accountLaunchers(cwd: string, dirs: string[], extra: readonly string[] = []) {
+  const accounts = new Map<string, { name: string; bin?: string; prefix: string[] }>()
+  const raw = claudeAccountsDir()
+  if (!raw || !isAbsolute(raw)) return accounts
+  const dir = await realpath(raw).catch(() => undefined)
+  if (!dir || [cwd, ...extra].some(project => inside(project, dir))) return accounts
+  const found = discoverClaudeAccounts(dir)
+  if (!found.length) return accounts
+  const shell = process.env.SHELL || userInfo().shell || '/bin/bash'
+  const bin = isAbsolute(shell) ? await locateBinary(dirs, cwd, shell, extra) : undefined
+  for (const { name } of found) {
+    const [, ...prefix] = claudeAccountLauncher(name, shell)
+    accounts.set(claudeAccountHarnessId(name), { name, bin, prefix })
+  }
+  return accounts
+}
+
 /** 定位本机某个 agent 的可执行路径或 ACP 启动命令（供 setup 指令执行使用）。 */
 export async function locateAgentBinary(
   projectDir: string,
   harness: string,
-  customSpecs: CustomAgentSpec[] = [], extra: readonly string[] = [],
-): Promise<{ bin?: string; acpCommand?: string[]; dirs: string[] }> {
+  customSpecs: CustomAgentSpec[] = [], extra: readonly string[] = [], personal = false,
+): Promise<{ bin?: string; acpCommand?: string[]; claudePrefix?: string[]; dirs: string[] }> {
   const cwd = await realpath(projectDir)
   const dirs = await resolveTrustedPathDirs(cwd, undefined, extra)
+  if (personal && harness.startsWith('claude-code.') && !customSpecs.some(spec => spec.id === harness)) {
+    const launcher = (await accountLaunchers(cwd, dirs, extra)).get(harness)
+    return { bin: launcher?.bin, claudePrefix: launcher?.prefix, dirs }
+  }
   return { ...await resolveAgent(dirs, cwd, harness, customSpecs, extra), dirs }
 }
 
@@ -332,17 +368,26 @@ export async function detectLocalAgents(
   const runners = new Map<string, AgentRunner>()
   const catalogs = new Map<string, DeviceModelReader>()
   const custom = new Map(customSpecs.map(spec => [spec.id, spec]))
-  const ids = [...new Set([...Object.keys(AGENT_SETUP), ...Object.keys(optionalDeviceAcp), ...custom.keys()])]
+  const accounts = options.personal ? await accountLaunchers(cwd, dirs, options.excludedDirs) : undefined
+  const ids = [...new Set([...Object.keys(AGENT_SETUP), ...Object.keys(optionalDeviceAcp), ...custom.keys(), ...(accounts?.keys() ?? [])])]
   const includeMissing = options.includeMissing ?? (!onlyHarness || onlyHarness === 'auto')
   for (const id of ids) {
     if (onlyHarness && onlyHarness !== 'auto' && onlyHarness !== id) continue
     const override = custom.get(id)
+    const account = !override ? accounts?.get(id) : undefined
+    // Hub 每次最多收 32 项，避免额外账号令整次设备上报失效。
+    if (account && capabilities.length >= 32) break
     const spec = Object.hasOwn(AGENT_SETUP, id) ? AGENT_SETUP[id] : undefined
     const optional = optionalAcp(id)
-    const displayName = override?.displayName ?? spec?.displayName ?? optional?.name ?? id
+    const displayName = account ? `CCA ${account.name === 'max' ? 'Max' : account.name === 'pro' ? 'Pro' : account.name}`
+      : override?.displayName ?? spec?.displayName ?? optional?.name ?? id
     const transport = override?.transport ?? spec?.transport ?? (optional ? 'acp' : 'cli')
-    const found = await resolveAgent(dirs, cwd, id, customSpecs, options.excludedDirs)
+    const found = account ? { bin: account.bin } : await resolveAgent(dirs, cwd, id, customSpecs, options.excludedDirs)
     const bin = found.bin
+    if (account && !bin) {
+      capabilities.push({ harness: id, displayName, transport, available: false, state: 'error', reason: '未找到可用的 CCA 登录 Shell' })
+      continue
+    }
     if (!bin && optional && !override && onlyHarness !== id) continue
     const meta = override || !spec ? {} : await buildSetupMeta(id, dirs, bin)
     if (!bin) {
@@ -351,21 +396,27 @@ export async function detectLocalAgents(
       continue
     }
     const env = deviceAgentEnv(override ? undefined : id, dirs.join(delimiter), home)
-    const cmd = found.acpCommand ?? [bin, ...(override?.command.slice(1) ?? [])]
-    const probe = override || transport === 'acp' ? undefined : await probeAgentVersion(bin, env)
+    const cmd = found.acpCommand ?? [bin, ...(account?.prefix ?? override?.command.slice(1) ?? [])]
+    const probe = account || override || transport === 'acp' ? undefined : await probeAgentVersion(bin, env)
     const version = probe?.version
     let auth: { state: AgentSetupState; reason?: string } = { state: 'auth_unknown' }
     if (probe && !probe.ok) auth = { state: 'error', reason: `${displayName} --version 启动失败` }
-    else if (transport === 'acp') auth = await probeAcpAgent(cmd, cwd, env)
-    else if (!override) auth = await probeAgentAuth(id, bin, env, home)
+    else if (transport === 'acp') {
+      auth = await probeAcpAgent(cmd, cwd, env)
+      // 握手只验证协议。仅内置的 agy acp 支持独立登录查询，侧车和自定义命令不套用。
+      if (auth.state === 'auth_unknown' && id === 'antigravity' && !override && !process.env.MESHONAL_WORKER_ANTIGRAVITY_CMD && cmd[1] === 'acp') {
+        auth = await probeAgentAuth(id, bin, env, home)
+      }
+    } else if (!override) auth = await probeAgentAuth(id, bin, env, home, account?.prefix)
     const available = auth.state !== 'needs_login' && auth.state !== 'error'
     const models = available ? options.cachedModels?.get(id) : undefined
     capabilities.push({ harness: id, displayName, transport, available, ...auth, ...(version ? { version } : {}),
       ...(models?.length ? { models } : {}), ...meta })
-    if (available && (transport === 'acp' || (!override && (deviceCatalogCommand(id) || ['codex', 'trae', 'claude-code'].includes(id))))) {
-      catalogs.set(id, { identity: JSON.stringify([cmd, version]), read: async () => (await listDeviceAgentModels(id, bin, cwd, env, found.acpCommand)).models })
+    if (available && (account || transport === 'acp' || (!override && (deviceCatalogCommand(id) || ['codex', 'trae', 'claude-code'].includes(id))))) {
+      catalogs.set(id, { identity: JSON.stringify([cmd, version, env.CLAUDE_ACCOUNTS_DIR, env.CODEX_HOME, env.CLAUDE_CONFIG_DIR]), read: async () => (await listDeviceAgentModels(id, bin, cwd, env, found.acpCommand, account?.prefix)).models })
     }
-    if (available) runners.set(id, transport === 'acp' ? acpRunner(cmd, env) : override ? genericCliRunner(cmd, env, displayName) : builtinRunner(id, bin, env))
+    if (available) runners.set(id, transport === 'acp' ? acpRunner(cmd, env) : override
+      ? genericCliRunner(cmd, env, displayName) : builtinRunner(account ? 'claude-code' : id, bin, env, account?.prefix))
   }
   return { capabilities, runners, catalogs }
 }

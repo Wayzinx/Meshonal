@@ -31,7 +31,8 @@ import { EmptyState, ErrorState, Segmented, Skeleton, StatusBadge, toast } from 
 import { toolAction } from '../../lib/actions'
 import { fmtDuration, fmtTime, fmtTokens } from '../../lib/format'
 import { Markdown } from '../../lib/markdown'
-import { setQuery } from '../../lib/router'
+import { Link, setQuery } from '../../lib/router'
+import { labLink } from '../eval/lab-model'
 import { NODE_STATUS, toneVar } from '../../lib/status'
 import { AiTracePanel, OtelTracePanel } from './trace-projections'
 import './trace-view.css'
@@ -361,6 +362,7 @@ function SpanInspector({
           </div>
           <div className="tr-insp-actions">
             {openSessionBtn}
+            <Link className="btn btn-xs" to={labLink({ kind: 'node', runId: trace.runId, nodeId: node.nodeId }, inv.id, span.seqStart)}>查看调用时的上下文</Link>
             <button
               type="button"
               className="btn btn-xs btn-ghost"
@@ -434,6 +436,7 @@ function SpanInspector({
           </div>
           <div className="tr-insp-actions">
             {openSessionBtn}
+            <Link className="btn btn-xs" to={labLink({ kind: 'node', runId: trace.runId, nodeId: node.nodeId }, inv.id)}>从这次调用回放</Link>
             {inv.promptSeq !== undefined && (
               <button type="button" className="btn btn-xs btn-ghost" onClick={() => setQuery({ node: node.nodeId, dtab: 'trace', seq: String(inv.promptSeq) })}>
                 <FileCode2 size={13} />

@@ -1,20 +1,23 @@
 import { useState } from 'react'
-import { Copy, Cpu, FlaskConical, Wrench } from 'lucide-react'
+import { Copy, Cpu, FlaskConical, GitBranch, Wrench } from 'lucide-react'
 import type { AgentTrace } from '@meshonal/core'
 import { useAsync, useSource } from '../../api'
 import { SelectMenu, Drawer, ErrorState, Skeleton, toast } from '../ui'
 import { fmtDuration, fmtTokens } from '../../lib/format'
+import { navigate } from '../../lib/router'
+import { spacePath } from '../../lib/space'
 import { useStewardName } from '../../lib/steward-name'
 
 export function StewardTraceDrawer({
   messageId,
   onClose,
-  onExported, note,
+  onExported, onReplay, note,
 }: {
   messageId?: string
   note?: string
   onClose: () => void
   onExported?: (suiteId: string) => void
+  onReplay?: () => void
 }) {
   const ds = useSource()
   const name = useStewardName()
@@ -44,8 +47,10 @@ export function StewardTraceDrawer({
     setExporting(true)
     try {
       const res = await ds.exportStewardTraceCase(messageId, { spaceId: destination, note })
-      toast('已沉淀为管家回归用例', {
-        body: `写入 ${res.suiteId} · ${res.evalCase.id}，可在「评测 → 基准套件」直接运行回归`,
+      const query = new URLSearchParams({ tab: 'suites', suite: res.suiteId, case: res.evalCase.id })
+      toast('已保存回归用例，请补充预期结果', {
+        body: '运行轨迹只能说明执行过程。补好答案检查项后，再用来判断回复质量。',
+        action: { label: '补充预期', onClick: () => { onClose(); navigate(spacePath(destination, `/eval?${query}`)) } },
         tone: 'success',
       })
       onExported?.(res.suiteId)
@@ -68,7 +73,8 @@ export function StewardTraceDrawer({
       description={trace ? `trace=${trace.traceId} · recipe=${trace.recipeKey ?? '—'}` : undefined}
       headerActions={
         messageId ? (
-          <div style={{ display: 'flex', gap: 6 }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+            {onReplay && <button type="button" className="btn btn-xs" onClick={onReplay}><GitBranch />回放实验</button>}
             <button type="button" className="btn btn-xs" onClick={() => void copyOtel()}>
               <Copy /> OTel JSON
             </button>

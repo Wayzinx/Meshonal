@@ -13,7 +13,7 @@
 .dr-pick-line > .ui-select-menu { width: min(220px, 100%); }
 .dr-pick-line > a { margin-left: auto; }
 .dr-picker p { margin: var(--sp-2) 0 0; color: var(--text-2); font-size: var(--text-meta); }
-.dr-inventory { margin-top: var(--sp-5); }
+.dr-inventory { margin-top: 0; }
 .dr-list { list-style: none; padding: 0; margin: 0; container-type: inline-size; }
 .dr-list > li {
   display: grid;
@@ -35,7 +35,7 @@
 .dr-state svg { width: 14px; height: 14px; flex: none; }
 .dr-state[data-state='ready'] { color: var(--st-success); }
 .dr-state[data-state='needs_login'] { color: var(--st-waiting); }
-.dr-advanced { margin-top: var(--sp-5); border-top: 1px solid var(--divider); }
+.dr-advanced { border-top: 1px solid var(--divider); }
 .dr-advanced > summary { cursor: pointer; flex-wrap: wrap; padding: var(--sp-3) 0; list-style: none; }
 .dr-advanced > summary::-webkit-details-marker { display: none; }
 .dr-advanced[open] > summary svg { transform: rotate(90deg); }

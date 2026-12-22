@@ -11,6 +11,7 @@ import {
   type UserDeviceReconnectResponse,
 } from '@meshonal/core'
 import { HttpError } from './http.js'
+import { browseLocalFolder } from './local-folders.js'
 import type { LocalDeviceManager } from './local-device.js'
 import { computerDetails, validateLocalConfig, validateSshConfig, type TeamAdmissions } from './team-admissions.js'
 import { forgetTeamDevice, teamJobs, teamPresence, type TeamHubScope } from './team-hub.js'
@@ -149,6 +150,28 @@ export class AccountDevices {
     const device = await this.device(ownerId, nodeId)
     if (!device) throw new HttpError(500, '本机设备登记失败')
     return device
+  }
+
+  private async localPicker(ownerId: string, id: string) {
+    const record = (await this.admissions.read(accountScope(ownerId)))?.get(id)
+    if (record?.account?.ownerId !== ownerId || !('tokenHash' in record) || record.source !== 'local' || !record.local) {
+      throw new HttpError(404, '本机设备不存在')
+    }
+    if (!this.localDevices?.supportsDirectoryPicker) throw new HttpError(503, '此 Hub 请通过「我的设备」管理工作目录。')
+    return this.localDevices
+  }
+
+  async browseDirectory(ownerId: string, id: string, path: unknown) {
+    await this.localPicker(ownerId, id)
+    return browseLocalFolder(path)
+  }
+
+  async addDirectory(ownerId: string, id: string, path: unknown, dirId: string) {
+    const manager = await this.localPicker(ownerId, id)
+    const scope = accountScope(ownerId)
+    const record = await this.admissions.appendLocalDirectory(scope, id, ownerId, path, dirId)
+    manager.refreshDirectories(scope, record)
+    return { id: dirId }
   }
 
   async pair(ownerId: string, id: string): Promise<UserDevicePairing> {

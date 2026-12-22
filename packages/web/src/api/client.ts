@@ -62,15 +62,17 @@ export function createHttpSource(base = '/api', space?: string): DataSource {
     if (sharedSteward(path)) return `${base}${sid ? `/s/${enc(sid)}` : ''}/space${path}`
     return sid && !GLOBAL_PATH.test(path) ? `${base}/s/${enc(sid)}${path}` : base + path
   }
-  const sharedSteward = (path: string) => STEWARD_PATH.test(path) && (space !== undefined || !personalSteward(location.pathname))
+  // 交接回执可能在跳到需求页后才到达。它始终属于原来的个人会话。
+  const sharedSteward = (path: string) => STEWARD_PATH.test(path) && (space !== undefined ||
+    (!personalSteward(location.pathname) && !/^\/steward\/threads\/[^/]+\/handoffs$/.test(path)))
   const identity = (path: string) => actingUserHeader((STEWARD_PATH.test(path) && !sharedSteward(path)) || ACCOUNT_DEVICES_PATH.test(path), space)
-  async function req<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+  async function req<T>(method: string, path: string, body?: unknown, signal?: AbortSignal, requestId?: string): Promise<T> {
     // 服务端 validateWriteRequest 要求所有写请求都是 application/json（无 body 的 POST 会 415）：写方法没给 body 时发 {}
     const write = method !== 'GET' && method !== 'HEAD'
     const payload = body === undefined ? (write ? {} : undefined) : body
     const res = await trackedFetch(scoped(path), {
       method,
-      headers: { ...identity(path), ...(payload === undefined ? {} : { 'content-type': 'application/json' }) },
+      headers: { ...identity(path), ...(requestId ? { 'Idempotency-Key': requestId } : {}), ...(payload === undefined ? {} : { 'content-type': 'application/json' }) },
       body: payload === undefined ? undefined : JSON.stringify(payload),
       signal,
       ...(path === DEVICE_LINK_PATH || /^\/space\/devices\/personal\/[^/]+\/code$/.test(path) || (method === 'POST' && ACCOUNT_DEVICES_PATH.test(path)) ? { cache: 'no-store' } as const : {}),
@@ -140,6 +142,8 @@ export function createHttpSource(base = '/api', space?: string): DataSource {
     revokePersonalDevice: nodeId => req('DELETE', `/space/devices/personal/${enc(nodeId)}`),
     myDevices: () => get('/me/devices'),
     myDeviceHost: () => get('/me/devices/host'),
+    browseMyDeviceDirectory: (id, path) => req('POST', `/me/devices/${enc(id)}/directories/browse`, { path }),
+    addMyDeviceDirectory: (id, body) => req('POST', `/me/devices/${enc(id)}/directories`, body),
     createMyDevice: body => req('POST', '/me/devices', body),
     createMyLocalDevice: body => req('POST', '/me/devices/local', body ?? {}),
     createMySshDevice: body => req('POST', '/me/devices/ssh', body),
@@ -207,6 +211,16 @@ export function createHttpSource(base = '/api', space?: string): DataSource {
     attributeDefect: (id, defectId) => req('POST', `/requirements/${enc(id)}/defects/${enc(defectId)}/attribute`, { reason: `发起缺陷 ${defectId} 的归因` }),
     confirmDefect: (id, defectId, body) =>
       req('POST', `/requirements/${enc(id)}/defects/${enc(defectId)}/confirm`, { ...body, reason: auditReason(body, body.note?.trim() || `确认缺陷 ${defectId} 的归因${body.attribution ? '（含人工修改）' : ''}`) }),
+    labOptions: () => get('/eval/lab/options'),
+    labThreads: (scope, thread) => get('/eval/lab/threads' + qs({ scope, thread })),
+    labSource: (origin) => req('POST', '/eval/lab/source', { origin }),
+    labTemplates: () => get('/eval/lab/templates'),
+    saveLabTemplate: (name, workflow) => req('POST', '/eval/lab/templates', { name, workflow }),
+    labReports: () => get('/eval/lab/reports'),
+    labReport: (id) => get('/eval/lab/reports/' + enc(id)),
+    startLab: (plan) => req('POST', '/eval/lab/reports', plan),
+    cancelLab: (id) => req('POST', '/eval/lab/reports/' + enc(id) + '/cancel'),
+    deleteLab: (id) => req('DELETE', '/eval/lab/reports/' + enc(id)),
     evalSuites: () => get('/eval/suites'),
     createEvalSuite: (body) => req('POST', '/eval/suites', body),
     evalSuiteCases: (suiteId) => get(`/eval/suites/${enc(suiteId)}/cases`),

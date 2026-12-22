@@ -39,6 +39,81 @@ async function executable(name: string, source: string) {
   return file
 }
 
+it('只在账号设备发现 CCA，同一启动器探测状态和模型，并传递只读、思考强度、续接和输入流', async () => {
+  const accounts = join(home, '.claude-accounts')
+  await mkdir(accounts)
+  for (const file of ['pro.env', 'max.token', 'offline.env', 'other name.env']) await writeFile(join(accounts, file), '')
+  vi.stubEnv('MESHONAL_CLAUDE_ACCOUNTS', undefined)
+  vi.stubEnv('CLAUDE_ACCOUNTS_DIR', accounts)
+  vi.stubEnv('ANTHROPIC_API_KEY', 'default-account-only')
+  const shell = await executable('shell', `
+const [mode, command, launcher, name, ...args] = process.argv.slice(2)
+if (mode !== '-ic' || command !== 'cca "$@"' || launcher !== 'cca' || process.env.ANTHROPIC_API_KEY) process.exit(2)
+const send = x => console.log(JSON.stringify(x))
+if (args[0] === 'auth') {
+  console.log('startup')
+  send({loggedIn:name!=='offline'})
+} else if (args.includes('--input-format')) {
+  const rl=require('node:readline').createInterface({input:process.stdin})
+  rl.on('line', line => {
+    const request=JSON.parse(line)
+    if (request.request.subtype !== 'initialize') process.exit(2)
+    send({type:'control_response',response:{request_id:request.request_id,subtype:'success',response:{models:[
+      {value:'default'},{value:name+'-model'},{value:name+'-model'}]}}})
+  })
+} else {
+  const prompt=require('node:fs').readFileSync(0,'utf8')
+  send({type:'result',result:JSON.stringify({args,prompt,name}),session_id:name+'-session'})
+}`)
+  vi.stubEnv('SHELL', shell)
+  const shared = await detectLocalAgents(cwd, [], 'claude-code.pro')
+  expect(shared.capabilities).toEqual([])
+  expect((await locateAgentBinary(cwd, 'claude-code.pro')).bin).toBeUndefined()
+  const inventory = await detectLocalAgents(cwd, [], 'auto', { personal: true })
+  const cca = inventory.capabilities.filter(a => a.harness.startsWith('claude-code.'))
+  expect(cca.map(a => [a.displayName, a.state])).toEqual([['CCA Max', 'ready'], ['CCA offline', 'needs_login'], ['CCA Pro', 'ready']])
+  expect(inventory.runners.has('claude-code.offline')).toBe(false)
+  expect(inventory.catalogs.has('claude-code.offline')).toBe(false)
+  for (const name of ['pro', 'max']) {
+    const id = 'claude-code.' + name
+    expect(await inventory.catalogs.get(id)!.read()).toEqual([name + '-model'])
+    expect((await locateAgentBinary(cwd, id, [], [], true)).claudePrefix?.at(-1)).toBe(name)
+    const run = await inventory.runners.get(id)!({ cwd, readOnly: true, model: name + '-model', effort: 'high',
+      sessionId: name + '-previous', prompt: '按原会话继续', signal: AbortSignal.timeout(5000), onEvent() {} })
+    expect(run).toMatchObject({ status: 'succeeded', sessionId: name + '-session' })
+    expect(JSON.parse(run.result)).toMatchObject({ name, prompt: '按原会话继续', args: expect.arrayContaining([
+      '--model', name + '-model', '--effort', 'high', '--resume', name + '-previous', '--tools', 'Read,Grep,Glob',
+    ]) })
+  }
+  const blocked = await detectLocalAgents(cwd, [], 'claude-code.pro', { personal: true, excludedDirs: [await realpath(bin)] })
+  expect(blocked.runners.size).toBe(0)
+  vi.stubEnv('MESHONAL_CLAUDE_ACCOUNTS', 'off')
+  expect((await detectLocalAgents(cwd, [], 'claude-code.pro', { personal: true })).capabilities).toEqual([])
+})
+
+it('同一启动器短暂超时沿用上次清单，换账号或明确空列表后清除', async () => {
+  const cache = new WorkerModelCache()
+  const stop = new AbortController().signal
+  const refresh = (identity: string, models?: string[]) => cache.refresh(new Map([['codex', { identity, read: async () => {
+    if (!models) throw new Error('timeout')
+    return models
+  } }]]), stop)
+  const time = vi.spyOn(Date, 'now')
+  try {
+    const now = Date.now()
+    await refresh('one', ['model-1'])
+    time.mockReturnValue(now + 601_000)
+    await refresh('one')
+    expect(cache.models.get('codex')).toEqual(['model-1'])
+    await refresh('two')
+    expect(cache.models.has('codex')).toBe(false)
+    await refresh('three', ['model-3'])
+    time.mockReturnValue(now + 1_202_000)
+    await refresh('three', [])
+    expect(cache.models.has('codex')).toBe(false)
+  } finally { time.mockRestore() }
+})
+
 it.each(cases)('$id：发现后以真实非交互参数启动同一设备程序，只回传解析后的回答', async c => {
   const name = AGENT_SETUP[c.id]!.bin
   vi.stubEnv('DEEPSEEK_API_KEY', ''); vi.stubEnv('MESHONAL_TEAM_TOKEN', 'never-in-agent'); vi.stubEnv('CODEX_HOME', join(home, '.codex'))

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import {
-  addUsage, estimateTokens, extractJsonBlock,
-  type ChatMessage, type HarnessAdapter, type HarnessEvent, type HarnessResult, type HarnessCapabilities, type Usage,
+  addUsage, estimateTokens, extractJsonBlock, observeModelCall, type ReplayChatAdapter,
+  type ChatMessage, type HarnessEvent, type HarnessResult, type HarnessCapabilities, type Usage,
 } from '@meshonal/core'
 import { abortable, checkAbort, requestSignal } from './abort.js'
 import { compact, contextTokens, pricedUsage } from './context.js'
@@ -21,7 +21,7 @@ function structured(text: string): unknown {
   }
 }
 
-export function createNativeHarness(options: NativeHarnessOptions): HarnessAdapter {
+export function createNativeHarness(options: NativeHarnessOptions): ReplayChatAdapter {
   const capabilities: HarnessCapabilities = {
     toolPhases: true, readOnly: true, modelOverride: true, effortOverride: false,
     resume: false, structuredOutput: true, toolEvents: true, usage: true, cost: true,
@@ -33,6 +33,15 @@ export function createNativeHarness(options: NativeHarnessOptions): HarnessAdapt
   return {
     id: 'native', displayName: 'Native',
     capabilities,
+    async chatForReplay(request, input) {
+      const { signal, dispose } = requestSignal(request.signal, request.timeoutMs)
+      try {
+        const selected = await abortable(selectModel(options, request), signal)
+        checkAbort(signal)
+        const response = await abortable(selected.provider.chat({ ...input, model: selected.modelId, signal }), signal)
+        return { ...response, usage: response.usage && pricedUsage(response.usage, selected.price) }
+      } finally { dispose() }
+    },
     async available() {
       const redact = createRedactor(collectSecrets(undefined, options.providers))
       if (!Object.keys(options.providers).length) return { ok: false, reason: 'No native providers configured' }
@@ -76,10 +85,11 @@ export function createNativeHarness(options: NativeHarnessOptions): HarnessAdapt
           if (final) messages.push({ role: 'user', content: req.resultSchema
             ? `Return the final result as JSON matching this schema. No more tool calls are allowed.\n${JSON.stringify(req.resultSchema)}`
             : 'Return the final answer now. The 50-call limit permits no more tools.' })
-          const response = await abortable(selected.provider.chat({
+          const input = {
             model: selected.modelId, messages: structuredClone(messages), tools: final ? undefined : tools,
             responseSchema: final ? req.resultSchema : undefined, signal,
-          }), signal)
+          }
+          const response = await observeModelCall(input, () => abortable(selected.provider.chat(input), signal))
           checkAbort(signal)
           const roundUsage = pricedUsage(response.usage ?? {
             inputTokens: contextTokens(messages) + estimateTokens(JSON.stringify(final ? req.resultSchema ?? {} : tools)),

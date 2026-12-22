@@ -8,7 +8,7 @@ import { Link } from '../../lib/router'
 
 const CHANNEL = { feishu: '飞书', github: 'GitHub', wechat: '微信' } as const
 
-const STATUS = { queued: '排队中', running: '运行中', succeeded: '已成功', failed: '已失败' } satisfies Record<TeamJob['status'], string>
+const STATUS = { queued: '排队中', running: '运行中', succeeded: '执行成功', failed: '执行失败' } satisfies Record<TeamJob['status'], string>
 
 export function JobStatus({ job }: { job: TeamJob }) {
   const result = typeof job.result === 'string' ? job.result : job.result == null ? '' : JSON.stringify(job.result, null, 2)
@@ -19,6 +19,7 @@ export function JobStatus({ job }: { job: TeamJob }) {
         <span className="mono">{job.nodeId} · {job.harness}</span>
       </div>
       {result && <pre className="team-job-result">{result}</pre>}
+      {job.status === 'succeeded' && <p className="team-mode-hint">交付前，请在上方开发机核对代码改动和测试结果。</p>}
     </div>
   )
 }

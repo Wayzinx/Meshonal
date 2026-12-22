@@ -48,7 +48,7 @@ export function setActingUser(id: string | undefined) {
 
 globalThis.addEventListener?.('storage', (event) => {
   if (event.key === null) cache.clear()
-  else if (event.key.startsWith(PREFIX)) cache.delete(event.key)
+  else if (event.key === STEWARD_KEY || event.key.startsWith(PREFIX)) cache.delete(event.key)
   else return
   for (const notify of listeners) notify()
 })

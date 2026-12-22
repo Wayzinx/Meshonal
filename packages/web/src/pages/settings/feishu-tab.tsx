@@ -7,6 +7,7 @@ import type { FeishuBindingStatus, FeishuBindingUpdate, FeishuSource } from '../
 import { SelectMenu, Dialog, ErrorState, SkeletonRows } from '../../components/ui'
 import { Link } from '../../lib/router'
 import { bindingUpdate, feishuDraft, type MappingRow } from './feishu-draft.js'
+import { SettingsCard } from './layout.js'
 import './feishu.css'
 
 type FeishuClient = FeishuSource & { readonly mock: boolean }
@@ -14,13 +15,15 @@ type FeishuClient = FeishuSource & { readonly mock: boolean }
 export function FeishuTab({ source, members }: { source: FeishuClient; members?: SpaceMember[] }) {
   const result = useAsync(() => source.feishuBinding(), [])
   const denied = result.error instanceof ApiRequestError && (result.error.status === 401 || result.error.status === 403)
+  if (result.data && members && !denied) {
+    return <FeishuEditor source={source} initial={result.data} members={members} />
+  }
   return (
-    <section className="card feishu-settings" aria-label="飞书群绑定">
-      {result.data && members && !denied ? <FeishuEditor source={source} initial={result.data} members={members} />
-        : denied ? <p className="feishu-message" role="alert">请以空间 Owner 身份管理绑定。本机开发模式可在<Link to="/attention">待办</Link>页的「我是」中选择身份。</p>
+    <SettingsCard title="飞书群绑定" icon={MessageSquare} ariaLabel="飞书群绑定" padded={denied}>
+      {denied ? <p className="feishu-message" role="alert">请以空间 Owner 身份管理绑定。本机开发模式可在<Link to="/attention">待办</Link>页的「我是」中选择身份。</p>
         : result.error ? <ErrorState title="无法读取飞书群绑定" error={result.error} onRetry={result.reload} compact />
           : <SkeletonRows rows={3} icon={false} />}
-    </section>
+    </SettingsCard>
   )
 }
 
@@ -100,20 +103,30 @@ export function FeishuEditor({ source, initial, members }: { source: FeishuClien
     void apply('save', result.update)
   }
 
-  if (denied) return <ErrorState title="无法管理飞书群绑定" error={new Error(error ?? '请确认当前身份是空间 owner。')}
-    onRetry={busy ? undefined : () => void apply('reload')} compact />
+  if (denied) {
+    return (
+      <SettingsCard title="飞书群绑定" icon={MessageSquare} ariaLabel="飞书群绑定" padded={false}>
+        <ErrorState title="无法管理飞书群绑定" error={new Error(error ?? '请确认当前身份是空间 owner。')}
+          onRetry={busy ? undefined : () => void apply('reload')} compact />
+      </SettingsCard>
+    )
+  }
 
   const bindingLabel = status.binding ? '已绑定' : '未绑定'
   return (
     <>
-      <div className="card-head feishu-head">
-        <h2 className="card-title"><MessageSquare aria-hidden /> 飞书群绑定</h2>
-        <span className="feishu-badge" data-bound={status.configured && !!status.binding}>
-          {!status.configured ? '企业应用未配置' : bindingLabel}
-        </span>
-      </div>
-      <div className="feishu-body">
-        <div className="feishu-intro">
+      <SettingsCard
+        title="飞书群绑定"
+        icon={MessageSquare}
+        ariaLabel="飞书群绑定"
+        bodyClassName="feishu-body"
+        badge={
+          <span className="feishu-badge" data-bound={status.configured && !!status.binding}>
+            {!status.configured ? '企业应用未配置' : bindingLabel}
+          </span>
+        }
+      >
+        <div className="settings-prose">
           <p>每个空间可绑定一个飞书群，与总管的「空间讨论」共用消息。在群里 <strong>@机器人</strong> 和总管聊天、建需求或查看待办；需要拍板时，用群里的卡片确认。</p>
           <p>绑定后，全群都能看到团队会话的新消息和运行通知。成员映射决定谁能发指令和审批。单向通知 Webhook 在<Link to="/automations">自动化</Link>中配置。</p>
         </div>
@@ -170,12 +183,12 @@ export function FeishuEditor({ source, initial, members }: { source: FeishuClien
             )}
           </fieldset>
           {!confirm && error && <p className="feishu-message feishu-error" role="alert">{error}</p>}
-          {canEdit && <div className="feishu-actions">
+          {canEdit && <div className="settings-card-actions">
             <button type="submit" className="btn btn-primary" disabled={locked || !dirty}>{busy === 'save' ? '保存中' : '保存绑定'}</button>
             {status.binding && <button type="button" className="btn" disabled={locked} onClick={() => { setError(undefined); setConfirm(true) }}><Unplug aria-hidden /> 解绑群</button>}
           </div>}
         </form>
-      </div>
+      </SettingsCard>
       {binding && <Dialog open={confirm} onClose={() => { if (!busy) setConfirm(false) }} dismissible={!busy} tone="danger" size="sm"
         title="解绑飞书群？" description="解绑会移除该群和全部成员映射。群消息和卡片操作将不再进入此空间，网页里的团队对话不受影响。"
         footer={<>

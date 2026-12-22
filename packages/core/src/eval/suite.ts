@@ -4,10 +4,11 @@ import { dirname, join } from 'node:path'
 import type { Usage } from '../types.js'
 import { addUsage } from '../insights/usage.js'
 import { appendLine, isEnoent, writeFileAtomic } from '../store/fs-utils.js'
+import { withFileLock } from '../store/file-lock.js'
 import { canonicalJson, sha256 } from '../util/hash.js'
 import { wilson95 } from './statistics.js'
 import type { AgentTrace } from './trace.js'
-import { gradeOutput, graderConfigHash, type GradeOutcome, type GradeResult, type HybridGraderSpec, type RubricJudgeFn } from './graders.js'
+import { gradeOutput, graderConfigHash, graderIssue, graderScope, insufficientGrade, type GradeOutcome, type GradeResult, type GraderScope, type HybridGraderSpec, type RubricJudgeFn } from './graders.js'
 
 export type EvalSuiteKind = 'steward' | 'lead' | 'skill' | 'node' | 'workflow'
 export type EvalCaseDifficulty = 'P0' | 'P1' | 'edge' | 'adversarial'
@@ -95,6 +96,10 @@ export interface EvalSuiteTrial {
 
 export interface EvalSuiteCaseSummary {
   caseId: string
+  scope?: GraderScope
+  /** 同一输入改 ID 或重复试跑不增加独立样本数。 */
+  inputHash?: string
+  checksContent?: boolean
   title: string
   difficulty?: EvalCaseDifficulty
   tags: string[]
@@ -118,7 +123,18 @@ export interface EvalSuiteTagSummary {
   meanScore: number
 }
 
+export interface SuiteGateSnapshot {
+  passed: boolean
+  warnings: string[]
+  notes: string[]
+  baselineRunId?: string
+  minPassPowK: number
+  maxRegressionCases: number
+}
+
 export interface EvalSuiteRun {
+  /** 后台任务在判定时冻结，旧报告不追认门禁。 */
+  gate?: SuiteGateSnapshot
   id: string
   suiteId: string
   suiteTitle: string
@@ -131,6 +147,7 @@ export interface EvalSuiteRun {
   endedAt: string
   /** 双快照指纹：同时冻结用例集、被测配方与评分器配置版本。 */
   snapshot: {
+    executionMode?: 'offline' | 'live' | 'simulated'
     casesHash: string
     targetRecipeKey?: string
     graderHash: string
@@ -156,11 +173,15 @@ export interface EvalSuiteRun {
 }
 
 export interface EvalSuiteComparison {
+  /** 两组缺少可比证据时不计算胜负、回归和增益。 */
+  incomparableReason?: string
   baselineRunId: string
   candidateRunId: string
   baselineLabel: string
   candidateLabel: string
   sharedCases: number
+  distinctInputs?: number
+  executionMode?: EvalSuiteRun['snapshot']['executionMode']
   wins: number
   losses: number
   ties: number
@@ -175,6 +196,7 @@ export interface EvalSuiteComparison {
 }
 
 export interface RunEvalSuiteOptions {
+  executionMode?: 'offline' | 'live' | 'simulated'
   repeats?: number
   concurrency?: number
   tags?: string[]
@@ -189,10 +211,43 @@ export interface RunEvalSuiteOptions {
 
 const emptyUsage = (): Usage => ({ inputTokens: 0, outputTokens: 0 })
 
+/** 旧回流记录未标明范围，也不能把检查工具调用等同于修复了原问题。 */
+function withTraceScope(c: EvalSuiteCase): EvalSuiteCase {
+  if (c.grader.scope || !(c.source?.kind === 'trace' || c.source?.traceId)) return c
+  return { ...c, grader: { ...c.grader, scope: 'output' } }
+}
+
 function percentile(values: number[], p: number): number {
   if (!values.length) return 0
   const sorted = [...values].sort((a, b) => a - b)
   return sorted[Math.max(0, Math.ceil(p * sorted.length) - 1)]!
+}
+
+// 长度、运行成功、工具记录等检查可以验证流程，但不能单独证明回答内容。
+function checksContent(c: EvalSuiteCase, kind: EvalSuiteKind): boolean {
+  if (graderScope(c.grader) !== 'output') return false
+  const hasText = kind !== 'workflow' || !!c.input.outputPath
+  if (hasText && c.grader.rubric && c.grader.rubric.hard !== false) return true
+  return !!c.grader.deterministic?.some(rule => {
+    if (rule.hard === false) return false
+    if (rule.kind === 'includes' || rule.kind === 'text_match') return hasText && !rule.negate
+    if (rule.kind === 'command') return true
+    if (rule.kind === 'field_assert' && ['exists', 'not_exists', 'not_equals', 'not_includes', 'length_gte', 'length_lte', 'none_match'].includes(rule.op)) return false
+    if (rule.kind === 'field_assert' || rule.kind === 'json_schema') {
+      const path = rule.path?.replace(/^\$\.?/, '') ?? ''
+      return kind !== 'workflow' && !/^(?:ok|status|offline|recipeKey|traceId|persistedBlocksMatch|correct|syncedSkills|withSkill|changedFiles|deletedFiles)(?:\.|\[|$)/.test(path)
+    }
+    return false
+  })
+}
+
+function executionMode(trials: EvalSuiteTrial[], requested?: RunEvalSuiteOptions['executionMode']) {
+  // 尝试次数中只要有一次模拟或降级，就不能被调用端的在线标签覆盖。
+  const harnesses = trials.flatMap(({ trace }) => [trace.harness, ...trace.spans.map(span => span.harness)])
+  if (requested === 'simulated' || harnesses.includes('mock')) return 'simulated'
+  if (requested === 'offline' || harnesses.includes('offline') || trials.some(t => t.trace.metadata?.offline === true)) return 'offline'
+  if (requested === 'live' || trials.every(({ trace }) => trace.harness || trace.spans.some(s => s.harness))) return 'live'
+  return undefined
 }
 
 /** 运行数据驱动基准套件，计算 Pass@1（Wilson 95%）与 Pass^k，并落盘双快照报告。 */
@@ -211,8 +266,9 @@ export async function runEvalSuite(
     if (idSet && !idSet.has(c.id)) return false
     if (tagSet && !(c.tags ?? []).some((t) => tagSet.has(t))) return false
     return true
-  })
+  }).map(withTraceScope)
   if (!activeCases.length) throw new Error(`基准套件 ${suite.id} 没有可执行的用例`)
+  if (new Set(activeCases.map(c => c.id)).size !== activeCases.length) throw new Error('用例 ID 重复，无法逐项核对试跑结果')
 
   const runId = `suite-${suite.id}-${randomUUID().slice(0, 8)}`
   const startedAt = new Date().toISOString()
@@ -230,22 +286,14 @@ export async function runEvalSuite(
       const { testCase, repeat } = queue[idx]!
       const began = Date.now()
       let trial: EvalSuiteTrial
+      let issue: string | undefined
       try {
+        // 判分依据缺失时不先调用模型或执行工作流。
+        issue = graderIssue(testCase.grader)
+        if (issue) throw new Error(issue)
         const execResult = await executor(testCase, { runId, repeat })
         const grade = execResult.error
-          ? {
-              outcome: 'insufficient' as const,
-              score: 0,
-              graderConfigHash: graderConfigHash(testCase.grader, options.judgeModel),
-              layers: {
-                deterministic: { total: 0, passed: 0, failed: 0, insufficient: 0 },
-                trajectory: { total: 0, passed: 0, failed: 0, insufficient: 0 },
-                rubric: { total: 0, passed: 0, failed: 0, insufficient: 0 },
-              },
-              checks: [{ id: 'exec-error', layer: 'deterministic' as const, kind: 'execution', outcome: 'insufficient' as const, hard: true, score: 0, reason: execResult.error }],
-              usage: emptyUsage(),
-              durationMs: 0,
-            }
+          ? insufficientGrade(testCase.grader, options.judgeModel, 'exec-error', execResult.error)
           : await gradeOutput(
               {
                 text: execResult.text,
@@ -298,22 +346,10 @@ export async function runEvalSuite(
             durationMs,
             usage: emptyUsage(),
             spans: [],
-            bottlenecks: [{ kind: 'exec_error', severity: 'critical', summary: message }],
+            bottlenecks: [{ kind: issue ? 'missing_grader' : 'exec_error', severity: 'critical', summary: message }],
             input: testCase.input,
           },
-          grade: {
-            outcome: 'insufficient',
-            score: 0,
-            graderConfigHash: graderConfigHash(testCase.grader, options.judgeModel),
-            layers: {
-              deterministic: { total: 0, passed: 0, failed: 0, insufficient: 0 },
-              trajectory: { total: 0, passed: 0, failed: 0, insufficient: 0 },
-              rubric: { total: 0, passed: 0, failed: 0, insufficient: 0 },
-            },
-            checks: [{ id: 'exec-exception', layer: 'deterministic', kind: 'execution', outcome: 'insufficient', hard: true, score: 0, reason: message }],
-            usage: emptyUsage(),
-            durationMs: 0,
-          },
+          grade: insufficientGrade(testCase.grader, options.judgeModel, issue ? 'grader-requirement' : 'exec-exception', message),
         }
       }
       trials.push(trial)
@@ -334,6 +370,9 @@ export async function runEvalSuite(
     const totalUsage = rows.reduce((acc, r) => addUsage(acc, r.usage), emptyUsage())
     return {
       caseId: c.id,
+      scope: graderScope(c.grader),
+      inputHash: sha256(canonicalJson(c.input)).slice(0, 16),
+      checksContent: checksContent(c, suite.kind),
       title: c.title,
       difficulty: c.difficulty,
       tags: c.tags ?? [],
@@ -383,6 +422,7 @@ export async function runEvalSuite(
     startedAt,
     endedAt: new Date().toISOString(),
     snapshot: {
+      executionMode: executionMode(trials, options.executionMode),
       casesHash: sha256(canonicalJson(activeCases)).slice(0, 16),
       targetRecipeKey: inferredRecipe,
       graderHash: sha256(canonicalJson(caseSummaries.map((c) => [c.caseId, c.graderConfigHash]))).slice(0, 16),
@@ -414,8 +454,74 @@ export async function runEvalSuite(
   return run
 }
 
+export function suiteEvidenceIssue(run: EvalSuiteRun): string | undefined {
+  const { summary: s, cases, repeats, trials } = run
+  if (s.insufficientTrials) return `有 ${s.insufficientTrials} 次试跑证据不足，请补齐后重跑`
+  const incomplete = '试跑结果缺失、重复或计数不一致，请重新运行'
+  if (!Number.isSafeInteger(repeats) || repeats < 1 || !cases.length || s.totalCases !== cases.length ||
+    s.totalTrials !== cases.length * repeats || s.passedTrials + s.failedTrials !== s.totalTrials ||
+    trials?.length !== s.totalTrials) return incomplete
+  const byId = new Map(cases.map(c => [c.caseId, c]))
+  if (byId.size !== cases.length) return incomplete
+  if (!run.snapshot?.casesHash || !run.snapshot.graderHash) return '历史结果缺少用例或评分配置指纹，请重新运行'
+  if (!['live', 'offline', 'simulated'].includes(run.snapshot.executionMode ?? '')) return '历史运行模式未知，请重跑以确认执行方式'
+  if (trials.some(t => !t.trace?.spans) || executionMode(trials, run.snapshot.executionMode) !== run.snapshot.executionMode) return '执行轨迹与记录的运行模式不一致，请核对后重跑'
+  const seen = new Set<string>()
+  const passed = new Map<string, number>()
+  for (const trial of trials) {
+    const row = byId.get(trial.caseId)
+    const key = `${trial.caseId}:${trial.repeat}`
+    if (!row || seen.has(key) || !Number.isInteger(trial.repeat) || trial.repeat < 0 || trial.repeat >= repeats ||
+      !['pass', 'fail'].includes(trial.outcome) || trial.grade?.outcome !== trial.outcome ||
+      trial.grade.graderConfigHash !== row.graderConfigHash || trial.error) return incomplete
+    seen.add(key)
+    const hard = trial.grade.checks?.filter(c => c.hard)
+    if (!hard?.length || (trial.outcome === 'pass' && hard.some(c => c.outcome !== 'pass'))) return '历史结果缺少有效的硬性断言，请补充规则后重新运行'
+    if (trial.outcome !== 'pass') continue
+    if (row.checksContent && trial.trace.status !== 'ok') return '试跑未成功结束，不能作为已验证的输出'
+    if (row.checksContent && hard.every(c => c.layer === 'trajectory')) return '缺少内容断言，过程检查不能作为输出证据'
+    if (!row.scope && row.tags.includes('regression') && hard.every(c => c.layer === 'trajectory')) {
+      return '历史回流用例只记录了过程，请补充输出断言或明确选择过程专测后重跑'
+    }
+    passed.set(row.caseId, (passed.get(row.caseId) ?? 0) + 1)
+  }
+  if (cases.some(c => c.repeats !== repeats || c.insufficient || c.pass + c.fail !== repeats ||
+    c.pass !== (passed.get(c.caseId) ?? 0) || c.allPassed !== (c.pass === repeats))) return incomplete
+  const passedCases = cases.filter(c => c.allPassed).length
+  if (cases.reduce((n, c) => n + c.pass, 0) !== s.passedTrials ||
+    s.passPowK.k !== repeats || s.passPowK.totalCases !== cases.length || s.passPowK.passedCases !== passedCases ||
+    s.passPowK.rate !== passedCases / cases.length || s.passAt1.n !== s.totalTrials || s.passAt1.rate !== s.passedTrials / s.totalTrials) return incomplete
+}
+
+function comparisonIssue(baseline: EvalSuiteRun, candidate: EvalSuiteRun): string | undefined {
+  if (baseline.suiteId !== candidate.suiteId || baseline.kind !== candidate.kind) return '基线与候选不属于同一个套件'
+  const a = baseline.snapshot, b = candidate.snapshot
+  if (!a?.casesHash || !b?.casesHash || !a.graderHash || !b.graderHash) return '历史结果缺少用例或评分配置指纹，请重新运行'
+  if (!a.executionMode || a.executionMode !== b.executionMode) return '基线与候选的运行模式不一致或历史模式未知，请在相同模式下重跑'
+  if (a.casesHash !== b.casesHash || a.graderHash !== b.graderHash || a.judgeModel !== b.judgeModel || baseline.repeats !== candidate.repeats) {
+    return '基线与候选的用例、评分配置或重复次数不一致，请用相同设置重跑'
+  }
+  const left = new Map(baseline.cases.map(c => [c.caseId, c]))
+  if (left.size !== candidate.cases.length || candidate.cases.some(c => {
+    const row = left.get(c.caseId)
+    return !row || row.inputHash !== c.inputHash || row.graderConfigHash !== c.graderConfigHash || row.checksContent !== c.checksContent
+  })) return '基线与候选的用例明细或评分规则不一致，请重跑'
+  const baseIssue = suiteEvidenceIssue(baseline)
+  if (baseIssue) return `基线${baseIssue}`
+  const candidateIssue = suiteEvidenceIssue(candidate)
+  if (candidateIssue) return `候选${candidateIssue}`
+}
+
 /** 对比两次基准运行（基线 vs 候选），输出成对胜负、Pass^k 变化、回归项与成本耗时变化。 */
 export function compareSuiteRuns(baseline: EvalSuiteRun, candidate: EvalSuiteRun): EvalSuiteComparison {
+  const incomparableReason = comparisonIssue(baseline, candidate)
+  if (incomparableReason) return {
+    baselineRunId: baseline.id, candidateRunId: candidate.id,
+    baselineLabel: baseline.targetLabel, candidateLabel: candidate.targetLabel,
+    verdict: 'inconclusive', incomparableReason,
+    sharedCases: 0, wins: 0, losses: 0, ties: 0, regressions: [], improvements: [],
+    passAt1Delta: 0, passPowKDelta: 0, meanScoreDelta: 0,
+  }
   const baseByCase = new Map(baseline.cases.map((c) => [c.caseId, c]))
   let wins = 0, losses = 0, ties = 0, sharedCases = 0
   const regressions: EvalSuiteComparison['regressions'] = []
@@ -444,7 +550,8 @@ export function compareSuiteRuns(baseline: EvalSuiteRun, candidate: EvalSuiteRun
   const candLat = candidate.summary.latencyMs.avg
 
   let verdict: EvalSuiteComparison['verdict'] = 'inconclusive'
-  if (sharedCases >= 3) {
+  const distinctInputs = new Set(candidate.cases.map(c => c.inputHash).filter(Boolean)).size
+  if (sharedCases >= 3 && distinctInputs >= 3) {
     if (regressions.length > 0 && losses >= wins) verdict = 'worse'
     else if (losses > wins) verdict = 'worse'
     else if (wins > losses && regressions.length === 0) verdict = 'better'
@@ -456,7 +563,7 @@ export function compareSuiteRuns(baseline: EvalSuiteRun, candidate: EvalSuiteRun
     candidateRunId: candidate.id,
     baselineLabel: baseline.targetLabel,
     candidateLabel: candidate.targetLabel,
-    sharedCases,
+    sharedCases, distinctInputs, executionMode: candidate.snapshot.executionMode,
     wins,
     losses,
     ties,
@@ -502,7 +609,7 @@ export function traceToSuiteCase(
     difficulty: meta.difficulty ?? 'P0',
     tags: [...new Set([...(meta.tags ?? []), trace.source, 'regression'])],
     input,
-    grader: meta.grader ?? { trajectory: defaultTrajectory },
+    grader: { scope: 'output', ...(meta.grader ?? { trajectory: defaultTrajectory }) },
     reference: trace.output,
     source: { kind: meta.defectId ? 'defect' : 'trace', traceId: trace.traceId, defectId: meta.defectId, note: meta.note },
   }
@@ -519,7 +626,7 @@ export async function loadSuiteCasesJsonl(filePath: string): Promise<EvalSuiteCa
     try {
       const item = JSON.parse(trimmed) as EvalSuiteCase
       if (!item.id || !item.title || !item.grader) throw new Error('缺少 id / title / grader')
-      cases.push(item)
+      cases.push(withTraceScope(item))
     } catch (error) {
       throw new Error(`解析评测集 ${filePath}:${lineNo + 1} 失败：${error instanceof Error ? error.message : String(error)}`)
     }
@@ -528,8 +635,15 @@ export async function loadSuiteCasesJsonl(filePath: string): Promise<EvalSuiteCa
 }
 
 export async function appendSuiteCaseJsonl(filePath: string, item: EvalSuiteCase): Promise<void> {
-  await mkdir(dirname(filePath), { recursive: true })
-  await appendLine(filePath, JSON.stringify(item))
+  await withFileLock(filePath, async () => {
+    const existing = (await loadSuiteCasesJsonl(filePath)).find(c => c.id === item.id)
+    if (existing) {
+      if (item.source?.traceId && existing.source?.traceId === item.source.traceId) return
+      throw new Error(`用例 ID 重复：${item.id}`)
+    }
+    await mkdir(dirname(filePath), { recursive: true })
+    await appendLine(filePath, JSON.stringify(item))
+  })
 }
 
 /** 原子覆盖写入套件用例集（JSONL），供 Web 用例编辑器新增/编辑/启停/删除用例使用。 */
@@ -544,7 +658,7 @@ export async function saveSuiteCasesJsonl(filePath: string, cases: EvalSuiteCase
   }
   await mkdir(dirname(filePath), { recursive: true })
   const body = cases.map((c) => JSON.stringify(c)).join('\n')
-  await writeFileAtomic(filePath, body ? `${body}\n` : '')
+  await withFileLock(filePath, () => writeFileAtomic(filePath, body ? `${body}\n` : ''))
 }
 
 export async function loadSuiteManifest(suiteDir: string): Promise<EvalSuiteManifest | undefined> {
@@ -592,25 +706,34 @@ export function formatSuiteReport(run: EvalSuiteRun, comparison?: EvalSuiteCompa
   const s = run.summary
   const lines = [
     `=== 基准评测报告：${run.suiteTitle} (${run.id}) ===`,
-    `目标：${run.targetLabel}${run.targetRecipeKey ? ` · recipe=${run.targetRecipeKey}` : ''} · casesHash=${run.snapshot.casesHash} · graderHash=${run.snapshot.graderHash}`,
+    `目标：${run.targetLabel}${run.targetRecipeKey ? ` · recipe=${run.targetRecipeKey}` : ''} · casesHash=${run.snapshot?.casesHash ?? '—'} · graderHash=${run.snapshot?.graderHash ?? '—'}`,
     `Pass@1：${pct(s.passAt1.rate)}（Wilson 95%: ${pct(s.passAt1.low)}–${pct(s.passAt1.high)}, n=${s.passAt1.n}） · 证据不足：${s.insufficientTrials}`,
     `Pass^${s.passPowK.k}：${pct(s.passPowK.rate)}（${s.passPowK.passedCases}/${s.passPowK.totalCases} 用例全通） · 平均分：${s.meanScore}/100`,
     `效率：均值耗时 ${s.latencyMs.avg}ms（P50 ${s.latencyMs.p50}ms / P95 ${s.latencyMs.p95}ms） · 均值 Token ${s.avgTokensPerTrial}（总计 in=${s.totalUsage.inputTokens} out=${s.totalUsage.outputTokens}）`,
   ]
+  if (run.snapshot?.executionMode === 'simulated') lines.push('本次包含模拟执行，结果仅用于验证运行流程，不能作为真实模型的表现依据。')
+  if (run.snapshot?.executionMode === 'offline') lines.push('离线执行，仅验证本地规则，不能用作在线输出质量依据。')
+  if (!run.snapshot?.executionMode) lines.push('运行模式未知，无法核实真实执行方式。')
+  const content = run.cases.filter(c => c.checksContent)
+  const inputs = new Set(content.map(c => c.inputHash).filter(Boolean)).size
+  if (!inputs) lines.push('缺少可核实的输出内容检查，不作内容质量结论。')
+  else if (inputs < 3) lines.push(`仅覆盖 ${inputs} 个不同的输入，结论只适用于这些用例。`)
   if (s.byTag.length) {
     lines.push('标签切片：' + s.byTag.map((t) => `${t.tag}(Pass@1=${pct(t.passAt1)}, Pass^${s.passPowK.k}=${pct(t.passPowK)})`).join(' | '))
   }
   lines.push('--- 逐用例 ---')
   for (const c of run.cases) {
     const icon = c.allPassed ? 'PASS' : c.insufficient > 0 && c.fail === 0 ? 'INSUFFICIENT' : 'FAIL'
-    lines.push(`  [${icon}] ${c.caseId} ${c.title} · ${c.pass}/${c.repeats} · score=${c.meanScore} · ${c.avgDurationMs}ms`)
+    lines.push(`  [${icon}] ${c.caseId} ${c.title}${c.scope === 'trajectory' ? '（仅评测过程）' : ''} · ${c.pass}/${c.repeats} · score=${c.meanScore} · ${c.avgDurationMs}ms`)
     if (!c.allPassed) {
       const failedTrial = run.trials.find((t) => t.caseId === c.caseId && t.outcome !== 'pass')
       const reasons = failedTrial?.grade.checks.filter((ch) => ch.outcome !== 'pass').map((ch) => `[${ch.layer}:${ch.id}] ${ch.reason}`) ?? []
       if (reasons.length) lines.push(`      ↳ ${reasons.slice(0, 3).join(' ; ')}`)
     }
   }
-  if (comparison) {
+  if (comparison?.incomparableReason) {
+    lines.push(`无法对比：${comparison.incomparableReason}`)
+  } else if (comparison) {
     const sign = (v: number) => `${v >= 0 ? '+' : ''}${(v * 100).toFixed(1)}pp`
     lines.push('--- 基线对比 ---')
     lines.push(`结论：${comparison.verdict} · 胜/负/平=${comparison.wins}/${comparison.losses}/${comparison.ties} · ΔPass@1=${sign(comparison.passAt1Delta)} · ΔPass^k=${sign(comparison.passPowKDelta)} · Δ分=${comparison.meanScoreDelta >= 0 ? '+' : ''}${comparison.meanScoreDelta}`)

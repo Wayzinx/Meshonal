@@ -1,10 +1,12 @@
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import { initProject } from '../store/project.js'
 import { createCommandRegistry } from '../commands/index.js'
 import { StewardAgent } from './agent.js'
+import { messageLabSource } from '../eval/lab-source.js'
+import { replayInput } from '../eval/lab-plan.js'
 import type { StewardDeps } from './contracts.js'
 
 const roots: string[] = []
@@ -44,6 +46,14 @@ it('管家回复自动记录真实 usage、recipeKey 与结构化 Trace，并支
     expect(reply.durationMs).toBeGreaterThanOrEqual(0)
 
     const trace = await agent.getTrace(reply.id)
+    const origin = { kind: 'message', scope: 'personal', threadId: reply.threadId, messageId: reply.id } as const
+    const { context } = await messageLabSource(agent.store, origin)
+    const step = context.steps[0]!
+    expect(step).toMatchObject({ level: 'model', recipeKey: reply.recipeKey, output: { content: reply.text } })
+    const input = replayInput(context, step)
+    expect(input.messages.some(m => m.role === 'user' && m.content.includes('订单退款到哪了'))).toBe(true)
+    expect(input.tools?.length).toBeGreaterThan(0)
+    await expect(messageLabSource(agent.store, { ...origin, threadId: 'bad' })).rejects.toThrow('会话不存在')
     expect(trace).toBeDefined()
     expect(trace!.usage).toEqual({ inputTokens: 320, outputTokens: 45, costUsd: 0.002 })
     expect(trace!.usageEstimated).toBeUndefined()
@@ -56,6 +66,13 @@ it('管家回复自动记录真实 usage、recipeKey 与结构化 Trace，并支
     const regCase = await agent.exportTraceCase(reply.id, { id: 'bad-1', title: '点踩回流用例' })
     expect(regCase.source).toMatchObject({ kind: 'trace', traceId: reply.traceId })
     expect(regCase.input).toMatchObject({ text: '订单退款到哪了？' })
+
+    const fail = vi.spyOn(agent.store, 'saveReplayContext').mockRejectedValueOnce(new Error('写入失败'))
+    const follow = await agent.ask({ text: '继续检查订单退款。' })
+    expect(fail).toHaveBeenCalled()
+    expect(follow.status).toBe('done')
+    const fallback = await messageLabSource(agent.store, { ...origin, threadId: follow.threadId, messageId: follow.id })
+    expect(fallback.context.steps[0]?.level).toBe('events')
   } finally {
     await agent.drain()
     agent.close()

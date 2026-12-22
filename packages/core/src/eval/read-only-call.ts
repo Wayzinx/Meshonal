@@ -1,7 +1,7 @@
 import { resolveSecret } from '../secrets/index.js'
 import { randomUUID } from 'node:crypto'
 import type { EngineDeps } from '../interfaces.js'
-import type { AgentProfile, CheckpointRole, HarnessEvent, HarnessRequest, HarnessResult, HarnessSelector, Invocation, InvocationEnd, InvocationStart, EventType, EventPayloads } from '../types.js'
+import type { AgentProfile, CheckpointRole, HarnessAdapter, HarnessEvent, HarnessRequest, HarnessResult, HarnessSelector, Invocation, InvocationEnd, InvocationStart, EventType, EventPayloads } from '../types.js'
 import { resolveHarnessSelector } from '../engine/selection.js'
 import { loadedSkills } from '../engine/recipe.js'
 import { mergeInvocation } from '../engine/invocations.js'
@@ -10,9 +10,11 @@ import { FailureError } from '../engine/fingerprint.js'
 import { collectSecrets, createRedactor, redactValue } from '../util/redact.js'
 import { estimateTokens } from '../util/tokens.js'
 import { checkReplayIsolation, replaySandbox } from './isolation.js'
+import { replayRedactor } from './replay-context.js'
 import { qualityStore } from './quality-access.js'
 
 export async function callReadOnly(deps: EngineDeps, input: { cwd: string; prompt: string; profile: AgentProfile; selector: HarnessSelector;
+  signal?: AbortSignal; execute?: (harness: HarnessAdapter, request: HarnessRequest, emit: (event: HarnessEvent) => void) => Promise<HarnessResult>
   role: CheckpointRole; checkpointId?: string; recipeKey: string; schema?: Record<string, unknown>; runId?: string; fallbackIndex?: number; onInvocation?: (value: Invocation) => void; validate?: (data: unknown) => string[] }) {
   const { harness, model, provider, modelConfig, pairing } = resolveHarnessSelector(input.selector, deps.stores.config, deps.harnesses, deps.bridge)
   const sandbox = await replaySandbox(deps, harness, input.cwd)
@@ -26,13 +28,15 @@ export async function callReadOnly(deps: EngineDeps, input: { cwd: string; promp
     if (provider?.apiKeyEnv && apiKey) env[provider.apiKeyEnv] = apiKey
     const request: HarnessRequest = { cwd: input.cwd, prompt: input.prompt, systemAppend: input.profile.instructions, model, modelConfig, provider,
       effort: input.selector.effort, readOnly: true, tools: { writeScope: [], allowBash: false }, sandbox, env,
-      resultSchema: input.schema, timeoutMs: 120000, signal: AbortSignal.timeout(120000) }
+      resultSchema: input.schema, timeoutMs: 120000, signal: input.signal ? AbortSignal.any([input.signal, AbortSignal.timeout(120000)]) : AbortSignal.timeout(120000) }
     if (pairing?.mode === 'bridge') {
       route = await deps.bridge!.open(provider!, pairing.protocol!, { model, signal: request.signal, privacy: deps.stores.config.bridge?.privacy })
       request.provider = route.provider
       Object.assign(env, route.env)
     }
-    const redact = createRedactor(collectSecrets(request))
+    const redact = input.execute
+      ? replayRedactor(collectSecrets(request, deps.stores.config.providers))
+      : createRedactor(collectSecrets(request))
     let invocation: Invocation | undefined
     const invoke = async (req: HarnessRequest, repair = 0): Promise<HarnessResult> => {
       const start: InvocationStart = { id: randomUUID(), nodeId: input.role, attempt: 1, checkpointId: input.checkpointId, role: input.role,
@@ -47,16 +51,21 @@ export async function callReadOnly(deps: EngineDeps, input: { cwd: string; promp
       const began = Date.now()
       let reported: InvocationEnd['reported'], result: HarnessResult | undefined, failure: unknown, sessionId: string | undefined
       try {
-        result = redactValue(await harness.run(req, (event: HarnessEvent) => {
+        req.signal?.throwIfAborted()
+        const receive = (event: HarnessEvent) => {
           if (event.type === 'started') { reported = { model: event.model, effort: event.effort, skills: event.skills }; sessionId = event.sessionId }
-        }), redact)
+        }
+        result = redactValue(await (input.execute ? input.execute(harness, req, receive) : harness.run(req, receive)), redact)
         result.sessionId ??= sessionId
-        result.usage ??= { inputTokens: estimateTokens(req.prompt + (req.systemAppend ?? '')), outputTokens: estimateTokens(result.finalText) }
+        result.usage ??= { inputTokens: estimateTokens(req.prompt + (req.systemAppend ?? '')), outputTokens: estimateTokens(result.finalText), estimated: true }
         if (!result.ok) failure = new Error(`只读调用失败：${result.error ?? result.finalText}；请检查 harness 后重试`)
       } catch (error) { failure = error }
       const end: InvocationEnd = { id: start.id, outcome: failure ? 'error' : 'ok', error: failure ? redact(String(failure)) : undefined,
         reported: redactValue(reported, redact), usage: result?.usage, sessionId: result?.sessionId, durationMs: Date.now() - began }
-      await audit('invocation.finished', end)
+      // 共享审计只留调用元数据，模型报错可能带回个人输入原文。
+      await audit('invocation.finished', input.execute ? {
+        ...end, sessionId: undefined, error: failure ? '回放请求失败，详情见本人实验报告' : undefined,
+      } : end)
       invocation = mergeInvocation(start, end)
       input.onInvocation?.(invocation)
       if (failure) throw Object.assign(new Error(redact(failure instanceof Error ? failure.message : String(failure))), { invocationId: start.id, repair })

@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Activity, Settings2 } from 'lucide-react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Activity, CircleHelp, PanelLeftClose, PanelLeftOpen, Settings2 } from 'lucide-react'
 import type { StewardContextRef, StewardThread } from '@meshonal/core'
-import { useAsync } from '../../api'
+import { useAsync, type AsyncState } from '../../api'
 import { useCrumbs } from '../../components/layout'
 import { decodeFocus, encodeFocus, EntityFocusContext, sameFocus, type EntityFocusApi, type FocusTarget } from '../../components/steward/focus'
 import { focusAnchor } from '../../components/steward/jump'
@@ -9,6 +9,7 @@ import { ThreadView } from '../../components/steward/thread-view'
 import { DIR_MODE_LABEL, devicePath, dirMode, pickAgent, talkBlocker } from '../../components/steward/talk'
 import { AgentIcon } from '../../components/steward/talk-picker'
 import { useMyDevices } from '../../components/steward/use-my-devices'
+import { Skeleton, SkeletonGrid } from '../../components/ui'
 import { fmtRelative } from '../../lib/format'
 import { personalSteward } from '../../lib/space'
 import { setQuery, useLocation } from '../../lib/router'
@@ -18,28 +19,144 @@ import { HealthDrawer } from '../steward/health-drawer'
 import { SettingsDrawer } from '../steward/settings-drawer'
 import { FocusPanel } from './focus-panel'
 import { SoloHero, SoloHome } from './home'
+import { QuickStart } from './quick-start'
 import { MyDevicesDrawer, openMyDevices } from './my-devices'
+import { SpaceStewardRail } from './space-rail'
+import { useStewardThreads } from './use-steward-rail'
 import '../../components/steward/steward.css'
 import '../steward/steward-page.css'
 import './entity/entity.css'
 import './solo.css'
 
+const TeamPage = lazy(() => import('../team').then((m) => ({ default: m.TeamPage })))
+
+const RAIL_KEY = 'meshonal.steward.rail.collapsed'
+function readRailCollapsed(): boolean {
+  try {
+    return localStorage.getItem(RAIL_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
+function useNarrowStewardRail(): boolean {
+  const [narrow, setNarrow] = useState(() => (typeof window !== 'undefined' ? window.matchMedia('(max-width: 1080px)').matches : false))
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width: 1080px)')
+    const on = () => setNarrow(mq.matches)
+    on()
+    mq.addEventListener('change', on)
+    return () => mq.removeEventListener('change', on)
+  }, [])
+  return narrow
+}
+
+function TeamFallback() {
+  return (
+    <div className="page" aria-busy="true">
+      <Skeleton w={160} h={22} style={{ marginBottom: 10 }} />
+      <Skeleton w={320} h={12} style={{ marginBottom: 28 }} />
+      <SkeletonGrid count={2} />
+    </div>
+  )
+}
+
 /**
- * Solo（docs/design/28）：和管家直接对话，需求、运行、节点在会话里实时画出来，右侧焦点面板展开完整视图。取代原来的 /steward 整页。
- * ?thread=<id> 选中会话；?focus=requirement:<space>/<id> | run:<space>/<runId>[/<nodeId>] | space:<id> 焦点面板（刷新、分享后回到同一视图）；
- * ?focus=digest | <风险 key> 定位到首页"今天"里那张卡；?side=feed 左栏看动态；?drawer=health | settings | devices 打开抽屉；
- * 管家页 ?device=<id>&agent=<harness> 新对话预先选好设备上的 Agent（docs/design/46 §4）。
- * 会话列表在 App 侧栏的 Solo 模式里（pages/solo/rail.tsx，docs/design/29），这里只有对话和焦点面板。
+ * 个人（管家）与空间「总控」（总管）整页入口：
+ * - 个人页：左侧主栏即个人会话与设备，工作区直接铺满对话与焦点面板；
+ * - 空间「总控」：主栏保留空间页面导航，工作区左侧提供可折叠的总控会话 / 空间讨论子栏，右侧在总管对话与空间讨论间切换。
  */
 export function SoloPage() {
+  const shared = !personalSteward(location.pathname)
+  return shared ? <SpaceControlWorkspace /> : <PersonalSoloPage />
+}
+
+function PersonalSoloPage() {
+  const { query } = useLocation()
+  const threadId = query.get('thread') ?? undefined
+  const threads = useAsync((ds) => ds.stewardThreads(), [threadId])
+  return <SoloChat shared={false} threads={threads} />
+}
+
+function SpaceControlWorkspace() {
+  const { query } = useLocation()
+  const threadId = query.get('thread') ?? undefined
+  const isTeam = query.get('room') === 'team'
+  const threads = useStewardThreads(threadId, true)
+  const narrow = useNarrowStewardRail()
+  const [desktopCollapsed, setDesktopCollapsed] = useState(readRailCollapsed)
+  const [drawerOpen, setDrawerOpen] = useState(false)
+  const railOpen = narrow ? drawerOpen : !desktopCollapsed
+
+  useEffect(() => {
+    if (!narrow) setDrawerOpen(false)
+  }, [narrow])
+  useEffect(() => {
+    if (!drawerOpen) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setDrawerOpen(false)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [drawerOpen])
+
+  const toggleRail = () => {
+    if (narrow) return setDrawerOpen((v) => !v)
+    setDesktopCollapsed((prev) => {
+      const next = !prev
+      try {
+        localStorage.setItem(RAIL_KEY, next ? '1' : '0')
+      } catch {
+        /* 隐私模式 */
+      }
+      return next
+    })
+  }
+
+  const railToggle = (
+    <button
+      type="button"
+      className={`btn btn-ghost btn-sm solo-rail-toggle${railOpen ? ' btn-icon' : ''}`}
+      onClick={toggleRail}
+      title={railOpen ? '收起会话栏' : '展开会话栏'}
+      aria-label={railOpen ? '收起会话栏' : '展开会话栏'}
+      aria-expanded={railOpen}
+    >
+      {railOpen ? <PanelLeftClose aria-hidden /> : <PanelLeftOpen aria-hidden />}
+      {!railOpen && <span>会话</span>}
+    </button>
+  )
+
+  return (
+    <div className="solo-workspace" data-rail={railOpen ? 'open' : 'collapsed'}>
+      <SpaceStewardRail threads={threads} open={railOpen} narrow={narrow} onClose={() => setDrawerOpen(false)} />
+      {narrow && drawerOpen && <div className="solo-side-scrim" onClick={() => setDrawerOpen(false)} aria-hidden />}
+      {isTeam ? (
+        <div className="solo-team-pane">
+          <Suspense fallback={<TeamFallback />}>
+            <TeamPage railToggle={railToggle} />
+          </Suspense>
+        </div>
+      ) : (
+        <SoloChat shared threads={threads} railToggle={railToggle} />
+      )}
+    </div>
+  )
+}
+
+/**
+ * Solo（docs/design/28）：和管家 / 总管直接对话，需求、运行、节点在会话里实时画出来，右侧焦点面板展开完整视图。
+ * ?thread=<id> 选中会话；?focus=requirement:<space>/<id> | run:<space>/<runId>[/<nodeId>] | space:<id> 焦点面板（刷新、分享后回到同一视图）；
+ * ?focus=digest | <风险 key> 定位到首页"今天"里那张卡；?side=feed 栏内看动态；?drawer=health | settings | devices 打开抽屉；
+ * 个人页 ?device=<id>&agent=<harness> 新对话预先选好设备上的 Agent（docs/design/46 §4）。
+ */
+function SoloChat({ shared, threads, railToggle }: { shared: boolean; threads: AsyncState<StewardThread[]>; railToggle?: ReactNode }) {
   const { query, spaceId } = useLocation()
   const threadId = query.get('thread') ?? undefined
   const drawer = query.get('drawer') ?? (query.get('settings') ? 'settings' : undefined)
   const rawFocus = query.get('focus')
   const focus = decodeFocus(rawFocus)
-  const threads = useAsync((ds) => ds.stewardThreads(), [threadId])
   const [draft, setDraft] = useState('')
-  const shared = !personalSteward(location.pathname)
   const name = useStewardName()
   const requestedHarness = shared && !threadId ? query.get('harness') : null
   // 总管只看得到所在的这一个空间：每条消息都带上它，但不放成可删的标签——删了也不会扩大范围（docs/design/46 §8）
@@ -52,7 +169,9 @@ export function SoloPage() {
   const talkAgent = query.get('agent') ?? undefined
   const talkInit = useMemo(() => {
     const device = !shared && talkAgent ? devices.data?.find((d) => d.id === talkDevice) : undefined
-    return device && talkAgent ? pickAgent(device, talkAgent) : undefined
+    if (shared || !talkAgent || !talkDevice) return
+    // 目标还在加载或已移除时保留明确选择，不能把给设备的消息发到管家。
+    return device ? pickAgent(device, talkAgent) : { device: talkDevice, harness: talkAgent }
   }, [shared, talkDevice, talkAgent, devices.data])
   // ⌘K「问管家：…」要直接发出
   const [ask, setAsk] = useState<{ text: string; context?: StewardContextRef[]; key: number }>()
@@ -66,7 +185,7 @@ export function SoloPage() {
   const [follow, setFollow] = useState(!focus)
   const followRef = useRef(follow)
   followRef.current = follow
-  useCrumbs([{ label: name }], [name])
+  useCrumbs([{ label: shared ? '空间总管' : '个人' }], [shared])
 
   useEffect(() => {
     if (rawFocus && !focus && !threadId) focusAnchor([rawFocus], 120)
@@ -91,13 +210,22 @@ export function SoloPage() {
   )
 
   // 换会话（侧栏点了别的会话或"新对话"）：恢复跟随，由新会话里的对象重新决定焦点；回到首页时清空草稿和上下文
+  const drafts = useRef(new Map<string, { draft: string; ctx: StewardContextRef[] }>())
   const lastThread = useRef(threadId)
   const pendingAsk = useRef<{ draft: string; context?: StewardContextRef[]; send?: boolean; key: number } | undefined>(undefined)
   useEffect(() => {
     if (lastThread.current === threadId) return
+    if (lastThread.current) {
+      if (draft || ctx.length) drafts.current.set(lastThread.current, { draft, ctx })
+      else drafts.current.delete(lastThread.current)
+    }
     lastThread.current = threadId
     setFollow(true)
-    if (!threadId) {
+    if (threadId) {
+      const stored = drafts.current.get(threadId)
+      setDraft(stored?.draft ?? '')
+      setCtx(stored?.ctx ?? [])
+    } else {
       const pending = pendingAsk.current
       setDraft(pending && !pending.send ? pending.draft : '')
       setCtx(pending?.context ?? [])
@@ -129,7 +257,7 @@ export function SoloPage() {
     requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('.solo-main textarea')?.focus())
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dock.open, dock.nonce])
-  const onCreated = useCallback((t: StewardThread) => setQuery({ thread: t.id, harness: undefined, device: undefined, agent: undefined }), [])
+  const onCreated = useCallback((t: StewardThread) => setQuery({ thread: t.id, harness: undefined, device: undefined, agent: undefined, focus: undefined }), [])
   const current = threads.data?.find((t) => t.id === threadId)
   const device = !shared && current?.runtime?.device ? current.runtime : undefined
   const blocker = device && talkBlocker(device, devices.data ?? undefined)
@@ -138,30 +266,34 @@ export function SoloPage() {
     <EntityFocusContext.Provider value={api}>
       <div className="solo" data-panel={focus ? 'open' : undefined}>
         <section className="solo-main" aria-label={threadId ? '对话' : `${name}首页`}>
-          <header className="solo-head" data-mode={threadId ? 'thread' : 'home'}>
+          <header className={`solo-head${railToggle ? ' has-rail-toggle' : ''}`} data-mode={threadId ? 'thread' : 'home'}>
+            {railToggle}
             {threadId && (
               <>
                 <h2 className="solo-head-title truncate">{current?.title ?? '会话'}</h2>
                 {device && (
-                  <span className="solo-head-device truncate" title={blocker ?? '设备会话绑定了设备、Agent 和目录；要换请开新会话'} data-warn={blocker ? '' : undefined}>
+                  <span className="solo-head-device truncate" title={blocker ?? '在回复下方点「带上下文继续」可更换设备、Agent 和目录'} data-warn={blocker ? '' : undefined}>
                     <AgentIcon harness={device.harness ?? ''} size={13} />
                     {devicePath(device, devices.data ?? undefined)}
                     {DIR_MODE_LABEL[dirMode(device)] && ` · ${DIR_MODE_LABEL[dirMode(device)]}`}
                   </span>
                 )}
-                <span className="solo-head-meta faint" title={shared ? '本空间成员可见' : '会话保存在 Hub 上，其他成员看不到'}>
+                <span className="solo-head-meta faint" title={shared ? '本空间成员可见' : '对话保存在 Hub，其他空间成员不可见'}>
                   {current && <span className="num">{fmtRelative(current.updatedAt)}</span>}
                   {current && (
                     <span className="solo-head-sep" aria-hidden>
                       ·
                     </span>
                   )}
-                  <span className="solo-head-scope">{shared ? '空间可见' : '仅自己可见'}</span>
+                  <span className="solo-head-scope">{shared ? '空间可见' : '个人 · Hub 保存'}</span>
                 </span>
                 <span className="solo-head-gap" />
               </>
             )}
             <span className="solo-head-tools">
+              {!threadId && <button type="button" className="btn btn-ghost btn-sm solo-head-btn" onClick={() => setQuery({ drawer: 'guide' })}>
+                <CircleHelp aria-hidden />快速上手
+              </button>}
               <button type="button" className="btn btn-ghost btn-sm solo-head-btn" onClick={() => setQuery({ drawer: 'health' })}>
                 <Activity aria-hidden />
                 产品健康
@@ -215,6 +347,7 @@ export function SoloPage() {
           />
         )}
       </div>
+      {drawer === 'guide' && <QuickStart onClose={() => setQuery({ drawer: undefined })} />}
       <HealthDrawer open={drawer === 'health'} onClose={() => setQuery({ drawer: undefined })} />
       <SettingsDrawer open={drawer === 'settings'} onClose={() => setQuery({ drawer: undefined, settings: undefined })} />
       {!shared && <MyDevicesDrawer open={drawer === 'devices'} adding={query.get('pair') === 'new'} devices={devices} onClose={() => setQuery({ drawer: undefined, pair: undefined })} />}

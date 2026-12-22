@@ -132,7 +132,12 @@ export async function createServer(options: ServerOptions): Promise<RunningServe
   })
   const accountDevices = new AccountDevices(teamAdmissions, teamRoot, sshDevices, localDevices)
   const linkBundle = createLinkBundleProvider(options.webDir)
-  const routeOptions = { ...options, bridge, automationRuntime, preview, feishu, teamAdmissions, sshDevices, linkBundle }
+  const routeOptions = { ...options, bridge, automationRuntime, preview, feishu, teamAdmissions, sshDevices, linkBundle,
+    labPersonalStore(request: import('node:http').IncomingMessage, id: string) {
+      const by = actor(request, spaces[0])
+      return by.type === 'human' && by.id === id ? userService(request).store : undefined
+    },
+  }
   const routers = new Map(spaces.map((space) => [spaceId(space), routes(connections,
     options.onSpaceAnswer ? (item) => options.onSpaceAnswer!(space.projectDir, item) : options.onAnswer, routeOptions,
     options.onSpaceLeadMention ? (id, message) => options.onSpaceLeadMention!(space.projectDir, id, message) : options.onLeadMention)]))
@@ -311,6 +316,7 @@ export async function createServer(options: ServerOptions): Promise<RunningServe
       canUseHost: allowed,
       ...(allowed && defaults ? { hostname: defaults.hostname, platform: defaults.platform, defaultProjectDir: defaults.projectDir } : {}),
       localSupported,
+      canBrowseLocalDirs: localSupported && localDevices.supportsDirectoryPicker,
       sshSupported: allowed,
     }
   }, localDefaults)
@@ -340,7 +346,7 @@ export async function createServer(options: ServerOptions): Promise<RunningServe
       if (request.headers.origin === 'http://localhost:5173') {
         response.setHeader('access-control-allow-origin', 'http://localhost:5173')
         response.setHeader('access-control-allow-methods', 'GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS')
-        response.setHeader('access-control-allow-headers', 'Content-Type, X-Meshonal-User, X-Meshonal-Reason, Last-Event-ID')
+        response.setHeader('access-control-allow-headers', 'Content-Type, X-Meshonal-User, X-Meshonal-Reason, Idempotency-Key, Last-Event-ID')
       }
       if (request.method === 'OPTIONS') { response.writeHead(204); response.end(); return }
       if (await mobile.handlePublic(request, response, url)) return

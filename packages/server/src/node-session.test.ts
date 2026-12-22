@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
 import { agent, createEngine, initProject, script, type HarnessAdapter, type HarnessRequest, type NodeSessionTurn } from '@meshonal/core'
 import { createServer } from './index.js'
+import { nodeLabSource } from '@meshonal/core'
 
 it('节点会话：跨存储实例投递、原 session 多轮纠偏、交还前不启动下游', async () => {
   const root = await mkdtemp(join(tmpdir(), 'meshonal-node-session-'))
@@ -173,6 +174,12 @@ it('节点结束后可打开会话继续对话：支持原生 resume、流式 SS
     expect(calls[2]?.sessionId).toBeUndefined()
     expect(calls[2]?.prompt).toContain('工作流节点「实现」')
     expect(calls[2]?.prompt).toContain('总结要点')
+    const lab = await nodeLabSource(stores, { kind: 'node', runId, nodeId: 'impl' })
+    const followups = lab.context.steps.filter(s => s.invocationId?.startsWith('ft-'))
+    expect(followups).toHaveLength(2)
+    expect(followups[0]).toMatchObject({ level: 'agent', warning: expect.stringContaining('增量') })
+    expect(lab.context.parts[followups[1]!.messages.at(-1)!]!.value).toMatchObject({ content: calls[2]!.prompt })
+    expect(JSON.stringify(lab)).not.toContain('sk-secret42')
 
     // 6. 进行中的续聊可被停止，且并发重复发送返回 409
     holdSecondFollowup = true
@@ -304,6 +311,8 @@ it('节点续聊支持上传图片附件：魔数校验、落盘回读、向执�
     expect(calls[1]?.images).toHaveLength(1)
     expect(calls[1]?.images?.[0]?.path).toContain('node-followups/attachments/')
     expect(calls[1]?.prompt).toContain(calls[1]!.images![0]!.path)
+    const lab = await nodeLabSource(stores, { kind: 'node', runId, nodeId: 'impl' })
+    expect(lab.context.steps.find(s => s.invocationId === turn.id)).toMatchObject({ incomplete: true, warning: expect.stringContaining('图片') })
 
     // 图片读取接口返回原始字节与正确 content-type
     const imgRes = await fetch(`${followupUrl}/${turn.id}/images/img-1`, { headers: { 'x-meshonal-user': 'dev' } })

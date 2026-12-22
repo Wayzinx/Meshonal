@@ -8,7 +8,7 @@ import { Link, navigate, useSpaceHref } from '../lib/router'
 import { NODE_STATUS, toneVar } from '../lib/status'
 import { answerOutcome } from './attention-outcome'
 import { TimeboxBar } from './timebox'
-import { toast } from './ui'
+import { Dialog, toast } from './ui'
 import './attention-card.css'
 
 const FORM_META = {
@@ -379,6 +379,7 @@ export function AttentionCard({
   const at = useSpaceHref()
   const [text, setText] = useState('')
   const [choice, setChoice] = useState<string | undefined>()
+  const [confirm, setConfirm] = useState<'reject' | 'stop'>()
   const [busy, setBusy] = useState(false)
   const [busyAction, setBusyAction] = useState<string | null>(null)
   const [resolved, setResolved] = useState<ResolvedStamp | null>(null)
@@ -402,7 +403,11 @@ export function AttentionCard({
   const answered = Boolean(item.answeredAt)
 
   async function submit(body: { decision?: string; answer?: string; note?: string }, label: string) {
-    if (busy || resolved) return
+    if (busy || resolved || answered) return
+    if (ds.mock) {
+      toast('只读示例，未提交决定', { body: `真实提交后的示例反馈为「${answerOutcome(item, body).body}」` })
+      return
+    }
     setBusy(true)
     setBusyAction(label)
     onWillResolve?.(item.requestId)
@@ -547,7 +552,7 @@ export function AttentionCard({
                 {busyAction === '已通过' ? <LoaderCircle className="spin" aria-hidden /> : <Check />}
                 通过
               </button>
-              <button className="btn btn-sm" disabled={busy} aria-busy={busyAction === '已打回' || undefined} onClick={() => submit({ decision: 'reject', answer: text || undefined }, '已打回')}>
+              <button className="btn btn-sm" disabled={busy} aria-busy={busyAction === '已打回' || undefined} onClick={() => setConfirm('reject')}>
                 {busyAction === '已打回' ? <LoaderCircle className="spin" aria-hidden /> : <X />}
                 打回
               </button>
@@ -588,7 +593,7 @@ export function AttentionCard({
             <div className="att-body">
               <div className="att-choices">
                 {(item.choices ?? []).map((c) => (
-                  <button key={c} className={`att-choice pressable${choice === c ? ' on' : ''}`} disabled={busy} onClick={() => setChoice(c)}>
+                  <button key={c} className={`att-choice pressable${choice === c ? ' on' : ''}`} aria-pressed={choice === c} disabled={busy} onClick={() => setChoice(c)}>
                     <span className="att-radio" />
                     {c}
                   </button>
@@ -598,7 +603,12 @@ export function AttentionCard({
                 {/* 选项原文要给 workflow 的条件做精确比较，说明（修复 MR、部署信息）单独走 note，下游节点在人工决策里能读到 */}
                 {!compact && <input className="input" placeholder="备注（可选，下游节点能看到，如修复 MR / 部署信息）" value={text} disabled={busy} onChange={(e) => setText(e.target.value)} />}
                 {/* 编码与 CLI `meshonal answer --choice` 一致：decision 固定为 'choice'，answer 是选中的选项原文 */}
-                <button className="btn btn-sm btn-primary" disabled={busy || !choice} aria-busy={busyAction === '已裁决' || undefined} onClick={() => choice && submit({ decision: 'choice', answer: choice, ...(text.trim() ? { note: text.trim() } : {}) }, '已裁决')}>
+                <button className="btn btn-sm btn-primary" disabled={busy || !choice} aria-busy={busyAction === '已裁决' || undefined} onClick={() => {
+                  if (!choice) return
+                  const body = { decision: 'choice', answer: choice, ...(text.trim() ? { note: text.trim() } : {}) }
+                  if (answerOutcome(item, body).stopped) setConfirm('stop')
+                  else void submit(body, '已裁决')
+                }}>
                   {busyAction === '已裁决' && <LoaderCircle className="spin" aria-hidden />}
                   提交裁决
                 </button>
@@ -607,6 +617,27 @@ export function AttentionCard({
           )}
         </div>
       </div>
+      {confirm && !answered && (
+        <Dialog open size="sm" tone="danger" onClose={() => setConfirm(undefined)}
+          title={confirm === 'reject' ? '确认打回这项审批？' : `确认${choice}？`}
+          description={`${item.requirementId} · ${item.nodeId}`}
+          footer={<>
+            <button type="button" className="btn" data-autofocus onClick={() => setConfirm(undefined)}>取消</button>
+            <button type="button" className="btn btn-danger" onClick={() => {
+              setConfirm(undefined)
+              if (confirm === 'reject') void submit({ decision: 'reject', answer: text.trim() || undefined }, '已打回')
+              else if (choice) void submit({ decision: 'choice', answer: choice, ...(text.trim() ? { note: text.trim() } : {}) }, '已裁决')
+            }}>{ds.mock ? '预览处理结果' : confirm === 'reject' ? '确认打回' : `确认${choice}`}</button>
+          </>}>
+          <div className="ov-form">
+            <span>{confirm === 'reject' ? '打回后，流程会按节点规则返工或结束本次运行。' : '提交后会停止本次执行。请先核对运行和节点。'}</span>
+            <label className="ov-field">
+              <span className="ov-field-label">{confirm === 'reject' ? '打回原因' : '备注'}（选填，写入审计）</span>
+              <textarea className="textarea" rows={3} value={text} onChange={(e) => setText(e.target.value)} />
+            </label>
+          </div>
+        </Dialog>
+      )}
     </div>
   )
 }

@@ -1,7 +1,7 @@
 import { EventEmitter } from 'node:events'
 import { PassThrough } from 'node:stream'
 import type { ChildProcess, spawn } from 'node:child_process'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { initProject, type StewardMessage, type StewardThread, type UserDevice, type UserDeviceHostInfo, type UserDevicePairing } from '@meshonal/core'
@@ -245,6 +245,32 @@ it('设备失败、离线和越权都写成可读的原因', async () => {
   expect((await reply(thread.id)).last).toMatchObject({ status: 'error', error: expect.stringContaining('设备不存在') })
 })
 
+it('只读 CCA 会话坚持原账号和模型，禁止使用另一个账号的模型清单', async () => {
+  const link = await pairDevice()
+  const inventory = ['pro', 'max'].map(name => ({ harness: 'claude-code.' + name, available: true, models: [name + '-only'] }))
+  type Job = { id: string; claimId: string; sessionId?: string }
+  const report = async () => {
+    const response = await worker(link.scope, link.node, 'poll', { poll: link.poll++, agents: inventory, dirs }, link.token)
+    expect(response.ok).toBe(true)
+    return (await response.json() as { job: Job | null }).job ?? undefined
+  }
+  await report()
+  const runtime = { device: link.node, harness: 'claude-code.pro', dir: 'dnotes', model: 'pro-only', readOnly: true }
+  const endpoint = '/api/steward/threads'
+  expect((await api(endpoint, 'POST', 'owner', { text: '查阅', runtime: { ...runtime, model: 'max-only' } })).status).toBe(409)
+  const start = await api(endpoint, 'POST', 'owner', { text: '查阅', runtime })
+  expect(start.status).toBe(200)
+  const { thread } = await start.json() as { thread: StewardThread }
+  for (const sessionId of [undefined, 'cca-session']) {
+    if (sessionId) await api(`${endpoint}/${thread.id}/messages`, 'POST', 'owner', { text: '继续' })
+    const job = await until(report, 'CCA 领到任务')
+    expect(job).toMatchObject({ harness: runtime.harness, dir: runtime.dir, model: runtime.model, readOnly: true })
+    expect(job.sessionId).toBe(sessionId)
+    await worker(link.scope, link.node, 'finish', { id: job.id, claimId: job.claimId, status: 'succeeded', result: '完成', sessionId: 'cca-session' }, link.token)
+    await reply(thread.id)
+  }
+})
+
 it('只读只给 Claude Code、Codex，不能和 worktree 一起；只有 Claude Code 续原会话，别的 Agent 每轮带前文', async () => {
   const link = await pairDevice()
   const more = [agents[0], { harness: 'codex', displayName: 'Codex', available: true, state: 'ready' }, { harness: 'gemini-cli', displayName: 'Gemini CLI', available: true, state: 'ready' }]
@@ -261,17 +287,44 @@ it('只读只给 Claude Code、Codex，不能和 worktree 一起；只有 Claude
   const { thread } = await (await open({ harness: 'codex', dir: 'dnotes', readOnly: true }, '看看笔记')).json() as { thread: StewardThread }
   const job = await until(report, '设备领到只读作业')
   expect(job).toMatchObject({ harness: 'codex', readOnly: true, workspace: 'shared' })
+  // 最后一批流式正文未送达，完整回执仍应成为最终答案，前文不回灌工具日志。
+  const output = '原始工具数据'.padEnd(11391, '中')
+  const events = [
+    { type: 'message', role: 'assistant', text: '我先看一下。' },
+    { type: 'tool_call', tool: 'command_execution', input: 'ls', output, ok: false },
+  ]
+  expect((await worker(link.scope, link.node, 'events', { id: job.id, claimId: job.claimId, events }, link.token)).status).toBe(200)
   // Codex 报了会话 id 也不拿来续：设备上的 Codex 是临时会话，下一轮带前文
   await worker(link.scope, link.node, 'finish', { id: job.id, claimId: job.claimId, status: 'succeeded', result: '两份', finalText: '两份', sessionId: 'codex-1' }, link.token)
-  await reply(thread.id)
+  const first = await reply(thread.id)
+  expect(first.last).toMatchObject({ text: '两份', thinking: '我先看一下。', status: 'done' })
+  expect(first.last.tools?.[0]?.output).toBe(output)
   await api(`/api/steward/threads/${thread.id}/messages`, 'POST', 'owner', { text: '再看一次' })
   const next = await until(report, '第二轮')
   expect(next).toMatchObject({ readOnly: true })
   expect(next.sessionId).toBeUndefined()
   expect(next.prompt).toContain('我：看看笔记')
+  expect(next.prompt).toContain('你：两份')
+  expect(next.prompt).not.toMatch(/原始工具数据|我先看一下/)
   expect(next.prompt.endsWith('再看一次')).toBe(true)
   await worker(link.scope, link.node, 'finish', { id: next.id, claimId: next.claimId, status: 'succeeded', result: '还是两份', finalText: '还是两份' }, link.token)
   await reply(thread.id)
+})
+
+it('中断后重开会话能识别未完成步骤，不传工具输出、错误详情或额外授权', () => {
+  const history = [
+    { id: '1', threadId: 't', role: 'user', at: '', text: '看看笔记' },
+    { id: '2', threadId: 't', role: 'steward', at: '', text: '正在检查', status: 'error', error: 'private-id',
+      tools: [{ id: 't1', tool: 'command_execution', input: { text: 'private-command' }, output: 'private-log'.repeat(3000) }] },
+    { id: '3', threadId: 't', role: 'steward', at: '', text: '', status: 'stopped' },
+  ] satisfies StewardMessage[]
+  const fresh = devicePrompt({ history, text: '继续' }, false)
+  expect(fresh).toContain('出错中断')
+  expect(fresh).toContain('1 次工具调用')
+  expect(fresh).toContain('已停止')
+  expect(fresh).not.toContain('private-')
+  expect(fresh.endsWith('继续')).toBe(true)
+  expect(devicePrompt({ history, text: '继续' }, true)).toBe('继续')
 })
 
 it('续不上原会话时把前文和附件一起带上，能续时只发新话', () => {
@@ -365,6 +418,7 @@ it('账号设备支持本机免配对直连、SSH 一键托管重连与 Hub 重�
   expect(createdSsh.status).toBe(200)
   const sshDev = await createdSsh.json() as UserDevice
   expect(sshDev).toMatchObject({ displayName: '公司 Devbox', source: 'ssh', ssh: { target: 'dev@10.0.0.10', projectDir: '~/work/app' } })
+  expect((await api(`/api/me/devices/${sshDev.id}/directories/browse`, 'POST', 'owner', { path: root })).status).toBe(404)
   expect(spawnedSsh).toHaveLength(1)
   const firstSshToken = spawnedSsh[0]!.proc.stdinData.trim()
   const reconn = await api(`/api/me/devices/${sshDev.id}/reconnect`, 'POST', 'owner')
@@ -380,6 +434,81 @@ it('账号设备支持本机免配对直连、SSH 一键托管重连与 Hub 重�
   await until(async () => (localLaunches.length > launchesBefore && spawnedSsh.length > sshBefore) ? true : undefined, '重启后自动恢复本机与 SSH 设备')
   expect((await api(`/api/me/devices/${sshDev.id}`, 'DELETE', 'owner')).status).toBe(204)
   expect(spawnedSsh.at(-1)!.proc.killedSignals).toContain('SIGTERM')
+})
+
+it('本机目录浏览不授权，追加目录不重启，保留并发变更，重新启动后仍然可用', async () => {
+  await server.close()
+  const launches: LocalWorkerLaunchOptions[] = []
+  const runLocalWorker = async (opts: LocalWorkerLaunchOptions, signal: AbortSignal) => {
+    launches.push(opts)
+    await new Promise<void>(resolve => signal.addEventListener('abort', () => resolve(), { once: true }))
+  }
+  server = await createServer({ spacesDir: root, port: 0, runLocalWorker })
+  const home = await realpath(root)
+  vi.stubEnv('HOME', home)
+  vi.stubEnv('MESHONAL_WORKER_CODEX_HOME', join(home, 'agent-config'))
+  const first = join(home, '代码', 'app'), other = join(home, 'other', 'app')
+  const extra = join(home, 'fixed')
+  for (const dir of [first, other, extra, join(home, 'agent-config'), join(home, '代码', '.hidden')]) {
+    await mkdir(dir, { recursive: true })
+  }
+  await writeFile(join(home, '代码', 'note.txt'), 'private')
+  await symlink(other, join(home, '代码', 'link'))
+  const local = { projectDir: join(root, 'alpha'), dirs: [extra], workspaceRoots: [join(home, 'other')], concurrency: 3 }
+  const device = await (await api('/api/me/devices/local', 'POST', 'owner', local)).json() as UserDevice
+  const endpoint = `/api/me/devices/${device.id}/directories`
+  const browse = (path: string, user = 'owner') => api(endpoint + '/browse', 'POST', user, { path })
+  const add = (path: string, id: string, user = 'owner') => api(endpoint, 'POST', user, { path, id })
+  const config = async () => (await (await api('/api/me/devices')).json() as UserDevice[]).find(d => d.id === device.id)?.local
+
+  const homeView = await (await browse('~')).json()
+  expect(homeView.path).toBe('~')
+  expect(homeView.dir).toBeUndefined()
+  expect(homeView.parent).toBeUndefined()
+  expect(homeView.entries).not.toContain('agent-config')
+  const res = await browse('~/代码')
+  expect(res.headers.get('cache-control')).toContain('no-store')
+  expect(await res.json()).toMatchObject({ path: '~/代码', parent: '~', entries: ['app'] })
+  expect((await browse('~/代码', 'reader')).status).toBe(404)
+  for (const bad of ['/', '~/.ssh', '~/代码/../other', 'relative', '~/missing', '~/agent-config', '~/代码/note.txt']) {
+    expect((await browse(bad)).ok).toBe(false)
+  }
+  expect((await add('~', 'bad')).ok).toBe(false)
+  const a = (await (await browse(first)).json()).dir
+  const b = (await (await browse('~/other/app')).json()).dir
+  expect(a.label).toBe('~/代码/app')
+  expect(a.id).not.toBe(b.id)
+  expect((await add(first, a.id, 'reader')).status).toBe(404)
+  expect((await add(first, b.id)).status).toBe(409)
+  await rename(first, first + '-saved')
+  await symlink(other, first)
+  expect((await add(first, a.id)).status).toBe(409)
+  await rm(first)
+  await rename(first + '-saved', first)
+  expect(await config()).toEqual(local)
+
+  const responses = await Promise.all([add(a.label, a.id), add(other, b.id), add(first, a.id)])
+  expect(responses.map(r => r.status)).toEqual([200, 200, 200])
+  expect(launches).toHaveLength(1)
+  expect(launches[0]?.dirs).toEqual([extra])
+  expect(launches[0]?.getLocalDirs?.().slice().sort()).toEqual([first, other].sort())
+  const saved = await config()
+  expect(saved).toMatchObject({ ...local, dirs: expect.arrayContaining([first, other, extra]) })
+  expect(saved?.dirs).toHaveLength(3)
+
+  await server.close()
+  server = await createServer({ spacesDir: root, port: 0, runLocalWorker })
+  await until(async () => launches[1], '自选目录随本机 Worker 恢复')
+  expect(launches[1]?.getLocalDirs?.().slice().sort()).toEqual([first, other].sort())
+  const link = await pairDevice()
+  const remote = `/api/me/devices/${link.node}/directories`
+  expect((await api(remote + '/browse', 'POST', 'owner', { path: home })).status).toBe(404)
+  expect((await api(remote, 'POST', 'owner', { path: first, id: a.id })).status).toBe(404)
+  const full = { ...local, dirs: Array.from({ length: 15 }, (_, i) => join(root, 'project-' + i)) }
+  expect((await api(`/api/me/devices/${device.id}`, 'PATCH', 'owner', { local: full })).status).toBe(200)
+  expect(launches.at(-1)?.getLocalDirs?.()).toEqual([])
+  expect((await add(first, a.id)).status).toBe(409)
+  expect(await config()).toEqual(full)
 })
 
 it('autoLocalDevice 仅在全新账号首次启动时自动接入本机，手动移除后不强行复活', async () => {

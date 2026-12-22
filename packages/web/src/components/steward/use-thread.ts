@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Proposal, StewardContextRef, StewardMessage, StewardPostRequest, StewardRuntime, StewardStreamEvent, StewardThread } from '@meshonal/core'
 import { invalidate, useSource } from '../../api'
 import { applyStreamEvent, mergeDetail, settleLocal } from './thread-reducer'
@@ -41,14 +41,17 @@ export function useStewardThread(threadId: string | undefined, onCreated?: (thre
   const [error, setError] = useState<Error>()
   const [waiting, setWaiting] = useState(false)
   const [tick, setTick] = useState(0)
-  const mounted = useRef(false)
-  useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
+  // 旧会话的 HTTP 回执可能晚于切换。即使 A → B → A，也不能覆盖新一轮的消息或草稿。
+  const generation = useRef(0)
+  useLayoutEffect(() => () => { generation.current++ }, [ds, threadId])
   const initialIds = useRef(new Set<string>())
   const created = useRef<string | undefined>(undefined)
 
   // 详情
   useEffect(() => {
     if (!threadId) {
+      created.current = undefined
+      setWaiting(false)
       setThread(undefined)
       setMessages([])
       setProposals({})
@@ -59,7 +62,11 @@ export function useStewardThread(threadId: string | undefined, onCreated?: (thre
     }
     let alive = true
     const fresh = created.current === threadId
+    created.current = undefined
     if (!fresh) {
+      setThread(undefined)
+      setProposals({})
+      setWaiting(false)
       setLoading(true)
       setMessages([])
     }
@@ -69,6 +76,7 @@ export function useStewardThread(threadId: string | undefined, onCreated?: (thre
         if (!alive) return
         if (!fresh) initialIds.current = new Set(d.messages.map((m) => m.id))
         setThread(d.thread)
+        if (d.messages.at(-1)?.role !== 'user') setWaiting(false)
         setMessages((cur) => mergeDetail(cur, d.messages))
         setProposals((cur) => ({ ...Object.fromEntries(d.proposals.map((p) => [p.id, p])), ...cur }))
         setLoading(false)
@@ -100,9 +108,11 @@ export function useStewardThread(threadId: string | undefined, onCreated?: (thre
   // 后台标签页的流断开过（lib/visible），回来静默补拉一次：回复可能已经写完
   useEffect(() => {
     if (!threadId) return
-    return onTabReturn(() => {
+    let alive = true
+    const unsubscribe = onTabReturn(() => {
       ds.stewardThread(threadId).then(
         (d) => {
+          if (!alive) return
           setMessages((cur) => mergeDetail(cur, d.messages))
           setProposals((cur) => ({ ...cur, ...Object.fromEntries(d.proposals.map((p) => [p.id, p])) }))
           if (d.messages.at(-1)?.role !== 'user') setWaiting(false)
@@ -110,6 +120,7 @@ export function useStewardThread(threadId: string | undefined, onCreated?: (thre
         () => undefined,
       )
     })
+    return () => { alive = false; unsubscribe() }
   }, [ds, threadId])
 
   // 消息引用了还没拿到的提案（新会话的流在提案事件之后才连上，proposal 事件就错过了）：补拉一次详情
@@ -133,6 +144,7 @@ export function useStewardThread(threadId: string | undefined, onCreated?: (thre
 
   const send = useCallback<ThreadState['send']>(
     async (text, opts = {}) => {
+      const started = generation.current
       const body: StewardPostRequest = { text, context: opts.context, attachments: opts.attachments, ...(!threadId && opts.runtime ? { runtime: opts.runtime } : {}) }
       const local: StewardMessage = { id: `local-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, threadId: threadId ?? '', role: 'user', at: new Date().toISOString(), text, context: opts.context }
       setMessages((cur) => [...cur, local])
@@ -140,17 +152,19 @@ export function useStewardThread(threadId: string | undefined, onCreated?: (thre
       try {
         if (!threadId) {
           const r = await ds.createStewardThread(body)
-          if (!mounted.current) return false
+          if (started !== generation.current) return true
           created.current = r.thread.id
           setThread(r.thread)
           setMessages((cur) => settleLocal(cur, local.id, r.message))
           onCreated?.(r.thread)
         } else {
           const m = await ds.postStewardMessage(threadId, body)
+          if (started !== generation.current) return true
           setMessages((cur) => settleLocal(cur, local.id, m))
         }
         return true
       } catch (e) {
+        if (started !== generation.current) return false
         setWaiting(false)
         setMessages((cur) => cur.map((m) => (m.id === local.id ? { ...m, status: 'error', error: (e as Error).message } : m)))
         return false
@@ -173,7 +187,9 @@ export function useStewardThread(threadId: string | undefined, onCreated?: (thre
     setRuntime: useCallback(
       async (runtime: StewardRuntime | null) => {
         if (!threadId) return
-        setThread(await ds.patchStewardThread(threadId, { runtime }))
+        const started = generation.current
+        const next = await ds.patchStewardThread(threadId, { runtime })
+        if (started === generation.current) setThread(next)
       },
       [ds, threadId],
     ),

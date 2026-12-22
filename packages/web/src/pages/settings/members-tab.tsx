@@ -9,6 +9,7 @@ import { ReadOnlyNote, useAccess } from './access'
 import { MEMBER_ID_RULE, memberIdError } from './rules'
 import { useUnsavedChanges } from '../../lib/use-unsaved-changes'
 import { MemberAccount, useMemberAccounts } from './member-account'
+import { SettingsSplit } from './layout.js'
 
 const ROLES: Array<{ id: SpaceMember['role']; label: string; can: string }> = [
   { id: 'owner', label: 'owner', can: '全部权限，含成员与绑定仓库' },
@@ -75,8 +76,37 @@ export function MembersTab({ space, onSaved }: { space?: SpaceDetail; onSaved: (
     }
   }
 
+  const aside = (
+    <>
+      <div className="section-label">角色与权限</div>
+      <dl className="role-legend">
+        {ROLES.map((r) => (
+          <div key={r.id}>
+            <dt className="mono">{r.label}</dt>
+            <dd>{r.can}</dd>
+          </div>
+        ))}
+      </dl>
+      <div className="section-label">职责</div>
+      <p>
+        节点属性里的"负责人"写职责标签（如 <span className="mono">rd</span>），这个节点产生的待办会自动派给职责里有这个标签的成员，待办页可以筛"派给我"。
+      </p>
+      <dl className="role-legend">
+        {COMMON_DUTIES.map((d) => (
+          <div key={d.id}>
+            <dt className="mono">{d.id}</dt>
+            <dd>
+              {d.label}
+              {draft.some((m) => m.duties?.includes(d.id)) ? ` · ${draft.filter((m) => m.duties?.includes(d.id)).map((m) => m.name).join('、')}` : ' · 暂无成员'}
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </>
+  )
+
   return (
-    <div className="space-split">
+    <SettingsSplit aside={aside}>
       <div className="card space-main-card">
         <div className="card-head">
           <span className="card-title">成员</span>
@@ -167,32 +197,6 @@ export function MembersTab({ space, onSaved }: { space?: SpaceDetail; onSaved: (
         </fieldset>
         <ReasonDialog open={asking} onClose={() => setAsking(false)} title="保存成员变更" description="保存后立即生效，并记入空间审计。" confirmLabel="保存成员" onSubmit={save} />
       </div>
-      <aside className="space-aside">
-        <div className="section-label">角色与权限</div>
-        <dl className="role-legend">
-          {ROLES.map((r) => (
-            <div key={r.id}>
-              <dt className="mono">{r.label}</dt>
-              <dd>{r.can}</dd>
-            </div>
-          ))}
-        </dl>
-        <div className="section-label">职责</div>
-        <p>
-          节点属性里的"负责人"写职责标签（如 <span className="mono">rd</span>），这个节点产生的待办会自动派给职责里有这个标签的成员，待办页可以筛"派给我"。
-        </p>
-        <dl className="role-legend">
-          {COMMON_DUTIES.map((d) => (
-            <div key={d.id}>
-              <dt className="mono">{d.id}</dt>
-              <dd>
-                {d.label}
-                {draft.some((m) => m.duties?.includes(d.id)) ? ` · ${draft.filter((m) => m.duties?.includes(d.id)).map((m) => m.name).join('、')}` : ' · 暂无成员'}
-              </dd>
-            </div>
-          ))}
-        </dl>
-      </aside>
-    </div>
+    </SettingsSplit>
   )
 }
