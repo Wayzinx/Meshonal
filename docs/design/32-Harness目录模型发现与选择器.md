@@ -105,7 +105,7 @@
 | TRAE CLI | TRAE 额度 | openai-responses | 同 Codex | 已有；环回真跑通过 |
 | Pi | Pi 已配的 provider | chat / anthropic / responses / gemini | 临时扩展文件，`${ENV_NAME}` 密钥引用 | 官方源码核实；修正当前版本的密钥引用 |
 | DeepSeek Harness（dsh） | DeepSeek 账号；独立 ownReady | openai-chat、openai-responses、anthropic-messages | 临时 `--patch`：`llm-pi-ai` 加 provider，`agent-default-model` 指定模型/effort，`apiKeyEnv` | 已实现；三协议 dump-config 和环回真跑通过 |
-| OpenCode（CLI） | OpenCode 已配 | openai-chat、anthropic-messages | `OPENCODE_CONFIG_CONTENT` + `{env:TAKT_OPENCODE_API_KEY}` + `--model provider/model` | 已实现；官方源码核实，待安装后真跑 |
+| OpenCode（CLI） | OpenCode 已配 | openai-chat、anthropic-messages | `OPENCODE_CONFIG_CONTENT` + `{env:MESHONAL_OPENCODE_API_KEY}` + `--model provider/model` | 已实现；官方源码核实，待安装后真跑 |
 | Qwen Code（CLI / ACP） | Qwen 登录 | openai-chat、openai-responses、anthropic-messages | `OPENAI_*` / `ANTHROPIC_*`，`--auth-type`、`--bare` 和临时 `QWEN_HOME` | 已实现；0.27.1 源码核实，待真跑 |
 | Hermes（ACP 预设） | Hermes 已配 | openai-chat | `hermes-acp`；临时 `HERMES_HOME/config.yaml`，provider 用 `key_env` | 已实现；官方源码核实，待安装后真跑 |
 | OpenClaw（ACP 预设） | 已配置并运行的 Gateway | 本次不登记外部协议 | `openclaw acp` 连接 Gateway；子进程配置无法覆盖 Gateway | 预设已实现，customProvider=false；缺独立 Gateway 注入与回收验证 |

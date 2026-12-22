@@ -24,6 +24,7 @@ readScope: ["**"]
 ```
 
 - 用户可以新增任意角色（比如"安全评审""DBA""数据口径专家"），在 workflow 里用 `role: 'dba'` 引用。
+- `harness` 是人单独指定的，优先于空间默认；不写就跟随空间默认。内置模板写的是 `suggestedHarness`：只是建议，空间里什么都没配时才用（[49](49-智能调度.md) §1）。
 - `writeScope` 是硬约束：引擎在节点结束后做 diff 校验；节点上的 `writeScope` 只能收窄角色的范围。
 - 模板里自带 pm / architect / dev / test-designer / automation / judge / reviewer 七个角色。
 

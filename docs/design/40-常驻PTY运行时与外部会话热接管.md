@@ -101,7 +101,7 @@ flowchart TB
    - 确定性正则核实 Agent 最终回复中的强主张（如声称“已通过测试 / 已提交 / 已开 PR”）：逐项核对 `HarnessEvent` 中的真实命令退出码、`git status` 与 PR URL，若回复声称“测试已通过”但事件流中从未出现退出码 0 的测试命令，自动追加警告标牌「未核实测试执行证据」。
 3. **Worktree 端口段分配、Teardown 与自动清理**：
    - `RepoBinding` 新增 `portRange?: { start: number; count: number }` 与 `teardown?: string`；
-   - 每个并发 worktree 分配互不重叠的偏移端口区间并通过 `TAKT_PORT_BASE` / `TAKT_PORT_END` 注入环境，解决并行跑 dev server / UI 用例抢端口问题；
+   - 每个并发 worktree 分配互不重叠的偏移端口区间并通过 `MESHONAL_PORT_BASE` / `MESHONAL_PORT_END` 注入环境，解决并行跑 dev server / UI 用例抢端口问题；
    - 作业完成（且超过 `sessionRef` 续聊保留期）或运行归档时，先跑 `teardown` 再调用 `removeWorktree` 真正回收目录与 Hidden Refs，清理结果同步反映在夜间 Dream 巡检中。
 
 ---

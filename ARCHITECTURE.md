@@ -156,7 +156,7 @@ flowchart LR
 | **`@meshonal/sandbox`** | `packages/sandbox` | `local` / `bwrap` / `docker` 三档沙箱、代码仓镜像与叠层 `git worktree`、环境 `bootstrap` 引导、Skill 同步 | 仅 `@meshonal/core` + Node 内置 |
 | **`@meshonal/server`** | `packages/server` | 原生 `node:http` REST + SSE、多空间托管、RBAC 鉴权、Team Worker Hub & SSH 设备托管、RemoteHarnessAdapter、飞书/微信/GitHub 渠道、自动化 Cron、Web 静态托管 | `@meshonal/core`、`workflow-source`、`sandbox`（加运行时桥接 `harness`/`knowledge`） |
 | **`@meshonal/cli`** | `packages/cli` | `meshonal` 全量命令入口、环境诊断 `doctor`、依赖装配、远端 `meshonal worker` / `meshonal link` 及零依赖单文件 `meshonal-link.mjs` | 汇聚上述全部后端包 + `tsx` |
-| **`@meshonal/web`** | `packages/web` | 节拍控制室 SPA：双模式侧栏（Solo / 空间）、总览简报、需求详情与群聊、运行 DAG 与时间泳道、协同画布、知识库、统一评测、设备池、自动化、设置与搭配矩阵 | `react 19`、`react-dom`、`@xyflow/react`、`lucide-react`、`@fontsource/ibm-plex-*`（core 仅类型） |
+| **`@meshonal/web`** | `packages/web` | 节拍控制室 SPA：双模式侧栏（个人 / 空间）、首页（问总管 + 需要我处理）、需求列表与看板、需求详情（产物 / 对话 / 运行 / 验收）、运行页（画布 / 会话 / 轨迹）、协同画布、设备、自动化、统一评测、知识库、设置与调度 | `react 19`、`react-dom`、`@xyflow/react`、`lucide-react`、`@fontsource/ibm-plex-*`（core 仅类型） |
 
 ### 2.3 文件优先存储布局（项目空间与 `.meshonal/`）
 
@@ -278,7 +278,7 @@ sequenceDiagram
 
   SCH->>GUARD: 记录目录快照并开启受控写窗口
   SCH->>REPO: 同步 Skills + 创建沙箱 (local / bwrap / docker)
-  SCH->>H: 按优先级路由 Harness (含配额/熔断检查与 fallback 降级)
+  SCH->>H: 进空间队列、打分选 Harness (原会话/顺序/成绩/额度/负载)，出错按 fallback 降级
   loop 流式执行过程
     H-->>SCH: HarnessEvent (started / message / tool_call / usage / compaction)
     SCH->>STORE: 追加哈希链事件 + 推送 SSE 实时流
@@ -384,7 +384,7 @@ flowchart TB
 
 ```mermaid
 flowchart LR
-  SEL["节点/角色/管家配置\nHarnessSelector (harness + model + fallback)"] --> QUOTA["Quota Guard & 熔断器\n跳过熔断目标 / 检查配额"]
+  SEL["节点/角色/管家配置\nHarnessSelector (harness + model + fallback)"] --> QUOTA["调度 (docs/design/49)\n跳过熔断与额度用完的，其余打分排队"]
   QUOTA --> PAIR["resolvePairing(harness, provider)"]
 
   PAIR -->|"未选 provider"| BUNDLED["自带模式\n使用 Harness 自身登录/默认模型"]

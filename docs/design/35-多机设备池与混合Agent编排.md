@@ -39,7 +39,8 @@ flowchart TB
 
 - **单文件零依赖保留**：下载给目标电脑运行的 `meshonal-link.mjs` 仍严格只依赖 `node:*` 内置模块，内置轻量多 Agent 执行器与纯 Node ACP v1 客户端，在任何 Mac / Linux（Node ≥ 20.12）上无需 `npm install` 即可直接连接并运行 `claude-code`、`codex`、`pi`、`opencode`、`gemini-cli`、`antigravity` 及任意自定义 CLI/ACP Agent。
 - **安全边界不降级**：沿用工作目录外绝对 PATH 扫描、隔离环境变量白名单、凭据 `0700/0600` 防符号链接/硬链接、HTTPS 或本机回环隧道限制、不走环境代理泄露凭据、独立进程组超时与租约丢失即杀进程。
-- **完全向后兼容**：现有单 `codex` 节点配对、`TAKT_TEAM_NODES` 静态登记、`meshonal worker --harness codex` 与单文本 16 KiB 回执语义 100% 保留。
+- **设备从两处来**：空间自己登记的共享设备，和成员从账号下借给空间的个人电脑（设计 43 第二阶段）。派活、看设备、取消作业对两种一视同仁；借来的设备用机主那台机器自己的队列，并发按机器算。
+- **完全向后兼容**：现有单 `codex` 节点配对、`MESHONAL_TEAM_NODES` 静态登记、`meshonal worker --harness codex` 与单文本 16 KiB 回执语义 100% 保留。
 
 ---
 
@@ -77,17 +78,17 @@ flowchart TB
   - `POST /api/space/devices/:nodeId/reconnect`：手动轮换临时 token 并重连。
 - **Link 后台常驻服务（对标 `persona-link install`）**：
   - 单文件 `meshonal-link.mjs` 内置 `install-service` / `uninstall-service` 子命令（纯 Node 零依赖），自动写入并加载 macOS `launchd` LaunchAgent 或 Linux `systemd --user` 单元。
-- `TAKT_TEAM_NODES`：向后兼容 `{ spaceId, nodeId, harness, token }`，同时允许可选 `harnesses?: string[]`、`tags?: string[]`、`displayName?: string`、`platform?: 'mac' | 'linux'`，或将 `harness` 设为 `'auto'`。
+- `MESHONAL_TEAM_NODES`：向后兼容 `{ spaceId, nodeId, harness, token }`，同时允许可选 `harnesses?: string[]`、`tags?: string[]`、`displayName?: string`、`platform?: 'mac' | 'linux'`，或将 `harness` 设为 `'auto'`。
 
 ### 3.3 Worker 协议扩展（`/api/team-worker/v1/<space>/<node>/`）
 
 | 端点 | 新增扩展能力 | 向后兼容保证 |
 | --- | --- | --- |
 | `POST .../link` | 接受白名单内的 `harness`（含 `auto`） | 仅接受与配对码登记匹配的 `harness`，非法值仍返回 400 |
-| `POST .../poll` | 请求体可附带 `agents`、`tags`、`platform`、`maxConcurrency`、`activeJobIds`、`workspaceModes`；响应 `job` 可附带 `harness`、`model`、`effort`、`sessionId`、`systemAppend`、`readOnly`、`workspace`、`inputs`、`expectedOutputs`、`timeoutMs` | 未携带扩展字段的旧作业仍严格返回 `{ job: { id, claimId, prompt } }` |
+| `POST .../poll` | 请求体可附带 `agents`、`tags`、`platform`、`maxConcurrency`、`activeJobIds`、`workspaceModes`、`dirs`（工作目录，标明是不是 Git 仓库）；响应 `job` 可附带 `harness`、`model`、`effort`、`sessionId`、`systemAppend`、`readOnly`、`workspace`、`inputs`、`expectedOutputs`、`timeoutMs` | 未携带扩展字段的旧作业仍严格返回 `{ job: { id, claimId, prompt } }` |
 | `POST .../events`（新增） | 批量上报标准 `HarnessEvent[]`（`started` / `message` / `tool_call` / `usage`），同时返回 `{ ok: true, cancelled }` 让设备端秒级响应取消 | 旧 Worker 不调用该接口也可正常运行 |
 | `POST .../heartbeat` | 维持租约续期，响应可附带 `cancelled?: boolean` | 保留 `{ leaseMs }` 契约 |
-| `POST .../finish` | 除 `status`、`result`（≤16 KiB 摘要）外，支持 `finalText`（≤256 KiB）、`sessionId`、`usage`、`structured`、`artifacts`（声明产出内容回传）、`gitDiff`（统一补丁 ≤256 KiB）、`changedFiles` | 旧客户端仅传 `result` 时仍严格校验 16 KiB 上限 |
+| `POST .../finish` | 除 `status`、`result`（≤16 KiB 摘要）外，支持 `finalText`（≤256 KiB）、`sessionId`、`usage`、`structured`、`artifacts`（声明产出内容回传）、`gitDiff`（统一补丁 ≤256 KiB）、`changedFiles`；还没启动 Agent 就失败（目录、基线提交、worktree 的问题）时带 `notStarted`，Hub 据此换一台设备，不算 Agent 失败 | 旧客户端仅传 `result` 时仍严格校验 16 KiB 上限 |
 
 ---
 
@@ -95,7 +96,12 @@ flowchart TB
 
 ### 4.1 内置 Agent 探测与适配
 
-设备端 Link/Worker 在启动与定时刷新时扫描项目目录之外的绝对 `PATH`，生成 `DeviceAgentCapability[]`：
+设备端 Link/Worker 在启动时和之后每分钟扫描项目目录之外的绝对 `PATH`，生成 `DeviceAgentCapability[]`：
+
+- 各个 Agent 一起探测，总时间只看最慢的那个。
+- 每分钟的复查放在后台，不耽误接活和心跳；只有授权目录变了才先查完再接活。
+- ACP Agent 要整个启动起来才能握手，同一个程序握成功过，5 分钟内不再重来；人点"重新检测"、刚装好或刚登录时照样重来。
+- 停止时立刻中断探测。
 
 | Harness ID | 探测方式 | 执行协议 | 事件流解析 |
 | --- | --- | --- | --- |
@@ -104,8 +110,8 @@ flowchart TB
 | `pi` | `PATH` 中 `pi` | `pi -p --mode json`（stdin） | `started` / `message` / `tool_call` / `usage` |
 | `opencode` | `PATH` 中 `opencode` | `opencode run --format json` | `started` / `message` / `tool_call` / `usage` |
 | `gemini-cli` | `PATH` 中 `gemini` | `gemini -p ... --output-format stream-json --yolo` | `started` / `message` / `tool_call` / `usage` |
-| `antigravity` | `TAKT_WORKER_ANTIGRAVITY_CMD` 或 `PATH` 中 `antigravity-acp` / `agy` | **纯 Node ACP v1（stdio JSON-RPC）** | `started` / `message` / `tool_call` / 权限目录守卫 / `session/cancel` |
-| 自定义 Agent | `--agent id=cmd` 或 `TAKT_WORKER_AGENTS` JSON | `cli`（stdin→stdout）或 `acp`（ACP v1 stdio） | 按协议映射 |
+| `antigravity` | `MESHONAL_WORKER_ANTIGRAVITY_CMD` 或 `PATH` 中 `antigravity-acp` / `agy` | **纯 Node ACP v1（stdio JSON-RPC）** | `started` / `message` / `tool_call` / 权限目录守卫 / `session/cancel` |
+| 自定义 Agent | `--agent id=cmd` 或 `MESHONAL_WORKER_AGENTS` JSON | `cli`（stdin→stdout）或 `acp`（ACP v1 stdio） | 按协议映射 |
 
 ### 4.2 多槽位并发与 Git Worktree 隔离
 
@@ -115,6 +121,7 @@ flowchart TB
   2. 将下发的公共存放区 `inputs` 写入隔离输入目录并告知 Agent；
   3. 执行完成后采集 `git status --porcelain`、`git diff` 与 `expectedOutputs` 文件内容（经路径穿越校验）；
   4. 清理临时 worktree（`git worktree remove --force`），避免磁盘与分支污染。
+- **在哪个目录里做**：设备上报的目录里只要有一个是 Git 仓库，就能接写代码的活，不再只看启动目录。作业带基线提交时找到含有这个提交的目录（启动目录优先）；都没有就 `git fetch` 一次再找，不弹窗、不问密码；还没有就写明看过哪些目录、缺哪个提交。
 
 ---
 
@@ -124,11 +131,12 @@ flowchart TB
 
 1. **`available()`**：实时查询在线且满足 `harness + target(nodeId / platform / tags)` 的设备；无匹配设备时返回清晰中文原因，自动触发引擎的 `fallback` 降级链（如回退到另一台机器、另一个 Agent 或 Hub 本机）。
 2. **`run(req, onEvent)`**：
-   - 按「当前活跃作业数最少、剩余槽位最多」选择目标设备；
-   - 若请求带有 `TAKT_WORKSPACE`，在安全体积预算内打包相关输入文件作为 `inputs` 下发，同时传入预期产出路径；
+   - 先排除用不了的设备，逐台记下原因（离线多久、没装或没登录、额度用完、刚失败还在冷却、没有 Git 目录、标签或系统不符、只借了单次任务），再从剩下的里挑：有额度快照时剩得多的优先，然后看空闲槽位；为什么选它、别的为什么没选，记进这次调用；
+   - 因为环境原因没做成（登录过期、额度用完、Agent 起不来或中途退出、设备掉线、`notStarted`）就在同一次调用里换下一台，最多三台；超时不换，因为活可能已经干了一半。指定了某台设备，或接着原会话时也不换。冷却按机器记，一台机器上的登录过期不影响别的机器；
+   - 若请求带有 `MESHONAL_WORKSPACE`，在安全体积预算内打包相关输入文件作为 `inputs` 下发，同时传入预期产出路径；
    - 订阅实时事件总线，将设备推送的 `HarnessEvent` 实时转发给 `onEvent`，使运行页时间泳道、工具动作、token 账本与 `AgentTrace` 与本地执行完全一致；
    - `req.signal` 中止时立即调用 `cancelTeamJob` 通知设备停杀进程；
-   - 收到 `finish` 后，将回传的 `artifacts` 经路径安全校验写回 `TAKT_WORKSPACE`，并将 `changedFiles` / `gitDiff` 记录在结果与日志中。
+   - 收到 `finish` 后，将回传的 `artifacts` 经路径安全校验写回 `MESHONAL_WORKSPACE`，并将 `changedFiles` / `gitDiff` 记录在结果与日志中。
 
 ---
 

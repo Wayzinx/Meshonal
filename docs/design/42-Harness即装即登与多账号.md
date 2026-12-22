@@ -32,14 +32,14 @@
 **配方表**（`packages/harness/src/agent-setup.ts` 的 `AGENT_SETUP`，Hub 与设备端共用）：每个 agent 的可执行文件名、安装配方、可填的密钥、登录命令。
 
 - 安装配方按顺序取第一个可用的：
-  1. **npm**：装进 Meshonal 自己的前缀 `~/.meshonal/agents`（`TAKT_AGENTS_DIR` 可改），不碰全局 npm，也不要 sudo；
+  1. **npm**：装进 Meshonal 自己的前缀 `~/.meshonal/agents`（`MESHONAL_AGENTS_DIR` 可改），不碰全局 npm，也不要 sudo；
   2. **厂商脚本**：只有没有 npm 包的才用（Cursor、Antigravity）。先下载到临时文件（≤ 2 MiB）再执行，不在 shell 里 `curl | sh`，下载失败或被截断时不会执行半截脚本；
   3. **uv**：Kimi CLI。
 - 包名在 2026-12-03 核对过 npm：`@anthropic-ai/claude-code`、`@openai/codex`、`@google/gemini-cli`、`@qwen-code/qwen-code`、`opencode-ai`、`@earendil-works/pi-coding-agent`（`@mariozechner/...` 已废弃）、`@deepseek-ai/dsh`。厂商脚本地址都返回 200。TRAE CLI 没有公开安装包，只给手动说明。
 - **只按 agent id 选表里的配方执行**，不接受任何地方传来的命令。安装要 owner 点按钮、写原因（进审计）；后台执行，10 分钟超时，日志脱敏后保留最后 300 行；装完跑 `<bin> --version` 验证，再清掉可用性缓存让目录重新探测。
 - **PATH**：agent 进程的 PATH 是"原 PATH + Meshonal 安装目录 + 存在的常见用户级目录（`~/.local/bin`、`~/.npm-global/bin`、`~/.bun/bin`、`/opt/homebrew/bin`、`/usr/local/bin`）"。原 PATH 在前，用户自己装的版本优先。Hub 常由 launchd 拉起，PATH 里本来没有 `~/.local/bin`。
 
-**密钥**：存进已有的本机密钥库（`~/.config/takt/secrets.json`），名字**按 agent 隔开**：`TAKT_<HARNESS>_<ENV>`，例如 `TAKT_DSH_DEEPSEEK_API_KEY`。运行时只注入给这个 agent，变量名还原成它自己读的那个（`DEEPSEEK_API_KEY`）。这样 provider 用的 `ANTHROPIC_API_KEY` 不会把 Claude Code 从订阅悄悄切到按量计费。
+**密钥**：存进已有的本机密钥库（`~/.config/takt/secrets.json`），名字**按 agent 隔开**：`TAKT_<HARNESS>_<ENV>`，例如 `MESHONAL_DSH_DEEPSEEK_API_KEY`。运行时只注入给这个 agent，变量名还原成它自己读的那个（`DEEPSEEK_API_KEY`）。这样 provider 用的 `ANTHROPIC_API_KEY` 不会把 Claude Code 从订阅悄悄切到按量计费。
 
 **登录**：给出在这台机器上要运行的命令（`claude auth login`、`codex login --device-auth`、`NO_OPEN_BROWSER=1 cursor-agent login`、`traecli login` 等）和一句提示；登录完点"我已登录，重新检测"，会强制重探一次（和"测试"同一个接口）。
 
@@ -63,7 +63,7 @@
 - **发现**：只看文件名，不读内容。每个账号注册成 `claude-code.<name>`（例如 `claude-code.pro`、`claude-code.max`），名字是"Claude Code · pro"。各自有熔断，能互相做降级（例如 max 限流时降到 pro）。
 - **启动**：`$SHELL -ic 'cca "$@"' cca <name> <takt 的参数>`。必须用交互 shell 才能加载到 `cca` 函数；提示词照旧走 stdin（实测能完整穿过）；超时按进程组回收。**不读令牌、不自己挂代理**：绕过 `cca` 直接塞令牌，请求会从别的出口出去，也就绕过了用户自己的 IP 校验。
 - **能力**：账号变体不能改接别家 API（`cca` 网关模式会导出自己的 `ANTHROPIC_BASE_URL`，把注入的地址盖掉），`customProvider: false`，只列自带模型（opus / sonnet / haiku）。
-- **开关**：`TAKT_CLAUDE_ACCOUNTS=off` 关闭发现；测试统一关闭，免得开发机上的账号混进注册表。
+- **开关**：`MESHONAL_CLAUDE_ACCOUNTS=off` 关闭发现；测试统一关闭，免得开发机上的账号混进注册表。
 - **实测（2026-12-03）**：两个账号经 `cca` 的 `--version`、`--help`（列模型）都通过；`claude-code.pro` 用 haiku 跑一句"Reply with exactly: OK"返回 OK，session 与 usage 解析正常。
 
 已知：原来的 `claude-code`（直接 spawn `claude` 二进制）照旧保留，它不经过用户的 shell 包装。用 cca 的用户应改选账号变体，或把默认路由指过去。
@@ -74,7 +74,7 @@
 - **TRAE**：`debug models` 为空时退回 `models`，两边都空就报未登录。模型 id 保持用 `slug`：这正是 `traecli models` 对外列出的名字（`config_name` 是内部名）。2026-12-03 实测服务端排队到第 237 位，没能端到端确认按 slug 选模型可用。
 - **ACP**：见 §1。已在本机 Antigravity ACP Server 1.5.22 上核对：8 个模型、4 个思考档（low / medium / high / xhigh）。
 
-## 6. 第二期：绑定的远端设备上安装与登录（待做）
+## 6. 第二期：绑定的远端设备上安装与登录
 
 借 multica 的"挂起请求"模式，复用 Link 已有的 poll：
 
@@ -84,6 +84,16 @@
 4. **密钥**：经 Link 通道下发一次，写进设备本机密钥库（0600），只注入给对应 agent；Hub 不留存。
 5. **登录**：Codex 的 `--device-auth`、Cursor 的 `NO_OPEN_BROWSER=1` 由设备执行，把网址和设备码转发到网页；Claude 照 magpie 的做法，在账号自己的配置目录里跑 `claude auth login`，用 `BROWSER` 截获登录链接，网页上回贴 code。
 6. **按设备列模型**：挂起请求的一种，结果按（设备, harness, 账号）分别缓存。
+
+**谁来装、谁来登录（2026-12-22）**：登录态属于机器，由管这台机器的人操作一次，处处能用。
+
+| 设备 | 谁能装和登录 | 在哪里 | 接口 |
+| --- | --- | --- | --- |
+| 空间共享设备 | 空间 Owner，要写原因并进审计 | 空间的「设备」页 | `/api/space/devices/:nodeId/agents/:harness/{install,login,probe,keys/:env}` |
+| 自己账号下的设备 | 机主本人，不问原因 | 「我的设备」里点没登录的 Agent，或菜单「安装与登录 Agent」 | `/api/me/devices/:nodeId/agents/:harness/{install,login,probe,keys/:env}` |
+| 借来的设备 | 只有机主；空间这边只读 | — | — |
+
+两组接口共用 `packages/server/src/device-setup-routes.ts`，设备端走同一套挂起请求。
 
 ## 7. 协议变更请求
 

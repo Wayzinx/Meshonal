@@ -12,9 +12,11 @@
 - **harness 层**：谁来跑 agent loop（Claude Code、Codex、DeepSeek Harness、自研……）。实现 `HarnessAdapter`。
 - **模型层**：同一个 harness 下用哪个模型、什么推理强度。写在 `HarnessSelector.model / effort`。
 
-**选择优先级**：节点上的 `harness` > 角色档案的 `harness` > `takt.config.json` 的 `roles` 默认值 > 全局默认。
+**选择优先级**：节点上的 `harness` > 角色档案的 `harness` > 配置里的 `roles` 默认值 > 空间默认（`scheduling.harness`）> 内置模板建议（`suggestedHarness`）。都没有就报错，不落到 `mock`。
 
-**降级链**：`fallback: [...]` 按顺序尝试。适配器 `available()` 失败、或运行返回可重试错误（429 / 503 / 登录失效）时切下一个，记一条 `log` 事件说明原因。不可重试的错误（权限、业务错误）不降级。
+**降级链**：`fallback: [...]` 列出备用。适配器 `available()` 失败、或运行返回环境类错误（限流、登录失效、进程退出、设备离线、超时）时切下一个，记一条 `log` 事件说明原因。不可重试的错误（权限、业务错误）不降级。没写 `fallback` 就接上空间默认的备用；写成空数组表示只用这一个。
+
+**先选谁不再只看顺序**：每次派活按原会话、配置顺序、同角色成绩、剩余额度、负载打分，全空间共用一个队列，规则见 [49](49-智能调度.md)。
 
 **会话级选择**：一个会话跑到底，不在中途换 harness；想换就拆成两个节点，中间只传落盘的产物。
 
