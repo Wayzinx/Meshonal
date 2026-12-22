@@ -38,7 +38,7 @@ async function setup(status: RunState['status']) {
     callback(event)
   }
   const synced = async () => vi.waitFor(async () => { expect((await stores.quality!.status()).cursors[state.runId]).toBe(1) })
-  return { stores, state, stop, subscribe, sync, errors, start, finish, synced }
+  return { stores, state, stop, subscribe, sync, errors, start, finish, synced, push: (event: EventEnvelope) => callback(event) }
 }
 
 it.each(['succeeded', 'failed', 'cancelled'] as const)('启动时 %s 运行只补同步，不挂订阅、不重复同步', async status => {
@@ -158,4 +158,42 @@ it('空间卸载和 close 取消活动订阅', async () => {
   await worker.close()
   expect(f.stop).toHaveBeenCalledTimes(2)
   workers.splice(workers.indexOf(worker), 1)
+})
+
+it('等外部事件的条件满足后交给续跑；续跑多久都不挡下一次检查', async () => {
+  const f = await setup('waiting_human')
+  f.state.nodes = { wait: { id: 'wait', status: 'waiting_human', attempts: 1, outputs: [] }, other: { id: 'other', status: 'waiting_human', attempts: 1, outputs: [] } }
+  await f.stores.runs.save(f.state)
+  const ask = (nodeId: string, run: string) => f.stores.attention.create({ requestId: `${f.state.runId}:${nodeId}`, runId: f.state.runId, nodeId, requirementId: f.state.requirementId,
+    ask: '等修复', form: 'choice', choices: ['已修复', '带缺陷准出'], resumeWhen: { run, every: '1m', answer: '已修复' } })
+  await ask('wait', 'echo 全部关闭')
+  let release!: () => void
+  const onAnswer = vi.fn(() => new Promise<void>((resolve) => { release = resolve }))
+  const worker = startMaintenance(() => [f.stores], onAnswer, f.errors)
+  workers.push(worker)
+  await worker.tick()
+  await vi.waitFor(() => expect(onAnswer).toHaveBeenCalledWith(f.stores, expect.objectContaining({ nodeId: 'wait', answer: '已修复', note: '全部关闭' })))
+  await ask('other', 'exit 0')
+  await worker.tick()
+  const first = release
+  await vi.waitFor(() => expect(onAnswer).toHaveBeenCalledTimes(2))
+  first(); release()
+  expect(f.errors).not.toHaveBeenCalled()
+})
+
+it('没有质量记录的事件不逐条入账：攒到下一次定时维护推一次进度；门禁失败当场入账', async () => {
+  const f = await setup('running')
+  const worker = f.start()
+  await vi.waitFor(() => expect(f.sync).toHaveBeenCalledTimes(1))
+  const actor = { type: 'system', id: 'test' } as const
+  for (const text of ['一', '二']) f.push(await f.stores.events.append(f.state.runId, { type: 'harness.message', actor, data: { role: 'assistant', text } }))
+  await vi.advanceTimersByTimeAsync(3000)
+  expect(f.sync).toHaveBeenCalledTimes(1)
+  await worker.tick()
+  await vi.waitFor(() => expect(f.sync).toHaveBeenCalledTimes(2))
+  await worker.tick()
+  f.push(await f.stores.events.append(f.state.runId, { type: 'gate.result', actor, data: { pass: false, checks: [{ id: 'AC-1', pass: false, status: 'fail' }] } }))
+  await vi.waitFor(() => expect(f.sync).toHaveBeenCalledTimes(3))
+  await vi.waitFor(async () => expect((await f.stores.quality!.observations({ runId: f.state.runId })).map((o) => o.kind)).toEqual(['gate_fail']))
+  expect(f.errors).not.toHaveBeenCalled()
 })

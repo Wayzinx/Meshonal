@@ -339,6 +339,9 @@ it('GET 运行列表 / 详情 / 事件 / 节点详情 / 审计', async () => {
   expect(judged.body.verdicts?.[0]).toMatchObject({ subject: 'TC-ONE', category: 'product_bug' })
   expect(judged.body.gate).toMatchObject({ pass: true })
 
+  // 没做过交付校验就没有回执，说清楚缺什么
+  const receipt = await fetch(`${server.url}/api/runs/${fixture.runId}/receipt`)
+  expect([receipt.status, (await receipt.json() as { error: string }).error]).toEqual([409, expect.stringContaining('没有做过交付校验')])
   const audit = await getJson<{ ok: boolean }>(`${server.url}/api/runs/${fixture.runId}/audit`)
   expect(audit.body.ok).toBe(true)
   expect((await getJson<ApiError>(`${server.url}/api/runs/nope`)).status).toBe(404)

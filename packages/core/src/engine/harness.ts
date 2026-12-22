@@ -22,7 +22,9 @@ import { runStructured, structuredFormat } from './structured.js'
 import { inlineLimits, manifestLine } from './context-inputs.js'
 import { collectSecrets, createRedactor, redactValue } from '../util/redact.js'
 import { Semaphore } from './process.js'
-import { WriteGuard } from './guard.js'
+import { WriteGuard, type FinishGuard } from './guard.js'
+import { ToolSpans } from './tool-spans.js'
+import { unverifiedClaims } from '../steward/claim-check.js'
 import { harnessSelectors, isRemoteTarget, resolveHarnessSelector, selectHarness } from './selection.js'
 import { intersectWriteScopes, unwritableMessage, unwritableOutputs } from './scope.js'
 import { completionPrompt, completionSchema, checkCompletion, completionErrors, resultSummary } from './completion.js'
@@ -41,6 +43,9 @@ import { extractJsonBlock } from '../util/json-block.js'
 import { listFiles, matchGlob } from '../util/glob.js'
 import { workingDirectory, sandboxCall, cwdGuard, saveWorktreeDiff, recordGateEdits } from './execution.js'
 import { withAttentionStaleness } from '../insights/attention.js'
+import { byResumeWhen } from '../attention/resume-when.js'
+
+const listPaths = (paths: string[]) => `${paths.slice(0, 10).join(', ')}${paths.length > 10 ? ` 等 ${paths.length} 个` : ''}`
 
 export class BlockedError extends Error {}
 export class WorktreeRecoveryError extends BlockedError {}
@@ -150,7 +155,7 @@ export async function callHarness(host: HarnessHost, node: AgentNodeDef, ctx: No
       .filter((item) => item.runId === ctx.runId && confirmedNodes.has(item.nodeId) && (!item.kind || item.kind === 'node'))
       .map((item) => [item.nodeId, item]) : [])
     const humanDecisions = (await withAttentionStaleness(stores, [...decisions.values()]))
-      .filter((item) => item.answeredAt && item.answeredBy?.type === 'human' && !item.handedBack && item.decision !== 'cancelled' && item.decision !== 'reject')
+      .filter((item) => item.answeredAt && (item.answeredBy?.type === 'human' || byResumeWhen(item)) && !item.handedBack && item.decision !== 'cancelled' && item.decision !== 'reject')
       .map(({ nodeId, requestId, ask, decision, answer, note, answeredBy, answeredAt, boundTo, stale }) => ({
         nodeId, requestId, ask, decision, answer, note, answeredBy, answeredAt, boundTo, stale,
         ...(answeredBy?.type === 'human' && answeredBy.id === 'auto-approve' ? { simulated: true } : {}),
@@ -414,7 +419,7 @@ export async function callHarness(host: HarnessHost, node: AgentNodeDef, ctx: No
         const apiKey = pairing?.mode !== 'bridge' && provider?.apiKeyEnv ? resolveSecret(provider.apiKeyEnv) : undefined
         if (provider?.apiKeyEnv && apiKey) env[provider.apiKeyEnv] = apiKey
         const sandbox = await sandboxCall(host, cwd, harness.id, ctx, env, node.timeoutMs, directories, identity.snapshot)
-        let finishGuard: () => Promise<{ paths: string[]; action: 'flagged'; ambiguous: boolean }>
+        let finishGuard: FinishGuard
         try {
           const scope = repair ? { profile: [], node: [] } : { profile: profile.writeScope, node: node.writeScope }
           const projectFinish = await host.guard.begin({ ...scope,
@@ -425,9 +430,10 @@ export async function callHarness(host: HarnessHost, node: AgentNodeDef, ctx: No
               if (directory !== stores.projectDir) finishes.push(await cwdGuard(host, directory).begin(scope))
             }
           } catch (error) { await Promise.all(finishes.map((finish) => finish())); throw error }
-          finishGuard = async () => {
-            const violations = await Promise.all(finishes.map((finish) => finish()))
-            return { paths: [...new Set(violations.flatMap((violation) => violation.paths))], action: 'flagged', ambiguous: violations.some((violation) => violation.ambiguous) }
+          finishGuard = async (idleAt) => {
+            const results = await Promise.all(finishes.map((finish) => finish(idleAt)))
+            return { paths: [...new Set(results.flatMap((result) => result.paths))], foreign: [...new Set(results.flatMap((result) => result.foreign ?? []))],
+              action: 'flagged', ambiguous: results.some((result) => result.ambiguous) }
           }
         }
         catch (error) { await sandbox.dispose(); throw error }
@@ -476,6 +482,7 @@ export async function callHarness(host: HarnessHost, node: AgentNodeDef, ctx: No
           steerTimer.unref()
         }
         const toolStarts = new Map<string, number>()
+        const spans = new ToolSpans()
         let eventChain = Promise.resolve()
         let eventError: unknown
         const redactBridge = <T>(value: T): T => redactValue(value, createRedactor(collectSecrets({ ...request, env })))
@@ -483,6 +490,7 @@ export async function callHarness(host: HarnessHost, node: AgentNodeDef, ctx: No
           if (event.type === 'tool_call' || (event.type === 'message' && event.role === 'assistant')) progressed = true
           event = redactBridge(event)
           const receivedAt = Date.now()
+          if (event.type === 'tool_call') spans.add(event, receivedAt)
           eventChain = eventChain.then(async () => {
             if (event.type === 'started') {
               reported = { model: event.model, effort: event.effort, skills: event.skills }
@@ -598,12 +606,15 @@ export async function callHarness(host: HarnessHost, node: AgentNodeDef, ctx: No
             if (result?.finalText && result.finalText !== lastAssistant) await host.emit('harness.message', { role: 'assistant', text: result.finalText }, node.id, actor)
           } catch (error) { eventError ??= error }
           let violation: Awaited<ReturnType<typeof finishGuard>>
-          try { violation = await finishGuard() } catch (error) { await finishOutputs(); throw error }
+          // 远端的工具事件要等轮询才到，时间对不上本机文件；它的产物落盘前已经按写权限核对过
+          const phased = harness.capabilities?.toolPhases && !remote
+          try { violation = await finishGuard(phased ? (times) => spans.idleAt(times) : undefined) } catch (error) { await finishOutputs(); throw error }
           const untracked = await finishOutputs()
           if (node.strictOutputs && untracked.length) await host.emit('guard.violation', { rule: 'output-contract', paths: untracked.map((item) => item.path), action: 'reverted' }, node.id, actor)
           else for (const item of untracked) await host.emit('artifact.untracked', item, node.id, actor)
           const patch = await saveWorktreeDiff(host, node.id, ns, undefined, actor)
           if (patch !== undefined && !identity.snapshot) await recordGateEdits(host, node.id, patch, actor)
+          if (violation.foreign?.length) await host.emit('log', { level: 'info', message: `这些文件在执行期间变了，但不是本节点改的：${listPaths(violation.foreign)}` }, node.id)
           if (violation.paths.length) {
             await host.emit('guard.violation', { rule: violation.ambiguous ? 'concurrent-write' : 'writeScope', paths: violation.paths, action: violation.action }, node.id, violation.ambiguous ? { type: 'system', id: 'engine' } : actor)
             throw new BlockedError(`写权限越界：${violation.paths.join(', ')}`)
@@ -729,6 +740,12 @@ export async function callHarness(host: HarnessHost, node: AgentNodeDef, ctx: No
         if (producesOutputs) await requireOutputs(result)
         const data = schema ? result.structured : result.structured ?? result.finalText
         ns.summary = resultSummary(typeof data === 'string' ? extractJsonBlock(result.finalText) ?? data : data, result.finalText)
+        if (producesOutputs && !interactive) {
+          // 说的可能是重试前做的事，查整个节点的调用记录
+          const unproven = await unverifiedClaims(result.finalText, async () => (await stores.events.read(host.state.runId, { nodeId: node.id, types: ['harness.tool_call'] }))
+            .map((event) => event.data as EventPayloads['harness.tool_call']))
+          if (unproven.length) await host.emit('claim.unverified', { claims: unproven.map((claim) => claim.snippet), missingEvidence: unproven.map((claim) => claim.reason!) }, node.id, actor)
+        }
         if (node.completion?.length) {
           const checked = checkCompletion(node.completion, data)
           ns.checks = checked.checks

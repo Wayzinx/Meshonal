@@ -44,6 +44,7 @@ export { taskWorkflow } from './task.js'
 export { LeadTurnError } from './contracts.js'
 export { assertTaskResendable, TaskResendConflictError } from './delegation.js'
 export { DEFAULT_RECEIPT_TIMEOUT_MINUTES, expireTaskReceipts, recoverTaskReceipts } from './receipts.js'
+export { settleDeadLeadTurns } from './dead-turns.js'
 export { compactLeadNotes, type LeadHandoverResult } from './handover.js'
 
 interface Proposal { requestId: string; workflowId: string; description: string; baseRev: string; source?: string }

@@ -18,6 +18,6 @@ export default defineWorkflow({
       target: { code: { repo: 'app' } }, author: { role: 'dev' }, reviewers: [{ role: 'reviewer' }], maxRounds: 2, onExhausted: 'human' }),
     gate({ id: 'delivery-check', title: '交付校验', stage: 'verify', needs: ['review-code'], owner: 'qa',
       inputs: [{ path: 'spec/**' }, { path: 'cases/**' }], outputs: [{ path: 'evidence/**', kind: 'evidence' }],
-      checks: [{ id: 'tests', kind: 'function', fn: runQuickTests }, { id: 'acceptance', kind: 'acceptance', role: 'verifier' }] }),
+      checks: [{ id: 'tests', kind: 'function', fn: runQuickTests }, { id: 'acceptance', kind: 'acceptance', role: 'verifier', evidence: 'platform' }] }),
   ],
 })

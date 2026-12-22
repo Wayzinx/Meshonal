@@ -1,6 +1,6 @@
-import type { ReleaseDecision, RequirementFlow, RequirementOutcome } from '../api.js'
+import type { ReleaseBasis, ReleaseDecision, RequirementFlow, RequirementOutcome } from '../api.js'
 import type { RequirementGoal } from '../goals/types.js'
-import type { RequirementStatus } from '../types.js'
+import type { EvidenceOrigin, RequirementStatus } from '../types.js'
 
 /**
  * 需求状态的唯一口径（docs/design/48 §1）：网页、管家、命令行都从这里取词，不各自拼。
@@ -58,6 +58,35 @@ export function acceptanceLabel({ status, met, total, waived }: RequirementOutco
 }
 
 export const releaseLabel = (release: ReleaseDecision | undefined): string => release?.label ?? '还没有结论'
+
+const unique = (names: Array<string | undefined>): string => [...new Set(names.filter(Boolean))].join('、')
+
+/** 一份用例结果的来历：谁给的、测的哪个提交（docs/design/50 §1）。 */
+export function originLabel({ by, who, tested, claimedCommit }: EvidenceOrigin): string {
+  const source = by === 'platform' ? '平台执行' : by === 'human' ? `${who} 填写` : by === 'agent' ? `${who} 自己填写` : '来源不明'
+  const commit = tested ? `，测的是 ${tested.head.slice(0, 7)}` : claimedCommit ? `，自报提交 ${claimedCommit.slice(0, 7)}` : ''
+  return source + commit
+}
+
+/** 准出结论站在什么上面，一句话说清（docs/design/50 §3）。 */
+export function basisLabel({ level, evidence }: ReleaseBasis): string {
+  const by = (kind: EvidenceOrigin['by']) => evidence.filter((item) => item.by === kind)
+  const commits = unique(evidence.map(({ tested }) => tested?.head.slice(0, 7))), claimed = unique(evidence.map(({ claimedCommit }) => claimedCommit?.slice(0, 7)))
+  const suffix = commits ? `，测的是 ${commits}` : claimed ? `，自报提交 ${claimed}` : ''
+  if (level === 'none') return '没有引用任何用例结果'
+  if (level === 'platform') return `用例结果${by('human').length ? '由平台执行或由人填写' : '由平台执行'}${suffix}`
+  const agents = unique(by('agent').map(({ who }) => who))
+  if (level === 'self') return `用例结果和准出结论都是 ${agents} 给的，平台没有执行过${suffix}`
+  return agents ? `用例结果由 ${agents} 填写，平台没有执行过${suffix}` : `有的用例结果来源不明${suffix}`
+}
+
+/** 准出结论的依据站不住的地方；站得住时返回 undefined。结论原样保留，只是界面不能给绿色。 */
+export function basisWarning(release: ReleaseDecision | undefined): string | undefined {
+  const basis = release?.basis
+  if (basis?.stale) return `${basis.stale}，没有重跑`
+  if (basis?.level === 'self') return '跑用例和给结论的是同一个角色'
+  return basis?.level === 'none' ? '没有引用任何用例结果' : undefined
+}
 
 /**
  * 准出判定原文归一。只认「准出」这套说法：研发测试循环的判决也叫 verdict，里面的 pass / fail 不是准出结论。

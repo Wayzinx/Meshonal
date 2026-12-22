@@ -74,6 +74,12 @@ export class AcpEvents {
     this.capabilities.effortOverride = this.configOptions.some(option => option.type === 'select' && option.category === 'thought_level')
   }
 
+  /** agent 让客户端代写的文件。没有工具调用开着时单独报一条，否则引擎会以为这次改动与 agent 无关。 */
+  clientWrite(path: string): void {
+    if ([...this.timings.values()].some((timing) => timing.announced && !timing.ended)) return
+    this.emit({ type: 'tool_call', tool: 'edit', input: JSON.stringify({ path }), ok: true })
+  }
+
   private tool(update: ObjectValue): void {
     const id = string(update.toolCallId)
     const previous = this.calls.get(id)

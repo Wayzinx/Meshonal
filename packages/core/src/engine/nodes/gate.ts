@@ -65,7 +65,7 @@ export async function run(host: NodeHost, entry: Entry, ctx: NodeContext): Promi
       } else if (check.kind === 'function') {
         result = await host.guard.system(host.workspacePaths(node.outputs?.map(output => output.path)), () => check.fn(ctx), true)
       } else if (check.kind === 'acceptance') {
-        result = await withCapture(host, node.id, { role: 'acceptance', checkpointId: point.id }, () => checkAcceptance(host, entry, check.id, check.role))
+        result = await withCapture(host, node.id, { role: 'acceptance', checkpointId: point.id }, () => checkAcceptance(host, entry, check))
       } else {
         const snapshot = await createSnapshot(host, point, await artifactMaterials(host, ns.inputs ?? [], 'target'))
         const value = await withCapture(host, node.id, { role: 'rubric', checkpointId: point.id, snapshot }, () => host.model(entry, ctx, check.role,

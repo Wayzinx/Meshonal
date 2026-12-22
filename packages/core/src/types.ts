@@ -423,10 +423,53 @@ export type GateCheck =
   | { id: string; kind: 'function'; title?: string; fn: (ctx: NodeContext) => Promise<GateCheckResult> }
   | { id: string; kind: 'rubric'; title?: string; role: string; rubric: string; threshold: number }
   /**
-   * 交付校验：每条 AC 有用例、用例最近一次执行通过、有证据（读追溯图）。
+   * 交付校验：每条 AC 有用例、用例最近一次执行通过、有证据（读追溯图），且测的是现在的产品代码。
    * 给了 role 时再请该角色独立复核（不得与产出角色相同）。
+   * evidence：用例结果可以由谁产出（docs/design/50 §2）。independent（默认）不收写代码的角色自己填的；
+   * platform 只收脚本 / 门禁节点跑出来的和人填的；any 不限。
    */
-  | { id: string; kind: 'acceptance'; title?: string; role?: string }
+  | { id: string; kind: 'acceptance'; title?: string; role?: string; evidence?: 'platform' | 'independent' | 'any' }
+
+/** 用例是在哪份代码上执行的（docs/design/50 §1），由平台在执行时记下，不收 agent 自述。 */
+export interface TestedCode {
+  /** 绑定仓库的 id；没对上绑定仓库时不给。 */
+  repo?: string
+  /** 执行用例的工作树：空间目录里的写相对路径，之外的写绝对路径。 */
+  dir: string
+  head: string
+  /** 执行前工作区内容的 git tree，含未提交的改动。 */
+  tree: string
+  /** 用例命令自己在工作树里生成了文件时，执行结束那一刻的 tree：和它比才知道之后又改了什么。 */
+  treeAfter?: string
+  /** 产品代码相对默认分支的 git patch-id：提交号变了、产品代码没变时，靠它认出是同一份改动。 */
+  patchId?: string
+  at: Timestamp
+}
+
+/** 一份执行结果由谁产出（docs/design/50 §1）：看产物版本的产出节点和作者，不看文件里怎么写。 */
+export interface EvidenceOrigin {
+  path: string
+  version?: number
+  /** platform：脚本或门禁节点；unknown：没有经过节点登记，例如直接放进存放区的文件。 */
+  by: 'platform' | 'human' | 'agent' | 'unknown'
+  /** agent 时是角色，human 时是成员。 */
+  who?: string
+  runId?: RunId
+  nodeId?: NodeId
+  at: Timestamp
+  tested?: TestedCode
+  /** 不是平台执行的结果里自己写的提交号：没核实过。 */
+  claimedCommit?: string
+  /** 结果产出之后产品代码又变了：说明为什么过期。 */
+  stale?: string
+}
+
+/** 本次运行的作弊式改动扫描小结（docs/design/50 §4）：strong 是可以拦交付的强规则命中数。 */
+export interface GateEditSummary {
+  total: number
+  strong: number
+  text: string
+}
 
 export interface GateCheckResult {
   id: string
@@ -438,6 +481,9 @@ export interface GateCheckResult {
   score?: number
   message?: string
   details?: unknown
+  /** 交付校验依据的用例结果由谁产出、测的哪份代码。 */
+  evidence?: EvidenceOrigin
+  gateEdits?: GateEditSummary
 }
 
 export interface GateNodeDef extends BaseNodeDef {
@@ -455,8 +501,20 @@ export interface HumanNodeDef extends BaseNodeDef {
   choices?: string[]
   /** 等人限时（docs/design/26 §3）；缺省用 MeshonalConfig.human。 */
   timebox?: HumanTimebox
-  /** form 为 answer 时的默认假设：到交还时限无人回答就按它继续（审批与选择永不自动作答）。 */
+  /** form 为 answer 时的默认假设：到交还时限无人回答就按它继续（审批与选择没人理时不自动作答）。 */
   assumption?: string
+  /** 等外部事件：查到了就自动作答并续跑，人也可以先答（docs/design/50 §6）。审批不能配。 */
+  resumeWhen?: HumanResumeWhen
+}
+
+/** 退出码 0 表示满足，1 表示还没满足，其他表示检查本身出错（只提示，不作答）。 */
+export interface HumanResumeWhen {
+  /** shell 命令，在项目目录执行，环境变量同脚本节点，单次最长 60 秒；输出的最后一行给人看，满足时随回答进下游。 */
+  run: string
+  /** 检查间隔，写法同 timebox，缺省 5m，最短 1m。 */
+  every?: string
+  /** 满足时填的答案；form 为 choice 时必须是其中一个选项。 */
+  answer: string
 }
 
 /** 时长写法：'30m' / '2h' / '1d'。 */
@@ -831,6 +889,7 @@ export interface SnapshotNode {
   ask?: string
   form?: HumanNodeDef['form']
   choices?: string[]
+  resumeWhen?: HumanResumeWhen
   /** review：评审配置（作者、评审者、规则、轮次与打回策略）。 */
   review?: {
     target: ReviewNodeDef['target']
@@ -978,7 +1037,7 @@ export interface EventPayloads {
   'artifact.untracked': { path: string; sha256: string }
   'gate.result': { pass: boolean; checks: GateCheckResult[] }
   'judge.verdict': { verdicts: JudgeVerdict[]; routed: Array<{ subject: string; to: string }> }
-  'human.requested': { requestId: string; ask: string; form: HumanNodeDef['form']; choices?: string[]; assumption?: string; timebox?: HumanTimebox }
+  'human.requested': { requestId: string; ask: string; form: HumanNodeDef['form']; choices?: string[]; assumption?: string; timebox?: HumanTimebox; resumeWhen?: HumanResumeWhen }
   /** 到提醒时限（docs/design/26 §3）：round 从 1 开始，第 2 次起加上 owner。 */
   'human.reminded': { requestId: string; to: string[]; round: number }
   /** 到交还时限、按假设作答（只限 form answer 且有 assumption）。 */
@@ -1073,7 +1132,7 @@ export interface EventPayloads {
   'terminal.prompt_answered': { paneId: string; choice: string }
   'session.taken_over': { harness: string; sessionId: string; cwd: string; requirementId?: RequirementId }
   'handoff.completed': { fromHarness: string; toHarness: string; worktree?: string; summaryBytes: number }
-  'claim.unverified': { jobId: string; claims: string[]; missingEvidence: string[] }
+  'claim.unverified': { jobId?: string; claims: string[]; missingEvidence: string[] }
   'connection.called': { connectionId: string; action: string; responsibleUser: string; onBehalfOf?: string; ok: boolean }
   'connection.rule_saved': { ruleId: string; connectionId: string; action: string; memberId: string; role: string }
   'budget.reserved': { policyId: string; reservationId: string; estimatedUsd?: number; estimatedTokens?: number }

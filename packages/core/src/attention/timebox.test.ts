@@ -4,7 +4,8 @@ import { tmpdir } from 'node:os'
 import { afterEach, expect, it } from 'vitest'
 import { initProject } from '../store/project.js'
 import { createEngine } from '../engine/index.js'
-import { tickAttention, timeboxMs } from './timebox.js'
+import { timeboxMs } from '../util/duration.js'
+import { tickAttention } from './timebox.js'
 import type { WorkflowDefinition } from '../types.js'
 const roots: string[] = []
 afterEach(async () => { for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true }) })

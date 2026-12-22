@@ -13,7 +13,7 @@ import { governanceRoutes } from './governance-routes.js'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { isUtf8 } from 'node:buffer'
 import path from 'node:path'
-import { artifactDiff, submitAnnotationBatch, verifyArtifactAnchor, runLiveness, nodeActivity, budgetStatus, qualityMetrics, summarizeUsage, runDelivery, enrichAttentionItems, loadRunGraph, markArtifactEdited, listArtifactHistory, setArtifactFinal, buildRunGraph, stageProgress, createInsights, type AnnotationBatchSubmitRequest, type ArtifactComment, type ArtifactContent, type AttentionItem, type EventType, type ProjectStores, type ReviewIssue, type TextAnchor } from '@meshonal/core'
+import { artifactDiff, submitAnnotationBatch, verifyArtifactAnchor, runLiveness, nodeActivity, budgetStatus, qualityMetrics, summarizeUsage, runDelivery, runReceipt, renderPrReceiptMarkdown, enrichAttentionItems, loadRunGraph, markArtifactEdited, listArtifactHistory, setArtifactFinal, buildRunGraph, stageProgress, createInsights, type AnnotationBatchSubmitRequest, type ArtifactComment, type ArtifactContent, type AttentionItem, type EventType, type ProjectStores, type ReviewIssue, type TextAnchor } from '@meshonal/core'
 import { actor, artifactPath, body, HttpError, integer, relativePath, safeId, text } from './http.js'
 import { registerEvalRoutes } from './eval-routes.js'
 import { commandExecutor, m3Routes, type M3Callbacks } from './m3-routes.js'
@@ -257,6 +257,12 @@ export function routes(connections: Set<() => void>, onAnswer?: (item: Attention
   })
   // 运行做出来的东西（docs/design/17）：集成分支、是否已合进默认分支、能直接打开的网页
   add('GET', '/api/runs/:runId/delivery', async ({ stores, params }) => (await runDelivery(stores, await run(stores, params.runId!))) ?? null)
+  // 交付回执（docs/design/50 §5）：缺条件时 409 说明缺什么
+  add('GET', '/api/runs/:runId/receipt', async ({ stores, params }) => {
+    await run(stores, params.runId!)
+    try { return { markdown: renderPrReceiptMarkdown(await runReceipt(stores, params.runId!)) } }
+    catch (error) { throw new HttpError(409, (error as Error).message) }
+  })
   // 打开成品里的一个网页：登记集成工作树，跳到预览端口
   add('GET', '/api/runs/:runId/preview', async ({ stores, params, url, request, response }) => {
     if (!catalog.preview) throw new HttpError(501, '没有启用成品预览')

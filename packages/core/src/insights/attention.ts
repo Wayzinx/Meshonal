@@ -2,6 +2,7 @@ import type { RunExecutionTrace } from '../api.js'
 import type { AttentionItem, ProjectStores } from '../interfaces.js'
 import { loadRunGraph } from '../store/run-graph.js'
 import type { ArtifactRecord } from '../types.js'
+import { resumeChecks } from '../attention/resume-when.js'
 import { buildAttentionTraceContext, buildExecutionTrace } from './execution-trace.js'
 
 export async function withAttentionStaleness(stores: ProjectStores, items: AttentionItem[]): Promise<AttentionItem[]> {
@@ -34,8 +35,10 @@ export async function enrichAttentionItems(stores: ProjectStores, items: Attenti
       return undefined
     }
   }
+  const checks = base.some((item) => item.resumeWhen) ? await resumeChecks(stores) : {}
   return Promise.all(base.map(async (item) => ({
     ...item,
+    ...(checks[item.requestId] ? { resumeCheck: checks[item.requestId] } : {}),
     traceContext: buildAttentionTraceContext(item, await loadTrace(item.runId)),
   })))
 }

@@ -160,11 +160,13 @@ export async function saveWorktreeDiff(host: HarnessHost, nodeId: string, ns: No
 }
 
 /**
- * 观察期的作弊式改动扫描（36 §3.4-1）：明细写进运行目录，时间线只记一条 warn 日志，不拦截、不算守卫违规。
- * diff 是累计的，同一节点多次调用只报新出现的发现。
+ * 作弊式改动扫描（36 §3.4-1）：明细写进运行目录，时间线只记一条 warn 日志，这里不拦截、不算守卫违规；
+ * 拦不拦在交付校验里判（docs/design/50 §4）。diff 是累计的，同一节点多次调用只报新出现的发现。
  */
 export async function recordGateEdits(host: HarnessHost, nodeId: string, patch: string, actor?: Actor): Promise<void> {
-  const { meshonalDir } = host.deps.stores
+  const { meshonalDir, config } = host.deps.stores
+  const mode = config.guard?.gateEdit?.mode ?? 'observe'
+  if (mode === 'off') return
   const file = join(runDir(meshonalDir, host.state.runId), 'gate-edit', `${nodeId}.json`)
   await assertNoSymlinks(meshonalDir, file)
   const findings = scanGateEdits(patch)
@@ -172,9 +174,9 @@ export async function recordGateEdits(host: HarnessHost, nodeId: string, patch: 
   const current = new Set(findings.map(gateEditKey))
   if (current.size === previous.size && [...current].every((key) => previous.has(key))) return
   await mkdir(dirname(file), { recursive: true })
-  await writeFileAtomic(file, JSON.stringify({ nodeId, mode: 'observe', at: host.timestamp(), findings }, null, 2))
+  await writeFileAtomic(file, JSON.stringify({ nodeId, mode, at: host.timestamp(), findings }, null, 2))
   const fresh = findings.filter((finding) => !previous.has(gateEditKey(finding)))
-  if (fresh.length) await host.emit('log', { level: 'warn', message: `改动扫描（观察，不拦截）：${summarizeGateEdits(fresh)}` }, nodeId, actor)
+  if (fresh.length) await host.emit('log', { level: 'warn', message: `改动扫描（${mode === 'enforce' ? '强规则命中会拦下交付校验' : '观察，不拦截'}）：${summarizeGateEdits(fresh)}` }, nodeId, actor)
 }
 
 export async function sandboxCall(host: HarnessHost, cwd: string, harness: string, ctx: NodeContext, env: Record<string, string>, timeoutMs?: number, directories: string[] = [], snapshot?: SnapshotManifest) {

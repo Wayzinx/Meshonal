@@ -73,3 +73,14 @@ it('思考片段攒成一条：遇到别的事件先落盘保持顺序，攒够 
     { type: 'message', role: 'system', text: '[ACP thought] {"type":"image","data":""}' },
   ])
 })
+
+it('客户端代写文件：工具调用开着时算在那次调用里，没有调用开着时单独报一条', () => {
+  const events: HarnessEvent[] = []
+  const mapper = new AcpEvents(event => events.push(event), {})
+  mapper.update({ sessionUpdate: 'tool_call', toolCallId: 'a', kind: 'edit', title: 'write', rawInput: { path: '/w/a' } })
+  mapper.clientWrite('/w/a')
+  mapper.update({ sessionUpdate: 'tool_call_update', toolCallId: 'a', status: 'completed' })
+  expect(events.map(event => event.type === 'tool_call' && event.phase)).toEqual(['start', 'end'])
+  mapper.clientWrite('/w/b')
+  expect(events.at(-1)).toEqual({ type: 'tool_call', tool: 'edit', input: '{"path":"/w/b"}', ok: true })
+})

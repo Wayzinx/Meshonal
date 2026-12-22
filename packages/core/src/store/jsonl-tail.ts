@@ -1,9 +1,20 @@
 import { statSync } from 'node:fs'
 import { open, stat } from 'node:fs/promises'
+import { resolve } from 'node:path'
 import { StringDecoder } from 'node:string_decoder'
 import { isEnoent } from './fs-utils.js'
 
-const POLL_INTERVAL_MS = 300
+/** 本进程写的由 notifyAppended 当场叫醒；定时看一眼文件长度只为跟上别的进程写的。 */
+const FALLBACK_INTERVAL_MS = 300
+/** 一次输出常常连着写几十条：攒一小会儿一起读，不必每条都开一次文件。 */
+const BATCH_MS = 50
+
+const watchers = new Map<string, Set<() => void>>()
+
+/** 刚往这个文件追加了一行：叫醒盯着它的订阅。 */
+export function notifyAppended(file: string): void {
+  for (const wake of watchers.get(resolve(file)) ?? []) wake()
+}
 
 /** 从订阅时的字节偏移读取完整行，供事件和群聊共用。 */
 export function subscribeJsonLines<T>(file: string, onLine: (value: T) => void): () => void {
@@ -17,11 +28,10 @@ export function subscribeJsonLines<T>(file: string, onLine: (value: T) => void):
   }
   let pending = ''
   let reading = false
+  let again = false
   let closed = false
 
-  const poll = async (): Promise<void> => {
-    if (closed || reading) return
-    reading = true
+  const readAppended = async (): Promise<void> => {
     try {
       let size: number
       try {
@@ -59,17 +69,28 @@ export function subscribeJsonLines<T>(file: string, onLine: (value: T) => void):
       }
     } catch {
       // 文件暂时不可读（例如正在被替换）时下个 tick 重试
-    } finally {
-      reading = false
     }
   }
+  const poll = async (): Promise<void> => {
+    // 读的途中又有追加：读完再读一遍，不丢这次叫醒
+    if (reading) { again = true; return }
+    reading = true
+    do { again = false; await readAppended() } while (again && !closed)
+    reading = false
+  }
 
-  const timer = setInterval(() => {
-    void poll()
-  }, POLL_INTERVAL_MS)
+  let soon: NodeJS.Timeout | undefined
+  const wake = () => { soon ??= setTimeout(() => { soon = undefined; void poll() }, BATCH_MS).unref() }
+  const key = resolve(file)
+  const entries = watchers.get(key) ?? new Set<() => void>()
+  watchers.set(key, entries.add(wake))
+  const timer = setInterval(() => { void poll() }, FALLBACK_INTERVAL_MS)
   timer.unref()
   return () => {
     closed = true
     clearInterval(timer)
+    clearTimeout(soon)
+    entries.delete(wake)
+    if (!entries.size && watchers.get(key) === entries) watchers.delete(key)
   }
 }

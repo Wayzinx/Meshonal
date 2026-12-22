@@ -150,7 +150,8 @@ function bottleneckCandidates(
       })
     } else if (event.type === 'guard.violation') {
       const data = event.data as EventPayloads['guard.violation']
-      if (!data.paths.length) continue
+      // 说不清是谁写的，不能当成这个角色的教训
+      if (!data.paths.length || data.rule === 'concurrent-write') continue
       candidates.push({
         title: `写权限边界提醒（${role}）`,
         body: `此前在范围外写入了 ${data.paths.slice(0, 4).join(', ')} 触发守卫（${data.rule}）。所有生成文件与临时产物必须严格落在允许写目录内。`,

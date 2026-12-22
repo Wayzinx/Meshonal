@@ -12,6 +12,7 @@ import type {
   Defect,
   DefectAttribution,
   DefectMergeSuggestion,
+  HumanResumeWhen,
   HumanTimebox,
   Observation,
   QualityLogEntry,
@@ -159,6 +160,10 @@ export interface AttentionItem {
   assumption?: string
   remindedAt?: string[]
   handedBack?: boolean
+  /** 等外部事件：满足条件时自动作答（docs/design/50 §6）。 */
+  resumeWhen?: HumanResumeWhen
+  /** 最近一次自动检查（读模型补齐，不落盘）。 */
+  resumeCheck?: ResumeCheck
   /** kind 为 assumption 时：被按假设作答的原待办。 */
   assumedFor?: string
   /** 读模型补齐的上游 Agent 接力轨迹、卡点诊断与分组后的产物摘要（仅展示用，不落盘）。 */
@@ -166,6 +171,14 @@ export interface AttentionItem {
   /** 决策卡生命周期扩展（docs/design/41 §3.4）。 */
   lifecycle?: 'pending' | 'answered' | 'superseded' | 'expired' | 'resolved_externally'
   supersededBy?: string
+}
+
+/** resumeWhen 的一次检查：没有 error 就是"还没满足"（满足的已经作答，不再是待办）。 */
+export interface ResumeCheck {
+  at: string
+  /** 命令没跑成，不代表条件没满足。 */
+  error?: boolean
+  message?: string
 }
 
 export interface AttentionStore {

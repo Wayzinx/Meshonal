@@ -279,7 +279,9 @@ import type {
   DelegationStatus,
   EvalGate,
   EvalReport,
+  EvidenceOrigin,
   GateCheckResult,
+  GateEditSummary,
   Invocation,
   InvocationEnd,
   MissAssessment,
@@ -407,6 +409,19 @@ export interface RunSpark {
 /** 主流程走到哪了：none 还没启动；blocked 失败、取消或有阻塞节点；finished 正常跑到头（不等于通过）。 */
 export type RequirementFlow = 'none' | 'running' | 'waiting' | 'interrupted' | 'blocked' | 'finished'
 
+/**
+ * 准出结论站在什么上面（docs/design/50 §3），由平台算，不由给结论的人填。
+ * platform：引用的执行结果都由平台跑出来或由人填写；other：有的由给结论之外的 agent 写，或来源不明；
+ * self：至少有一份是给结论的角色自己写的；none：没有引用任何执行结果。
+ */
+export interface ReleaseBasis {
+  level: 'platform' | 'other' | 'self' | 'none'
+  evidence: EvidenceOrigin[]
+  /** 结论依据的执行结果产出之后，产品代码又变了。 */
+  stale?: string
+  gateEdits?: GateEditSummary
+}
+
 /** 准出结论：来自流程产出的判定文件，或最终阶段的人工签字。 */
 export interface ReleaseDecision {
   verdict: 'pass' | 'conditional' | 'blocked'
@@ -421,6 +436,7 @@ export interface ReleaseDecision {
   runId?: string
   nodeId?: string
   at: string
+  basis?: ReleaseBasis
 }
 
 /** 三个结论互相独立：流程跑完不等于通过验收，也不等于可以准出。 */

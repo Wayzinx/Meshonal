@@ -1,6 +1,7 @@
 import type { ReleaseDecision } from '../api.js'
 import type { ProjectStores } from '../interfaces.js'
 import type { ArtifactRecord, RunState, WorkflowSnapshot } from '../types.js'
+import { releaseBasis } from '../delivery/evidence.js'
 import { buildRunGraph, stageProgress } from './graph.js'
 import { releaseVerdict } from './outcome.js'
 
@@ -23,11 +24,11 @@ function parseDecision(content: string, english: boolean): Parsed {
  * 流程产出的准出判定：文件名是 release-decision.json，或 kind 为 verdict 且内容写了「准出」结论。
  * 只认当前主运行开始之后产出的，重跑之后不能拿上一次的结论顶着。
  */
-async function decisionFromArtifacts(stores: ProjectStores, requirementId: string, artifacts: ArtifactRecord[], since: string): Promise<ReleaseDecision | undefined> {
+async function decisionFromArtifacts(stores: ProjectStores, requirementId: string, artifacts: ArtifactRecord[], run: RunState, snapshot: WorkflowSnapshot): Promise<ReleaseDecision | undefined> {
   const candidates = artifacts
     .filter((record) => (DECISION_FILE.test(record.path) || record.kind === 'verdict') && record.path.endsWith('.json'))
     .map((record) => ({ record, version: record.versions.find((item) => item.version === record.final?.version) ?? record.versions.at(-1)! }))
-    .filter(({ version }) => version.sha256 !== '' && Date.parse(version.createdAt) >= Date.parse(since))
+    .filter(({ version }) => version.sha256 !== '' && Date.parse(version.createdAt) >= Date.parse(run.startedAt))
     .sort((a, b) => b.version.createdAt.localeCompare(a.version.createdAt))
   for (const { record, version } of candidates) {
     if (!parsed.has(version.sha256)) {
@@ -37,7 +38,8 @@ async function decisionFromArtifacts(stores: ProjectStores, requirementId: strin
       parsed.set(version.sha256, parseDecision(content.toString('utf8'), DECISION_FILE.test(record.path)))
     }
     const decision = parsed.get(version.sha256)
-    if (decision) return { ...decision, source: 'artifact', path: record.path, version: version.version, runId: version.producedBy?.runId, nodeId: version.producedBy?.nodeId, at: version.createdAt }
+    if (decision) return { ...decision, source: 'artifact', path: record.path, version: version.version, runId: version.producedBy?.runId, nodeId: version.producedBy?.nodeId, at: version.createdAt,
+      basis: await releaseBasis(stores, requirementId, artifacts, { run, snapshot }, version) }
   }
   return undefined
 }
@@ -59,5 +61,8 @@ function decisionFromSignoff(snapshot: WorkflowSnapshot, run: RunState): Release
 /** 判定文件优先于签字：人点"同意"可能只是同意按「不准出」结论出报告，不能把它翻成准出。 */
 export async function releaseDecision(stores: ProjectStores, requirementId: string, run: RunState, snapshot: WorkflowSnapshot): Promise<ReleaseDecision | undefined> {
   const artifacts = await stores.workspaces.listArtifacts(requirementId)
-  return await decisionFromArtifacts(stores, requirementId, artifacts, run.startedAt) ?? decisionFromSignoff(snapshot, run)
+  const decision = await decisionFromArtifacts(stores, requirementId, artifacts, run, snapshot)
+  if (decision) return decision
+  const signoff = decisionFromSignoff(snapshot, run)
+  return signoff && { ...signoff, basis: await releaseBasis(stores, requirementId, artifacts, { run, snapshot }) }
 }

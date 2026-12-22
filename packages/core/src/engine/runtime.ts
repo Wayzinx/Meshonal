@@ -407,14 +407,16 @@ export class Runtime implements HarnessHost {
     const requestId = prior.length ? `${base}#${prior.length + 1}` : base
     const timebox = entry.def.kind === 'human' ? entry.def.timebox ?? this.deps.stores.config.human : this.deps.stores.config.human
     const assumption = entry.def.kind === 'human' ? entry.def.assumption : undefined
+    // 预算、重复失败等别的待办也挂在节点上，等的不是这个条件
+    const resumeWhen = entry.def.kind === 'human' && !kind ? entry.def.resumeWhen : undefined
     const item = await this.deps.stores.attention.create({
-      timebox, assumption, requestId, runId: this.state.runId, nodeId: ns.id, requirementId: this.state.requirementId, ask, form, choices, kind, boundTo: boundTo ?? (entry.def.kind === 'human' ? ns.inputs : undefined),
+      timebox, assumption, resumeWhen, requestId, runId: this.state.runId, nodeId: ns.id, requirementId: this.state.requirementId, ask, form, choices, kind, boundTo: boundTo ?? (entry.def.kind === 'human' ? ns.inputs : undefined),
       owner: entry.def.owner, assignees: entry.def.owner ? this.deps.stores.config.members?.filter((member) => member.duties?.includes(entry.def.owner!)).map((member) => member.id) : undefined,
     })
     this.requests[ns.id] = requestId
     if (!this.signal.aborted) ns.status = kind === 'retry' ? 'blocked' : 'waiting_human'
     await this.persistGraph()
-    await this.emit('human.requested', { requestId, ask, form, choices, timebox, assumption }, ns.id)
+    await this.emit('human.requested', { requestId, ask, form, choices, timebox, assumption, resumeWhen }, ns.id)
     if (this.signal.aborted) {
       const answered = await answerOrRead(this.deps.stores, item, { decision: 'cancelled', by: system })
       await this.recordAnswer(answered)

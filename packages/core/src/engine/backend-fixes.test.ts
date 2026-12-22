@@ -268,17 +268,50 @@ it('外部 store 编辑的失效记录在旧 runtime 落盘后仍保留，planne
   expect((await external.runs.get(old.runId))?.status).toBe('succeeded')
 })
 
-it('窗口内 manifest 记载的人工新版本归因 system，保留人工内容', async () => {
+it('节点执行期间人在界面上改了产物：记一条提示，不算节点越界，保留人工内容', async () => {
   let edit!: () => Promise<void>
   const { stores, requirementId, deps } = await fixture(async () => { await edit(); return { ok: true, finalText: '' } })
   edit = async () => {
     await stores.workspaces.writeArtifact({ ref: { workspace: requirementId, path: 'manual.txt' }, content: '人工内容', kind: 'input', author: { type: 'human', id: 'editor' }, reason: '更新' })
   }
   const state = await createEngine(deps).start({ requirementId, workflow: workflow([agent({ id: 'a', title: '', role: 'dev', prompt: '' })]) })
-  const [violation] = await stores.events.read(state.runId, { types: ['guard.violation'] })
-  expect(violation?.actor).toEqual({ type: 'system', id: 'engine' })
-  expect(violation?.data).toMatchObject({ rule: 'concurrent-write', action: 'flagged' })
+  expect(state.status).toBe('succeeded')
+  expect(await stores.events.read(state.runId, { types: ['guard.violation'] })).toEqual([])
+  const notes = (await stores.events.read(state.runId, { types: ['log'] })).map((event) => (event.data as { message: string }).message)
+  expect(notes).toContainEqual(expect.stringMatching(/^这些文件在执行期间变了，但不是本节点改的：.*manual\.txt$/))
   expect((await stores.workspaces.readArtifact({ workspace: requirementId, path: 'manual.txt' }))?.toString()).toBe('人工内容')
+})
+
+it('执行器报工具起止时：没有工具在跑时变的文件不算节点越界，工具运行期间写到范围外的照旧拦下', async () => {
+  for (const byTool of [false, true]) {
+    const f = await fixture(async (_req, onEvent) => {
+      const call = { type: 'tool_call' as const, tool: 'Bash', input: 'npm test', callId: 't1' }
+      if (byTool) onEvent({ ...call, phase: 'start' })
+      await writeFile(join(f.root, 'outside.txt'), '内容')
+      if (byTool) onEvent({ ...call, phase: 'end', ok: true })
+      return { ok: true, finalText: '' }
+    })
+    const mock = { ...f.deps.harnesses.mock, capabilities: { usage: true, toolPhases: true } }
+    const state = await createEngine({ ...f.deps, harnesses: { mock } }).start({ requirementId: f.requirementId, workflow: workflow([agent({ id: 'a', title: '', role: 'dev', prompt: '' })]) })
+    expect(state.nodes.a?.status).toBe(byTool ? 'blocked' : 'succeeded')
+    expect((await f.stores.events.read(state.runId, { types: ['guard.violation'] })).map((event) => event.data)).toEqual(byTool ? [{ rule: 'writeScope', paths: ['outside.txt'], action: 'flagged' }] : [])
+    expect(await readFile(join(f.root, 'outside.txt'), 'utf8')).toBe('内容')
+  }
+})
+
+it('收尾发言说做成了、调用记录里没有对应命令：记一条事件，不改成败；重试前跑过的也算依据', async () => {
+  let round = 0
+  const f = await fixture(async (_req, onEvent) => {
+    if (++round === 1) {
+      onEvent({ type: 'tool_call', tool: 'Bash', input: '{"command":"npm test"}', ok: true })
+      return { ok: false, finalText: '', error: '断了' }
+    }
+    return { ok: true, finalText: '单测通过，代码已提交。' }
+  })
+  const def = workflow([agent({ id: 'a', title: '', role: 'dev', prompt: '', retry: { max: 1 } })])
+  const state = await createEngine(f.deps).start({ requirementId: f.requirementId, workflow: def })
+  expect(state.status).toBe('succeeded')
+  expect((await f.stores.events.read(state.runId, { types: ['claim.unverified'] })).map((event) => event.data)).toEqual([{ claims: ['代码已提交'], missingEvidence: ['工具调用里没有成功的提交命令'] }])
 })
 
 it('执行中的 harness 遇外部人工改版，晚到 succeeded 不覆盖 stale，resume 消费新版本', async () => {

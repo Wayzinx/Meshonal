@@ -239,6 +239,17 @@ it('设备失败、离线和越权都写成可读的原因', async () => {
   await worker(link.scope, link.node, 'finish', { id: retry.id, claimId: retry.claimId, status: 'succeeded', result: '通过了', finalText: '通过了', changedFiles: ['src/a.ts'] }, link.token)
   expect((await reply(thread.id)).last.text).toBe('通过了\n\n改动了 1 个文件（在这个会话的独立 worktree 里，没有合并）：`src/a.ts`')
 
+  // 说了做成、调用记录里却没有对应的命令：标出来。前几轮做过的也算依据
+  const turn = async (text: string, tools: string[], finalText: string) => {
+    await api(`/api/steward/threads/${thread.id}/messages`, 'POST', 'owner', { text })
+    const next = await claim(link)
+    await worker(link.scope, link.node, 'events', { id: next.id, claimId: next.claimId, events: tools.map(command => ({ type: 'tool_call', tool: 'Bash', input: JSON.stringify({ command }), ok: true })) }, link.token)
+    await worker(link.scope, link.node, 'finish', { id: next.id, claimId: next.claimId, status: 'succeeded', result: finalText, finalText }, link.token)
+    return (await reply(thread.id)).last.text
+  }
+  expect(await turn('修一下', ['npx vitest run'], '全部测试已通过，代码已提交。')).toBe('全部测试已通过，代码已提交。\n\n没有核实：「代码已提交」工具调用里没有成功的提交命令')
+  expect(await turn('测试怎么样', [], '刚才全部测试已通过。')).toBe('刚才全部测试已通过。')
+
   // 设备移除后再发：说清楚
   expect((await api(`/api/me/devices/${link.node}`, 'DELETE')).status).toBe(204)
   await api(`/api/steward/threads/${thread.id}/messages`, 'POST', 'owner', { text: '还在吗' })

@@ -73,6 +73,10 @@ export interface CliOptions {
   choice?: string
   noResume: boolean
   req?: string
+  pr?: string
+  /** 回执所在的正文文件，- 表示从 stdin 读。 */
+  body?: string
+  head?: string
   intent?: string
   port?: string
   host?: string
@@ -115,6 +119,10 @@ export const HELP = `用法：meshonal <命令> [选项]
   status [--req <REQ>]
   trace <REQ>
   audit verify <runId>
+  receipt show <runId> [--head <提交>]          打印交付回执：交付校验通过、平台执行、提交内容就是被测内容才给
+  receipt verify --pr <号|地址> | --body <文件|-> --head <提交>
+                                                核对回执和提交、本机运行记录是否一致，对不上退出码 1
+  receipt publish <runId> --pr <号|地址>        用 gh 写进 PR 正文（PR 最新提交必须是被测的）
   runs compact <runId> [--rule thinking_tokens|acp-thought-chunks]... [--dry-run] [--reason <r>]
                                                 把噪声事件原样移进归档（seq / hash 不变），默认只去旧版 thinking_tokens
   kb query "<text>" [--intent <i>]
@@ -186,6 +194,7 @@ export const HELP = `用法：meshonal <命令> [选项]
 const EXTRA_STRINGS = {
   'desc-file': 'descFile', due: 'due', owner: 'owner', template: 'template', from: 'from', parts: 'parts',
   color: 'color', confirm: 'confirm', thread: 'thread', space: 'space', hub: 'hub', hash: 'hash', config: 'config',
+  pr: 'pr', body: 'body', head: 'head',
 } as const
 const EXTRA_COMMANDS: Record<string, string[]> = {
   'desc-file': ['req'], due: ['req'], owner: ['req'], start: ['req'], template: ['space'], from: ['space'],
@@ -193,6 +202,7 @@ const EXTRA_COMMANDS: Record<string, string[]> = {
   space: ['steward', 'worker', 'link', 'install-service', 'uninstall-service'],
   hub: ['worker', 'link', 'install-service', 'mobile', 'auth'],
   rotate: ['auth'],
+  pr: ['receipt'], body: ['receipt'], head: ['receipt'],
   hash: ['steward'], config: ['kb'], base: ['kb'], top: ['kb'], wait: ['kb'], force: ['kb'], off: ['kb'],
   'dry-run': ['kb', 'workflow', 'runs', 'install-service', 'uninstall-service'], rule: ['runs'], relink: ['link'],
   tag: ['worker', 'link', 'install-service'], agent: ['worker', 'link', 'install-service'], dir: ['worker', 'link', 'install-service'],
@@ -202,6 +212,7 @@ const EXTRA_COMMANDS: Record<string, string[]> = {
 const LINK_FLAGS = new Set(['hub', 'space', 'node', 'project', 'harness', 'tag', 'agent', 'dir', 'workspace-root', 'concurrency', 'worktree', 'relink', 'help', 'json'])
 const LINK_REPEATABLE_FLAGS = new Set(['tag', 'agent', 'dir', 'workspace-root'])
 const OPTIONS = {
+  pr: { type: 'string' }, body: { type: 'string' }, head: { type: 'string' },
   hub: { type: 'string' }, relink: { type: 'boolean' }, rotate: { type: 'boolean' },
   tag: { type: 'string', multiple: true }, agent: { type: 'string', multiple: true }, dir: { type: 'string', multiple: true },
   'workspace-root': { type: 'string', multiple: true },

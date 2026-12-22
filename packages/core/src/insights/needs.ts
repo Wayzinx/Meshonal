@@ -2,7 +2,7 @@ import type { NeedItem, NeedKind, Proposal, RequirementOutcome, RequirementSumma
 import type { RequirementGoalView } from '../goals/types.js'
 import type { AttentionItem } from '../interfaces.js'
 import type { RequirementId, SpaceMember } from '../types.js'
-import { acceptanceLabel, releaseLabel, requirementPhase } from './outcome.js'
+import { acceptanceLabel, basisWarning, releaseLabel, requirementPhase } from './outcome.js'
 
 /**
  * 「需要我处理」的唯一口径（docs/design/48 §4）。本文件只有纯函数、没有 Node 依赖，前端演示数据也用它。
@@ -91,7 +91,7 @@ function acceptanceNeed(requirement: NeedRequirement, { acceptance, release }: R
   const criteria = acceptance.total ? `${acceptance.met}/${acceptance.total} 条验收标准有证据` : acceptanceLabel(acceptance)
   const blockers = release?.blockers?.length ? `（${release.blockers.length} 项阻塞）` : ''
   return { key: `acceptance:${requirement.id}`, kind: 'acceptance', level: release?.verdict === 'blocked' ? 'high' : 'medium', title: requirement.title,
-    detail: ['流程已跑完', criteria, release && `准出结论：${releaseLabel(release)}${blockers}`].filter(Boolean).join(' · '),
+    detail: ['流程已跑完', criteria, release && `准出结论：${releaseLabel(release)}${blockers}`, release?.verdict === 'pass' && basisWarning(release)].filter(Boolean).join(' · '),
     action: '去验收', href: `/req/${e(requirement.id)}?tab=acceptance`, at: release?.at ?? requirement.updatedAt, requirementId: requirement.id, requirementTitle: requirement.title,
     ...(requirement.primaryRunId ? { runId: requirement.primaryRunId } : {}), assignees: responsible(members, requirement.owner) }
 }

@@ -1,6 +1,6 @@
 import { latestRun, requirementState } from '../requirement-state.js'
 import type { Requirement, RequirementOutcome, ProjectStores, RunState, StageProgress } from '@meshonal/core'
-import { FLOW_LABEL, PHASE_LABEL, acceptanceLabel, createInsights, loadRunGraph, releaseLabel, requirementPhase, stageProgress } from '@meshonal/core'
+import { FLOW_LABEL, PHASE_LABEL, acceptanceLabel, basisLabel, basisWarning, createInsights, loadRunGraph, releaseLabel, requirementPhase, stageProgress } from '@meshonal/core'
 import { createPrinter } from '../output.js'
 import { openStores } from '../project.js'
 
@@ -61,7 +61,7 @@ export async function runStatus(project: string | undefined, req: string | undef
 }
 
 const outcomeLine = ({ flow, acceptance, release }: RequirementOutcome): string =>
-  `流程 ${FLOW_LABEL[flow]} · 验收 ${acceptanceLabel(acceptance)} · 准出 ${releaseLabel(release)}`
+  `流程 ${FLOW_LABEL[flow]} · 验收 ${acceptanceLabel(acceptance)} · 准出 ${releaseLabel(release)}${release?.basis ? `（${basisWarning(release) ?? basisLabel(release.basis)}）` : ''}`
 
 async function stageBar(stores: ProjectStores, run: RunState): Promise<StageProgress[]> {
   const snapshot = await stores.runs.getWorkflow(run.runId)

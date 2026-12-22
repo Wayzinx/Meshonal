@@ -58,7 +58,7 @@ export function clientRequests(config: AcpHarnessConfig, req: HarnessRequest, fi
     if (req.signal?.aborted) throw new RpcError(-32000, '运行已取消，拒绝文件操作')
     const path = string(params.path)
     try {
-      if (method === 'fs/write_text_file') { await files.write(path, string(params.content)); return {} }
+      if (method === 'fs/write_text_file') { await files.write(path, string(params.content)); events.clientWrite(path); return {} }
       for (const field of ['line', 'limit']) {
         if (params[field] != null && (!Number.isSafeInteger(params[field]) || (params[field] as number) < 0)) {
           throw new RpcError(-32602, '行号与行数必须是非负整数，请修正请求')

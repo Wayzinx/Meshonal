@@ -92,3 +92,46 @@ it('拍初始快照时有并发写入刚好收尾：不把它写到一半的样�
     expect((await finish()).paths).toEqual([])
   } finally { await rm(root, { recursive: true, force: true }) }
 })
+
+it('已成功或已取消的运行不再核对工作树；失败的、说不清来历的照看；哈希在进程内共享', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-guard-settled-'))
+  const tree = (run: string) => join(root, '.meshonal/worktrees', run, 'code')
+  try {
+    for (const [run, status] of [['run-ok', 'succeeded'], ['run-off', 'cancelled'], ['run-bad', 'failed'], ['run-now', 'running'], ['run-lost', undefined]] as const) {
+      await mkdir(tree(run), { recursive: true })
+      await writeFile(join(tree(run), 'a.txt'), '原文')
+      if (!status) continue
+      await mkdir(join(root, '.meshonal/runs', run), { recursive: true })
+      await writeFile(join(root, '.meshonal/runs', run, 'state.json'), JSON.stringify({ runId: run, status, nodes: {} }))
+    }
+    const read = vi.mocked(readFile)
+    const touched = () => read.mock.calls.map(([file]) => String(file)).filter((file) => file.endsWith('a.txt')).sort()
+    read.mockClear()
+    const first = await new WriteGuard(root).begin({ profile: [] })
+    expect(touched()).toEqual(['run-bad', 'run-lost', 'run-now'].map((run) => join(tree(run), 'a.txt')))
+    read.mockClear()
+    const second = await new WriteGuard(root).begin({ profile: [] })
+    expect(touched()).toEqual([])
+    // 执行期间跑完的运行：开窗时还在看，收尾时用同一个范围，不会把它的文件当成被删掉
+    await writeFile(join(root, '.meshonal/runs/run-now/state.json'), JSON.stringify({ runId: 'run-now', status: 'succeeded', nodes: {} }))
+    const third = await new WriteGuard(root).begin({ profile: [] })
+    await systemWrite(root, ['.meshonal/worktrees/**'], async () => { await writeFile(join(tree('run-now'), 'a.txt'), '平台写的') })
+    for (const run of ['run-ok', 'run-bad']) await writeFile(join(tree(run), 'a.txt'), '改了')
+    for (const finish of [first, second, third]) expect((await finish()).paths).toEqual(['.meshonal/worktrees/run-bad/code/a.txt'])
+  } finally { await rm(root, { recursive: true, force: true }) }
+})
+
+it('给得出工具起止时间时按改动时刻分：没有工具在跑时变的归到别人，已删除的没有时刻可查照旧报告', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'meshonal-guard-idle-'))
+  try {
+    await writeFile(join(root, 'gone.txt'), '原文')
+    const guard = new WriteGuard(root)
+    const finish = await guard.begin({ profile: [] })
+    await writeFile(join(root, 'late.txt'), '内容')
+    await rm(join(root, 'gone.txt'))
+    expect(await finish(() => true)).toEqual({ paths: ['gone.txt'], foreign: ['late.txt'], action: 'flagged', ambiguous: false })
+    const again = await guard.begin({ profile: [] })
+    await writeFile(join(root, 'late.txt'), '又改了')
+    expect(await again(() => false)).toEqual({ paths: ['late.txt'], action: 'flagged', ambiguous: false })
+  } finally { await rm(root, { recursive: true, force: true }) }
+})

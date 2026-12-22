@@ -66,6 +66,7 @@ function snapshotNode(node: NodeDef): SnapshotNode {
       snapshot.ask = node.ask
       snapshot.form = node.form
       snapshot.choices = node.choices
+      snapshot.resumeWhen = node.resumeWhen
       break
   }
   return snapshot

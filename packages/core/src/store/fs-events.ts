@@ -1,16 +1,16 @@
 import { closeSync, createReadStream, fstatSync, openSync, readSync, type Stats } from 'node:fs'
 import { createHash } from 'node:crypto'
 import path from 'node:path'
-import { open, readFile, stat, type FileHandle } from 'node:fs/promises'
+import { open, readdir, readFile, stat, type FileHandle } from 'node:fs/promises'
 import { createGunzip } from 'node:zlib'
-import { subscribeJsonLines } from './jsonl-tail.js'
+import { notifyAppended, subscribeJsonLines } from './jsonl-tail.js'
 import type { EventStore } from '../interfaces.js'
 import type { EventEnvelope, EventPayloads, EventType } from '../types.js'
 import { chainHash, ZERO_HASH } from '../quality/chain.js'
 import { appendLine, isEnoent } from './fs-utils.js'
 import { withFileLock } from './file-lock.js'
 import { withLock } from './locks.js'
-import { eventsFile } from './paths.js'
+import { eventsFile, runsDir } from './paths.js'
 
 // 用 Record 穷举：协议里新增事件类型而这里漏写时编译报错，不会在回读时才发现
 const EVENT_TYPE_TABLE: Record<EventType, true> = {
@@ -445,6 +445,38 @@ async function appendTail(file: string, runId: string): Promise<AppendTail> {
   } finally { await handle.close() }
 }
 
+type AppendListener = (runId: string, type: EventType) => void
+const appendListeners = new Map<string, Set<AppendListener>>()
+
+/** 本进程往这个空间的任一运行写了事件就通知。别的进程写的收不到，调用方用 eventLogSizes 低频兜底。 */
+export function watchRunAppends(meshonalDir: string, listener: AppendListener): () => void {
+  const key = path.resolve(meshonalDir)
+  const listeners = appendListeners.get(key) ?? new Set<AppendListener>()
+  appendListeners.set(key, listeners.add(listener))
+  return () => {
+    listeners.delete(listener)
+    if (!listeners.size && appendListeners.get(key) === listeners) appendListeners.delete(key)
+  }
+}
+
+/** 各运行事件日志的字节数：看哪些日志变长了，不用打开文件。 */
+export async function eventLogSizes(meshonalDir: string): Promise<Map<string, number>> {
+  const sizes = new Map<string, number>()
+  let entries
+  try { entries = await readdir(runsDir(meshonalDir), { withFileTypes: true }) } catch (error) {
+    if (isEnoent(error)) return sizes
+    throw error
+  }
+  await Promise.all(entries.map(async (entry) => {
+    if (!entry.isDirectory() || entry.name.startsWith('.')) return
+    try { sizes.set(entry.name, (await stat(eventsFile(meshonalDir, entry.name))).size) } catch (error) { if (!isEnoent(error)) throw error }
+  }))
+  return sizes
+}
+
+/** 日志里最后一条事件的 seq，只读文件尾；没有事件时为 0。 */
+export const lastEventSeq = (meshonalDir: string, runId: string): number => tailSeqSync(eventsFile(meshonalDir, runId))
+
 export class FsEventStore implements EventStore {
   constructor(private readonly meshonalDir: string) {}
 
@@ -453,7 +485,7 @@ export class FsEventStore implements EventStore {
     e: { type: T; actor: EventEnvelope['actor']; nodeId?: string; data: EventPayloads[T] },
   ): Promise<EventEnvelope<T>> {
     const file = path.resolve(eventsFile(this.meshonalDir, runId))
-    return withFileLock(file, async () => {
+    const appended = await withFileLock(file, async () => {
       const last = await appendTail(file, runId)
       const envelope: EventEnvelope<T> = {
         seq: (last?.seq ?? 0) + 1,
@@ -472,6 +504,9 @@ export class FsEventStore implements EventStore {
       tails(file).append = { size: info.size, ino: info.ino, mtimeMs: info.mtimeMs, ctimeMs: info.ctimeMs, seq: envelope.seq, hash: envelope.hash, start: last.size }
       return envelope
     })
+    notifyAppended(file)
+    for (const listener of appendListeners.get(path.resolve(this.meshonalDir)) ?? []) listener(runId, e.type)
+    return appended
   }
 
   async read(

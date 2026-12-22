@@ -5,7 +5,7 @@ import type { Room, RoomMember, RoomMessage } from '../types.js'
 import { assertRequirementId } from './paths.js'
 import { appendLine, assertNoSymlinks, readJsonFile, readJsonLines, toJsonText, writeFileAtomic } from './fs-utils.js'
 import { withFileLock } from './file-lock.js'
-import { subscribeJsonLines } from './jsonl-tail.js'
+import { notifyAppended, subscribeJsonLines } from './jsonl-tail.js'
 
 export class FsChatStore implements ChatStore {
   constructor(private readonly meshonalDir: string) {}
@@ -48,12 +48,14 @@ export class FsChatStore implements ChatStore {
     await this.ensureRoom(id)
     const file = this.file(id, 'messages.jsonl')
     await assertNoSymlinks(this.meshonalDir, file)
-    return withFileLock(file, async () => {
+    const posted = await withFileLock(file, async () => {
       const messages = await this.list(id)
       const message: RoomMessage = { ...input, id: randomUUID(), roomId: id, seq: (messages.at(-1)?.seq ?? 0) + 1, at: new Date().toISOString() }
       await appendLine(file, JSON.stringify(message))
       return message
     })
+    notifyAppended(file)
+    return posted
   }
   subscribe(id: string, onMessage: (message: RoomMessage) => void): () => void {
     return subscribeJsonLines(this.file(id, 'messages.jsonl'), onMessage)

@@ -12,10 +12,10 @@
  * - maxLoop：研发测试 Loop 最大轮次（默认 5）。
  */
 import { execFile } from 'node:child_process'
-import { readdir, writeFile, mkdir, rm } from 'node:fs/promises'
+import { readdir, writeFile, mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
-import { agent, defineWorkflow, gate, human, judge, loop, planner, script, type NodeContext, type JudgeVerdict, type PlannedItem } from '@meshonal/core'
+import { agent, defineWorkflow, gate, human, judge, loop, planner, script, withTestedCode, type NodeContext, type JudgeVerdict, type PlannedItem } from '@meshonal/core'
 
 const execute = promisify(execFile)
 
@@ -61,13 +61,14 @@ async function readSummary(ctx: NodeContext): Promise<CaseSummary> {
 /** 执行全部用例并把失败列表交给判决节点。COMPLETED ≠ PASS：只认 summary 里的用例结论。 */
 async function runCases(ctx: NodeContext) {
   const command = String(ctx.args.caseCommand ?? 'npm test')
-  await rm(join(ctx.workspaceDir, 'evidence/summary.json'), { force: true })
-  try {
-    await execute('/bin/sh', ['-c', command], { cwd: ctx.projectDir, signal: ctx.signal, env: { ...process.env, MESHONAL_WORKSPACE: ctx.workspaceDir }, maxBuffer: 16 * 1024 * 1024 })
-  } catch (err) {
-    ctx.signal?.throwIfAborted()
-    ctx.log(`用例命令退出码非 0（失败用例会在 summary 里体现）：${(err as Error).message.slice(0, 300)}`)
-  }
+  await withTestedCode(ctx, ctx.projectDir, async () => {
+    try {
+      await execute('/bin/sh', ['-c', command], { cwd: ctx.projectDir, signal: ctx.signal, env: { ...process.env, MESHONAL_WORKSPACE: ctx.workspaceDir }, maxBuffer: 16 * 1024 * 1024 })
+    } catch (err) {
+      ctx.signal?.throwIfAborted()
+      ctx.log(`用例命令退出码非 0（失败用例会在 summary 里体现）：${(err as Error).message.slice(0, 300)}`)
+    }
+  })
   const summary = await readSummary(ctx)
   if (summary.cases.length === 0) return { status: 'blocked' as const, message: 'evidence/summary.json 为空：用例执行器没有产出结论' }
   const failures = summary.cases.filter((c) => c.status !== 'passed').map((c) => ({ subject: c.id, status: c.status, evidence: c.evidence }))

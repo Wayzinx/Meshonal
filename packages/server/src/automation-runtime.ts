@@ -2,8 +2,8 @@ import { spaceLock } from './space-lock.js'
 import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { AutomationRecords, cronMatches, openProject, systemWrite, timeboxMs,
-  type AutomationConfig, type AutomationRunRecord, type RunState, type ProjectStores } from '@meshonal/core'
+import { AutomationRecords, cronMatches, openProject, runHeads, systemWrite, timeboxMs,
+  type AutomationConfig, type AutomationRunRecord, type RunHead, type ProjectStores } from '@meshonal/core'
 import { collectSecrets, createRedactor } from '@meshonal/harness'
 import { automationAction, type AutomationActionOptions } from './automation-actions.js'
 import { automationProblems } from './automation-config.js'
@@ -40,7 +40,7 @@ export class AutomationRuntime {
     this.requirements = new Set((await stores.workspaces.listRequirements()).map(r => r.id))
     try { this.overdue = new Set(JSON.parse(await readFile(join(stores.meshonalDir, 'automations/overdue.json'), 'utf8')) as string[]) }
     catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error }
-    for (const run of await stores.runs.list()) this.statuses.set(run.runId, this.completionKey(run))
+    for (const run of await runHeads(stores.meshonalDir)) this.statuses.set(run.runId, this.completionKey(run))
     await this.scan()
     this.scanner = setInterval(() => { if (!this.scanning) this.scanning = this.scan().catch(this.report).finally(() => { this.scanning = undefined }) }, 5000)
     this.scanner.unref()
@@ -79,9 +79,9 @@ export class AutomationRuntime {
       await this.dispatch({ type: 'attention.overdue', runId: item.runId, requirementId: item.requirementId, nodeId: item.nodeId })
     }
   }
-  private completionKey(run: RunState): string {
+  private completionKey(run: RunHead): string {
     // 快速重试可能在两次扫描之间再次失败，终态相同也要按新尝试派发。
-    return JSON.stringify([run.status, run.endedAt, Object.values(run.nodes).reduce((sum, node) => sum + node.attempts, 0)])
+    return JSON.stringify([run.status, run.endedAt, run.attempts])
   }
   async scan(): Promise<void> {
     if (this.closed) return
@@ -92,7 +92,7 @@ export class AutomationRuntime {
       if (Date.parse(req.createdAt) >= this.startedAt) await this.dispatch({ type: 'requirement.created', requirementId: req.id })
     }
     // 状态轮询避免为历史运行维护文件订阅；新运行在两次轮询之间结束也能被识别。
-    for (const run of await stores.runs.list()) {
+    for (const run of await runHeads(stores.meshonalDir)) {
       if (this.closed) return
       const previous = this.statuses.get(run.runId)
       this.statuses.set(run.runId, this.completionKey(run))

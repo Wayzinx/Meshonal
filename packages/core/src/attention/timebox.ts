@@ -6,6 +6,7 @@ import { withFileLock } from '../store/file-lock.js'
 import { recordAnswerOnce } from '../engine/answers.js'
 import { rewindAffected } from '../engine/rewind.js'
 import { markArtifactEdited } from '../store/artifact-edits.js'
+import { timeboxMs } from '../util/duration.js'
 
 const system = { type: 'system', id: 'timebox' } as const
 export interface AttentionTickResult {
@@ -14,12 +15,6 @@ export interface AttentionTickResult {
   resume: string[]
   assumptions: AttentionItem[]
   stale: Array<{ runId: string; nodeId: string }>
-}
-export function timeboxMs(value?: string): number | undefined {
-  if (value === undefined) return undefined
-  const match = /^(\d+(?:\.\d+)?)(m|h|d)$/.exec(value)
-  if (!match || Number(match[1]) <= 0) throw new Error(`时限无效：${value}，请使用 30m、2h 或 1d`)
-  return Number(match[1]) * ({ m: 60_000, h: 3_600_000, d: 86_400_000 }[match[2]!]!)
 }
 // AttentionStore 没有 patch；复用同一文件锁与只追加格式，避免覆盖同时到达的人工回答。
 async function patch(stores: ProjectStores, id: string, update: (item: AttentionItem) => AttentionItem): Promise<AttentionItem> {

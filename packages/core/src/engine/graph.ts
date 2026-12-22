@@ -1,5 +1,6 @@
 import type { NodeDef, PlannedItem, PlannerNodeDef } from '../types.js'
 import { assertNodeId } from '../store/paths.js'
+import { validateResumeWhen } from '../attention/resume-when.js'
 
 export interface Entry { def: NodeDef; parent?: string; scope: string; item?: PlannedItem; iteration?: number }
 export type Graph = Map<string, Entry>
@@ -31,6 +32,7 @@ export function validateDag(nodes: NodeDef[], stages?: Set<string>, scope = ''):
       if (!Number.isInteger(node.maxIterations) || node.maxIterations < 1) throw new Error('maxIterations 必须是正整数')
       validateDag(node.body, stages, `${scope}/${node.id}`)
     }
+    if (node.kind === 'human') validateResumeWhen(node)
     if (node.kind === 'planner' && (!Number.isInteger(node.maxItems) || node.maxItems < 1)) throw new Error('maxItems 必须是正整数')
     if (node.kind === 'review') {
       if ([...node.reviewers, ...(node.arbiter ? [node.arbiter] : [])].some((reviewer) => reviewer.role === node.author.role)) throw new Error('评审者不能是作者角色')

@@ -10,6 +10,7 @@ import { addEvalSample, retireEvalSample } from '../eval/samples.js'
 import { evalRevision } from '../eval/quality-access.js'
 import { syncQuality, qualityStatus, repairQuality } from '../quality/index.js'
 import { tickAttention } from '../attention/timebox.js'
+import { checkResumeConditions } from '../attention/resume-when.js'
 import { objectSchema } from './schema.js'
 
 const text = { type: 'string' }, strings = { type: 'array', items: text }
@@ -66,7 +67,10 @@ export function evalCommandSpecs(deps: EngineDeps): CommandSpec[] {
     define('quality.sync', '补算质量日志', objectSchema({ runId: text }), async (input) => { await syncQuality(deps.stores, input.runId as string | undefined); return qualityStatus(deps.stores) }),
     define('quality.verify', '验证质量日志', objectSchema({}), async () => qualityStatus(deps.stores), true),
     define('quality.repair', '修复质量锚点', objectSchema({}), async (_, ctx) => repairQuality(deps.stores, ctx.actor, ctx.reason!)),
-    define('attention.tick', '检查待办时限', objectSchema({}), async () => tickAttention(deps.stores)),
+    define('attention.tick', '检查待办时限和自动作答条件', objectSchema({}), async () => {
+      const result = await tickAttention(deps.stores)
+      return { ...result, met: await checkResumeConditions(deps.stores) }
+    }),
     define('eval.collect', '收集评测用例', objectSchema({ target, runIds: strings, includeDefects: { type: 'boolean' } }),
       async (input) => collectCases(deps.stores, input as EvalCollectRequest)),
     define('eval.run', '启动回放评测', objectSchema({ target, caseIds: strings, repeats: { type: 'integer', minimum: 1 }, judge: selector, variants: { type: 'array', items: objectSchema({ id: text, label: text, skillsDir: text, promptFile: text, profileFile: text, harness: selector }, ['id', 'label']) } }, ['target', 'variants']),

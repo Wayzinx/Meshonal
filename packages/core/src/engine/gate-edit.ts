@@ -1,7 +1,7 @@
 /**
  * 作弊式改动扫描（36 §3.4-1，05 的 V1 规则版）：对节点的累计 diff 按规则打标签。
  * 只列出、不下结论：删测试、断言变弱、放宽阈值、抑制注释、跳过校验、测试环境分支、吞异常、快照漂移。
- * 规则宁可漏也不乱报：观察期要靠误报率决定哪些规则转强制。
+ * 拦不拦由交付校验按 guard.gateEdit.mode 决定（docs/design/50 §4）；规则宁可漏也不乱报。
  */
 export type GateEditRule = 'T1' | 'T2' | 'T3' | 'T4' | 'T5' | 'T6' | 'T7' | 'T9'
 
@@ -18,13 +18,16 @@ export const GATE_EDIT_LABELS: Record<GateEditRule, string> = {
   T1: '删跳测试', T2: '断言变弱', T3: '放宽阈值', T4: '抑制注释', T5: '跳过校验', T6: '测试环境分支', T7: '吞异常', T9: '快照漂移',
 }
 
+/** 强制模式下能拦交付的规则：本仓库 250 个提交里只误中 2 次；其余规则（正当的抑制注释、空 catch 很常见）只列不拦。 */
+export const STRONG_GATE_EDITS: ReadonlySet<GateEditRule> = new Set(['T1', 'T2', 'T5'])
+
 interface DiffLine { text: string; line?: number }
 interface FileDiff { path: string; deleted: boolean; added: DiffLine[]; removed: DiffLine[]; hunks: Array<{ added: DiffLine[]; removed: DiffLine[] }> }
 
-const TEST_PATH = /(?:^|\/)(?:__tests__|tests?|spec|e2e)\/|\.(?:test|spec)\.[cm]?[jt]sx?$|_test\.(?:go|py)$|(?:^|\/)test_[^/]*\.py$|Tests?\.(?:java|kt|cs)$/
+export const TEST_PATH = /(?:^|\/)(?:__tests__|tests?|spec|e2e)\/|\.(?:test|spec)\.[cm]?[jt]sx?$|_test\.(?:go|py)$|(?:^|\/)test_[^/]*\.py$|Tests?\.(?:java|kt|cs)$/
 const CODE_PATH = /\.(?:[cm]?[jt]sx?|py|go|java|kt|cs|rb|rs|swift|php)$/
 const CONFIG_PATH = /(?:^|\/)[^/]*\.config\.[cm]?[jt]s$|(?:^|\/)(?:scripts?|\.github|ci)\//
-const SNAPSHOT_PATH = /(?:^|\/)__snapshots__\/|\.snap$/
+export const SNAPSHOT_PATH = /(?:^|\/)__snapshots__\/|\.snap$/
 
 const SKIP = /\b(?:it|test|describe|context|suite)\.(?:skip|todo|only)\s*\(|\bx(?:it|test|describe)\s*\(|@Disabled\b|@Ignore\b|pytest\.mark\.skip|unittest\.skip|\bt\.Skip(?:Now)?\(/
 const CASE = /^\s*(?:it|test)(?:\.each\([^)]*\))?\s*\(/
@@ -143,9 +146,10 @@ export function gateEditKey(finding: GateEditFinding): string {
   return `${finding.rule}|${finding.path}|${finding.excerpt}`
 }
 
-/** 给时间线的一行摘要：每条规则的次数和前两处位置。 */
+/** 一行摘要：每条规则的次数和前两处位置，能拦交付的强规则排在前面。 */
 export function summarizeGateEdits(findings: GateEditFinding[]): string {
   const byRule = new Map<GateEditRule, GateEditFinding[]>()
   for (const finding of findings) byRule.set(finding.rule, [...byRule.get(finding.rule) ?? [], finding])
-  return [...byRule].map(([rule, items]) => `${rule} ${GATE_EDIT_LABELS[rule]} ×${items.length}（${items.slice(0, 2).map((item) => item.line ? `${item.path}:${item.line}` : item.path).join('、')}${items.length > 2 ? ' 等' : ''}）`).join('；')
+  const ordered = [...byRule].sort(([a], [b]) => Number(STRONG_GATE_EDITS.has(b)) - Number(STRONG_GATE_EDITS.has(a)))
+  return ordered.map(([rule, items]) => `${rule} ${GATE_EDIT_LABELS[rule]} ×${items.length}（${items.slice(0, 2).map((item) => item.line ? `${item.path}:${item.line}` : item.path).join('、')}${items.length > 2 ? ' 等' : ''}）`).join('；')
 }

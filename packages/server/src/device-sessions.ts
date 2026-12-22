@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
-import { sha256, StewardError, type StewardDirectTurn, type StewardMessage, type StewardRuntime, type StewardStore, type UserDevice } from '@meshonal/core'
+import { sha256, StewardError, unverifiedClaims, type HarnessEvent, type StewardDirectTurn, type StewardMessage, type StewardRuntime, type StewardStore, type UserDevice } from '@meshonal/core'
 import type { AccountDevices } from './account-devices.js'
 import { TEAM_INPUTS_BYTES, cancelTeamJob, enqueueTeamJob, subscribeTeamJobEvents, subscribeTeamJobSettled, teamJobs, type TeamJobView } from './team-hub.js'
 
@@ -21,6 +21,10 @@ const CLAUDE_CLI = /^claude-code(?:\.[A-Za-z0-9][A-Za-z0-9_-]{0,31})?$/
 interface SessionState { sessionId?: string; harness: string; device: string }
 const stateFile = (threadId: string) => `device-sessions/${threadId}.json`
 const bytes = (text: string) => Buffer.byteLength(text)
+type ToolCall = Extract<HarnessEvent, { type: 'tool_call' }>
+/** 会话里存的参数是解析过的，命令行原文放在 text 里（core 的 steward/agent.ts）。 */
+const earlierCalls = (message: StewardMessage): ToolCall[] => (message.tools ?? []).map(({ tool, input, ok }) =>
+  ({ type: 'tool_call', tool, input: typeof input.text === 'string' ? input.text : JSON.stringify(input), ok }))
 
 function clip(text: string, max: number, fromEnd = false): string {
   if (bytes(text) <= max) return text
@@ -144,8 +148,10 @@ export function deviceSessions(devices: AccountDevices, ownerId: string, store: 
         const inputs = handoffInputs(turn.attachments)
         if (bytes(turn.text) > PROMPT_BYTES) throw new StewardError(400, '本轮消息超过设备可接收的 60 KiB，请缩短或改用文本附件')
         let sessionId = resume
+        const calls: ToolCall[] = []
         const offEvents = subscribeTeamJobEvents(hub, id, event => {
           if (event.type === 'started' && event.sessionId) sessionId = event.sessionId
+          if (event.type === 'tool_call') calls.push(event)
           turn.onEvent(event)
         })
         const remember = () => resumable && sessionId && sessionId !== state?.sessionId
@@ -176,10 +182,14 @@ export function deviceSessions(devices: AccountDevices, ownerId: string, store: 
           const job = await settled(hub, ownerId, id, turn.signal)
           sessionId = job.sessionId ?? sessionId
           if (job.status === 'failed') throw new StewardError(502, job.result ?? '设备上的 Agent 没有完成这一轮')
-          const footnote = job.changedFiles?.length
-            ? `改动了 ${job.changedFiles.length} 个文件（在这个会话的独立 worktree 里，没有合并）：${job.changedFiles.slice(0, 8).map(file => `\`${file}\``).join('、')}${job.changedFiles.length > 8 ? ' 等' : ''}`
-            : undefined
-          return { text: job.finalText ?? job.result ?? '', ...(footnote ? { footnote } : {}) }
+          const text = job.finalText ?? job.result ?? ''
+          // 说的可能是前几轮做的事，前面的工具调用也算依据
+          const unproven = await unverifiedClaims(text, async () => [...calls, ...(await store.messages(turn.threadId)).flatMap(earlierCalls)])
+          const footnote = [
+            job.changedFiles?.length && `改动了 ${job.changedFiles.length} 个文件（在这个会话的独立 worktree 里，没有合并）：${job.changedFiles.slice(0, 8).map(file => `\`${file}\``).join('、')}${job.changedFiles.length > 8 ? ' 等' : ''}`,
+            unproven.length && `没有核实：${unproven.map(claim => `「${claim.snippet}」${claim.reason}`).join('；')}`,
+          ].filter(Boolean).join('\n\n')
+          return { text, ...(footnote ? { footnote } : {}) }
         } finally {
           turn.signal.removeEventListener('abort', stop)
           offEvents()
