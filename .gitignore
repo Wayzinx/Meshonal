@@ -6,6 +6,7 @@ coverage/
 # 运行产物：示例项目里的 .meshonal/runs 会很大，默认不入库
 examples/*/.meshonal/runs/
 examples/*/.meshonal/objects/
+examples/*/.meshonal/cache/
 # 调度过程产物（简报、日志、截图、调研笔记）
 .taktdev/
 .meshonaldev/
