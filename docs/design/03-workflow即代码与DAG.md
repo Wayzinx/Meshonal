@@ -47,7 +47,7 @@ export default defineWorkflow({
 1. 依赖全部 `succeeded`（或 `skipped`）的节点变成 `ready`；并发上限可配。
 2. 节点失败按 `retry.max` 重试，重试时把上一次的结构化报错带进 prompt（不是盲目重来）。
 3. `gate` 不通过：`onFail: 'stop'` 停在这里；`'human'` 进待办，人可以"放行并写理由"或"打回"。
-4. `human` 节点让运行进入 `waiting_human`；回答后 `meshonal resume` 继续，已完成节点直接复用结果。
+4. `human` 节点让运行进入 `waiting_human`；回答后 `meshonal resume` 继续，已完成节点直接复用结果。等的是外部的事时配 `resumeWhen`，脚本查到了就自动作答（[50](50-准出可信与等外部事件.md) §6）。
 5. `planner` 展开的节点记一条 `dag.expanded` 事件，画布上画在 planner 下面；展开有 `maxItems` 上限，角色必须在 `allowedRoles` 里。
 6. 公共存放区里的产物被人改了，读过它的节点及下游变成 `stale`，人决定是否重跑（业界常见做法是"所有改动必须走插件"，我们换成"改了就自动标记影响面"）。
 

@@ -15,7 +15,7 @@
 
 | 痛点 | 业界常见现象 | Meshonal 的解法 |
 | --- | --- | --- |
-| **假通过 / 假完成** | Agent 自己写自己测、删弱断言；进程退出（COMPLETED）被当成业务通过（PASS） | 开发与测试物理/上下文隔离；完成标准自检（`completion`）；判决 Agent 归因 + V1–V6 防假修复；交付校验门禁 fail-closed |
+| **假通过 / 假完成** | Agent 自己写自己测、删弱断言；进程退出（COMPLETED）被当成业务通过（PASS） | 开发与测试物理/上下文隔离；完成标准自检（`completion`）；判决 Agent 归因；用例由平台执行并记下被测提交；改动扫描列出删测试、弱断言；交付校验门禁 fail-closed |
 | **执行黑盒化** | 代码与产物大量生成看不过来，不知道某段实现或某个决策的依据 | 节点输入/产物/上下文/transcript 全量落盘；SHA-256 哈希链事件日志；`需求 → AC → 用例 → 证据 → 判决` 全链路追溯图 |
 | **信息断层** | 人绕过工具直接改文件导致上下文丢失；Agent 之间靠聊天摘要口口相传 | 需求级**公共存放区**（人机共读共写、内容寻址版本化）；`WriteGuard` 检测越界与绕过改动；`stale` 失效传播 |
 | **长链路成功率衰减** | 每步 70%，4 步连乘仅剩 24%；长上下文压缩后目标漂移 | 每步显式产物契约 + Ajv 严格结构化输出修正；状态落盘断点续跑；失败指纹防空转；上下文账本与压缩可视化 |
@@ -32,7 +32,7 @@
 3. **验证比生成更值钱（COMPLETED ≠ PASS）**
    响亮的失败很便宜，安静的失败最昂贵。系统坚持 fail-closed：节点必须满足 `completion` 自检并附带证据、产物必须符合契约与 Schema、最终交付必须通过独立的 `acceptance` 交付校验，任何结论都不能仅凭进程返回码推断。
 4. **生成者与验证者隔离（Separation of Concerns）**
-   - 写代码（`dev`）的 `writeScope` 不含测试目录，写脚本（`automation`）不含产品源码，`WriteGuard` 越界自动还原并记录 `guard.violation`；
+   - 写代码（`dev`）的 `writeScope` 不含测试目录，写脚本（`automation`）不含产品源码，`WriteGuard` 发现越界就判节点失败并记录 `guard.violation`（只标记，不还原，归因规则见 [50](docs/design/50-准出可信与等外部事件.md) §7）；
    - 测分设计（`test-designer`）黑盒工作，只看 PRD 与接口契约、不看实现代码；
    - `review` 节点强制禁止作者评审自己（`defineWorkflow` 静态拦截），评审与裁判推荐配置异构厂商模型。
 5. **公共存放区 + 显式契约替代自由对话传话**
@@ -79,7 +79,7 @@ flowchart TB
 
   subgraph Core["4. 核心领域与引擎层 @meshonal/core"]
     ENG["DAG 调度引擎\n9 种节点 / 10 种状态 / 并发·预算·租约·Rewind"]
-    DISCIPLINE["引擎纪律与防线\nWriteGuard 越界还原 / 失败指纹 / 完成标准 / Ajv 严格结构化输出"]
+    DISCIPLINE["引擎纪律与防线\nWriteGuard 越界判失败 / 失败指纹 / 完成标准 / Ajv 严格结构化输出"]
     STORE["文件存储引擎 File-First\n公共存放区 / 对象存储 / SHA-256 哈希链事件 / 待办与限时"]
     INSIGHT["读模型与诊断\n追溯图 / ExecutionTrace / 质量审计 / 度量"]
     EVAL["统一评测与进化\nAgentTrace / 三层混合 Grader / Pass^k 套件 / 评委校准 / RSI / Lessons"]
@@ -256,7 +256,7 @@ flowchart LR
 
 ### 3.2 链路二：单节点执行生命周期与安全防线链路
 
-展示引擎调度一个 `agent` 节点时的完整内部时序——涵盖 Worktree 叠层、缓存友好上下文装配、沙箱隔离、Harness 调度、严格结构化输出修正、写权限守卫还原与溯源记账：
+展示引擎调度一个 `agent` 节点时的完整内部时序——涵盖 Worktree 叠层、缓存友好上下文装配、沙箱隔离、Harness 调度、严格结构化输出修正、写权限守卫与溯源记账：
 
 ```mermaid
 sequenceDiagram
@@ -296,7 +296,7 @@ sequenceDiagram
   SCH->>SCH: 校验 completion 完成标准自检 (缺项或无证据即判失败)
   SCH->>GUARD: 结束写窗口，扫描 git diff 与未声明输出
   alt 发现越界修改 (如 dev 改了 tests/)
-    GUARD->>GUARD: 自动还原越界文件 / 隔离未声明产物
+    GUARD->>GUARD: 排除平台、人和没有工具在跑时的改动
     GUARD-->>STORE: 记录 guard.violation，节点置 blocked/failed
   end
 
@@ -325,9 +325,8 @@ flowchart TB
     JDG -->|"flaky"| RETRY["记录不稳定并重跑\n连续 flaky 升级为 script_defect"]
     JDG -->|"env_issue / requirement_gap\n/ test_data / deployment / permission / unknown"| HUM1["生成待办交人处理"]
 
-    INTF & FIXS & FIXK --> VAL["防假修复准入校验 V1-V6\n改动分类 / 覆盖不减 / 稳定性"]
-    VAL -->|"通过"| RUN
-    VAL -->|"拒绝"| JDG
+    INTF & FIXS & FIXK --> VAL["改动扫描 T1–T9\n删跳测试 / 断言变弱 / 跳过校验"]
+    VAL -->|"记下命中，交付校验时列出或拦截"| RUN
   end
 
   subgraph ReviewBox["交叉评审节点 review (记录+修订+正交状态)"]

@@ -11,7 +11,7 @@
 
 [![agent: Claude Code](docs/assets/readme/badge-claude-code.svg)](#进阶与参考) [![agent: Codex](docs/assets/readme/badge-codex.svg)](#进阶与参考) [![agent: Antigravity](docs/assets/readme/badge-antigravity.svg)](#进阶与参考) [![agent: Cursor](docs/assets/readme/badge-cursor.svg)](#进阶与参考) [![agent: Gemini CLI](docs/assets/readme/badge-gemini-cli.svg)](#进阶与参考) [![agent: OpenCode](docs/assets/readme/badge-opencode.svg)](#进阶与参考) [![agent: DeepSeek](docs/assets/readme/badge-deepseek.svg)](#进阶与参考) [![protocol: ACP / Custom CLI](docs/assets/readme/badge-acp.svg)](#进阶与参考)<br>
 [![surface: Control Room UI](docs/assets/readme/badge-web.svg)](#为什么用-meshonal) [![channel: Feishu / Lark](docs/assets/readme/badge-feishu.svg)](examples/team-delivery/feishu.md) [![channel: WeChat](docs/assets/readme/badge-wechat.svg)](examples/team-delivery/wechat.md) [![channel: GitHub Issues](docs/assets/readme/badge-github.svg)](examples/team-delivery/github.md) [![fleet: Mac · Linux Link](docs/assets/readme/badge-devices.svg)](examples/team-delivery/README.md)<br>
-[![engine: TS DAG](docs/assets/readme/badge-dag.svg)](#流程即代码) [![verify: Judge V1-V6](docs/assets/readme/badge-judge.svg)](docs/design/05-判决Agent与修复Loop.md) [![routing: Protocol Bridge](docs/assets/readme/badge-bridge.svg)](docs/design/31-Harness与LLM自由搭配和严格结构化输出.md) [![quality: Eval · Pass^k · RSI](docs/assets/readme/badge-eval.svg)](docs/design/34-统一评测与基准体系.md) [![license: MIT](docs/assets/readme/badge-mit.svg)](LICENSE)
+[![engine: TS DAG](docs/assets/readme/badge-dag.svg)](#流程即代码) [![verify: Judge Agent](docs/assets/readme/badge-judge.svg)](docs/design/05-判决Agent与修复Loop.md) [![routing: Protocol Bridge](docs/assets/readme/badge-bridge.svg)](docs/design/31-Harness与LLM自由搭配和严格结构化输出.md) [![quality: Eval · Pass^k · RSI](docs/assets/readme/badge-eval.svg)](docs/design/34-统一评测与基准体系.md) [![license: MIT](docs/assets/readme/badge-mit.svg)](LICENSE)
 
 [快速开始](#快速开始) · [为什么用 Meshonal](#为什么用-meshonal) · [系统架构](#系统架构) · [流程即代码](#流程即代码) · [进阶与参考](#进阶与参考) · [文档](#文档)
 
@@ -32,7 +32,7 @@
 
 ## 为什么用 Meshonal
 
-- **验证优先，拒绝假通过（`COMPLETED ≠ PASS`）。** 生成者与验证者物理及上下文双隔离：`dev` 的 `writeScope` 不含测试目录，`test-designer` 黑盒读 PRD 与契约写用例，`WriteGuard` 自动还原越界改动。用例失败先交由只读 **判决 Agent** 归因（`product_bug` / `case_defect` / `script_defect` / `env_issue` / `flaky` / `requirement_gap` 等 11 类），定向路由给对应角色修复，并经 **V1–V6 防假修复校验**与 fail-closed 交付门禁准出。[判决 Agent 与修复 Loop](docs/design/05-判决Agent与修复Loop.md)
+- **验证优先，拒绝假通过（`COMPLETED ≠ PASS`）。** 生成者与验证者物理及上下文双隔离：`dev` 的 `writeScope` 不含测试目录，`test-designer` 黑盒读 PRD 与契约写用例，节点写到范围外，`WriteGuard` 就判它失败。用例失败先交由只读 **判决 Agent** 归因（`product_bug` / `case_defect` / `script_defect` / `env_issue` / `flaky` / `requirement_gap` 等 11 类），定向路由给对应角色修复后重跑。交付门禁 fail-closed：**写代码的 agent 自己填的测试结果不算数**。内置流水线由平台执行用例并记下被测提交，之后产品代码再改就算过期。[判决 Agent 与修复 Loop](docs/design/05-判决Agent与修复Loop.md) · [准出可信](docs/design/50-准出可信与等外部事件.md)
 - **带着工具分工的节拍蜂，交叉评审杜绝自审。** 控制台里每个 Agent 都是一只带角色道具的节拍蜂——产品（便签）、架构（尺子）、开发（扳手）、测试（试管）、评审（放大镜）、判决（法槌）、Lead（指挥棒）、管家（铃铛）。`review` 节点在定义期静态禁止作者评自己，多评审者独立会话并行审阅，支持异构厂商模型互补。[评审机制与默认流水线](docs/design/18-评审机制与默认流水线.md)
 - **Super Agent 管家 + 三档混合编排。** 在个人 Solo 模式或团队项目空间打开 **管家（Steward）**（同时支持 Web、飞书群、个人微信、GitHub Issue）。回复严格控制在「≤ 3 句结论 + 服务端校验的**生成式领域 UI 块**」，写操作坚持 *管家提案（绑定 SHA-256）→ 人审批准 → 失败自动回滚 / 24h 可撤销*。按改动形状（**T0–T3**）平滑切换三档编排：单机直派、2–8 子任务并发扇出、或正式门禁 DAG。[管家与操作体验](docs/design/22-管家与操作体验.md)
 - **需求级公共存放区 + 防篡改哈希链审计。** PRD、spec、系分、用例、证据、评审记录与报告按需求集中存放在版本化、内容寻址的目录（`.meshonal/`）中，人机共读共写——绕过引擎的人工改动会被自动识别（语义修改传播 `stale`，措辞微调不触发无效重跑），并生成 SHA-256 哈希链事件日志与 `需求 → AC → 用例 → 证据 → 判决` 全链路追溯图。[公共存放区](docs/design/04-公共存放区.md) · [追溯与审计](docs/design/06-追溯与审计.md)
@@ -156,7 +156,7 @@ npm run demo:steward      # 管家问答、生成式领域 UI 块与变更提案
                   │    • script_defect → automation（禁止弱化断言）                        │
                   │    • case_defect   → test-designer（语义修改须人工确认）                │
                   │    • env / req_gap → 生成待办交人处理（绑定产物版本）                   │
-                  │  V1–V6 防假修复校验 ──▶ 重跑直到全绿                                   │
+                  │  平台执行用例、记下被测提交 ──▶ 重跑直到全绿                           │
                   └──────────────────────────────────────────────────────────────────────┘
                               │
                               ▼

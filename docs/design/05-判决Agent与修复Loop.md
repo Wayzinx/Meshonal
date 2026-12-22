@@ -24,9 +24,8 @@ flowchart LR
   J -- env_issue --> ENV[环境 / 执行底座<br/>script 或人]
   J -- requirement_gap / unknown --> HUMAN[人]
   J -- flaky --> RERUN[重跑并记录]
-  DEV & TD & AUTO --> V[修复准入 validator<br/>V1–V6]
-  V -- 通过 --> RUN
-  V -- 拒绝 --> J
+  DEV & TD & AUTO --> V[改动扫描<br/>只列出，可配成拦截]
+  V --> RUN
 ```
 
 `loop` 节点包住这个子 DAG，`until` = 门禁全过，`maxIterations` 用完交人（onExhausted: 'human'）。
@@ -51,7 +50,9 @@ flowchart LR
 
 ## 防假修复：修复准入 validator（V1–V6）
 
-修复 Agent 交回来的改动，先过确定性检查再进下一轮：
+> **现状**：只有 V1 做了规则版，就是改动扫描器：默认只列出命中，配成强制时在交付校验处拦（[36](36-执行可靠性加固.md) §3.4、[50](50-准出可信与等外部事件.md) §4）。V2–V6 和下面的四种结论都没有实现。真要补，先从 V6 开始。
+
+原来的设计是，修复 Agent 交回来的改动先过确定性检查再进下一轮：
 
 | 检查 | 查什么 | 拦什么 |
 |---|---|---|
@@ -62,11 +63,11 @@ flowchart LR
 | V5 证据完整 | 截图、request_id、资源回读齐全 | 只截了标题 |
 | V6 稳定性 | 干净环境连跑 3 次 | 偶然通过 |
 
-结论四种：`AUTO_OK` / `NEEDS_EVIDENCE` / `NEEDS_HUMAN` / `REJECT`。MVP 先实现 V1（基于 diff 的规则）和 V6，其他留扩展点。
+结论四种：`AUTO_OK` / `NEEDS_EVIDENCE` / `NEEDS_HUMAN` / `REJECT`。
 
 ## 隔离：生成者和验证者分开
 
-- 开发 Agent 的 writeScope 不含测试目录；测试 / 自动化 Agent 的 writeScope 不含产品代码。引擎在节点结束后做 git diff，越界的文件自动还原并记 `guard.violation`。
+- 开发 Agent 的 writeScope 不含测试目录；测试 / 自动化 Agent 的 writeScope 不含产品代码。引擎在节点结束后做 git diff，越界就判节点失败并记 `guard.violation`。只标记、不还原，哪些改动不算它写的见 [50](50-准出可信与等外部事件.md) §7。
 - 测试设计 Agent 不看代码（黑盒），按 spec 和契约写用例，避免用例被实现绑死。
 - 判决 Agent 和修复 Agent 用不同会话；推荐判决用和开发不同厂商的模型。
 
@@ -81,5 +82,5 @@ flowchart LR
 
 - `judge` 节点 + 路由表 + VerdictCategory；`loop` 节点 + until + maxIterations。
 - 写权限守卫（git diff + glob）。
-- V1（规则版）、V6；判决结果写进 `reports/verdicts/`，Web 上可看。
+- V1（规则版，即改动扫描器；V6 没有做）；判决结果写进 `reports/verdicts/`，Web 上可看。
 - 示例流水线里用 mock harness 演示一次"失败 → 判决 → 路由 → 修复 → 通过"。
