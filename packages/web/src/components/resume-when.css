@@ -1,0 +1,32 @@
+/* 等外部事件（docs/design/50 §6） */
+.rwhen {
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+  font-size: var(--text-label);
+  color: var(--text-2);
+}
+.rwhen > svg {
+  flex: none;
+  width: 13px;
+  height: 13px;
+  margin-top: 2px;
+  color: var(--st-running);
+}
+.rwhen > div {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.rwhen-last,
+.rwhen-run {
+  color: var(--text-3);
+  overflow-wrap: anywhere;
+}
+.rwhen-run {
+  font-size: 11px;
+}
+.rwhen.is-error > svg,
+.rwhen.is-error .rwhen-last {
+  color: var(--st-waiting);
+}

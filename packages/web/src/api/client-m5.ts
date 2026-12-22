@@ -194,6 +194,7 @@ export function createM5Http({ req, get, url, userHeader, subscribe }: Http): M5
     },
     nodeChanges: (runId, nodeId) => get(`${NODE(runId, nodeId)}/changes`),
     runDelivery: (runId) => get(`/runs/${enc(runId)}/delivery`),
+    runReceipt: (runId) => get(`/runs/${enc(runId)}/receipt`),
     nodeDiff: (runId, nodeId, path) => get(`${NODE(runId, nodeId)}/diff${qs({ path })}`),
     guidedReview: (runId, nodeId, opts) => req('POST', `${NODE(runId, nodeId)}/guided-review`, opts ?? {}),
     rewindPreview: (runId, nodeId) => req('POST', `${NODE(runId, nodeId)}/rewind/preview`),

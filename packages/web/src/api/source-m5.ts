@@ -98,6 +98,8 @@ export interface M5Source {
   nodeChanges(runId: string, nodeId: string): Promise<NodeChanges>
   /** 运行做出来的东西：集成分支、是否已合进默认分支、能直接打开的网页；没有集成工作树时为 null。 */
   runDelivery(runId: string): Promise<RunDelivery | null>
+  /** 交付回执的正文；缺条件时抛错说明缺什么。 */
+  runReceipt(runId: string): Promise<{ markdown: string }>
   /** 统一 diff；不给 path 为整个节点。 */
   nodeDiff(runId: string, nodeId: string, path?: string): Promise<{ patch: string }>
   guidedReview(runId: string, nodeId: string, opts?: { force?: boolean }): Promise<GuidedReviewGuide>

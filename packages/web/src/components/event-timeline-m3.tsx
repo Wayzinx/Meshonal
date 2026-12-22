@@ -1,4 +1,4 @@
-import { BookCheck, BookMarked, BookOpen, Gauge, GitBranch, Gavel, ListChecks, MessageSquareWarning, Repeat2, Route } from 'lucide-react'
+import { BookCheck, BookMarked, BookOpen, Gauge, GitBranch, Gavel, ListChecks, MessageCircleQuestion, MessageSquareWarning, Repeat2, Route } from 'lucide-react'
 import type { EventEnvelope, EventPayloads, RunBudget } from '@meshonal/core'
 import { actorName, fmtDuration, fmtTokens } from '../lib/format'
 import { toneVar } from '../lib/status'
@@ -27,6 +27,15 @@ function budgetLine(b: RunBudget, used: { tokens: number; costUsd?: number; minu
 
 export function describeM3(e: EventEnvelope): Described | undefined {
   switch (e.type) {
+    case 'claim.unverified': {
+      const x = d(e, 'claim.unverified')
+      return {
+        icon: MessageCircleQuestion,
+        tone: 'waiting',
+        title: <>有 {x.claims.length} 句话没找到依据</>,
+        detail: <ul className="ev-list">{x.claims.map((claim, i) => <li key={claim}>「{claim}」{x.missingEvidence[i]}</li>)}</ul>,
+      }
+    }
     case 'node.checks': {
       const x = d(e, 'node.checks')
       const passed = x.checks.filter((c) => c.pass).length

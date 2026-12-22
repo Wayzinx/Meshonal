@@ -57,6 +57,7 @@ const BY_KIND: Record<NodeKind, FieldSpec[]> = {
     { key: 'form', label: '表单', type: 'enum', options: o(['approve', '审批'], ['answer', '回答'], ['choice', '选择']) },
     { key: 'ask', label: '问题 / 待审说明', type: 'text' },
     { key: 'choices', label: '选项', type: 'strings', optional: true },
+    { key: 'resumeWhen', label: '自动等外部事件', type: 'json', optional: true, hint: '{ run, every, answer }：按间隔执行 run，退出码 0 时按 answer 作答并继续，1 表示还没满足；审批不能用' },
   ],
   gate: [
     { key: 'checks', label: '检查项', type: 'json' },

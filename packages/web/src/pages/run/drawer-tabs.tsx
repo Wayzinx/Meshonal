@@ -7,8 +7,9 @@ import { EventTimeline, pairingLine } from '../../components/event-timeline'
 import { EmptyState, Meter, Segmented, Skeleton, StatusBadge, toast } from '../../components/ui'
 import { JsonView } from '../../lib/json-view'
 import { Markdown } from '../../lib/markdown'
-import { durationBetween, fmtCost, fmtDate, fmtDuration, fmtTime, fmtTokens } from '../../lib/format'
+import { actorName, durationBetween, fmtCost, fmtDate, fmtDuration, fmtTime, fmtTokens } from '../../lib/format'
 import { Link, setQuery } from '../../lib/router'
+import { ResumeWhenLine } from '../../components/resume-when'
 import { TimeboxBar } from '../../components/timebox'
 import { ChangesCard } from './changes/changes-card'
 import { StructuredNodeTrace } from './trace-view'
@@ -149,6 +150,7 @@ export function OverviewTab({ d, runId, requirementId }: { d: NodeDetail; runId:
         <div className="d-section">
           <div className="d-section-title">人工卡点</div>
           <p className="d-ask">{human.ask}</p>
+          {human.resumeWhen && !answered && <ResumeWhenLine when={human.resumeWhen} />}
           {human.timebox && requestedAt && (!answered || handedBack) && (
             <TimeboxBar createdAt={requestedAt} timebox={human.timebox} assumption={handedBack?.data.assumption ?? human.assumption} form={human.form} remindedAt={reminded} handedBack={Boolean(handedBack)} />
           )}
@@ -156,8 +158,9 @@ export function OverviewTab({ d, runId, requirementId }: { d: NodeDetail; runId:
             <div className="d-answer">
               <Check />
               <span>
-                <b>{answered.actor.type === 'human' ? answered.actor.id : '—'}</b> {answered.data.decision === 'approve' ? '通过' : answered.data.decision === 'reject' ? '打回' : answered.data.decision === 'choice' ? '裁决' : answered.data.decision ?? '回答'}
+                <b>{answered.actor.type === 'human' || answered.actor.type === 'system' && answered.actor.id === 'resume-when' ? actorName(answered.actor) : '—'}</b> {answered.data.decision === 'approve' ? '通过' : answered.data.decision === 'reject' ? '打回' : answered.data.decision === 'choice' ? '裁决' : answered.data.decision ?? '回答'}
                 {answered.data.answer && <span className="muted">：{answered.data.answer}</span>}
+                {answered.data.note && <span className="muted">（{answered.data.note}）</span>}
               </span>
             </div>
           ) : (

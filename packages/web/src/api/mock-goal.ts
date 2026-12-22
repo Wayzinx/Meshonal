@@ -1,4 +1,4 @@
-import type { GoalCriterion, GoalDriveView, GoalEvidence, Requirement, RequirementFlow, RequirementGoalView, RequirementOutcome } from '@meshonal/core'
+import type { GoalCriterion, GoalDriveView, GoalEvidence, ReleaseBasis, Requirement, RequirementFlow, RequirementGoalView, RequirementOutcome } from '@meshonal/core'
 import type { MockDb, MockRun } from './mock-data'
 import type { GoalSource } from './source-goal'
 
@@ -50,8 +50,15 @@ export function mockOutcome(r: Requirement, goal: RequirementGoalView, run: Mock
   return {
     flow: flowOf(run, interrupted),
     acceptance: accepted ? { status: 'accepted', met, total, by: r.owner, at: accepted.at } : { status: !total ? 'none' : met === total ? 'ready' : 'pending', met, total },
-    ...(accepted && run ? { release: { verdict: 'pass' as const, label: '准出', source: 'signoff' as const, runId: run.state.runId, nodeId: 'acceptance', at: accepted.at } } : {}),
+    ...(accepted && run ? { release: { verdict: 'pass' as const, label: '准出', source: 'signoff' as const, runId: run.state.runId, nodeId: 'acceptance', at: accepted.at, basis: mockBasis(run, accepted.at) } } : {}),
   }
+}
+
+/** 准出依据（docs/design/50 §3）：演示数据里的用例都由脚本节点在集成工作树里跑。 */
+function mockBasis(run: MockRun, at: string): ReleaseBasis {
+  const dir = `.meshonal/worktrees/${run.state.runId}/integration`
+  return { level: 'platform', evidence: [{ path: 'evidence/summary.json', by: 'platform', runId: run.state.runId, nodeId: 'dev-test-loop/run-cases', at,
+    tested: { repo: 'shop-api', dir, head: '4f1c9e27b0d85a3c6e9f1a2b7d4c8e5f60a1b3c9', tree: '9b2d7e41c06f8a5d3e1b4c7f2a9d6e8b05c3f1a7', at } }] }
 }
 
 function flowOf(run: MockRun | undefined, interrupted: boolean): RequirementFlow {

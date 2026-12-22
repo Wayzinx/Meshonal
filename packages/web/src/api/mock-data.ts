@@ -20,6 +20,7 @@ import type {
   EventType,
   GraphEdge,
   GraphNode,
+  HumanResumeWhen,
   HumanTimebox,
   JudgeVerdict,
   NodeKind,
@@ -317,7 +318,7 @@ interface RunPlan {
   /** 人工节点的回答（requestId 由节点生成）。 */
   answers?: Record<string, { by: string; decision?: string; answer?: string }>
   /** 人工节点的等人限时与默认假设（docs/design/26 §3）；answers 里 by 为 system 表示到时按假设交还。 */
-  timeboxes?: Record<string, { timebox: HumanTimebox; assumption?: string; ask?: string }>
+  timeboxes?: Record<string, { timebox: HumanTimebox; assumption?: string; ask?: string; resumeWhen?: HumanResumeWhen }>
   extra?: (at: (min: number) => number) => RawEvent[]
   snapshots?: Record<string, (at: (min: number) => number, base: ContextSnapshot) => { snapshots: ContextSnapshot[]; compactions: CompactionRecord[] }>
   gates?: Record<string, { pass: boolean; checks: Array<{ id: string; pass: boolean; score?: number; message?: string }> }>
@@ -347,7 +348,7 @@ export interface MockRun {
   quality?: QualityMetrics
 }
 
-const NARRATION: Record<string, { plan: string; tools: Array<[string, string, string?, boolean?]>; final: string }> = {
+const NARRATION: Record<string, { plan: string; tools: Array<[string, string, string?, boolean?]>; final: string; unproven?: EventPayloads['claim.unverified'] }> = {
   clarify: {
     plan: '先读 PRD 和评审纪要，对照"会影响实现或验收"的标准筛问题，再写 spec/clarify.md。',
     tools: [['Read', 'inputs/prd.md', '# PRD：问候语支持空名字 …（38 行）'], ['Read', 'inputs/meeting-1103.md', '# 需求评审会纪要 · 11-03 …（11 行）'], ['Write', 'spec/clarify.md', '写入 22 行']],
@@ -381,7 +382,8 @@ const NARRATION: Record<string, { plan: string; tools: Array<[string, string, st
   code: {
     plan: '按任务说明改 src/greet.js，改完跑一遍相关用例自测。',
     tools: [['Read', 'src/greet.js'], ['Edit', 'src/greet.js', '+3 −1'], ['Bash', 'npm test -- --grep GREET', 'passed 1 · failed 1', false], ['Write', 'tasks/<key>.md']],
-    final: '改动完成，自测结果已写入任务摘要。',
+    final: '改动完成，单测全部通过，结果已写入任务摘要。',
+    unproven: { claims: ['单测全部通过'], missingEvidence: ['工具调用里没有跑成功的测试命令'] },
   },
   review: {
     plan: '对照 spec 约束检查改动：正确性、冗余、是否复用。',
@@ -395,7 +397,7 @@ const NARRATION: Record<string, { plan: string; tools: Array<[string, string, st
   },
   'fix-code': {
     plan: '按判决提示补空名字分支；只改 src/，不碰 tests/。',
-    tools: [['Read', 'reports/verdict-iter1.json'], ['Edit', 'tests/run-cases.mjs', '+1 −1（被守卫还原）', false], ['Edit', 'src/greet.js', '+2 −1', true], ['Bash', 'npm test', 'cases 2 · passed 2', true]],
+    tools: [['Read', 'reports/verdict-iter1.json'], ['Edit', 'tests/run-cases.mjs', '+1 −1（范围外，被守卫拦下）', false], ['Edit', 'src/greet.js', '+2 −1', true], ['Bash', 'npm test', 'cases 2 · passed 2', true]],
     final: '已修复 src/greet.js：空名字返回 DEFAULT_NAME。',
   },
   impact: {
@@ -410,7 +412,7 @@ const NARRATION: Record<string, { plan: string; tools: Array<[string, string, st
   },
 }
 
-function narrationFor(id: string) {
+function narrationFor(id: string): (typeof NARRATION)[string] {
   const base = id.split('/').pop()!
   return NARRATION[id] ?? NARRATION[base] ?? { plan: '读取声明的输入，按节点目标产出结果。', tools: [['Read', 'spec/spec.md']], final: '完成。' }
 }
@@ -430,7 +432,7 @@ function buildPrompt(t: TplNode, reqId: string, inputs: ArtifactRef[], missing: 
     ...missing.map((m) => `- ${m}（可选，不存在）`),
   ]
   if (t.outputs?.length) lines.push('', '产出（结束后由引擎收集并记版本）：', ...t.outputs.map((o) => `- ${o.path}  [${o.kind}]`))
-  lines.push('', '## 约束', '- 只在 writeScope 内写文件，越界的改动会被还原并记 guard.violation', '- 结论写进存放区，不依赖会话记忆；需要人确认的写进 decisions/', '- 完成后输出一段 JSON：{ "summary": string, "outputs": string[] }')
+  lines.push('', '## 约束', '- 只在 writeScope 内写文件，写到范围外会判节点失败并记 guard.violation', '- 结论写进存放区，不依赖会话记忆；需要人确认的写进 decisions/', '- 完成后输出一段 JSON：{ "summary": string, "outputs": string[] }')
   return lines.join('\n')
 }
 
@@ -663,6 +665,7 @@ function buildEvents(
         if (t.id === 'design' || t.id === 'impact') push(tick(0.1), 'knowledge.query', ENGINE, { query: { text: '与本需求相关的现有模块、接口和数据表', intent: 'impact' }, sources: ['codegraph', 'wiki'], hits: 4 }, t.id)
         if (end) {
           push(end - 4000, 'harness.message', actor, { role: 'assistant', text: n.final }, t.id)
+          if (n.unproven) push(end - 3000, 'claim.unverified', actor, n.unproven, t.id)
           if (e.usage) push(end - 2000, 'harness.usage', actor, usage(...e.usage), t.id)
         }
       }
@@ -677,7 +680,7 @@ function buildEvents(
         const requestId = `att-${plan.runId.slice(-4)}-${t.id}`
         const tb = plan.timeboxes?.[t.id]
         const form = t.form ?? 'approve'
-        push(s, 'human.requested', ENGINE, { requestId, ask: tb?.ask ?? t.ask ?? '', form, ...(tb && { timebox: tb.timebox, assumption: tb.assumption }) }, t.id)
+        push(s, 'human.requested', ENGINE, { requestId, ask: tb?.ask ?? t.ask ?? '', form, ...(tb && { timebox: tb.timebox, assumption: tb.assumption, resumeWhen: tb.resumeWhen }) }, t.id)
         const a = plan.answers?.[t.id]
         const remind = spanMin(tb?.timebox.remindAfter)
         const handback = form === 'answer' && tb?.assumption ? spanMin(tb.timebox.handbackAfter) : undefined
@@ -908,8 +911,8 @@ export function createMockDb(): MockDb {
       },
     },
     extra: (at) => [
-      { ts: at(97.4), nodeId: `${L}/fix-code`, type: 'guard.violation', actor: ENGINE, data: { rule: 'writeScope: src/**', paths: ['tests/run-cases.mjs'], action: 'reverted' } },
-      { ts: at(97.41), nodeId: `${L}/fix-code`, type: 'log', actor: ENGINE, data: { level: 'warn', message: '开发 Agent 试图修改测试执行器，已还原；继续本节点。' } },
+      { ts: at(97.4), nodeId: `${L}/fix-code`, type: 'guard.violation', actor: ENGINE, data: { rule: 'writeScope: src/**', paths: ['tests/run-cases.mjs'], action: 'flagged' } },
+      { ts: at(97.41), nodeId: `${L}/fix-code`, type: 'log', actor: ENGINE, data: { level: 'warn', message: '开发 Agent 改了写权限外的测试执行器，这次执行作废，重试本节点。' } },
       { ts: at(93.05), nodeId: `${L}/run-cases`, type: 'log', actor: ENGINE, data: { level: 'warn', message: '用例命令退出码 1：1 条用例失败（TC-GREET-002）' } },
       { ts: at(101.15), nodeId: L, type: 'log', actor: ENGINE, data: { level: 'info', message: '第 1 轮未收敛：1 条失败已路由 fix-code' } },
       { ts: at(107.55), nodeId: L, type: 'log', actor: ENGINE, data: { level: 'info', message: '第 2 轮收敛：全部用例通过，退出 Loop' } },
@@ -1137,7 +1140,7 @@ export function createMockDb(): MockDb {
   runs.set(
     RUN5,
     buildRun(
-      { runId: RUN5, reqId: 'REQ-005', start: r5, status: 'waiting_human', items: [], timeboxes: { 'answer-clarify': { timebox: { remindAfter: '10m', handbackAfter: '35m' }, assumption: '不区分大小写；多个关键词统一用一种高亮色；拼音与同义词命中不高亮。' } }, nodes: { clarify: ok(0.2, 4.2, [11.6, 1.8]), 'answer-clarify': { status: 'waiting_human', execs: [{ start: 4.2 }] } } },
+      { runId: RUN5, reqId: 'REQ-005', start: r5, status: 'waiting_human', items: [], timeboxes: { 'answer-clarify': { timebox: { remindAfter: '10m', handbackAfter: '35m' }, assumption: '不区分大小写；多个关键词统一用一种高亮色；拼音与同义词命中不高亮。', resumeWhen: { run: 'node scripts/clarify-replied.mjs', every: '10m', answer: '产品已在 Meego 逐条回复' } } }, nodes: { clarify: ok(0.2, 4.2, [11.6, 1.8]), 'answer-clarify': { status: 'waiting_human', execs: [{ start: 4.2 }] } } },
       rec5,
       contents,
     ),
@@ -1173,7 +1176,7 @@ export function createMockDb(): MockDb {
       const of = (type: 'human.reminded' | 'human.handed_back') => run.events.filter((x) => x.type === type && (x.data as { requestId: string }).requestId === d.requestId)
       const reminded = of('human.reminded').map((x) => x.ts)
       const handedBack = of('human.handed_back').length > 0
-      const item: AttentionItem = { requestId: d.requestId, runId: run.state.runId, nodeId: e.nodeId!, requirementId: run.state.requirementId, ask: d.ask, form: d.form, choices: d.choices, createdAt: e.ts, answeredAt: answered?.ts, answeredBy: answered?.actor, decision: ad?.decision, answer: ad?.answer, timebox: d.timebox, assumption: d.assumption, remindedAt: reminded.length ? reminded : undefined, handedBack: handedBack || undefined }
+      const item: AttentionItem = { requestId: d.requestId, runId: run.state.runId, nodeId: e.nodeId!, requirementId: run.state.requirementId, ask: d.ask, form: d.form, choices: d.choices, createdAt: e.ts, answeredAt: answered?.ts, answeredBy: answered?.actor, decision: ad?.decision, answer: ad?.answer, timebox: d.timebox, assumption: d.assumption, resumeWhen: d.resumeWhen, remindedAt: reminded.length ? reminded : undefined, handedBack: handedBack || undefined }
       attention.push(item)
       // 按假设交还后生成"待确认假设"：人确认或改答（改答让依赖它的节点过期）
       if (handedBack && d.assumption) attention.push({ requestId: `${d.requestId}:assumption`, runId: item.runId, nodeId: item.nodeId, requirementId: item.requirementId, kind: 'assumption', form: 'answer', ask: `按假设推进，待确认：${d.assumption}`, assumption: d.assumption, assumedFor: d.requestId, createdAt: answered?.ts ?? e.ts })
@@ -1185,7 +1188,10 @@ export function createMockDb(): MockDb {
     form: 'choice', choices: ['打回重做系分', '放行', '转人工补充后重跑'], createdAt: iso(m4(49.5)),
   })
   const pendingQuestions = attention.find((a) => a.requirementId === 'REQ-005' && !a.answeredAt)
-  if (pendingQuestions) pendingQuestions.ask = '3 个待确认问题：① 高亮是否区分大小写？② 多个关键词是否分别着色？③ 拼音 / 同义词命中是否高亮？可以逐条回答，也可以写一段统一答复。'
+  if (pendingQuestions) {
+    pendingQuestions.ask = '3 个待确认问题：① 高亮是否区分大小写？② 多个关键词是否分别着色？③ 拼音 / 同义词命中是否高亮？可以逐条回答，也可以写一段统一答复。'
+    pendingQuestions.resumeCheck = { at: iso(NOW - 3 * MIN), message: '3 个问题里已回复 1 个' }
+  }
 
   // ---------------------------------------------------------------- 评论
   const comments: ArtifactComment[] = [

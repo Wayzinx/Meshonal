@@ -1,7 +1,7 @@
 import type { CSSProperties, ReactNode } from 'react'
 import { ArrowRight } from 'lucide-react'
 import type { ReleaseDecision, RequirementDetailWithGoal, RequirementFlow, RequirementOutcome } from '@meshonal/core'
-import { FLOW_LABEL, acceptanceLabel, releaseLabel } from '@meshonal/core/outcome'
+import { FLOW_LABEL, acceptanceLabel, basisLabel, basisWarning, releaseLabel } from '@meshonal/core/outcome'
 import { StageRail } from '../../components/stage-rail'
 import { StatusDot } from '../../components/ui'
 import { Link, navigate, setQuery } from '../../lib/router'
@@ -11,7 +11,9 @@ import { cancelledRunOf } from './termination'
 import './outcome-bar.css'
 
 export const FLOW_TONE: Record<RequirementFlow, Tone> = { none: 'pending', running: 'running', waiting: 'waiting', interrupted: 'waiting', blocked: 'failed', finished: 'success' }
-export const releaseTone = (release: ReleaseDecision | undefined): Tone => (!release ? 'pending' : release.verdict === 'pass' ? 'success' : release.verdict === 'conditional' ? 'waiting' : 'failed')
+/** 写着「准出」但依据站不住（自己给自己判、没引用结果、测完又改了代码）时不给绿色。 */
+export const releaseTone = (release: ReleaseDecision | undefined): Tone =>
+  !release ? 'pending' : release.verdict === 'blocked' ? 'failed' : release.verdict === 'conditional' || basisWarning(release) ? 'waiting' : 'success'
 export const acceptanceTone = ({ status }: RequirementOutcome['acceptance']): Tone => (status === 'accepted' ? 'success' : status === 'ready' ? 'waiting' : 'pending')
 
 /**
@@ -50,10 +52,16 @@ export function OutcomeBar({ r, mainRunId, onChanged }: { r: RequirementDetailWi
       </button>
       <button type="button" className="outcome-cell outcome-link" onClick={toAcceptance}>
         <Head label="准出" tone={releaseTone(release)} value={releaseLabel(release)} />
-        <span className="outcome-note">{release ? release.blockers?.length ? `${release.blockers.length} 项阻塞` : release.reason ?? '没有写原因' : flow === 'finished' ? '这条流程没有给出结论' : '流程跑完后给出'}</span>
+        <span className="outcome-note">{releaseNote(release, flow)}</span>
       </button>
     </section>
   )
+}
+
+function releaseNote(release: ReleaseDecision | undefined, flow: RequirementFlow): string {
+  if (!release) return flow === 'finished' ? '这条流程没有给出结论' : '流程跑完后给出'
+  if (release.blockers?.length) return `${release.blockers.length} 项阻塞`
+  return basisWarning(release) ?? release.reason ?? (release.basis ? basisLabel(release.basis) : '没有写原因')
 }
 
 function acceptanceNote(r: RequirementDetailWithGoal): string {

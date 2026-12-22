@@ -60,7 +60,7 @@ export const MOCK_COMMANDS: CommandInfo[] = [
   {"id":"quality.sync","title":"补算质量日志","kind":"command","risk":"write","minRole":"member","input":{"type":"object","properties":{"runId":{"type":"string"}},"required":[]}},
   {"id":"quality.verify","title":"验证质量日志","kind":"query","risk":"read","minRole":"viewer","input":{"type":"object","properties":{},"required":[]}},
   {"id":"quality.repair","title":"修复质量锚点","kind":"command","risk":"write","minRole":"member","input":{"type":"object","properties":{},"required":[]}},
-  {"id":"attention.tick","title":"检查待办时限","kind":"command","risk":"write","minRole":"member","input":{"type":"object","properties":{},"required":[]}},
+  {"id":"attention.tick","title":"检查待办时限和自动作答条件","kind":"command","risk":"write","minRole":"member","input":{"type":"object","properties":{},"required":[]}},
   {"id":"lesson.update","title":"编辑经验","kind":"command","risk":"write","minRole":"maintainer","input":{"type":"object","properties":{"id":{"type":"string"},"title":{"type":"string"},"body":{"type":"string"},"status":{"type":"string","enum":["tentative","active","retired"]},"trigger":{"type":"object","properties":{"roles":{"type":"array","items":{"type":"string"}},"paths":{"type":"array","items":{"type":"string"}},"signatures":{"type":"array","items":{"type":"string"}},"categories":{"type":"array","items":{"type":"string"}}},"required":[]}},"required":["id"]}},
 ]
 

@@ -118,7 +118,7 @@ export function fmtTime(ts: string): string {
 export function actorName(a: Actor): string {
   if (a.type === 'human') return a.id
   if (a.type === 'agent') return `${a.role} · ${a.harness}`
-  return a.id
+  return a.id === 'resume-when' ? '自动检查' : a.id
 }
 
 const RUN_END: Record<string, string> = { succeeded: '成功', failed: '失败', cancelled: '已取消', waiting_human: '等人处理', running: '运行中' }

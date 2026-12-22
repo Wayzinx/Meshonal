@@ -31,7 +31,7 @@ describe('只读演示', () => {
   it('写方法按动词识别，查询、订阅、预览类 POST 不算写', () => {
     for (const w of ['updateGoal', 'addGoalEvidence', 'acceptGoal', 'reopenGoal', 'setGoalDrive', 'submitAnnotationBatch', 'setMembers', 'saveSpaceFile', 'createRequirement', 'answer', 'runCommand', 'rewind', 'postStewardMessage', 'patchRuntime', 'putSecret', 'testChannel', 'undoProposal', 'stewardFeedback', 'decideMerge', 'reportProductEvent', 'startEvalSuiteJob', 'saveEvalSuiteCases', 'exportStewardTraceCase', 'labelEvalAnnotation', 'sampleEvalAnnotations', 'calibrateEvalAnnotations', 'triggerEvalChangeEvent'])
       expect(isWriteMethod(w), w).toBe(true)
-    for (const r of ['project', 'runs', 'run', 'runDelivery', 'rewindPreview', 'routePreview', 'routePreviewDraft', 'subscribeSteward', 'settings', 'stewardFeed', 'proposals', 'mergeSuggestions', 'testimonials', 'evalSuites', 'evalSuiteCases', 'evalSuiteRun', 'evalAnnotations', 'evalChangeEvents', 'stewardMessageTrace'])
+    for (const r of ['project', 'runs', 'run', 'runDelivery', 'runReceipt', 'rewindPreview', 'routePreview', 'routePreviewDraft', 'subscribeSteward', 'settings', 'stewardFeed', 'proposals', 'mergeSuggestions', 'testimonials', 'evalSuites', 'evalSuiteCases', 'evalSuiteRun', 'evalAnnotations', 'evalChangeEvents', 'stewardMessageTrace'])
       expect(isWriteMethod(r), r).toBe(false)
   })
 

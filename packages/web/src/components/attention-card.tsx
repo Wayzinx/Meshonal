@@ -7,6 +7,7 @@ import { prefersReducedMotion, useLastDefined } from '../lib/motion'
 import { Link, navigate, useSpaceHref } from '../lib/router'
 import { NODE_STATUS, toneVar } from '../lib/status'
 import { answerOutcome } from './attention-outcome'
+import { ResumeWhenLine } from './resume-when'
 import { TimeboxBar } from './timebox'
 import { Dialog, toast } from './ui'
 import './attention-card.css'
@@ -520,6 +521,7 @@ export function AttentionCard({
           </div>
           {!compact && <AttentionTraceStrip item={item} />}
           <AttentionContext item={item} answered={answered} fallback={fallback} />
+          {!answered && !resolved && item.resumeWhen && <ResumeWhenLine when={item.resumeWhen} check={item.resumeCheck} compact={compact} />}
           {!answered && !resolved && item.timebox && item.kind !== 'assumption' && <TimeboxBar createdAt={item.createdAt} timebox={item.timebox} assumption={item.assumption} form={item.form} remindedAt={item.remindedAt} compact={compact} />}
 
           {resolved ? (

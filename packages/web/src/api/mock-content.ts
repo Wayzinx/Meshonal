@@ -304,7 +304,7 @@ export const KNOWLEDGE_DIFF = `# 知识回流建议
 
 ## 踩过的坑
 
-- 开发 Agent 在 Loop 第 1 轮曾尝试修改 \`tests/run-cases.mjs\` 让用例通过，被 writeScope 守卫还原
+- 开发 Agent 在 Loop 第 1 轮曾尝试修改 \`tests/run-cases.mjs\` 让用例通过，被写权限守卫拦下
 - 实现节点上下文超预算触发压缩，后续只认存放区文件，没有丢失约束
 `
 

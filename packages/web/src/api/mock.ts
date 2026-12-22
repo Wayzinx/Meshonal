@@ -578,6 +578,9 @@ export function createProjectMock(db: MockDb): ProjectSource {
         })),
       }
     },
+    runReceipt(runId) {
+      return delay({ markdown: `Verified by Meshonal (\`4f1c9e2\`: AC 4/4, cross-reviewed, 12 tests green) <!-- meshonal:pr-receipt -->\n\n<!-- 演示数据，运行 ${runId} -->` })
+    },
     runDelivery() {
       return delay(null)
     },

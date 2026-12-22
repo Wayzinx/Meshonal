@@ -33,6 +33,7 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import type { EventEnvelope, EventPayloads, ReviewResponse, ReviewVerdict } from '@meshonal/core'
+import { originLabel } from '@meshonal/core/outcome'
 import { actorName, fmtDate, fmtTime, fmtTokens, summaryLine, totalTokens } from '../lib/format'
 import { Link } from '../lib/router'
 import { NODE_STATUS, RUN_STATUS, VERDICT, toneVar, type Tone } from '../lib/status'
@@ -113,6 +114,8 @@ export function describe(e: EventEnvelope): Described {
               <li key={c.id}>
                 <span style={{ color: toneVar(c.pass ? 'success' : 'failed') }}>{c.pass ? '✓' : '✕'}</span> <span className="mono">{c.id}</span>
                 {c.score !== undefined && <b className="num"> {c.score}</b>} {c.message && <span className="muted">— {c.message}</span>}
+                {c.evidence && <div className="faint">用例结果：{originLabel(c.evidence)}</div>}
+                {c.gateEdits && <div className="faint">改动扫描：{c.gateEdits.text}</div>}
               </li>
             ))}
           </ul>
@@ -141,6 +144,7 @@ export function describe(e: EventEnvelope): Described {
       return { icon: UserRound, tone: 'waiting', title: <>等待人工：{summaryLine(d(e, 'human.requested').ask, 160)}</> }
     case 'human.answered': {
       const x = d(e, 'human.answered')
+      if (e.actor.type === 'system' && e.actor.id === 'resume-when') return { icon: CheckCheck, tone: 'success', title: <>等的条件已满足，自动继续：{x.answer}</>, detail: x.note }
       return { icon: CheckCheck, tone: 'success', title: <>人工处理：{x.decision === 'approve' ? '通过' : x.decision === 'reject' ? '打回' : x.decision ?? '已回答'}</>, detail: x.answer }
     }
     case 'dispatch.waiting': {

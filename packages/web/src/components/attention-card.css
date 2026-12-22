@@ -416,6 +416,7 @@
 }
 
 /* 等人限时与待确认假设（docs/design/26 §3） */
+.att-card > .rwhen,
 .att-card > .tbx {
   margin-top: 10px;
   max-width: 72ch;

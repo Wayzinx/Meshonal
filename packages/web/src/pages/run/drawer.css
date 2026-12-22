@@ -271,6 +271,10 @@
   background: var(--st-waiting-soft);
   margin-bottom: 10px;
 }
+.d-section > .rwhen,
+.d-section > .tbx {
+  margin: 10px 0;
+}
 .d-answer {
   display: flex;
   gap: 6px;
